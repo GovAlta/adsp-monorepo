@@ -26,7 +26,9 @@ import {
   applyAgentMiddleware,
   configurationSchema,
   CoreAgents,
+  createUsageLedger,
   ServiceRoles,
+  setUsageLedger,
   ThreadCreatedDefinition,
   ThreadDeletedDefinition,
   WorkspaceCreatedDefinition,
@@ -173,6 +175,14 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
   io.use(wrapForIo(passport.authenticate(['core', 'tenant'], { session: false })));
   io.use(wrapForIo(configurationHandler));
 
+  // Live usage of the model key; the underscore keeps the name out of the tenant namespaces above.
+  const keyUsageIo = ioServer.of('/_key-usage');
+  keyUsageIo.use(wrapForIo(passport.initialize()));
+  keyUsageIo.use(wrapForIo(passport.authenticate(['core', 'tenant'], { session: false })));
+
+  const usageLedger = await createUsageLedger(logger);
+  setUsageLedger(usageLedger);
+
   app.use(
     '/agent',
     metricsHandler,
@@ -181,7 +191,14 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
     configurationHandler,
   );
 
-  applyAgentMiddleware(app, [defaultIo, io], { logger, directory, tokenProvider, tenantService });
+  applyAgentMiddleware(app, [defaultIo, io], {
+    logger,
+    directory,
+    tokenProvider,
+    tenantService,
+    usageLedger,
+    keyUsageIo,
+  });
 
   const swagger = JSON.parse(await promisify(readFile)(`${__dirname}/swagger.json`, 'utf8'));
   app.use('/swagger/docs/v1', (_req, res) => {

@@ -4,6 +4,7 @@ import { Application } from 'express';
 import { Namespace as IoNamespace } from 'socket.io';
 import { Logger } from 'winston';
 import { createAgentRouter } from './router';
+import type { UsageLedger } from './usage';
 
 export * from './agents';
 export * from './audit';
@@ -12,18 +13,21 @@ export * from './events';
 export * from './fileTypes';
 export * from './jobs';
 export * from './roles';
+export { createUsageLedger, setUsageLedger } from './usage';
 
 interface AgentMiddlewareProps {
   logger: Logger;
   directory: ServiceDirectory;
   tokenProvider: TokenProvider;
   tenantService: TenantService;
+  usageLedger?: UsageLedger;
+  keyUsageIo?: IoNamespace;
 }
 export function applyAgentMiddleware(
   app: Application,
   ios: IoNamespace[],
-  { logger, tenantService }: AgentMiddlewareProps
+  { logger, tenantService, usageLedger, keyUsageIo }: AgentMiddlewareProps,
 ) {
-  const router = createAgentRouter(ios, { logger, tenantService });
+  const router = createAgentRouter(ios, { logger, tenantService, usageLedger, keyUsageIo });
   app.use('/agent/v1', assertAuthenticatedHandler, router);
 }

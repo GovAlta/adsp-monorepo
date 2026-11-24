@@ -3,6 +3,7 @@ import { AgentConfigurations } from './configuration';
 import { deleteThread, getAccessScope, onIoConnection } from './router';
 import { WorkspaceChangeProjector } from './workspace';
 import { TokenBudget, TokenBudgetConfig, UsageRecorder } from './model';
+import { setUsageLedger, type UsageLedger } from './usage/ledger';
 
 jest.mock('@abgov/adsp-service-sdk', () => ({
   ...jest.requireActual('@abgov/adsp-service-sdk'),
@@ -699,6 +700,27 @@ describe('onIoConnection workspace socket events', () => {
 
       // Assert
       expect(stream).not.toHaveBeenCalled();
+    });
+
+    it("counts a message over the token budget in the key's usage, for its tenant, agent and user", async () => {
+      // Arrange
+      const record = jest.fn();
+      setUsageLedger({ record } as unknown as UsageLedger);
+      const { eventHandlers } = await connectWithBudget(createSpentBudget(), { stream: replyingStream() });
+
+      // Act
+      await eventHandlers['message'](message);
+
+      // Assert
+      expect(record).toHaveBeenCalledWith({
+        tenantId: mockTenant.id,
+        tenantName: 'Test Tenant',
+        userId: 'user-1',
+        agent: 'AccessServiceAgent',
+        model: '',
+        outcome: 'refused',
+      });
+      setUsageLedger(undefined);
     });
 
     it('does not report a socket error when the message is over the token budget', async () => {

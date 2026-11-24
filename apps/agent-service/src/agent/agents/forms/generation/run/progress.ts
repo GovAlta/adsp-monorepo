@@ -45,7 +45,26 @@ export interface CompleteProgressEvent extends ProgressBase {
   validation: { ok: boolean; errors: { path: string; message: string }[] };
 }
 
-export type GenerationProgressEvent = PlanProgressEvent | StepProgressEvent | CompleteProgressEvent;
+/** The model key's rate limit refused a call, so the run waits before calling again. */
+export interface WaitingProgressEvent extends ProgressBase {
+  phase: 'waiting';
+  waitMs: number;
+  /** The step being built; absent while planning. */
+  index?: number;
+}
+
+/** The wait is over and the run is calling again. */
+export interface ResumedProgressEvent extends ProgressBase {
+  phase: 'resumed';
+  index?: number;
+}
+
+export type GenerationProgressEvent =
+  | PlanProgressEvent
+  | StepProgressEvent
+  | CompleteProgressEvent
+  | WaitingProgressEvent
+  | ResumedProgressEvent;
 
 export type ProgressEmitter = (event: GenerationProgressEvent) => Promise<void>;
 

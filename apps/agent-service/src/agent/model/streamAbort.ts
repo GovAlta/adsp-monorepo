@@ -143,6 +143,41 @@ function readRetryAfterMs(error: ProviderErrorCandidate | string): number | unde
 
 const LIMIT_WINDOW_PATTERN = /resets every (\d+)\s*([smhd])\b/i;
 const LIMIT_WINDOW_UNITS: Record<string, string> = { s: 'second', m: 'minute', h: 'hour', d: 'day' };
+const LIMIT_REPORT_PATTERN = /(token|request) limit exceeded \((\d+)\/(\d+), resets every (\d+\s*[smhd])\)/i;
+
+/** What MaaS (Bifrost) said about the limit it enforced: its count, the limit and the window. */
+export interface RateLimitReport {
+  kind: 'token' | 'request';
+  used: number;
+  limit: number;
+  window: string;
+}
+
+/** Whether the model endpoint refused a call for a rate limit. */
+export function isModelRateLimit(error: unknown): boolean {
+  return findInErrorChain(error, matchRateLimit) !== undefined;
+}
+
+/** How long the endpoint said to wait after refusing a call for a rate limit, when it said. */
+export function getRateLimitRetryAfterMs(error: unknown): number | undefined {
+  const found = findInErrorChain(error, matchRateLimit);
+  return found ? readRetryAfterMs(found) : undefined;
+}
+
+/** The count, limit and window from a MaaS rate-limit message, which includes traffic from every user of the key. */
+export function readRateLimitReport(error: unknown): RateLimitReport | undefined {
+  const found = findInErrorChain(error, matchRateLimit);
+  const message = typeof found === 'string' ? found : typeof found?.message === 'string' ? found.message : '';
+  const match = LIMIT_REPORT_PATTERN.exec(message);
+  return match
+    ? {
+        kind: match[1].toLowerCase() as RateLimitReport['kind'],
+        used: Number(match[2]),
+        limit: Number(match[3]),
+        window: match[4].replace(/\s+/g, ''),
+      }
+    : undefined;
+}
 
 /**
  * MaaS (Bifrost) sends no retry time with a token limit, only the key's window in its message, such as "token limit
@@ -244,7 +279,12 @@ export function mapAgentStreamError(error: unknown): { code: StreamErrorCode; me
  * model and for sub-agents, whose errors would otherwise carry the endpoint's own message.
  */
 export function describeModelFailure(error: unknown): string | undefined {
-  return findInErrorChain(error, matchProviderError) ? mapAgentStreamError(error)?.message : undefined;
+  return isModelFailure(error) ? mapAgentStreamError(error)?.message : undefined;
+}
+
+/** Whether an error came from the model endpoint, as an error status, no answer, or an error sent in a stream. */
+export function isModelFailure(error: unknown): boolean {
+  return findInErrorChain(error, matchProviderError) !== undefined;
 }
 
 /** A tool-error chunk whose error came from the model endpoint carries the plain message instead. */

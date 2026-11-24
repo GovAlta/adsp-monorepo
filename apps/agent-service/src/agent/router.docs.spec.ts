@@ -11,6 +11,7 @@ import { parse } from 'yaml';
 import { ACCESS_GUIDE_TOPIC_IDS } from './agents/access/guide';
 import { AgentBroker } from './model';
 import { createAgentRouter } from './router';
+import { MemoryUsageLedger } from './usage/ledger';
 
 jest.mock('./workspace', () => ({
   ...jest.requireActual('./workspace'),
@@ -76,6 +77,7 @@ describe('agent router documented behaviour', () => {
   const agentUser = user(['urn:ads:platform:agent-service:agent-user']);
   const configurationAdmin = user(['urn:ads:platform:configuration-service:configuration-admin']);
   const noRole = user([]);
+  const usageLedger = new MemoryUsageLedger({ perMinute: 20000, per5Minutes: 100000 });
 
   function createApp(currentUser: User | null): Express {
     const app = express();
@@ -104,7 +106,11 @@ describe('agent router documented behaviour', () => {
     app.use(
       '/agent/v1',
       assertAuthenticatedHandler,
-      createAgentRouter([], { logger: loggerMock, tenantService: tenantServiceMock as unknown as TenantService }),
+      createAgentRouter([], {
+        logger: loggerMock,
+        tenantService: tenantServiceMock as unknown as TenantService,
+        usageLedger,
+      }),
     );
     app.use(createErrorHandler(loggerMock));
     return app;
@@ -121,6 +127,43 @@ describe('agent router documented behaviour', () => {
     restrictedAgent.generate.mockResolvedValue({ text: 'Done.', object: { fields: 3 } });
     memoryMock.getThreadById.mockResolvedValue(null);
     memoryMock.deleteThread.mockResolvedValue(undefined);
+  });
+
+  describe('GET /agent/v1/usage', () => {
+    it('responds with the key usage to a tenant admin of a tenant allowed to see it', async () => {
+      tenantServiceMock.getTenant.mockResolvedValue({ id: tenantId, name: 'autotest', realm: 'test-realm' });
+      const res = await request(createApp(user(['tenant-admin']))).get('/agent/v1/usage');
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ limits: { perMinute: 20000, per5Minutes: 100000 } });
+    });
+
+    it('responds with the key usage to a core user', async () => {
+      const res = await request(createApp(user([], { isCore: true, tenantId: undefined }))).get('/agent/v1/usage');
+      expect(res.status).toBe(200);
+    });
+
+    it('responds 403 to a tenant admin of another tenant', async () => {
+      const res = await request(createApp(user(['tenant-admin']))).get('/agent/v1/usage');
+      expect(res.status).toBe(403);
+    });
+
+    it('responds 403 to an agent user of a tenant allowed to see it', async () => {
+      tenantServiceMock.getTenant.mockResolvedValue({ id: tenantId, name: 'platform', realm: 'test-realm' });
+      const res = await request(createApp(agentUser)).get('/agent/v1/usage');
+      expect(res.status).toBe(403);
+    });
+
+    it('responds 400 when a core user sends a tenantId that is not an ADSP ID', async () => {
+      const res = await request(createApp(user([], { isCore: true, tenantId: undefined })))
+        .get('/agent/v1/usage')
+        .query({ tenantId: 'my-tenant' });
+      expect(res.status).toBe(400);
+    });
+
+    it('responds 401 when there is no authenticated user', async () => {
+      const res = await request(createApp(null)).get('/agent/v1/usage');
+      expect(res.status).toBe(401);
+    });
   });
 
   describe('GET /agent/v1/access/scope', () => {

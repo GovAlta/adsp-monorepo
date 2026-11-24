@@ -4,7 +4,7 @@
     "urn": "urn:ads:platform:agent-service",
     "name": "Agent service",
     "title": "Agent service",
-    "operations": 6,
+    "operations": 7,
     "file": "agent-service.json"
   },
   {

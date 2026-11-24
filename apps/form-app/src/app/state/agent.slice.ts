@@ -62,12 +62,12 @@ interface ReasoningEndChunk {
 
 interface ErrorChunk {
   type: typeof ERROR;
-  payload: { message: string; details?: unknown };
+  payload: { message: string; code?: string; details?: unknown };
 }
 
 interface TripwireChunk {
   type: typeof TRIPWIRE;
-  payload: { message: string; details?: unknown };
+  payload: { message: string; code?: string; details?: unknown };
 }
 
 export type AgentChunk =
@@ -146,6 +146,7 @@ function processChunk(message: AgentMessage, chunk: AgentChunk): void {
       message.errors.push({
         type: chunk.type,
         message: chunk.payload.message,
+        ...(chunk.payload.code ? { code: chunk.payload.code } : {}),
       });
       break;
     }

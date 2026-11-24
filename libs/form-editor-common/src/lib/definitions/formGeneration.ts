@@ -44,11 +44,13 @@ export interface GenerationProgress {
   notAttempted: string[];
   failures: GenerationFailure[];
   validation?: GenerationValidation;
+  /** Set while the AI service's rate limit holds the run; cleared when the run moves on. */
+  waiting?: { waitMs: number; index?: number };
 }
 
 interface ProgressEvent {
   type?: string;
-  phase?: 'plan' | 'step' | 'complete';
+  phase?: 'plan' | 'step' | 'complete' | 'waiting' | 'resumed';
   complexity?: string;
   reason?: string;
   total?: number;
@@ -65,6 +67,7 @@ interface ProgressEvent {
   notAttempted?: string[];
   failures?: GenerationFailure[];
   validation?: GenerationValidation;
+  waitMs?: number;
 }
 
 const EMPTY_PROGRESS: GenerationProgress = {
@@ -100,6 +103,14 @@ function isProgressEvent(event: unknown): event is ProgressEvent {
 }
 
 function applyEvent(state: GenerationProgress, event: ProgressEvent): GenerationProgress {
+  if (event.phase === 'waiting') {
+    return { ...state, waiting: { waitMs: event.waitMs ?? 0, index: event.index } };
+  }
+
+  return applyRunEvent({ ...state, waiting: undefined }, event);
+}
+
+function applyRunEvent(state: GenerationProgress, event: ProgressEvent): GenerationProgress {
   switch (event.phase) {
     case 'plan':
       return {

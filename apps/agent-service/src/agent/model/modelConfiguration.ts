@@ -9,6 +9,7 @@ import {
 } from './executionLimits';
 import { createRetryingFetch } from './modelFetch';
 import { getModelLimits, withModelLimits } from './modelLimits';
+import { withKeyUsageRecording } from '../usage/keyUsageModel';
 
 export interface AgentModelConfiguration {
   id?: string;
@@ -28,7 +29,8 @@ export function getAgentModelId(agentId?: string, modelConfig?: AgentModelConfig
 /**
  * The model for an agent. An OpenAI-compatible endpoint is built here rather than by Mastra's model router, because
  * the router leaves out stream_options.include_usage, so the endpoint reports no token usage on streamed replies.
- * Brief connection failures are retried, and the model is held to the limits configured for it.
+ * Brief connection failures are retried, the model is held to the limits configured for it, and every call is recorded
+ * against the key's usage.
  */
 export function getAgentModelConfiguration(modelId = environment.MODEL, modelConfig?: AgentModelConfiguration) {
   if (!environment.MODEL_URL) {
@@ -44,7 +46,7 @@ export function getAgentModelConfiguration(modelId = environment.MODEL, modelCon
     supportsStructuredOutputs: true,
     fetch: createRetryingFetch(environment.MODEL_CONNECTION_RETRIES),
   }).chatModel(modelId);
-  return withModelLimits(model, getModelLimits(modelId));
+  return withKeyUsageRecording(withModelLimits(model, getModelLimits(modelId)), modelId);
 }
 
 /** The longest reply an agent's model may write in one call, for agents that set one. */

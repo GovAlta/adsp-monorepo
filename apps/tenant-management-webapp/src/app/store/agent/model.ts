@@ -401,3 +401,40 @@ export interface AccessServiceAccount {
   enabled?: boolean;
   secretCreatedAt?: string;
 }
+
+export interface KeyUsageTotals {
+  tokens: number;
+  calls: number;
+}
+
+export interface KeyUsageBreakdown {
+  tokensLast5Minutes: number;
+  tokensLastHour: number;
+  callsLastHour: number;
+}
+
+/** Usage of the model key every agent shares, as agent-service records it. */
+export interface KeyUsageSummary {
+  generatedAt: string;
+  /** The key's limits as configured for agent-service; 0 is not set. */
+  limits: { perMinute: number; per5Minutes: number };
+  lastMinute: KeyUsageTotals;
+  last5Minutes: KeyUsageTotals;
+  lastHour: KeyUsageTotals;
+  last24Hours: KeyUsageTotals;
+  perMinute: { minute: string; tokens: number }[];
+  agents: ({ agent: string | null } & KeyUsageBreakdown)[];
+  tenants: ({ tenantId: string | null; tenantName: string | null } & KeyUsageBreakdown)[];
+  limitHits: {
+    maasLastHour: number;
+    budgetLastHour: number;
+    errorsLastHour: number;
+    latest?: {
+      at: string;
+      outcome: 'rate_limited' | 'refused';
+      agent?: string;
+      tenantName?: string;
+      reported?: { used: number; limit: number; window: string };
+    };
+  };
+}

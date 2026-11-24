@@ -61,6 +61,10 @@ export const FormGenerationToolCall: FunctionComponent<FormGenerationToolCallPro
 };
 
 function heading(progress: GenerationProgress, finished: boolean, failed: boolean): string {
+  if (progress.waiting && !finished) {
+    return waitingHeading(progress.waiting.waitMs);
+  }
+
   if (!progress.total) {
     return finished ? 'Form generation finished' : 'Planning the form…';
   }
@@ -75,6 +79,12 @@ function heading(progress: GenerationProgress, finished: boolean, failed: boolea
   }
 
   return failed ? `Built ${counts} steps, with issues` : `Built ${counts} steps`;
+}
+
+/** The AI service is shared, so a busy limit pauses the build rather than failing it. */
+function waitingHeading(waitMs: number): string {
+  const seconds = Math.max(1, Math.round(waitMs / 1000));
+  return `Waiting for the AI service to have room — trying again in about ${seconds} second${seconds === 1 ? '' : 's'}`;
 }
 
 function stepText(step: GenerationStep): string {

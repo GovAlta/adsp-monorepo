@@ -31,7 +31,7 @@ The service also registers the `agent-attachments` file type for files users att
 Agents, threads, and workspaces are scoped to a tenant.
 
 - **Tenant users and service accounts** always act on the tenant of their token. Any `tenantId` query parameter, and the socket.io namespace, are ignored.
-- **Core (platform) users** act on the tenant in the `tenantId` query parameter (for example, `?tenantId=urn:ads:platform:tenant-service:v2:/tenants/{id}`). Without it they only see the platform agents. A `tenantId` that is not an ADSP ID responds `400`. Core users have no tenant roles, so they can only use agents without `userRoles`, and they can't connect over socket.io.
+- **Core (platform) users** act on the tenant in the `tenantId` query parameter (for example, `?tenantId=urn:ads:platform:tenant-service:v2:/tenants/{id}`). Without it they only see the platform agents. A `tenantId` that is not an ADSP ID responds `400`. Core users have no tenant roles, so they can only use agents without `userRoles`, and they can't chat over socket.io; they can watch the [model key usage](#model-key-usage).
 - **Platform and tenant agents** are combined. The platform provides core agents (for example, `formGenerationAgent`) to every tenant, and tenants add their own in their `platform:agent-service` configuration. A platform agent replaces a tenant agent with the same ID, so give tenant agents distinct IDs.
 - **Threads** belong to the user and tenant that created them. Deleting another user's thread, or a thread from another tenant, responds `{ "deleted": false }` rather than an error, so callers can't tell whether it exists.
 
@@ -39,12 +39,13 @@ Agents, threads, and workspaces are scoped to a tenant.
 
 REST endpoints are under `https://agent-service.adsp.alberta.ca/agent/v1` and require a bearer token. See the [API documentation](https://api.adsp.alberta.ca) for request and response schemas.
 
-| Area         | Endpoints                                     | Required role                                                             |
-| :----------- | :-------------------------------------------- | :------------------------------------------------------------------------ |
-| Access scope | `GET /access/scope`                           | Any authenticated user                                                    |
-| Agents       | `GET /agents`, `GET /agents/{agentId}`        | Any authenticated user                                                    |
-| Messages     | `POST /agents/{agentId}`                      | Any authenticated user, or one of the agent's `userRoles` when it has any |
-| Threads      | `DELETE /agents/{agentId}/threads/{threadId}` | Any authenticated user, or one of the agent's `userRoles` when it has any |
+| Area         | Endpoints                                     | Required role                                                                                                          |
+| :----------- | :-------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+| Access scope | `GET /access/scope`                           | Any authenticated user                                                                                                 |
+| Agents       | `GET /agents`, `GET /agents/{agentId}`        | Any authenticated user                                                                                                 |
+| Messages     | `POST /agents/{agentId}`                      | Any authenticated user, or one of the agent's `userRoles` when it has any                                              |
+| Threads      | `DELETE /agents/{agentId}/threads/{threadId}` | Any authenticated user, or one of the agent's `userRoles` when it has any                                              |
+| Key usage    | `GET /usage`                                  | Core users, or `tenant-admin` in a tenant named in `AGENT_KEY_USAGE_TENANTS` (see [Model key usage](#model-key-usage)) |
 
 `POST /agents/{agentId}` responds with the complete reply and starts a new thread for every request. Streaming replies, multi-turn conversations, and workspaces are only available over [socket.io](#socketio-interface). socket.io isn't a REST transport, so it isn't in the API documentation; its events are described below.
 
@@ -378,7 +379,34 @@ MODELS_WITHOUT_IMAGES=qwen3-coder/Qwen/Qwen3-Coder-Next,gpt-oss-120b/openai/gpt-
 MODELS_WITHOUT_TOOLS=gpt-oss-120b/openai/gpt-oss-120b
 ```
 
-The endpoint's own error messages are never sent to the client, because they can name the key's owner. A failed model call ends the reply with an error chunk with code `MODEL_ERROR` and a plain message: the service isn't responding (no answer, a refused key, or a server error), or it couldn't answer this message (400, 413 or 422, such as a conversation too long for the model). A MaaS token limit is sent as `RATE_LIMITED` with the key's window, such as "Please try again within 5 minutes."
+The endpoint's own error messages are never sent to the client, because they can name the key's owner. A failed model call ends the reply with an error chunk with code `MODEL_ERROR` and a plain message: the service isn't responding (no answer, a refused key, or a server error), or it couldn't answer this message (400, 413 or 422, such as a conversation too long for the model). A MaaS token limit is sent as `RATE_LIMITED` with the key's window, such as "Please try again within 5 minutes." The same plain message replaces the endpoint's in a `tool-error` chunk, and is what a supervisor agent gets when a sub-agent's model call fails.
+
+A form build (`formGenerationAgent`) makes many model calls in a row, so a token limit pauses it instead of failing the step: the run sends a `form-generation-progress` event with `phase: 'waiting'` and `waitMs`, waits (30 seconds unless the endpoint gives a retry time), sends `phase: 'resumed'`, and calls again. The run's deadline still applies.
+
+#### Model key usage
+
+MaaS doesn't tell a key's holder how much of the key's limits it has used, so agent-service records every model call itself: its tokens, the tenant, agent and user it was for, and whether MaaS refused it for the key's limit, in which case MaaS's own count is kept too. Messages the [shared token budget](#shared-token-budget) turns away are recorded as well. With `DB_HOST` set, calls go to the `agent_model_usage` table in the service's Postgres database, created on startup, so every pod sees the same usage and it survives restarts; without it, the last day is kept in memory.
+
+`GET /agent/v1/usage` returns the usage in the last minute, 5 minutes, hour and day against the key's limits, tokens per minute for the last hour, a breakdown by agent and tenant, and limit hits in the last hour. The key is shared by every tenant, so only core users and users with the `tenant-admin` role in a tenant named in `AGENT_KEY_USAGE_TENANTS` may see it; everyone else gets `403`. The tenant admin app shows it live on the **Usage** tab of the Agent service page.
+
+| Variable                              | Default             | Meaning                                                                                            |
+| ------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
+| `AGENT_KEY_USAGE_TENANTS`             | `platform,autotest` | Tenants, by name, whose tenant admins may see the key usage                                        |
+| `AGENT_KEY_TOKEN_LIMIT_PER_MINUTE`    | `0`                 | The key's MaaS limit per minute, shown against its usage; `0` shows `AGENT_TOKEN_LIMIT_PER_MINUTE` |
+| `AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES` | `0`                 | The key's MaaS limit per 5 minutes; `0` shows `AGENT_TOKEN_LIMIT_PER_5_MINUTES`                    |
+| `AGENT_USAGE_RETENTION_DAYS`          | `30`                | Days of usage kept in the database                                                                 |
+| `AGENT_USAGE_PRUNE_CRON`              | `15 3 * * *`        | When usage older than `AGENT_USAGE_RETENTION_DAYS` is removed                                      |
+
+Usage is recorded across every pod, so it's shown against the key's own limits. With one pod, set `AGENT_TOKEN_LIMIT_PER_MINUTE` and `AGENT_TOKEN_LIMIT_PER_5_MINUTES` to the key's MaaS limits and leave the `AGENT_KEY_` limits at `0`. With several pods, set the `AGENT_KEY_` limits to the key's limits, and the budget limits to the key's limits divided by the number of pods. When another environment shares the key, its calls are not in this environment's usage; MaaS's own count, shown with the latest limit hit, includes them.
+
+The same summary is pushed live over socket.io on the `/_key-usage` namespace, when it connects and then at most once a second while calls are recorded (and every 5 seconds as usage ages out of the windows). A user who may not see it is refused with a `connect_error`. Shortly before the viewer's token expires, the service sends `session-expired` and disconnects; reconnecting with a fresh token checks the role again.
+
+```typescript
+const usage = io(`${agentServiceUrl}/_key-usage`, { auth: { token } });
+usage.on('key-usage', ({ lastMinute, limits }) => {
+  console.log(`${lastMinute.tokens} of ${limits.perMinute} tokens in the last minute`);
+});
+```
 
 #### Access Service agent
 

@@ -41,7 +41,7 @@ interface StreamDelta {
   toolCall?: ToolCall;
   toolResult?: Pick<ToolCall, 'toolCallId' | 'toolName' | 'result'>;
   toolError?: Pick<ToolCall, 'toolCallId' | 'toolName' | 'error'>;
-  agentError?: { type: 'error' | 'tripwire'; message: string };
+  agentError?: { type: 'error' | 'tripwire'; message: string; code?: string };
 }
 
 const initialState: AgentState = {
@@ -67,6 +67,19 @@ function formatPayload(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+/** agent-service sends `{ code?, message }`; only the message is for the reader, and the code picks how it is shown. */
+function agentErrorFrom(type: 'error' | 'tripwire', payload: unknown): NonNullable<StreamDelta['agentError']> {
+  const { code, message } = (payload && typeof payload === 'object' ? payload : {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  return {
+    type,
+    message: typeof message === 'string' && message ? message : formatPayload(payload),
+    ...(typeof code === 'string' ? { code } : {}),
+  };
 }
 
 function extractChunkText(chunk?: StreamChunk): StreamDelta {
@@ -133,9 +146,9 @@ function extractChunkText(chunk?: StreamChunk): StreamDelta {
       return base ? { toolError: { ...base, error } } : {};
     }
     case 'error':
-      return { agentError: { type: 'error', message: formatPayload(payload) } };
+      return { agentError: agentErrorFrom('error', payload) };
     case 'tripwire':
-      return { agentError: { type: 'tripwire', message: formatPayload(payload) } };
+      return { agentError: agentErrorFrom('tripwire', payload) };
     default:
       return {};
   }

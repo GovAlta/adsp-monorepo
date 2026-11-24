@@ -32,6 +32,11 @@ import {
   toStreamTripwirePayload,
   toToolErrorPayload,
 } from './model/streamAbort';
+import { getUsageContext, runWithUsageContext, setUsageAgent, type UsageContext } from './usage/context';
+import { getUsageLedger, type UsageLedger } from './usage/ledger';
+import { parseTenantNames } from './usage/access';
+import { getKeyUsage, startKeyUsageNamespace } from './usage/router';
+import { getUserTokenExpiry } from './utils/tokenExpiry';
 const TOKEN_EXPIRY_THRESHOLD_MS = environment.AGENT_TOKEN_EXPIRY_THRESHOLD_MS;
 
 // Track in-progress workspace initializations to prevent concurrent init requests.
@@ -269,12 +274,6 @@ function getNestedToolChunks(payload: unknown): ToolChunk[] {
   return nested;
 }
 
-function getUserTokenExpiry(user: User): number | null {
-  const exp = user?.token?.exp;
-
-  return typeof exp === 'number' && Number.isFinite(exp) ? exp * 1000 : null;
-}
-
 function isUserTokenExpired(user: User): boolean {
   const expiry = getUserTokenExpiry(user);
 
@@ -360,7 +359,14 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
         return configurationPromise;
       };
 
-      socket.on('message', async (payload) => {
+      // Every model call a message makes is attributed to its tenant, user and agent in the key's usage.
+      const usageContextFor = (): UsageContext => ({
+        tenantId: tenant?.id?.toString(),
+        tenantName: tenant?.name,
+        userId: user.id,
+      });
+
+      const onMessage = async (payload) => {
         if (isUserTokenExpired(user)) {
           disconnectExpiredSocket(socket, logger, user, tenant);
           return;
@@ -379,6 +385,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
             if (!aiAgent) {
               throw new NotFoundError('agent', agent);
             }
+            setUsageAgent(agent);
 
             logger.info(`User ${user.name} (ID: ${user.id}) messaged agent ${agent}.`, {
               context: 'AgentRouter',
@@ -420,6 +427,8 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
               estimate: budget.estimate(agent),
             });
             if (budgetDecision.allowed === false) {
+              // Counted in the key's usage too, so the platform team can see messages turned away.
+              getUsageLedger()?.record({ ...getUsageContext(), model: '', outcome: 'refused' });
               emitBudgetRefusal(socket, logger, streamMeta, tenantId, budgetDecision);
               return;
             }
@@ -600,7 +609,8 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
             disconnectExpiredSocket(socket, logger, user, tenant);
           }
         }
-      });
+      };
+      socket.on('message', (payload) => runWithUsageContext(usageContextFor(), () => onMessage(payload)));
       socket.on('workspace-init', async (payload) => {
         try {
           if (isUserTokenExpired(user)) {
@@ -862,10 +872,14 @@ export function messageAgent(logger: Logger): RequestHandler {
       // NOTE: Currently this can't persist between messages due to horizontal scaling of pods
       // Need to share agent memory via persistent storage for a thread across requests.
       const threadId = uuid();
-      const result = await agent.generate(
-        user,
-        threadId,
-        input.map(({ content }) => ({ content, role: 'user' })),
+      const result = await runWithUsageContext(
+        { tenantId: tenant?.id?.toString(), tenantName: tenant?.name, userId: user.id, agent: req.params.agentId },
+        () =>
+          agent.generate(
+            user,
+            threadId,
+            input.map(({ content }) => ({ content, role: 'user' })),
+          ),
       );
 
       logger.info(`Agent ${agent} responded to user ${user.name} (ID: ${user.id}) message.`, {
@@ -916,6 +930,10 @@ export function deleteThread(logger: Logger): RequestHandler {
 interface AgentRouterProps {
   logger: Logger;
   tenantService: TenantService;
+  /** Usage of the model key, which tenants named in AGENT_KEY_USAGE_TENANTS and core users may watch. */
+  usageLedger?: UsageLedger;
+  /** The socket.io namespace that pushes the key's usage to those viewers. */
+  keyUsageIo?: IoNamespace;
 }
 
 /**
@@ -942,11 +960,28 @@ export const getAccessGuide: RequestHandler = (req, res, next) => {
   res.send(getAccessGuideSection(topic));
 };
 
-export function createAgentRouter(ios: IoNamespace[], { logger, tenantService }: AgentRouterProps): Router {
+export function createAgentRouter(
+  ios: IoNamespace[],
+  { logger, tenantService, usageLedger, keyUsageIo }: AgentRouterProps,
+): Router {
   const router = Router();
 
   router.get('/access/scope', getAccessScope(new URL(environment.KEYCLOAK_ROOT_URL)));
   router.get('/access/guide/:topic', getAccessGuide);
+
+  if (usageLedger) {
+    const tenantNames = parseTenantNames(environment.AGENT_KEY_USAGE_TENANTS);
+    router.get('/usage', getKeyUsage({ ledger: usageLedger, tenantNames }));
+    if (keyUsageIo) {
+      startKeyUsageNamespace(keyUsageIo, {
+        ledger: usageLedger,
+        tenantNames,
+        logger,
+        tenantService,
+        tokenExpiryThresholdMs: TOKEN_EXPIRY_THRESHOLD_MS,
+      });
+    }
+  }
 
   router.get('/agents', getAgents);
 

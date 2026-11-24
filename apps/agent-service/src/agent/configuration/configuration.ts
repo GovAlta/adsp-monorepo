@@ -17,6 +17,7 @@ import { createFileServiceClient } from '../clients';
 import { scheduleAgentJobs } from '../jobs';
 import { AgentModelConfiguration, getAgentModelConfiguration, getAgentModelId } from '../model/modelConfiguration';
 import { getModelLimits, getToolAgentModelId } from '../model/modelLimits';
+import { withPlainDelegationErrors } from '../model/delegationErrors';
 import {
   ACCESS_SERVICE_AGENT_ID,
   FORM_GENERATION_AGENT_ID,
@@ -224,7 +225,11 @@ export class AgentServiceConfiguration {
                       ? createPdfSupervisorOptions(this.logger, readPdfDefinition)
                       : {};
               const delegation = configuration.agents?.length
-                ? withDelegationAudit(this.auditService, tenantId, supervisorOptions.delegation)
+                ? withDelegationAudit(
+                    this.auditService,
+                    tenantId,
+                    withPlainDelegationErrors(supervisorOptions.delegation),
+                  )
                 : supervisorOptions.delegation;
               const defaultOptions = {
                 ...(configuration.outputSchema

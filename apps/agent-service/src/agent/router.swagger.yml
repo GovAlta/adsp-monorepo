@@ -248,6 +248,169 @@ components:
       required: [deleted]
       example:
         deleted: true
+    KeyUsageTotals:
+      type: object
+      properties:
+        tokens:
+          type: integer
+        calls:
+          type: integer
+          description: Calls the model answered.
+      required: [tokens, calls]
+    KeyUsageBreakdown:
+      type: object
+      properties:
+        tokensLast5Minutes:
+          type: integer
+        tokensLastHour:
+          type: integer
+        callsLastHour:
+          type: integer
+      required: [tokensLast5Minutes, tokensLastHour, callsLastHour]
+    KeyUsageSummary:
+      type: object
+      readOnly: true
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        limits:
+          type: object
+          description: >-
+            The key's limits as configured for agent-service: AGENT_KEY_TOKEN_LIMIT_PER_MINUTE and
+            AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES, or the budget limits when those are not set. 0 is not set.
+          properties:
+            perMinute:
+              type: integer
+            per5Minutes:
+              type: integer
+        lastMinute:
+          $ref: '#/components/schemas/KeyUsageTotals'
+        last5Minutes:
+          $ref: '#/components/schemas/KeyUsageTotals'
+        lastHour:
+          $ref: '#/components/schemas/KeyUsageTotals'
+        last24Hours:
+          $ref: '#/components/schemas/KeyUsageTotals'
+        perMinute:
+          type: array
+          description: Tokens in each of the last 60 minutes, oldest first.
+          items:
+            type: object
+            properties:
+              minute:
+                type: string
+                format: date-time
+              tokens:
+                type: integer
+        agents:
+          type: array
+          description: Agents with calls in the last hour, busiest first. agent is null for calls made outside a chat message.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/KeyUsageBreakdown'
+              - type: object
+                properties:
+                  agent:
+                    type: string
+                    nullable: true
+        tenants:
+          type: array
+          description: Tenants with calls in the last hour, busiest first.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/KeyUsageBreakdown'
+              - type: object
+                properties:
+                  tenantId:
+                    type: string
+                    nullable: true
+                  tenantName:
+                    type: string
+                    nullable: true
+        limitHits:
+          type: object
+          properties:
+            maasLastHour:
+              type: integer
+              description: Calls the model service refused for the key's rate limit.
+            budgetLastHour:
+              type: integer
+              description: Messages agent-service turned away to stay within the key's limits.
+            errorsLastHour:
+              type: integer
+              description: Calls that failed for another reason.
+            latest:
+              type: object
+              properties:
+                at:
+                  type: string
+                  format: date-time
+                outcome:
+                  type: string
+                  enum: [rate_limited, refused]
+                agent:
+                  type: string
+                tenantName:
+                  type: string
+                reported:
+                  type: object
+                  description: >-
+                    The model service's own count when it refused the call. It includes every user of the key, such as
+                    another environment that shares it.
+                  properties:
+                    used:
+                      type: integer
+                    limit:
+                      type: integer
+                    window:
+                      type: string
+      example:
+        generatedAt: '2026-11-23T18:00:30.000Z'
+        limits:
+          perMinute: 20000
+          per5Minutes: 100000
+        lastMinute:
+          tokens: 18500
+          calls: 3
+        last5Minutes:
+          tokens: 40000
+          calls: 9
+        lastHour:
+          tokens: 90000
+          calls: 30
+        last24Hours:
+          tokens: 250000
+          calls: 80
+        perMinute:
+          - minute: '2026-11-23T17:59:00.000Z'
+            tokens: 6000
+          - minute: '2026-11-23T18:00:00.000Z'
+            tokens: 18500
+        agents:
+          - agent: formGenerationAgent
+            tokensLast5Minutes: 30000
+            tokensLastHour: 70000
+            callsLastHour: 20
+        tenants:
+          - tenantId: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+            tenantName: autotest
+            tokensLast5Minutes: 30000
+            tokensLastHour: 70000
+            callsLastHour: 20
+        limitHits:
+          maasLastHour: 2
+          budgetLastHour: 1
+          errorsLastHour: 0
+          latest:
+            at: '2026-11-23T17:59:00.000Z'
+            outcome: rate_limited
+            agent: formGenerationAgent
+            tenantName: autotest
+            reported:
+              used: 21000
+              limit: 20000
+              window: 1m
     AccessGuideSection:
       type: object
       properties:
@@ -509,3 +672,36 @@ components:
         $ref: '#/components/responses/AgentForbidden'
       404:
         $ref: '#/components/responses/AgentNotFound'
+
+/agent/v1/usage:
+  get:
+    tags:
+      - Agent
+    description: >-
+      Gets the usage of the model key every agent in every tenant shares: tokens and calls in the last minute, 5
+      minutes, hour and day against the key's configured limits, tokens per minute for the last hour, a breakdown by
+      agent and tenant, and when limits were hit. Each model call is recorded by agent-service, because the model
+      service (MaaS) does not report a key's usage to the key holder. Available to core (platform) users, and to users
+      with the tenant-admin role in a tenant named in AGENT_KEY_USAGE_TENANTS (platform and autotest by default). The
+      same summary is pushed live on the socket.io namespace /_key-usage, as the key-usage event.
+    parameters:
+      - $ref: '#/components/parameters/AgentTenantId'
+    responses:
+      200:
+        description: Request completed successfully.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyUsageSummary'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        description: The user is not a core user, or not a tenant admin of a tenant allowed to see the key usage.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentError'
+            example:
+              errorMessage: 'User Test User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to view model key usage.'

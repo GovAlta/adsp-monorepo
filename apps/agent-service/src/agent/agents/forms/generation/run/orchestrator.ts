@@ -16,6 +16,7 @@ import type { UsageRecorder } from '../../../../model/conversationUsage';
 import { mapAgentStreamError } from '../../../../model/streamAbort';
 import { planFormGeneration } from '../llm/planner';
 import { FORM_GENERATION_PROGRESS, type GenerationPass, type ProgressEmitter } from './progress';
+import { waitForModelCapacity } from './capacity';
 import { generateStepPayload } from '../llm/stepBuilder';
 import type { GenerationPlan, GenerationRunResult, IncrementPayload, PlannedStep, StepFailure } from '../types';
 
@@ -121,16 +122,24 @@ export async function runFormGeneration(input: RunFormGenerationInput): Promise<
     current: describeCurrent(initial),
   });
 
-  const plan = await planFormGeneration({
-    agents,
-    requirement,
-    documents,
-    current: describeCurrent(initial),
-    variant,
-    abortSignal,
-    log,
-    usage: input.usage,
-  });
+  const plan = await waitForModelCapacity(
+    () =>
+      planFormGeneration({
+        agents,
+        requirement,
+        documents,
+        current: describeCurrent(initial),
+        variant,
+        abortSignal,
+        log,
+        usage: input.usage,
+      }),
+    {
+      abortSignal,
+      onWait: (waitMs) => emit({ type: FORM_GENERATION_PROGRESS, phase: 'waiting', waitMs }),
+      onResume: () => emit({ type: FORM_GENERATION_PROGRESS, phase: 'resumed' }),
+    },
+  );
 
   await emit({
     type: FORM_GENERATION_PROGRESS,
@@ -350,17 +359,26 @@ async function runStep(
       payload =
         step.type === 'scaffold'
           ? {}
-          : await generateStepPayload({
-              agents,
-              plan,
-              step,
-              documents,
-              context: describeStepContext(latest, plan),
-              previousErrors: errors,
-              abortSignal,
-              log,
-              usage,
-            });
+          : await waitForModelCapacity(
+              () =>
+                generateStepPayload({
+                  agents,
+                  plan,
+                  step,
+                  documents,
+                  context: describeStepContext(latest, plan),
+                  previousErrors: errors,
+                  abortSignal,
+                  log,
+                  usage,
+                }),
+              {
+                abortSignal,
+                onWait: (waitMs) =>
+                  emit({ type: FORM_GENERATION_PROGRESS, phase: 'waiting', waitMs, index: step.index }),
+                onResume: () => emit({ type: FORM_GENERATION_PROGRESS, phase: 'resumed', index: step.index }),
+              },
+            );
     } catch (err) {
       errors = [`The increment could not be generated: ${describeGenerationError(err)}`];
       generationFailed = true;

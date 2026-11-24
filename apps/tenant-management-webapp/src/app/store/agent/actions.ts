@@ -5,7 +5,7 @@ import { v4 as uuid } from 'uuid';
 import { ErrorNotification } from '@store/notifications/actions';
 import { getAccessToken } from '@store/tenant/actions';
 import { AppDispatch, RootState } from '../index';
-import { AccessGuideSection, AccessGuideTopic, AccessScope, AgentConfiguration } from './model';
+import { AccessGuideSection, AccessGuideTopic, AccessScope, AgentConfiguration, KeyUsageSummary } from './model';
 import { mayStillBeSavingReply } from './chatState';
 import axios from 'axios';
 
@@ -310,6 +310,26 @@ function clearGraceTimer() {
   }
 }
 
+/** Connection options shared by every agent-service socket: a fresh token on each (re)connect, and quick retries. */
+function agentSocketOptions(dispatch: AppDispatch) {
+  return {
+    transports: ['websocket'],
+    withCredentials: true,
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+    auth: async (cb: (data: object) => void) => {
+      try {
+        const token = await dispatch(getAccessToken());
+        cb({ token });
+      } catch {
+        // Token retrieval failed and connection (using auth result) will also fail after.
+        cb(null as unknown as object);
+      }
+    },
+  };
+}
+
 export function connectAgent() {
   return async (dispatch: AppDispatch, getState: () => RootState) => {
     dispatch({ type: CONNECT_AGENT_ACTION });
@@ -325,22 +345,7 @@ export function connectAgent() {
 
     const { config } = getState();
 
-    socket = io(config.serviceUrls?.agentServiceApiUrl || 'localhost:3380', {
-      transports: ['websocket'],
-      withCredentials: true,
-      reconnection: true,
-      reconnectionDelay: 1000,
-      reconnectionDelayMax: 5000,
-      auth: async (cb) => {
-        try {
-          const token = await dispatch(getAccessToken());
-          cb({ token });
-        } catch {
-          // Token retrieval failed and connection (using auth result) will also fail after.
-          cb(null as unknown as object);
-        }
-      },
-    });
+    socket = io(config.serviceUrls?.agentServiceApiUrl || 'localhost:3380', agentSocketOptions(dispatch));
 
     socket.on('connect', () => {
       clearGraceTimer();
@@ -531,6 +536,42 @@ export function getAccessGuide(topic: AccessGuideTopic) {
       getState,
       `/agent/v1/access/guide/${encodeURIComponent(topic)}`,
     );
+}
+
+/**
+ * Reads the usage of the model key every agent shares. Only the platform team may see it, so agent-service answers
+ * 403 to everyone else, and the caller hides the usage then.
+ */
+export function getKeyUsage() {
+  return (dispatch: AppDispatch, getState: () => RootState): Promise<KeyUsageSummary> =>
+    getAgentServiceResource<KeyUsageSummary>(dispatch, getState, '/agent/v1/usage');
+}
+
+/**
+ * Watches the model key's usage live on its own connection, so it never disturbs an open chat. Returns a function that
+ * stops watching.
+ */
+export function watchKeyUsage(onUsage: (usage: KeyUsageSummary) => void, onError: (message: string) => void) {
+  return (dispatch: AppDispatch, getState: () => RootState): (() => void) => {
+    const { config } = getState();
+    const serviceUrl = (config.serviceUrls?.agentServiceApiUrl || 'localhost:3380').replace(/\/+$/, '');
+
+    const usageSocket = io(`${serviceUrl}/_key-usage`, { ...agentSocketOptions(dispatch), forceNew: true });
+    usageSocket.on('key-usage', onUsage);
+    usageSocket.on('connect_error', (err: Error) =>
+      onError(err?.message || 'Could not connect to agent service to show live usage.'),
+    );
+    usageSocket.on('disconnect', (reason) => {
+      // The server ends the connection when the token expires; reconnect, which sends a fresh one.
+      if (reason === 'io server disconnect') {
+        usageSocket.connect();
+      }
+    });
+
+    return () => {
+      usageSocket.disconnect();
+    };
+  };
 }
 
 /** Adds a question and an answer the app wrote itself to the chat, without sending either to the agent. */

@@ -122,7 +122,35 @@ describe('builder agent slice', () => {
     );
 
     const message = state.messages[0] as AgentMessage;
-    expect(message.errors).toEqual([{ type: 'error', message: '{\n  "message": "failure"\n}' }]);
+    expect(message.errors).toEqual([{ type: 'error', message: 'failure' }]);
+  });
+
+  it('keeps the code of an error, such as a busy AI service, and shows only its message', () => {
+    const state = agentReducer(
+      agentInitialState,
+      agentActions.applyStreamEvent({
+        threadId: 'thread-1',
+        event: {
+          messageId: 'agent-2',
+          chunk: {
+            type: 'error',
+            payload: {
+              code: 'RATE_LIMITED',
+              message: 'The AI service is busy right now. Please try again within 5 minutes.',
+            },
+          },
+        },
+      }),
+    );
+
+    const message = state.messages[0] as AgentMessage;
+    expect(message.errors).toEqual([
+      {
+        type: 'error',
+        code: 'RATE_LIMITED',
+        message: 'The AI service is busy right now. Please try again within 5 minutes.',
+      },
+    ]);
   });
 
   it('updates and resets session status fields', () => {
