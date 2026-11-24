@@ -46,10 +46,12 @@ import { selectPdfTemplateById, selectCorePdfTemplateById } from '@store/pdf/sel
 import { CustomLoader } from '@components/CustomLoader';
 import { FullPagePane } from '@components/FullPagePane';
 import { AgentChatStatusBar } from '@components/AgentChatStatusBar';
+import { useAgentRequestQueue } from '@components/useAgentRequestQueue';
 import useWindowDimensions from '@lib/useWindowDimensions';
 import { v4 as uuid } from 'uuid';
 
 const TEMPLATE_RENDER_DEBOUNCE_TIMER = 500; // ms
+const PDF_AGENT_ID = 'pdfGenerationAgent';
 
 const resolveAttachmentType = (file: File): Attachment['type'] => (file.type.startsWith('image/') ? 'image' : 'file');
 
@@ -97,7 +99,7 @@ export const TemplateEditor = ({
 
   useEffect(() => {
     if (!thread) {
-      dispatch(startThread('pdfGenerationAgent', threadId));
+      dispatch(startThread(PDF_AGENT_ID, threadId));
     }
   }, [dispatch, thread, threadId]);
 
@@ -112,6 +114,16 @@ export const TemplateEditor = ({
   // response (seven string fields, no methods or non-serializable values), so a JSON round trip is
   // an adequate deep clone and avoids pulling in lodash for it.
   const [tmpTemplate, setTmpTemplate] = useState(JSON.parse(JSON.stringify(pdfTemplate || {})));
+
+  const agentContext = { pdfDefinitionId: tmpTemplate.id, targetName: tmpTemplate.name };
+  const requestQueue = useAgentRequestQueue({
+    agentId: PDF_AGENT_ID,
+    threadId,
+    context: agentContext,
+    targetId: tmpTemplate.id,
+    onOpenChat: (openedThreadId) => setThreadId(openedThreadId),
+    onNewChat: () => setThreadId(uuid()),
+  });
 
   const suggestion =
     pdfTemplate && pdfTemplate.variables && convertToEditorSuggestion(JSON.parse(pdfTemplate.variables));
@@ -423,12 +435,13 @@ export const TemplateEditor = ({
                     <AgentChat
                       key={threadId}
                       threadId={threadId}
-                      context={{ pdfDefinitionId: tmpTemplate.id }}
+                      context={agentContext}
                       messages={messages}
                       disabled={!agentConnected || !thread}
                       onSend={handleAgentSend}
                       onAttachmentUpload={handleAttachmentUpload}
                       showUsage
+                      {...requestQueue}
                       status={
                         <AgentChatStatusBar
                           threadId={threadId}

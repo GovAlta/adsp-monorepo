@@ -16,8 +16,16 @@ import {
   Attachment,
   ResolvedImagePart,
   ResolvedFilePart,
+  QueuedRequestTiming,
 } from '../types/agent';
 import { describeUsage } from './conversationUsage';
+import { AgentChatHistory, ChatsMenu } from './ChatsMenu';
+import { QueuedRequestCard } from './QueuedRequestCard';
+import { isQueuedRequestSize } from './queuedRequestText';
+import { RequestSizeCheck, RequestSizeHint, useRequestSize } from './RequestSizeHint';
+
+export type { AgentChatHistory } from './ChatsMenu';
+export type { RequestSizeCheck } from './RequestSizeHint';
 
 // ========================================
 // Type Definitions
@@ -31,7 +39,7 @@ export interface ChatCommand {
   usage?: string;
 }
 
-interface AgentChatProps {
+export interface AgentChatProps {
   disabled?: boolean;
   threadId: string;
   context: Record<string, unknown>;
@@ -53,6 +61,17 @@ interface AgentChatProps {
   showUsage?: boolean;
   /** Shown between the messages and the message box, such as the conversation status bar. */
   status?: ReactNode;
+  /** Checks how big the message being written is, so a big one that will be queued is flagged before it's sent. */
+  checkSize?: RequestSizeCheck;
+  /** Changes when a queued request runs; resolving false puts the choice back. */
+  onQueuedTimingChange?: (jobId: string, timing: QueuedRequestTiming) => void | Promise<boolean>;
+  onQueuedCancel?: (jobId: string) => void;
+  /** Where a queued request is shown among the user's AI requests. */
+  queuedRequestHref?: (jobId: string) => string;
+  /** Sends a question the busy AI service couldn't answer to the queue instead. */
+  onQueueRequest?: (message: UserMessage) => void;
+  /** The user's earlier chats, offered in a Chats menu above the messages. */
+  chats?: AgentChatHistory;
 }
 
 interface UserMessageItemProps {
@@ -136,6 +155,38 @@ const createWelcomeMessage = (threadId: string, content: string): AgentMessage =
   reasoning: null,
 });
 
+/** The message the user is writing: its text, then its attachments. */
+function buildUserContent(draft: string, attachments: Attachment[]): UserContent {
+  const content: UserContent = draft.trim() ? [{ type: 'text', text: draft }] : [];
+  for (const attachment of attachments) {
+    content.push(
+      attachment.type === 'image' ? { type: 'image', image: attachment.urn } : { type: 'file', data: attachment.urn },
+    );
+  }
+  return content;
+}
+
+const RATE_LIMITED = 'RATE_LIMITED';
+
+function endedBecauseServiceBusy(message: Message | undefined): message is AgentMessage {
+  return (
+    message?.from === 'agent' &&
+    !message.streaming &&
+    Boolean(message.errors?.some(({ code }) => code === RATE_LIMITED))
+  );
+}
+
+/**
+ * The question the busy AI service couldn't answer, when that's where the chat ended. Only then is it offered to the
+ * queue, so the same question can't be queued twice.
+ */
+function findQuestionServiceWasTooBusyFor(messages: Message[]): UserMessage | undefined {
+  if (!endedBecauseServiceBusy(messages[messages.length - 1])) {
+    return undefined;
+  }
+  return [...messages].reverse().find((message): message is UserMessage => message.from === 'user');
+}
+
 // ========================================
 // Styled Components
 // ========================================
@@ -145,7 +196,14 @@ const ContainerDiv = styled.div`
   flex-direction: column;
   height: 100%;
 
-  & > :first-child {
+  & > .chat-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--goa-space-xs) var(--goa-space-m) 0 var(--goa-space-m);
+  }
+
+  & > .message-scroll {
     overflow: auto;
     flex: 1;
     min-height: 0;
@@ -446,6 +504,31 @@ const AgentError = memo(styled(AgentErrorBase)`
   }
 `);
 
+/** Offers to queue a question the busy AI service couldn't answer, so the user needn't come back and send it again. */
+const QueueOffer = styled(({ className, onAdd }: { className?: string; onAdd: () => void }) => (
+  <div className={className} data-testid="agent-queue-offer">
+    The AI service is very busy.{' '}
+    <button type="button" onClick={onAdd}>
+      Add to the queue
+    </button>{' '}
+    and we'll let you know when it's done.
+  </div>
+))`
+  margin: calc(-1 * var(--goa-space-s)) var(--goa-space-xl) var(--goa-space-l) var(--goa-space-xl);
+  font-size: var(--goa-font-size-2);
+  text-align: left;
+
+  & button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--goa-color-interactive-default);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+`;
+
 /**
  * AgentToolCall component - Displays tool execution status and results
  *
@@ -665,6 +748,12 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
   deadlineMessage,
   showUsage,
   status,
+  checkSize,
+  onQueuedTimingChange,
+  onQueuedCancel,
+  queuedRequestHref,
+  onQueueRequest,
+  chats,
 }) => {
   // State — use internal state when no controlled draft is provided
   const [draftInternal, setDraftInternal] = useState('');
@@ -684,6 +773,8 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
 
   // Hooks
   const { scrollContainerRef, targetElementRef, onScroll, resetScroll } = useAutoScroll([messages]);
+  const draftContent = useMemo(() => buildUserContent(draft, attachments), [draft, attachments]);
+  const requestSize = useRequestSize(checkSize, draftContent);
 
   // Computed values
   const welcomeMessage = useMemo(
@@ -693,6 +784,7 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
   const isWaitingForResponse = useMemo(() => messages[messages.length - 1]?.from === 'user', [messages]);
   const lastAgentMessage = [...messages].reverse().find((message): message is AgentMessage => message.from === 'agent');
   const isStreaming = Boolean(lastAgentMessage?.streaming) || isWaitingForResponse;
+  const questionToQueue = onQueueRequest ? findQuestionServiceWasTooBusyFor(messages) : undefined;
   const [showIdleHint, setShowIdleHint] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const lastUpdateRef = useRef(Date.now());
@@ -779,22 +871,8 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
   };
 
   const handleSend = () => {
-    const content: UserContent = [];
-
-    if (draft.trim()) {
-      content.push({ type: 'text', text: draft });
-    }
-
-    for (const attachment of attachments) {
-      if (attachment.type === 'image') {
-        content.push({ type: 'image', image: attachment.urn });
-      } else {
-        content.push({ type: 'file', data: attachment.urn });
-      }
-    }
-
-    if (content.length > 0) {
-      onSend(threadId, context, content);
+    if (draftContent.length > 0) {
+      onSend(threadId, context, draftContent);
       setDraft('');
       setAttachments([]);
       resetScroll(); // Re-enable auto-scroll for incoming messages
@@ -835,8 +913,14 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
   // Render
   return (
     <ContainerDiv>
+      {chats && (
+        <div className="chat-toolbar">
+          <ChatsMenu history={chats} threadId={threadId} />
+        </div>
+      )}
+
       {/* Message list */}
-      <div ref={scrollContainerRef} onScroll={onScroll}>
+      <div className="message-scroll" ref={scrollContainerRef} onScroll={onScroll}>
         <div className="message-list">
           {welcomeMessageText.trim().length > 0 && <AgentMessageItem message={welcomeMessage} />}
           {messages.map((message) =>
@@ -844,11 +928,20 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
               <UserMessageItem key={message.id} message={message} />
             ) : (
               <Fragment key={message.id}>
-                <AgentMessageItem
-                  message={timedOut && message.from === 'agent' ? { ...message, streaming: false } : message}
-                  renderToolCall={renderToolCall}
-                  maxJsonChars={maxJsonChars}
-                />
+                {message.queued ? (
+                  <QueuedRequestCard
+                    reply={message.queued}
+                    onTimingChange={onQueuedTimingChange}
+                    onCancel={onQueuedCancel}
+                    href={queuedRequestHref?.(message.queued.job.id)}
+                  />
+                ) : (
+                  <AgentMessageItem
+                    message={timedOut && message.from === 'agent' ? { ...message, streaming: false } : message}
+                    renderToolCall={renderToolCall}
+                    maxJsonChars={maxJsonChars}
+                  />
+                )}
                 {showUsage && !message.streaming && message.usage && (
                   <div className="usage" data-testid="agent-message-usage">
                     {describeUsage(message.usage)}
@@ -862,6 +955,7 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
               </Fragment>
             ),
           )}
+          {questionToQueue && <QueueOffer onAdd={() => onQueueRequest?.(questionToQueue)} />}
           {isWaitingForResponse && !timedOut && (
             <div className="activity-indicator" data-kind="thinking">
               <span>Sending message to agent...</span>
@@ -951,6 +1045,10 @@ export const AgentChat: FunctionComponent<AgentChatProps> = ({
             />
           </GoabFormItem>
         </form>
+
+        {requestSize && isQueuedRequestSize(requestSize) && (
+          <RequestSizeHint size={requestSize} disabled={disabled} onSend={handleSend} />
+        )}
       </FormDiv>
     </ContainerDiv>
   );

@@ -6,6 +6,9 @@ import { messageAgent } from '@store/agent/actions';
 import { AppDispatch, RootState } from '@store/index';
 import { Template } from '@store/notification/models';
 import { AgentChatStatusBar } from '@components/AgentChatStatusBar';
+import { useAgentRequestQueue } from '@components/useAgentRequestQueue';
+
+export const EMAIL_TEMPLATE_AGENT_ID = 'notificationEmailTemplateAgent';
 
 export interface EmailTemplateProposal {
   subject?: string;
@@ -15,6 +18,27 @@ export interface EmailTemplateProposal {
 }
 
 const PROPOSAL_TOOL_NAME = 'emailNotificationGenerateTool';
+
+/** The ID agent-service gives requests about an event's email template: the notification type, then the event. */
+function emailTemplateTargetId(notificationTypeId?: string, notificationType?: string): string | undefined {
+  return notificationTypeId && notificationType ? `${notificationTypeId}:${notificationType}` : undefined;
+}
+
+/** The chat's most recent finished reply that proposes template changes, if any. */
+export function findLatestProposalMessage(messages: Message[]): AgentMessage | null {
+  return (
+    [...messages]
+      .reverse()
+      .find(
+        (m): m is AgentMessage =>
+          m.from === 'agent' &&
+          !(m as AgentMessage).streaming &&
+          (m as AgentMessage).toolCalls?.some(
+            (tc: ToolCall) => tc.toolName === PROPOSAL_TOOL_NAME && tc.result != null,
+          ),
+      ) ?? null
+  );
+}
 
 interface TemplateAITabProps {
   threadId: string;
@@ -35,6 +59,8 @@ interface TemplateAITabProps {
   onAttachmentUpload?: (file: File) => Promise<Attachment>;
   /** Starts a new chat once the user confirms resetting the current one. */
   onReset: () => void;
+  /** Switches to an earlier chat about this template once its messages are loaded; without it none are offered. */
+  onOpenChat?: (threadId: string, messages: Message[]) => void;
 }
 
 export const TemplateAITab: React.FunctionComponent<TemplateAITabProps> = ({
@@ -52,6 +78,7 @@ export const TemplateAITab: React.FunctionComponent<TemplateAITabProps> = ({
   onApply,
   onAttachmentUpload,
   onReset,
+  onOpenChat,
 }) => {
   const dispatch = useDispatch<AppDispatch>();
   const messages = useSelector((state: RootState) => messagesSelector(state, threadId));
@@ -61,20 +88,19 @@ export const TemplateAITab: React.FunctionComponent<TemplateAITabProps> = ({
     handlebarsVariables,
     notificationType,
     notificationTypeId,
+    targetName: notificationType,
   };
 
-  // Find the most recent completed proposal message.
-  const latestProposalMessage =
-    [...messages]
-      .reverse()
-      .find(
-        (m): m is AgentMessage =>
-          m.from === 'agent' &&
-          !(m as AgentMessage).streaming &&
-          (m as AgentMessage).toolCalls?.some(
-            (tc: ToolCall) => tc.toolName === PROPOSAL_TOOL_NAME && tc.result != null,
-          ),
-      ) ?? null;
+  const requestQueue = useAgentRequestQueue({
+    agentId: EMAIL_TEMPLATE_AGENT_ID,
+    threadId,
+    context,
+    targetId: onOpenChat ? emailTemplateTargetId(notificationTypeId, notificationType) : undefined,
+    onOpenChat: (openedThreadId, openedMessages) => onOpenChat?.(openedThreadId, openedMessages),
+    onNewChat: onReset,
+  });
+
+  const latestProposalMessage = findLatestProposalMessage(messages);
 
   // Stable refs ensure callbacks always have the latest closure values.
   const onProposalRef = useRef(onProposal);
@@ -123,6 +149,7 @@ export const TemplateAITab: React.FunctionComponent<TemplateAITabProps> = ({
         }
         onAttachmentUpload={onAttachmentUpload}
         showUsage
+        {...requestQueue}
         status={
           <AgentChatStatusBar
             threadId={threadId}

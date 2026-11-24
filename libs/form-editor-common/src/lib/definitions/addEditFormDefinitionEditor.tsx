@@ -30,6 +30,7 @@ import DataTable from '@components/DataTable';
 import { DeleteModal } from '@components/DeleteModal';
 import { CustomLoader } from '@components/CustomLoader';
 import { AgentChatStatusBar } from '@components/AgentChatStatusBar';
+import { useAgentRequestQueue } from '@components/useAgentRequestQueue';
 import {
   FormDataSchemaElementCompletionItemProvider,
   FormPropertyValueCompletionItemProvider,
@@ -117,6 +118,7 @@ import { messageAgent, startThread, connectAgent, clearThread } from '@store/age
 import { v4 as uuid } from 'uuid';
 import { Attachment, UserContent, ToolCall } from '@core-services/app-common';
 import { FormGenerationToolCall } from './FormGenerationToolCall';
+import { FormBuildBanner } from './FormBuildBanner';
 import {
   FORM_GENERATION_CLIENT_DEADLINE_MS,
   FORM_GENERATION_IDLE_HINT_MS,
@@ -511,6 +513,17 @@ export function AddEditFormDefinitionEditor({
     [dispatch],
   );
 
+  const agentContext = { formDefinitionId: definition?.id, targetName: definition?.name };
+  const requestQueue = useAgentRequestQueue({
+    agentId: agentName,
+    threadId,
+    context: agentContext,
+    targetId: definition?.id,
+    about: 'this form',
+    onOpenChat: (openedThreadId) => setThreadId(openedThreadId),
+    onNewChat: () => setThreadId(uuid()),
+  });
+
   const handleAgentAttachmentUpload = useCallback(
     async (file: File): Promise<Attachment> => {
       const type = file.type.startsWith('image/') ? 'image' : 'file';
@@ -561,6 +574,7 @@ export function AddEditFormDefinitionEditor({
                   </GoabButton>
                 </FormEditorTitleRow>
                 <hr className="hr-resize" />
+                <FormBuildBanner definitionId={definition?.id} enabled={formAIEnabled} />
                 {definition && <FormConfigDefinition definition={definition} />}
 
                 <Tabs
@@ -692,7 +706,7 @@ export function AddEditFormDefinitionEditor({
                         <AgentChat
                           key={threadId}
                           threadId={threadId}
-                          context={{ formDefinitionId: definition.id }}
+                          context={agentContext}
                           messages={messages}
                           disabled={!agentConnected || !thread}
                           onSend={handleAgentSend}
@@ -703,6 +717,7 @@ export function AddEditFormDefinitionEditor({
                           deadlineMs={FORM_GENERATION_CLIENT_DEADLINE_MS}
                           deadlineMessage="Anything already saved is in the editor."
                           showUsage
+                          {...requestQueue}
                           status={
                             <AgentChatStatusBar
                               threadId={threadId}

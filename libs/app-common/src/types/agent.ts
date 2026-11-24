@@ -89,6 +89,71 @@ export interface AgentMessage {
   caption?: string;
   /** While the reply waits for the AI service's token limit to free up: about how long, in milliseconds, before it carries on. */
   waitingMs?: number;
+  /** Set when agent-service put the message in its queue instead of answering it now. */
+  queued?: QueuedReply;
+}
+
+/**
+ * Where a queued request stands: waiting, running, finished with changes waiting for review, finished, stopped by an
+ * error, or cancelled.
+ */
+export type QueuedRequestStatus = 'queued' | 'running' | 'review' | 'done' | 'failed' | 'cancelled';
+
+/** When a queued request runs: as soon as the AI service has room, or tonight in quiet hours. */
+export type QueuedRequestTiming = 'soon' | 'tonight';
+
+export interface QueuedRequestStep {
+  index: number;
+  label: string;
+  status: 'pending' | 'running' | 'saved' | 'failed';
+}
+
+export interface QueuedRequestProgress {
+  /** Where the request is, in plain words, such as "Page 5 of 12 — Dependants". */
+  message?: string;
+  total?: number;
+  saved?: number;
+  steps?: QueuedRequestStep[];
+}
+
+/** A big request agent-service put in its queue, to run in the background instead of answering it right away. */
+export interface QueuedRequest {
+  id: string;
+  status: QueuedRequestStatus;
+  timing: QueuedRequestTiming;
+  /** While it waits: its place in line, where 1 is next to start. */
+  position?: number;
+  /** While it waits: about when it starts, as an ISO date-time. */
+  estimatedStart?: string;
+  progress?: QueuedRequestProgress;
+  /** Why it didn't finish, in plain words. */
+  error?: string;
+  startedAt?: string;
+}
+
+/** The reply to a message agent-service queued: the request, and why it was queued. */
+export interface QueuedReply {
+  job: QueuedRequest;
+  reason?: string;
+}
+
+/** How big agent-service expects a message to be, checked without AI before it is sent. */
+export interface RequestSize {
+  size: 'small' | 'big';
+  /** Whether a big message goes to the queue, to run in the background. */
+  queueable: boolean;
+  /** Why the message is big, in plain words. */
+  reason?: string;
+}
+
+/** One of the user's earlier chats about the same form or template. */
+export interface ChatSummary {
+  threadId: string;
+  title?: string;
+  /** When the chat last changed, as an ISO date-time. */
+  updatedAt: string;
+  /** The status of the queued request the chat came from, if it came from one. */
+  jobStatus?: string;
 }
 
 /** What one agent reply used, as agent-service reports it on the finished reply. */

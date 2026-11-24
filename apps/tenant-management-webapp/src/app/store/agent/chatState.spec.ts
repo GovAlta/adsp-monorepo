@@ -1,5 +1,5 @@
 import type { Message } from '@core-services/app-common';
-import { isAwaitingReply, mayStillBeSavingReply } from './chatState';
+import { hasQueuedRequest, isAwaitingReply, mayStillBeSavingReply } from './chatState';
 
 function userMessage(id: string, overrides: Record<string, unknown> = {}): Message {
   return { id, threadId: 'thread-1', from: 'user', content: [{ type: 'text', text: id }], ...overrides } as Message;
@@ -45,5 +45,65 @@ describe('mayStillBeSavingReply', () => {
 
     expect(isAwaitingReply(messages)).toBe(false);
     expect(mayStillBeSavingReply(messages)).toBe(true);
+  });
+});
+
+describe('hasQueuedRequest', () => {
+  const queuedJob = {
+    job: { id: 'job-form-build-1', status: 'queued', timing: 'soon' },
+    reason: 'This form has 12 pages.',
+  };
+  const queuedReply = { ...agentMessage('queued reply'), queued: queuedJob } as Message;
+
+  it('is true when a reply of the chat is a queued request', () => {
+    // Arrange
+    const messages = [userMessage('build the benefits form'), queuedReply];
+
+    // Act
+    const queued = hasQueuedRequest(messages);
+
+    // Assert
+    expect(queued).toBe(true);
+  });
+
+  it('is true when the chat carried on after the request was queued', () => {
+    // Arrange
+    const messages = [userMessage('build the benefits form'), queuedReply, userMessage('thanks'), agentMessage('ok')];
+
+    // Act
+    const queued = hasQueuedRequest(messages);
+
+    // Assert
+    expect(queued).toBe(true);
+  });
+
+  it('is false when every reply was answered right away', () => {
+    // Arrange
+    const messages = [userMessage('add a date field'), agentMessage('Added a date of birth field.')];
+
+    // Act
+    const queued = hasQueuedRequest(messages);
+
+    // Assert
+    expect(queued).toBe(false);
+  });
+
+  it('is false for an empty chat', () => {
+    // Act
+    const queued = hasQueuedRequest([]);
+
+    // Assert
+    expect(queued).toBe(false);
+  });
+
+  it('ignores a queued field on a user message', () => {
+    // Arrange
+    const messages = [userMessage('build the benefits form', { queued: queuedJob })];
+
+    // Act
+    const queued = hasQueuedRequest(messages);
+
+    // Assert
+    expect(queued).toBe(false);
   });
 });

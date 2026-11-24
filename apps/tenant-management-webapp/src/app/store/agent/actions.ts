@@ -1,12 +1,22 @@
-import { AgentMessage, AgentUsage, ConversationStatus, UserContent, UserMessage } from '@core-services/app-common';
+import {
+  AgentMessage,
+  AgentUsage,
+  ConversationStatus,
+  Message,
+  UserContent,
+  UserMessage,
+} from '@core-services/app-common';
 import { Dispatch } from 'redux';
 import { io, Socket } from 'socket.io-client';
 import { v4 as uuid } from 'uuid';
 import { ErrorNotification } from '@store/notifications/actions';
 import { getAccessToken } from '@store/tenant/actions';
 import { AppDispatch, RootState } from '../index';
+import { agentQueueApi, jobUpdated } from '../agentJobs/api';
+import { AgentJobView, JobOperation, JobTiming, SizeCheck, ThreadSummary, WAITING_STATUSES } from '../agentJobs/model';
 import { AccessGuideSection, AccessGuideTopic, AccessScope, AgentConfiguration, KeyUsageSummary } from './model';
-import { mayStillBeSavingReply } from './chatState';
+import { hasQueuedRequest, mayStillBeSavingReply } from './chatState';
+import { toChatMessages } from './threadHistory';
 import axios from 'axios';
 
 export const CONNECT_AGENT_ACTION = 'agent/CONNECT_AGENT';
@@ -16,6 +26,7 @@ export const DISCONNECT_AGENT_SUCCESS_ACTION = 'agent/DISCONNECT_AGENT_SUCCESS';
 
 export const START_THREAD_ACTION = 'agent/START_THREAD';
 export const CLEAR_THREAD_ACTION = 'agent/CLEAR_THREAD';
+export const LOAD_THREAD_ACTION = 'agent/LOAD_THREAD';
 export const MESSAGE_AGENT_ACTION = 'agent/MESSAGE_AGENT';
 export const LOCAL_ANSWER_ACTION = 'agent/LOCAL_ANSWER';
 export const AGENT_RESPONSE_ACTION = 'agent/AGENT_RESPONSE';
@@ -60,6 +71,14 @@ export interface StartThreadAction {
 export interface ClearThreadAction {
   type: typeof CLEAR_THREAD_ACTION;
   threadId: string;
+}
+
+/** An earlier chat loaded from agent-service, replacing whatever the store held for the thread. */
+export interface LoadThreadAction {
+  type: typeof LOAD_THREAD_ACTION;
+  threadId: string;
+  agent: string;
+  messages: Message[];
 }
 
 export interface MessageAgentAction {
@@ -188,6 +207,13 @@ interface ModelResumedChunk {
   payload: Record<string, never>;
 }
 
+// agent-service put the message in its queue instead of answering it now; the reply ends with this chunk.
+export const QUEUED = 'queued';
+interface QueuedChunk {
+  type: typeof QUEUED;
+  payload: AgentJobView & { reason?: string };
+}
+
 export interface AgentResponseAction {
   type: typeof AGENT_RESPONSE_ACTION;
   threadId: string;
@@ -204,7 +230,8 @@ export interface AgentResponseAction {
     | ErrorChunk
     | TripwireChunk
     | ModelWaitingChunk
-    | ModelResumedChunk;
+    | ModelResumedChunk
+    | QueuedChunk;
   output?: unknown;
   /** What the reply used, on the done response when the model provider reports it. */
   usage?: AgentUsage;
@@ -268,6 +295,7 @@ export type AgentActionTypes =
   | DisconnectAgentSuccessAction
   | StartThreadAction
   | ClearThreadAction
+  | LoadThreadAction
   | MessageAgentAction
   | LocalAnswerAction
   | AgentResponseAction
@@ -296,8 +324,14 @@ interface QueuedMessage {
   agent: string;
   content: UserContent;
   context: Record<string, unknown>;
+  /** Sends the message straight to agent-service's request queue, to run at that time. */
+  queue?: JobTiming;
 }
 let queuedMessages: QueuedMessage[] = [];
+
+function sendToAgentService(message: QueuedMessage) {
+  socket.send({ ...message, rawChunks: true });
+}
 
 // Throttle stream chunk dispatches to one batch per animation frame to prevent
 // "Maximum update depth exceeded" when chunks arrive faster than React can render.
@@ -372,14 +406,7 @@ export function connectAgent() {
       while (queuedMessages.length > 0 && socket.connected) {
         const queued = queuedMessages.shift();
         if (queued) {
-          socket.send({
-            threadId: queued.threadId,
-            messageId: queued.messageId,
-            agent: queued.agent,
-            content: queued.content,
-            context: queued.context,
-            rawChunks: true,
-          });
+          sendToAgentService(queued);
         }
       }
     });
@@ -431,6 +458,16 @@ export function connectAgent() {
         });
       },
     );
+    // agent-service pushes the user's queued requests here as their status or progress changes.
+    socket.on('job-update', (job: AgentJobView) => {
+      // Apply the stream chunks that came first, so a queued chunk still waiting for its frame can't overwrite this
+      // newer state of the same request.
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        flushStreamChunks(dispatch);
+      }
+      dispatch(jobUpdated(job));
+    });
     socket.on('error', (err) => {
       dispatch(ErrorNotification({ message: err }));
     });
@@ -493,18 +530,29 @@ export function discardThread(threadId: string, { deleteOnServer }: { deleteOnSe
 
 /**
  * Discards a conversation when the user resets the chat. It is deleted on the server unless a reply may still be being
- * saved to it; it then expires on its own.
+ * saved to it, or a queued request still uses it; it then expires on its own.
  */
 export function resetThread(threadId: string) {
   return (dispatch: AppDispatch, getState: () => RootState): Promise<void> => {
     const { threadMessages, messages } = getState().agent;
     const threadHistory = (threadMessages[threadId] ?? []).map((messageId) => messages[messageId]).filter(Boolean);
+    const keepOnServer = mayStillBeSavingReply(threadHistory) || hasQueuedRequest(threadHistory);
 
-    return dispatch(discardThread(threadId, { deleteOnServer: !mayStillBeSavingReply(threadHistory) }));
+    return dispatch(discardThread(threadId, { deleteOnServer: !keepOnServer }));
   };
 }
 
-export function messageAgent(threadId: string, context: Record<string, unknown>, content: UserContent) {
+export interface MessageAgentOptions {
+  /** Sends the message straight to agent-service's request queue instead of answering it now. */
+  queue?: JobTiming;
+}
+
+export function messageAgent(
+  threadId: string,
+  context: Record<string, unknown>,
+  content: UserContent,
+  { queue }: MessageAgentOptions = {},
+) {
   return async (dispatch: Dispatch, getState: () => RootState) => {
     const messageId = uuid();
     dispatch({ type: MESSAGE_AGENT_ACTION, threadId, messageId, content, context });
@@ -512,14 +560,94 @@ export function messageAgent(threadId: string, context: Record<string, unknown>,
     const { agent } = getState();
     const thread = agent.threads[threadId];
     if (thread) {
+      const message: QueuedMessage = {
+        threadId,
+        messageId,
+        agent: thread.agent,
+        content,
+        context,
+        ...(queue ? { queue } : {}),
+      };
       if (socket?.connected) {
-        socket.send({ threadId, messageId, agent: thread.agent, content, context, rawChunks: true });
+        sendToAgentService(message);
       } else {
         // Socket is briefly disconnected (e.g. token renewal). Queue the message
         // so it is sent automatically once the connection is re-established.
-        queuedMessages.push({ threadId, messageId, agent: thread.agent, content, context });
+        queuedMessages.push(message);
       }
     }
+  };
+}
+
+/** Sends a message of the chat again, straight to the request queue, such as one the busy AI service couldn't answer. */
+export function sendToQueue(threadId: string, messageId: string, context: Record<string, unknown>) {
+  return async (dispatch: AppDispatch, getState: () => RootState): Promise<void> => {
+    // The stored content keeps attachments as file URNs; the chat may show them resolved to downloaded data.
+    const message = getState().agent.messages[messageId];
+    if (message?.from === 'user') {
+      await dispatch(messageAgent(threadId, context, message.content, { queue: 'soon' }));
+    }
+  };
+}
+
+/** Asks agent-service, without AI, how big a message would be, so one that will be queued is flagged before it's sent. */
+export function checkRequestSize(agentId: string, content: UserContent, context: Record<string, unknown>) {
+  return (dispatch: AppDispatch, getState: () => RootState): Promise<SizeCheck> =>
+    agentQueueApi.checkSize(dispatch, getState, agentId, content, context);
+}
+
+/** Resolves true when agent-service made the change. */
+function updateQueuedRequest(jobId: string, operation: JobOperation, failureMessage: string) {
+  return async (dispatch: AppDispatch, getState: () => RootState): Promise<boolean> => {
+    try {
+      const job = await agentQueueApi.updateJob(dispatch, getState, jobId, operation);
+      dispatch(jobUpdated(job));
+      return true;
+    } catch (err) {
+      dispatch(ErrorNotification({ message: failureMessage, error: err }));
+      return false;
+    }
+  };
+}
+
+const TIMING_OPERATIONS: Record<JobTiming, JobOperation> = { soon: 'run-soon', tonight: 'run-tonight' };
+
+/** Changes when a queued request runs: as soon as there's room, or tonight in quiet hours. */
+export function setQueuedTiming(jobId: string, timing: JobTiming) {
+  return updateQueuedRequest(jobId, TIMING_OPERATIONS[timing], "Couldn't change when the request runs");
+}
+
+export function cancelQueuedRequest(jobId: string) {
+  return updateQueuedRequest(jobId, 'cancel', "Couldn't cancel the request");
+}
+
+/** Finds the request waiting or running for a form or template, if there is one. */
+export function findActiveRequest(targetId: string) {
+  return async (dispatch: AppDispatch, getState: () => RootState): Promise<AgentJobView | undefined> => {
+    const { results } = await agentQueueApi.getJobs(dispatch, getState, {
+      targetId,
+      status: WAITING_STATUSES,
+      top: 1,
+    });
+    return results[0];
+  };
+}
+
+/** The user's own chats with an agent about a form or template, newest first. */
+export function listChats(agentId: string, targetId: string) {
+  return async (dispatch: AppDispatch, getState: () => RootState): Promise<ThreadSummary[]> => {
+    const { results } = await agentQueueApi.getThreads(dispatch, getState, agentId, targetId);
+    return results;
+  };
+}
+
+/** Loads an earlier chat with an agent so the user can carry on with it, and returns its messages. */
+export function openChat(agentId: string, threadId: string) {
+  return async (dispatch: AppDispatch, getState: () => RootState): Promise<Message[]> => {
+    const { messages: history } = await agentQueueApi.getThreadMessages(dispatch, getState, agentId, threadId);
+    const messages = toChatMessages(threadId, history);
+    dispatch({ type: LOAD_THREAD_ACTION, threadId, agent: agentId, messages });
+    return messages;
   };
 }
 

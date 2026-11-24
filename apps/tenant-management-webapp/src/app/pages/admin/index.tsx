@@ -14,6 +14,7 @@ import Container from '@components/Container';
 import Status from './services/status';
 import { TaskRouter } from './services/task';
 import { EventLog } from './event-log';
+import { AiRequests, RequestDetail } from './ai-requests';
 import { ServiceMetrics } from './service-metrics';
 import { Reports } from './reports';
 import { Events } from './services/events';
@@ -112,6 +113,8 @@ const TenantManagement = (): JSX.Element => {
         <Routes>
           <Route index element={<Dashboard />} />
           <Route path="/event-log" element={<EventLog />} />
+          <Route path="/ai-requests" element={<AiRequests />} />
+          <Route path="/ai-requests/:jobId" element={<RequestDetail />} />
           <Route path="/service-metrics" element={<ServiceMetrics />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/reports/:serviceId" element={<Reports />} />

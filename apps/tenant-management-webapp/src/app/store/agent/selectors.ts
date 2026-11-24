@@ -1,5 +1,6 @@
 import { createSelector } from '@reduxjs/toolkit';
 import { RootState } from '../index';
+import type { AgentJobView } from '../agentJobs/model';
 import {
   AgentMessage,
   AgentUsage,
@@ -109,6 +110,10 @@ export const messagesSelector = createSelector(
 /** The conversation status agent-service sent after the thread's last reply. */
 export const conversationStatusSelector = (state: RootState, threadId: string): ConversationStatus | undefined =>
   state.agent.conversationStatus?.[threadId];
+
+/** The latest request agent-service reported working on a form or template this session. */
+export const targetJobSelector = (state: RootState, targetId: string): AgentJobView | undefined =>
+  state.agent.targetJobs?.[targetId];
 
 /** What the thread's most recent finished reply used, when the model provider reported it. */
 export const lastReplyUsageSelector = createSelector(

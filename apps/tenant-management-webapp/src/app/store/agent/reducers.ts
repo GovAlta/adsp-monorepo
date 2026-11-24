@@ -1,4 +1,6 @@
-import { AgentMessage, ToolCall } from '@core-services/app-common';
+import { AgentMessage, Message, QueuedRequest, ToolCall } from '@core-services/app-common';
+import { JOB_UPDATED_ACTION, JobUpdatedAction } from '../agentJobs/api';
+import type { AgentJobView } from '../agentJobs/model';
 import {
   AGENT_CONVERSATION_STATUS_ACTION,
   AGENT_RESPONSE_ACTION,
@@ -14,10 +16,12 @@ import {
   ERROR,
   GET_AGENTS_ACTION,
   GET_AGENTS_SUCCESS_ACTION,
+  LOAD_THREAD_ACTION,
   LOCAL_ANSWER_ACTION,
   MESSAGE_AGENT_ACTION,
   MODEL_WAITING,
   NEW_PREVIEW_THREAD_ACTION,
+  QUEUED,
   REASONING_DELTA,
   REASONING_END,
   REASONING_START,
@@ -40,6 +44,7 @@ const defaultState: AgentState = {
   threadMessages: {},
   messages: {},
   conversationStatus: {},
+  targetJobs: {},
   availableTools: [
     {
       id: 'fileDownloadTool',
@@ -163,6 +168,58 @@ function getToolFallbackText(message: AgentMessage): string {
   }
 
   return '';
+}
+
+/** The parts of a queued request the chat shows in place of the reply. */
+function toQueuedRequest({
+  id,
+  status,
+  timing,
+  position,
+  estimatedStart,
+  progress,
+  error,
+  startedAt,
+}: AgentJobView): QueuedRequest {
+  return { id, status, timing, position, estimatedStart, progress, error, startedAt };
+}
+
+/** Shows the latest state of a request in every chat reply it was queued from. */
+function updateQueuedReplies(messages: AgentState['messages'], job: AgentJobView): AgentState['messages'] {
+  let updated: AgentState['messages'] | undefined;
+  for (const [id, message] of Object.entries(messages)) {
+    if (message.from === 'agent' && message.queued?.job.id === job.id) {
+      updated = updated ?? { ...messages };
+      updated[id] = { ...message, queued: { ...message.queued, job: toQueuedRequest(job) } };
+    }
+  }
+  return updated ?? messages;
+}
+
+function recordTargetJob(targetJobs: AgentState['targetJobs'], job: AgentJobView): AgentState['targetJobs'] {
+  return job.target?.id ? { ...targetJobs, [job.target.id]: job } : targetJobs;
+}
+
+function withoutMessages(messages: AgentState['messages'], messageIds: string[]): AgentState['messages'] {
+  const remaining = { ...messages };
+  for (const id of messageIds) {
+    delete remaining[id];
+  }
+  return remaining;
+}
+
+/** An earlier chat replaces whatever the store held for the thread. */
+function loadThread(state: AgentState, threadId: string, agent: string, loaded: Message[]): AgentState {
+  const messages = withoutMessages(state.messages, state.threadMessages[threadId] ?? []);
+  for (const message of loaded) {
+    messages[message.id] = message;
+  }
+  return {
+    ...state,
+    threads: { ...state.threads, [threadId]: { id: threadId, agent } },
+    threadMessages: { ...state.threadMessages, [threadId]: loaded.map(({ id }) => id) },
+    messages,
+  };
 }
 
 function processResponseChunk(
@@ -296,6 +353,13 @@ function processResponseChunk(
           content: '',
         },
       };
+    case QUEUED:
+      // The request runs in the background, so the reply is the request itself rather than an answer.
+      return {
+        ...message,
+        streaming: false,
+        queued: { job: toQueuedRequest(action.chunk.payload), reason: action.chunk.payload.reason },
+      };
     case REASONING_DELTA:
       return {
         ...message,
@@ -341,7 +405,7 @@ function processResponseChunk(
   }
 }
 
-export default function (state: AgentState = defaultState, action: AgentActionTypes): AgentState {
+export default function (state: AgentState = defaultState, action: AgentActionTypes | JobUpdatedAction): AgentState {
   switch (action.type) {
     case CONNECT_AGENT_ACTION:
       return {
@@ -390,12 +454,6 @@ export default function (state: AgentState = defaultState, action: AgentActionTy
         },
       };
     case CLEAR_THREAD_ACTION: {
-      // Remove messages for this thread
-      const threadMessageIds = state.threadMessages[action.threadId] || [];
-      const newMessages = { ...state.messages };
-      for (const id of threadMessageIds) {
-        delete newMessages[id];
-      }
       const newThreadMessages = { ...state.threadMessages };
       delete newThreadMessages[action.threadId];
       const newThreads = { ...state.threads };
@@ -406,10 +464,18 @@ export default function (state: AgentState = defaultState, action: AgentActionTy
         ...state,
         threads: newThreads,
         threadMessages: newThreadMessages,
-        messages: newMessages,
+        messages: withoutMessages(state.messages, state.threadMessages[action.threadId] || []),
         conversationStatus: newConversationStatus,
       };
     }
+    case LOAD_THREAD_ACTION:
+      return loadThread(state, action.threadId, action.agent, action.messages);
+    case JOB_UPDATED_ACTION:
+      return {
+        ...state,
+        messages: updateQueuedReplies(state.messages, action.job),
+        targetJobs: recordTargetJob(state.targetJobs, action.job),
+      };
     case AGENT_CONVERSATION_STATUS_ACTION:
       // A status can arrive after the user reset the chat; ignore it for threads no longer tracked.
       if (!state.threads[action.threadId]) {
@@ -482,7 +548,11 @@ export default function (state: AgentState = defaultState, action: AgentActionTy
         messages[action.messageId] = processResponseChunk(message as AgentMessage, action, useAccessOutputFallback);
       }
 
-      return { ...state, threadMessages, messages };
+      // A queued request is about a form or template; its editor shows it right away, before the next update.
+      const targetJobs =
+        action.chunk?.type === QUEUED ? recordTargetJob(state.targetJobs, action.chunk.payload) : state.targetJobs;
+
+      return { ...state, threadMessages, messages, targetJobs };
     }
     case GET_AGENTS_ACTION:
       return { ...state, busy: { ...state.busy, loading: true } };

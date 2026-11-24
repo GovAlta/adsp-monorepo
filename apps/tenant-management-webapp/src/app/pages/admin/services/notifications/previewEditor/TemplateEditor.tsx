@@ -18,9 +18,14 @@ import {
 import { AppDispatch, RootState } from '@store/index';
 import { connectAgent, disconnectAgent, startThread } from '@store/agent/actions';
 import { agentConnectedSelector, threadSelector } from '@store/agent/selectors';
-import { TemplateAITab, EmailTemplateProposal } from './TemplateAITab';
+import {
+  TemplateAITab,
+  EmailTemplateProposal,
+  EMAIL_TEMPLATE_AGENT_ID,
+  findLatestProposalMessage,
+} from './TemplateAITab';
 import { UploadFileService } from '@store/file/actions';
-import { Attachment } from '@core-services/app-common';
+import { Attachment, Message } from '@core-services/app-common';
 import { AnyAction } from 'redux';
 
 import MonacoEditor, { useMonaco } from '@monaco-editor/react';
@@ -111,7 +116,7 @@ export const TemplateEditor: FunctionComponent<TemplateEditorProps> = ({
   onTogglePreview,
 }) => {
   const [aiThreadId, setAiThreadId] = useState<string>(uuid());
-  const agentName = 'notificationEmailTemplateAgent';
+  const agentName = EMAIL_TEMPLATE_AGENT_ID;
   const dispatch = useDispatch<AppDispatch>();
   const { height } = useWindowDimensions();
   const editorHeight = height - 200;
@@ -226,6 +231,13 @@ export const TemplateEditor: FunctionComponent<TemplateEditorProps> = ({
       agentConnectionRequested.current = false;
     }
   }, [modelOpen, notificationEmailAIEnabled, startFreshAiThread]);
+
+  // An earlier chat's proposals were applied, or passed over, when it ran; opening it must not apply its last one again.
+  const openEarlierAiThread = useCallback((threadId: string, messages: Message[]) => {
+    setAiThreadId(threadId);
+    setAppliedProposalId(findLatestProposalMessage(messages)?.id ?? null);
+    setAiDraft('');
+  }, []);
 
   const switchTabPreview = (value) => {
     setPreview(value);
@@ -510,6 +522,7 @@ export const TemplateEditor: FunctionComponent<TemplateEditorProps> = ({
                 }}
                 onAttachmentUpload={handleAttachmentUpload}
                 onReset={startFreshAiThread}
+                onOpenChat={openEarlierAiThread}
               />
             </Tab>
           )}

@@ -21,3 +21,11 @@ export function mayStillBeSavingReply(messages: ChatMessage[]): boolean {
     isAwaitingReply(messages) || messages.some((message) => message.from === 'agent' && message.interrupted === true)
   );
 }
+
+/**
+ * Whether a message of the chat went to the request queue. The request keeps using the thread after the chat moves on:
+ * it saves its reply there, and its review continues the conversation.
+ */
+export function hasQueuedRequest(messages: ChatMessage[]): boolean {
+  return messages.some((message) => message.from === 'agent' && Boolean(message.queued));
+}

@@ -1,4 +1,5 @@
 import { AgentMessage, ConversationStatus, UserMessage } from '@core-services/app-common';
+import type { AgentJobView } from '../agentJobs/model';
 
 /** The Access Service supervisor agent; it answers every Access Service question. */
 export const ACCESS_SERVICE_AGENT_ID = 'AccessServiceAgent';
@@ -65,6 +66,11 @@ export interface AgentState {
   messages: Record<string, UserMessage | StoredAgentMessage>;
   /** Conversation status that agent-service sent after each thread's last reply, by thread ID. */
   conversationStatus: Record<string, ConversationStatus>;
+  /**
+   * The latest request agent-service reported working on each form or template this session, by target ID, so the
+   * editor of that form or template can show it.
+   */
+  targetJobs: Record<string, AgentJobView>;
   agents: Record<string, AgentConfiguration>;
   availableTools: ToolDescription[];
   editor: {

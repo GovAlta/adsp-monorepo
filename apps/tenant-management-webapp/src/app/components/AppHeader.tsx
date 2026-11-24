@@ -8,6 +8,7 @@ import { GoabButton } from '@abgov/react-components';
 import { TenantAdminLogin, TenantLogout } from '@store/tenant/actions';
 import { getIdpHint } from '@lib/keycloak';
 import { selectUserName, selectUserEmail, selectIsAuthenticated } from '@store/session/selectors';
+import { AiRequestsMenu } from './aiRequests/AiRequestsMenu';
 
 interface HeaderMenuProps {
   hasLoginLink: boolean;
@@ -52,6 +53,7 @@ const ActionsMenu = (props: HeaderMenuProps): JSX.Element => {
 
       {props.hasLoginLink ? (
         <div className="desktop">
+          {authenticated && props.admin && <AiRequestsMenu />}
           {/* For admin pages, only logout is required */}
           {(authenticated || props.admin) && (
             <div>
@@ -159,6 +161,7 @@ const Actions = styled.div`
     }
     .desktop {
       display: flex;
+      align-items: center;
     }
   }
 `;
