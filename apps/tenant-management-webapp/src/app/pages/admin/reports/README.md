@@ -78,12 +78,14 @@ pages/admin/reports/
     serviceReportRegistry.ts       # descriptors[] + registerSectionLoader/getSectionLoader
     reportApi.ts                   # REPORTS_API_BASE + createReportSectionLoader factory
     services/pdfReport.ts          # PDF's descriptor
+    services/agentReport.ts        # Agent's descriptor (model token usage)
     registerPdfLoaders.ts          # registers loaders for the sections PDF actually has
+    registerAgentLoaders.ts        # registers loaders for Agent's summary and top resources
   sections/
     reportSection.tsx              # <ReportSection> — the shared frame, all sections use it
     summaryMetricsSection.tsx      # fully wired example (has a loader)
     trendsSection.tsx              # placeholder-only example (no loader yet)
-    topResourcesSection.tsx        # placeholder-only
+    topResourcesSection.tsx        # table of TopResource rows, columns from descriptor.topResourcesColumns
     insightsSection.tsx            # placeholder-only
     apiDrilldownSection.tsx        # placeholder-only
 ```
@@ -108,6 +110,9 @@ Its Redux slice lives one level up, at `apps/tenant-management-webapp/src/app/st
 | Service | summary | trends | topResources | insights | apiDrilldown |
 | --- | --- | --- | --- | --- | --- |
 | `pdf` | ✅ wired | placeholder | placeholder | placeholder | placeholder |
+| `agent` | ✅ wired | — | ✅ wired | — | — |
+
+`—` means the descriptor doesn't list that section, so it isn't drawn at all.
 
 This must always match the gateway's catalog — that table is the source of truth for *what the gateway can serve*; this one just reflects whether the UI loader has been wired up yet.
 
@@ -132,6 +137,8 @@ Every section component hands its state to `<ReportSection>` instead of hand-rol
 | `loaded`, with data | `children` |
 
 That last row is why PDF's summary cards show `0` instead of an empty-state message even on a quiet period: `data` is an **object** (`{ pdfGenerated: 0, ... }`), not `null` or `[]`, so it's never treated as "empty" — the cards render and each one just displays zero. Keep that in mind for a new section: if its data is naturally array-shaped (e.g. a top-N list), an empty array gets the free "no data" message; if it's an object of counters like summary, it won't, so zero-value formatting is on you.
+
+**Top resources** is the array-shaped case. The gateway returns `TopResource[]` (`{ id, label, values }`, most used first), and `topResourcesSection.tsx` draws it as a table: a "Name" column with each `label`, then one column per `descriptor.topResourcesColumns` entry, reading `values[column.id]` and formatting it like a summary card. To give another service a top resources table, list its columns on the descriptor — their `id`s must match the keys the gateway puts in `values` — and register the `topResources` loader. No component change needed.
 
 ---
 

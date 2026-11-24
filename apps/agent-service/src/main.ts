@@ -27,6 +27,8 @@ import {
   configurationSchema,
   CoreAgents,
   createUsageLedger,
+  ModelUsageReporter,
+  ModelUsageValueDefinition,
   ServiceRoles,
   setUsageLedger,
   ThreadCreatedDefinition,
@@ -97,7 +99,7 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
         ThreadDeletedDefinition,
       ],
       fileTypes: [AgentAttachmentsFileType],
-      values: [ServiceMetricsValueDefinition],
+      values: [ServiceMetricsValueDefinition, ModelUsageValueDefinition],
       configuration: {
         schema: configurationSchema,
         description: 'Configuration of agents.',
@@ -182,6 +184,7 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
 
   const usageLedger = await createUsageLedger(logger);
   setUsageLedger(usageLedger);
+  new ModelUsageReporter({ logger, directory, tokenProvider }).start(usageLedger);
 
   app.use(
     '/agent',

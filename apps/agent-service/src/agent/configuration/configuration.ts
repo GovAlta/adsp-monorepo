@@ -15,7 +15,12 @@ import { createBrokerInputProcessors, createInputProcessors } from '../processor
 import { clearThreadWorkspace, createWorkspaceResolver, type AgentWorkspaceConfiguration } from '../workspace';
 import { createFileServiceClient } from '../clients';
 import { scheduleAgentJobs } from '../jobs';
-import { AgentModelConfiguration, getAgentModelConfiguration, getAgentModelId } from '../model/modelConfiguration';
+import {
+  AgentModelConfiguration,
+  getAgentModelConfiguration,
+  getAgentModelId,
+  waitsOnRateLimit,
+} from '../model/modelConfiguration';
 import { getModelLimits, getToolAgentModelId } from '../model/modelLimits';
 import { withPlainDelegationErrors } from '../model/delegationErrors';
 import {
@@ -263,7 +268,9 @@ export class AgentServiceConfiguration {
                   name: configuration.name,
                   description: configuration.description,
                   instructions: withContextualInstructions(configuration.instructions),
-                  model: getAgentModelConfiguration(modelId, configuration.model),
+                  model: getAgentModelConfiguration(modelId, configuration.model, {
+                    waitOnRateLimit: waitsOnRateLimit(key),
+                  }),
                   defaultOptions: Object.keys(defaultOptions).length ? (defaultOptions as unknown as never) : undefined,
                   agents: () => {
                     const toolAgents: Record<string, Agent> = {};

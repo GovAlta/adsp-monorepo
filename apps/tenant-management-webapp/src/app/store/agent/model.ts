@@ -416,9 +416,8 @@ export interface KeyUsageBreakdown {
 /** Usage of the model key every agent shares, as agent-service records it. */
 export interface KeyUsageSummary {
   generatedAt: string;
-  /** The key's limits as configured for agent-service; 0 is not set. */
-  limits: { perMinute: number; per5Minutes: number };
-  lastMinute: KeyUsageTotals;
+  /** The key's five-minute limit as configured for agent-service; 0 is not set. */
+  limits: { per5Minutes: number };
   last5Minutes: KeyUsageTotals;
   lastHour: KeyUsageTotals;
   last24Hours: KeyUsageTotals;

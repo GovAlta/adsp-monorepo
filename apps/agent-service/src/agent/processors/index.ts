@@ -2,14 +2,16 @@ import { ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
 import { type InputProcessor, PromptInjectionDetector } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
 import { Logger } from 'winston';
-import { getAgentModelConfiguration, getAgentModelId } from '../model/modelConfiguration';
+import { getAgentModelConfiguration, getAgentModelId, waitsOnRateLimit } from '../model/modelConfiguration';
 import { withUsageRecording } from '../model/usageRecordingModel';
 import {
   ACCESS_SERVICE_AGENT_ID,
+  FORM_GENERATION_AGENT_ID,
   NOTIFICATION_TEMPLATE_AGENT_ID,
   PDF_GENERATION_AGENT_ID,
 } from '../model/executionLimits';
 import { createAccessHistoryProcessor } from './accessHistory';
+import { createFormDocumentProcessor } from './formDocument';
 import { createNotificationHistoryProcessor } from './notificationHistory';
 import { createPdfHistoryProcessor } from './pdfHistory';
 import { BrokerInputProcessor } from '../types';
@@ -30,12 +32,18 @@ export function createInputProcessors({ requestContext }: InputProcessorProps): 
     processors.push(createNotificationHistoryProcessor());
   } else if (agentId === PDF_GENERATION_AGENT_ID) {
     processors.push(createPdfHistoryProcessor());
+  } else if (agentId === FORM_GENERATION_AGENT_ID) {
+    processors.push(createFormDocumentProcessor());
   }
 
   processors.push(
     new PromptInjectionDetector({
       // The detector's model calls are not part of the agent's own usage, so they are recorded for the reply.
-      model: withUsageRecording(getAgentModelConfiguration(getAgentModelId(agentId)), requestContext),
+      // An agent that waits for the key's limit has its check wait too, since a failed check lets the message through.
+      model: withUsageRecording(
+        getAgentModelConfiguration(getAgentModelId(agentId), undefined, { waitOnRateLimit: waitsOnRateLimit(agentId) }),
+        requestContext,
+      ),
       threshold: 0.8,
       strategy: 'block',
       detectionTypes: ['injection', 'jailbreak', 'system-override'],

@@ -33,6 +33,7 @@ import {
   toToolErrorPayload,
 } from './model/streamAbort';
 import { getUsageContext, runWithUsageContext, setUsageAgent, type UsageContext } from './usage/context';
+import { runWithModelWaits, setModelWaitListener, type ModelWaitListener } from './model/rateLimitWait';
 import { getUsageLedger, type UsageLedger } from './usage/ledger';
 import { parseTenantNames } from './usage/access';
 import { getKeyUsage, startKeyUsageNamespace } from './usage/router';
@@ -96,6 +97,38 @@ function emitMappedStreamError(socket: Socket, meta: StreamMeta, err: unknown): 
 
   emitStreamError(socket, meta, mapped);
   return true;
+}
+
+const HEARTBEAT_INTERVAL_MS = 15_000;
+
+function emitHeartbeat(socket: Socket, meta: StreamMeta): void {
+  if (socket.connected) {
+    socket.emit('stream', { ...meta, chunk: { type: 'heartbeat', payload: { timestamp: Date.now() } } });
+  }
+}
+
+/**
+ * Tells the client while a model call of the reply waits for the key's token limit, and keeps the connection alive
+ * through the wait, which can come before the reply's stream and its own heartbeats start.
+ */
+function createModelWaitNotifier(socket: Socket, meta: StreamMeta): ModelWaitListener & { stop(): void } {
+  let keepAlive: NodeJS.Timeout | undefined;
+  const stop = () => {
+    clearInterval(keepAlive);
+    keepAlive = undefined;
+  };
+
+  return {
+    onWait(waitMs) {
+      socket.emit('stream', { ...meta, chunk: { type: 'model-waiting', payload: { waitMs } } });
+      keepAlive ??= setInterval(() => emitHeartbeat(socket, meta), HEARTBEAT_INTERVAL_MS);
+    },
+    onResume() {
+      stop();
+      socket.emit('stream', { ...meta, chunk: { type: 'model-resumed', payload: {} } });
+    },
+    stop,
+  };
 }
 
 /** Answers a turn the shared model key cannot afford with the error chunk the client already shows. */
@@ -373,6 +406,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
         }
 
         messagesInProgress += 1;
+        let modelWaits: ReturnType<typeof createModelWaitNotifier> | undefined;
         try {
           if (typeof payload !== 'object') {
             throw new InvalidOperationError('payload for message must be a JSON object.');
@@ -419,6 +453,8 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
 
             const replyId = uuid();
             const streamMeta = { agent, threadId, messageId: replyId, replyTo: messageId };
+            modelWaits = createModelWaitNotifier(socket, streamMeta);
+            setModelWaitListener(modelWaits);
             const tenantId = tenant?.id?.toString();
             const budgetTurn: BudgetTurn = { agent, userKey: `${tenantId}:${user.id}`, tenant: tenantId };
             const budgetDecision = budget.reserve({
@@ -462,14 +498,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
             // during long LLM thinking or tool execution gaps.
             const streamStartTime = Date.now();
             const preStreamDurationMs = streamStartTime - requestStartTime;
-            const heartbeatInterval = setInterval(() => {
-              if (socket.connected) {
-                socket.emit('stream', {
-                  ...streamMeta,
-                  chunk: { type: 'heartbeat', payload: { timestamp: Date.now() } },
-                });
-              }
-            }, 15_000);
+            const heartbeatInterval = setInterval(() => emitHeartbeat(socket, streamMeta), HEARTBEAT_INTERVAL_MS);
             // Observational memory reports its token counts before each model call; the last report is the current one.
             let memoryStatus: MemoryStatus | undefined;
             try {
@@ -600,6 +629,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
         } catch (err) {
           socket.emit('error', describeStreamError(err));
         } finally {
+          modelWaits?.stop();
           messagesInProgress -= 1;
 
           // If a token-expiry disconnect was deferred while a message was
@@ -610,7 +640,9 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
           }
         }
       };
-      socket.on('message', (payload) => runWithUsageContext(usageContextFor(), () => onMessage(payload)));
+      socket.on('message', (payload) =>
+        runWithUsageContext(usageContextFor(), () => runWithModelWaits(() => onMessage(payload))),
+      );
       socket.on('workspace-init', async (payload) => {
         try {
           if (isUserTokenExpired(user)) {

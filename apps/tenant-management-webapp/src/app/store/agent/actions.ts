@@ -173,6 +173,21 @@ interface TripwireChunk {
   };
 }
 
+// The reply's model call is waiting for the AI service's token limit, and carries on by itself once it frees up.
+export const MODEL_WAITING = 'model-waiting';
+interface ModelWaitingChunk {
+  type: typeof MODEL_WAITING;
+  payload: {
+    waitMs: number;
+  };
+}
+
+export const MODEL_RESUMED = 'model-resumed';
+interface ModelResumedChunk {
+  type: typeof MODEL_RESUMED;
+  payload: Record<string, never>;
+}
+
 export interface AgentResponseAction {
   type: typeof AGENT_RESPONSE_ACTION;
   threadId: string;
@@ -187,7 +202,9 @@ export interface AgentResponseAction {
     | ReasoningDeltaChunk
     | ReasoningEndChunk
     | ErrorChunk
-    | TripwireChunk;
+    | TripwireChunk
+    | ModelWaitingChunk
+    | ModelResumedChunk;
   output?: unknown;
   /** What the reply used, on the done response when the model provider reports it. */
   usage?: AgentUsage;

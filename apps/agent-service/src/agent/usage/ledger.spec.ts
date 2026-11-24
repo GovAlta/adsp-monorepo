@@ -7,7 +7,7 @@ const START = Date.parse('2026-11-23T18:00:30Z');
 
 function ledgerAt() {
   let now = START;
-  const ledger = new MemoryUsageLedger({ perMinute: 20000, per5Minutes: 100000 }, () => now);
+  const ledger = new MemoryUsageLedger({ per5Minutes: 100000 }, () => now);
   const recordAt = (minutesAgo: number, call: Partial<ModelCallRecord>) => {
     now = START - minutesAgo * MINUTE;
     ledger.record({ model: 'GOA-Default', outcome: 'ok', ...call });
@@ -29,11 +29,10 @@ describe('MemoryUsageLedger', () => {
     const summary = await ledger.summarize();
 
     // Assert
-    expect(summary.lastMinute).toEqual({ tokens: 10000, calls: 1 });
     expect(summary.last5Minutes).toEqual({ tokens: 14000, calls: 2 });
     expect(summary.lastHour).toEqual({ tokens: 14000, calls: 2 });
     expect(summary.last24Hours).toEqual({ tokens: 21000, calls: 3 });
-    expect(summary.limits).toEqual({ perMinute: 20000, per5Minutes: 100000 });
+    expect(summary.limits).toEqual({ per5Minutes: 100000 });
   });
 
   it('gives the tokens of each of the last 60 minutes, ending with the current one', async () => {
@@ -134,8 +133,6 @@ describe('PostgresUsageLedger', () => {
         return [
           {
             now_ms: String(now),
-            tokens_1m: '16500',
-            calls_1m: '2',
             tokens_5m: '20500',
             calls_5m: '3',
             tokens_1h: '20500',
@@ -169,13 +166,13 @@ describe('PostgresUsageLedger', () => {
         },
       ];
     });
-    const ledger = new PostgresUsageLedger(pool, { perMinute: 20000, per5Minutes: 100000 }, logger);
+    const ledger = new PostgresUsageLedger(pool, { per5Minutes: 100000 }, logger);
 
     // Act
     const summary = await ledger.summarize();
 
     // Assert
-    expect(summary.lastMinute).toEqual({ tokens: 16500, calls: 2 });
+    expect(summary.last5Minutes).toEqual({ tokens: 20500, calls: 3 });
     expect(summary.last24Hours).toEqual({ tokens: 27500, calls: 4 });
     expect(summary.perMinute[59]).toEqual({ minute: '2026-11-23T18:00:00.000Z', tokens: 16500 });
     expect(summary.agents).toEqual([
@@ -194,7 +191,7 @@ describe('PostgresUsageLedger', () => {
   it('logs a call it could not record rather than failing the call', async () => {
     // Arrange
     const pool = { query: jest.fn().mockRejectedValue(new Error('connection lost')) } as unknown as Pick<Pool, 'query'>;
-    const ledger = new PostgresUsageLedger(pool, { perMinute: 0, per5Minutes: 0 }, logger);
+    const ledger = new PostgresUsageLedger(pool, { per5Minutes: 0 }, logger);
 
     // Act
     ledger.record({ model: 'GOA-Default', outcome: 'ok', totalTokens: 10 });

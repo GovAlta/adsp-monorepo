@@ -72,6 +72,17 @@ describe('formGenerationAgent', () => {
     expect(formGenerationAgent.instructions).toContain('Scope Mismatch');
   });
 
+  it('keeps each anti-pattern to one line, since every model call re-sends the instructions', () => {
+    expect(formGenerationAgent.instructions).toContain('- ❌ UI Schema Scope Mismatch (critical): ');
+    expect(formGenerationAgent.instructions).not.toContain('**Bad:**');
+  });
+
+  it('instructs to read a section of a large document before using its wording', () => {
+    expect(formGenerationAgent.instructions).toContain(
+      "call documentExtractTool with\n  the file's ID and that section's ID, and use the exact text it returns.",
+    );
+  });
+
   it('includes HelpContent behavioral rules section', () => {
     const instructions = formGenerationAgent.instructions;
     expect(instructions).toContain('## HelpContent Rules');

@@ -1,5 +1,5 @@
 import { APICallError } from '@ai-sdk/provider';
-import { waitForModelCapacity } from './capacity';
+import { waitForModelCapacity } from './modelCapacity';
 
 const tokenLimit = () =>
   new APICallError({

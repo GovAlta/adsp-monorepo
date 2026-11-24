@@ -1,6 +1,7 @@
 import { PromptInjectionDetector } from '@mastra/core/processors';
 import { RequestContext } from '@mastra/core/request-context';
 import { Logger } from 'winston';
+import * as modelConfiguration from '../model/modelConfiguration';
 import { createInputProcessors } from './index';
 
 jest.mock('@mastra/core/processors', () => ({
@@ -64,5 +65,25 @@ describe('createInputProcessors', () => {
 
     expect(processors.map((processor) => processor.id)).toEqual(['pdf-history', undefined]);
     expect(processors[1]).toBeInstanceOf(PromptInjectionDetector);
+  });
+
+  it('sends the form build chat agent only the outline of a large document', () => {
+    const requestContext = new RequestContext<Record<string, unknown>>();
+    requestContext.set('agentId', 'formGenerationAgent');
+
+    const processors = createInputProcessors({ logger, requestContext });
+
+    expect(processors.map((processor) => processor.id)).toEqual(['form-document-outline', undefined]);
+    expect(processors[1]).toBeInstanceOf(PromptInjectionDetector);
+  });
+
+  it("makes the check wait for the key's limit for an agent that waits, since a failed check lets the message through", () => {
+    const modelFor = jest.spyOn(modelConfiguration, 'getAgentModelConfiguration');
+    const requestContext = new RequestContext<Record<string, unknown>>();
+    requestContext.set('agentId', 'formGenerationAgent');
+
+    createInputProcessors({ logger, requestContext });
+
+    expect(modelFor).toHaveBeenCalledWith(expect.any(String), undefined, { waitOnRateLimit: true });
   });
 });

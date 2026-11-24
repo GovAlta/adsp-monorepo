@@ -87,6 +87,8 @@ export interface AgentMessage {
   usage?: AgentUsage;
   /** A short line shown under the finished reply, such as where an answer came from when no model wrote it. */
   caption?: string;
+  /** While the reply waits for the AI service's token limit to free up: about how long, in milliseconds, before it carries on. */
+  waitingMs?: number;
 }
 
 /** What one agent reply used, as agent-service reports it on the finished reply. */

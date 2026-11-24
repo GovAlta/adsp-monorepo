@@ -1,5 +1,7 @@
 import { ValueServiceClient } from '../client';
 import { ReportCatalog } from '../types';
+import { agentSummarySource } from './agent/summary';
+import { createAgentTopResourcesHandler } from './agent/topResources';
 import { pdfSummarySource } from './pdf/summary';
 import { createSummaryHandler } from './summary';
 
@@ -11,6 +13,10 @@ export function createReportCatalog(client: ValueServiceClient): ReportCatalog {
   return {
     pdf: {
       summary: createSummaryHandler(client, pdfSummarySource),
+    },
+    agent: {
+      summary: createSummaryHandler(client, agentSummarySource),
+      topResources: createAgentTopResourcesHandler(client),
     },
   };
 }

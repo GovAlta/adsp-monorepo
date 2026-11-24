@@ -85,6 +85,9 @@ reports/
     index.ts               # createReportCatalog — the table of contents
     summary.ts             # shared "summary cards" handler factory
     pdf/summary.ts         # PDF's metric → card-id mapping
+    agent/modelUsage.ts    # agent-service's model-usage value, read by both agent sections
+    agent/summary.ts       # Agent's metric → card-id mapping
+    agent/topResources.ts  # Agent's top resources: agents with the most model tokens
 ```
 
 | Path                              | What lives here                                                                     |
@@ -92,6 +95,7 @@ reports/
 | `handlers/index.ts`             | Everything that's implemented. A missing entry is what produces the 404             |
 | `handlers/summary.ts`           | Reuse for another service's**summary cards** only — not trends/top-resources |
 | `handlers/<service>/summary.ts` | One service's metric → card-id mapping                                             |
+| `handlers/<service>/topResources.ts` | One service's top resources, returned as `TopResource[]` (see [Top resources payload](#-top-resources-payload)) |
 | `client/value.ts`               | The only place that calls value-service                                             |
 | `router/`                       | `GET /reports/:serviceId/:sectionId` — parse request, look up catalog, delegate  |
 
@@ -104,6 +108,7 @@ No `model/`, no `repository/` here. There's no database — it's a live read-thr
 | Service | summary | trends | topResources | insights | apiDrilldown |
 | ------- | ------- | ------ | ------------ | -------- | ------------ |
 | `pdf` | ✅      | 404    | 404          | 404      | 404          |
+| `agent` | ✅      | 404    | ✅           | 404      | 404          |
 
 TMW already draws the other PDF sections as placeholders. They just don't fetch anything until a loader exists.
 
@@ -144,6 +149,12 @@ gateway catalog[serviceId][sectionId]
 
 **PDF's card ids** (must match gateway ↔ TMW):
 `pdfRequested`, `pdfGenerated`, `pdfFailed`, `unreconciled`, `generationDuration`, `generationDurationMax`, `templatesUsed`
+
+**Agent's card ids** (must match gateway ↔ TMW):
+`tokensUsed`, `inputTokens`, `outputTokens`, `modelCalls`, `limitHits`, `budgetRefusals`, `modelErrors`
+
+**Agent's top resources `values` keys** (must match TMW `agentReport.topResourcesColumns[].id`):
+`tokens`, `calls`
 
 ---
 
@@ -235,6 +246,24 @@ For `handlers/<service>/summary.ts`, inside a `ServiceSummarySource`:
 | `distinct`     | Distinct`context[contextKey]` values across `query.eventNames`             |
 
 No matching events = `0`, never `null`. Empty clipped period = all zeros, no value-service call at all.
+
+The metrics come from the event log (`event-service/values/event`) unless the source names another value with
+`value: { namespace, name }` — Agent reads agent-service's `model-usage` value this way. Either way the read goes
+through `client.readMetrics`, with the same window splitting, paging, and error handling.
+
+---
+
+## 🏆 Top resources payload
+
+Any service's `topResources` handler returns the same shape, `TopResource[]` from `types.ts`:
+
+```ts
+{ id: string; label: string; values: Record<string, number> }
+```
+
+- An **array**, most used first, so a period with no usage is `[]` and TMW shows its built-in "No data for the selected period".
+- `values` keys are the service's own (Agent: `tokens`, `calls`) and must match its TMW descriptor's `topResourcesColumns[].id`.
+- Empty clipped period = `[]`, no value-service call at all.
 
 ---
 

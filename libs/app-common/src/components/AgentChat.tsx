@@ -386,6 +386,12 @@ const SERVICE_ERROR_LABELS: Record<string, string> = {
   MODEL_ERROR: 'AI service unavailable',
 };
 
+/** The status shown while a reply waits for the AI service's token limit before it carries on by itself. */
+function describeModelWait(waitMs: number): string {
+  const seconds = Math.max(1, Math.round(waitMs / 1000));
+  return `The AI service is busy. Waiting about ${seconds} ${seconds === 1 ? 'second' : 'seconds'}, then carrying on…`;
+}
+
 const AgentErrorBase: FunctionComponent<AgentErrorProps> = ({ className, error }) => {
   const serviceLabel = error.code ? SERVICE_ERROR_LABELS[error.code] : undefined;
   const label = serviceLabel ?? (error.type === 'tripwire' ? 'Request Blocked' : 'Error');
@@ -559,7 +565,9 @@ const AgentMessageItem = memo(styled(({ className, message, renderToolCall, maxJ
 
   let statusLabel = '';
   if (message.streaming) {
-    if (!hasRenderableResponse) {
+    if (message.waitingMs) {
+      statusLabel = describeModelWait(message.waitingMs);
+    } else if (!hasRenderableResponse) {
       statusLabel = 'Receiving response...';
     } else if (hasPendingToolCall) {
       statusLabel = 'Processing tool results...';

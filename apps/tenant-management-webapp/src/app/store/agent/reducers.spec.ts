@@ -75,6 +75,28 @@ describe('agent reducer response chunks', () => {
     expect(message.errors[0].code).toBe('INCREMENT_STOPPED');
     expect(message.errors[0].details).toBeUndefined();
   });
+
+  it('shows the reply waiting for the AI service limit until it carries on', () => {
+    const waiting = reduceAll([responseAction({ type: 'model-waiting', payload: { waitMs: 30000 } })]);
+    const resumed = reduceAll([
+      responseAction({ type: 'model-waiting', payload: { waitMs: 30000 } }),
+      responseAction({ type: 'model-resumed', payload: {} }),
+    ]);
+
+    expect((waiting.messages[MESSAGE_ID] as AgentMessage).waitingMs).toBe(30000);
+    expect((resumed.messages[MESSAGE_ID] as AgentMessage).waitingMs).toBeUndefined();
+  });
+
+  it('stops showing the wait when the reply sends anything else', () => {
+    const state = reduceAll([
+      responseAction({ type: 'model-waiting', payload: { waitMs: 30000 } }),
+      responseAction({ type: 'text-delta', payload: { text: 'Building your form.' } }),
+    ]);
+
+    const message = state.messages[MESSAGE_ID] as AgentMessage;
+    expect(message.waitingMs).toBeUndefined();
+    expect(message.content).toBe('Building your form.');
+  });
 });
 
 describe('agent reducer reconnect', () => {

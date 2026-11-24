@@ -8,6 +8,7 @@ import { MemoryUsageLedger, PostgresUsageLedger, type KeyUsageLimits, type Usage
 export * from './access';
 export * from './context';
 export * from './ledger';
+export * from './reporter';
 export * from './router';
 
 const PRUNE_JOB_NAME = 'agent-model-usage-prune';
@@ -37,7 +38,6 @@ function schedulePrune(ledger: UsageLedger, logger: Logger): void {
  */
 export async function createUsageLedger(logger: Logger): Promise<UsageLedger> {
   const limits: KeyUsageLimits = {
-    perMinute: environment.AGENT_KEY_TOKEN_LIMIT_PER_MINUTE || environment.AGENT_TOKEN_LIMIT_PER_MINUTE,
     per5Minutes: environment.AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES || environment.AGENT_TOKEN_LIMIT_PER_5_MINUTES,
   };
   if (!environment.DB_HOST) {

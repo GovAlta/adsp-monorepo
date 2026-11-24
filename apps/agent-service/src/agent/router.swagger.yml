@@ -277,15 +277,11 @@ components:
         limits:
           type: object
           description: >-
-            The key's limits as configured for agent-service: AGENT_KEY_TOKEN_LIMIT_PER_MINUTE and
-            AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES, or the budget limits when those are not set. 0 is not set.
+            The key's five-minute limit as configured for agent-service: AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES, or the
+            budget limit when it is not set. 0 is not set.
           properties:
-            perMinute:
-              type: integer
             per5Minutes:
               type: integer
-        lastMinute:
-          $ref: '#/components/schemas/KeyUsageTotals'
         last5Minutes:
           $ref: '#/components/schemas/KeyUsageTotals'
         lastHour:
@@ -368,11 +364,7 @@ components:
       example:
         generatedAt: '2026-11-23T18:00:30.000Z'
         limits:
-          perMinute: 20000
           per5Minutes: 100000
-        lastMinute:
-          tokens: 18500
-          calls: 3
         last5Minutes:
           tokens: 40000
           calls: 9
@@ -678,8 +670,8 @@ components:
     tags:
       - Agent
     description: >-
-      Gets the usage of the model key every agent in every tenant shares: tokens and calls in the last minute, 5
-      minutes, hour and day against the key's configured limits, tokens per minute for the last hour, a breakdown by
+      Gets the usage of the model key every agent in every tenant shares: tokens and calls in the last 5 minutes, hour
+      and day, the last 5 minutes against the key's configured limit, tokens per minute for the last hour, a breakdown by
       agent and tenant, and when limits were hit. Each model call is recorded by agent-service, because the model
       service (MaaS) does not report a key's usage to the key holder. Available to core (platform) users, and to users
       with the tenant service's tenant-admin role (urn:ads:platform:tenant-service:tenant-admin) in a tenant named in

@@ -8,6 +8,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { ReportingPeriodSelector } from './controls/reportingPeriodSelector';
 import { ServiceSelector } from './controls/serviceSelector';
+import { registerAgentReportLoaders } from './registry/registerAgentLoaders';
 import { registerPdfReportLoaders } from './registry/registerPdfLoaders';
 import {
   getAvailableServiceReports,
@@ -32,6 +33,7 @@ const sectionComponents: Record<ReportSectionId, FunctionComponent<ReportSection
 };
 
 registerPdfReportLoaders();
+registerAgentReportLoaders();
 
 const RIGHT_RAIL_SECTIONS: ReportSectionId[] = ['topResources', 'insights'];
 const LAID_OUT_SECTIONS: ReportSectionId[] = ['summary', 'trends', ...RIGHT_RAIL_SECTIONS, 'apiDrilldown'];
@@ -133,7 +135,8 @@ export const ServiceReportPage: FunctionComponent = () => {
         <SectionsStack>
           {renderSection('summary')}
           {(hasSection('trends') || hasRail) && (
-            <TrendsRow $hasRail={hasRail} data-testid="reports-trends-row">
+            // Two columns only when trends sit beside the rail; a rail on its own takes the full width.
+            <TrendsRow $hasRail={hasRail && hasSection('trends')} data-testid="reports-trends-row">
               {renderSection('trends')}
               {hasRail && (
                 <RightRail data-testid="reports-side-rail">

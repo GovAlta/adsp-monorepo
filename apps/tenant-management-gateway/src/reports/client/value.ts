@@ -2,7 +2,7 @@ import { adspId, ServiceDirectory } from '@abgov/adsp-service-sdk';
 import { UnauthorizedError } from '@core-services/core-common';
 import axios from 'axios';
 import * as HttpStatusCodes from 'http-status-codes';
-import { EventMetrics, MetricResult } from '../types';
+import { MetricResult, ValueMetrics } from '../types';
 
 const VALUE_SERVICE_ID = adspId`urn:ads:platform:value-service:v1`;
 const EVENT_LOG_NAMESPACE = 'event-service';
@@ -24,8 +24,24 @@ export interface DistinctContextQuery {
   contextKey: string;
 }
 
+/** A value-service value, read at `/value/v1/{namespace}/values/{name}`. */
+export interface ValueReference {
+  namespace: string;
+  name: string;
+}
+
+/** The event log: event-service writes every logged domain event, with its count metrics, as a record of this value. */
+export const EVENT_LOG_VALUE: ValueReference = { namespace: EVENT_LOG_NAMESPACE, name: EVENT_LOG_NAME };
+
 export interface ValueServiceClient {
-  readEventMetrics(token: string, metricLike: string, from: string, to: string): Promise<EventMetrics>;
+  /** Metrics of `value` (the event log when omitted) whose names contain `metricLike`, for the inclusive period. */
+  readMetrics(
+    token: string,
+    metricLike: string,
+    from: string,
+    to: string,
+    value?: ValueReference
+  ): Promise<ValueMetrics>;
   countDistinctContext(token: string, query: DistinctContextQuery, from: string, to: string): Promise<number>;
 }
 
@@ -145,7 +161,11 @@ function followCursor(next: string | undefined, seen: Set<string>): string | und
   return next;
 }
 
-function appendMetrics(target: EventMetrics, page: Omit<MetricsResponse, 'page'>): boolean {
+function metricsPath({ namespace, name }: ValueReference): string {
+  return `${encodeURIComponent(namespace)}/values/${encodeURIComponent(name)}/metrics`;
+}
+
+function appendMetrics(target: ValueMetrics, page: Omit<MetricsResponse, 'page'>): boolean {
   let appended = false;
   Object.entries(page).forEach(([name, metric]) => {
     if (!metric || !('values' in metric) || !Array.isArray(metric.values) || metric.values.length === 0) {
@@ -299,11 +319,11 @@ export function createValueServiceClient({ directory, valueServiceUrl }: ValueCl
   };
 
   const readMetricWindow = async (
-    base: URL,
+    metricsUrl: string,
     token: string,
     metricLike: string,
     window: MetricWindow,
-    metrics: EventMetrics
+    metrics: ValueMetrics
   ): Promise<void> => {
     let after: string | undefined;
     const seen = new Set<string>();
@@ -323,7 +343,7 @@ export function createValueServiceClient({ directory, valueServiceUrl }: ValueCl
 
       let data: MetricsResponse;
       try {
-        const response = await axios.get<MetricsResponse>(new URL('event-service/values/event/metrics', base).href, {
+        const response = await axios.get<MetricsResponse>(metricsUrl, {
           headers: headers(token),
           params,
         });
@@ -345,16 +365,16 @@ export function createValueServiceClient({ directory, valueServiceUrl }: ValueCl
   };
 
   return {
-    async readEventMetrics(token, metricLike, from, to) {
-      const base = await resolveBase();
+    async readMetrics(token, metricLike, from, to, value = EVENT_LOG_VALUE) {
+      const metricsUrl = new URL(metricsPath(value), await resolveBase()).href;
       const windows = splitMetricWindows(from, to);
-      const perWindow = windows.map((): EventMetrics => ({}));
+      const perWindow = windows.map((): ValueMetrics => ({}));
       await Promise.all(
-        windows.map((window, index) => readMetricWindow(base, token, metricLike, window, perWindow[index]))
+        windows.map((window, index) => readMetricWindow(metricsUrl, token, metricLike, window, perWindow[index]))
       );
 
       // Merged in window order so rows come back oldest window first, whichever request finished first.
-      const metrics: EventMetrics = {};
+      const metrics: ValueMetrics = {};
       perWindow.forEach((windowMetrics) => appendMetrics(metrics, windowMetrics));
       return metrics;
     },

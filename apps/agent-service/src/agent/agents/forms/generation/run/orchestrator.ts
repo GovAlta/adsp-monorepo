@@ -16,7 +16,7 @@ import type { UsageRecorder } from '../../../../model/conversationUsage';
 import { mapAgentStreamError } from '../../../../model/streamAbort';
 import { planFormGeneration } from '../llm/planner';
 import { FORM_GENERATION_PROGRESS, type GenerationPass, type ProgressEmitter } from './progress';
-import { waitForModelCapacity } from './capacity';
+import { waitForModelCapacity } from '../../../../model/modelCapacity';
 import { generateStepPayload } from '../llm/stepBuilder';
 import type { GenerationPlan, GenerationRunResult, IncrementPayload, PlannedStep, StepFailure } from '../types';
 

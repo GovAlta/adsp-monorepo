@@ -77,7 +77,7 @@ describe('agent router documented behaviour', () => {
   const agentUser = user(['urn:ads:platform:agent-service:agent-user']);
   const configurationAdmin = user(['urn:ads:platform:configuration-service:configuration-admin']);
   const noRole = user([]);
-  const usageLedger = new MemoryUsageLedger({ perMinute: 20000, per5Minutes: 100000 });
+  const usageLedger = new MemoryUsageLedger({ per5Minutes: 100000 });
 
   function createApp(currentUser: User | null): Express {
     const app = express();
@@ -136,7 +136,7 @@ describe('agent router documented behaviour', () => {
         '/agent/v1/usage',
       );
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ limits: { perMinute: 20000, per5Minutes: 100000 } });
+      expect(res.body).toMatchObject({ limits: { per5Minutes: 100000 } });
     });
 
     it('responds with the key usage to a core user', async () => {

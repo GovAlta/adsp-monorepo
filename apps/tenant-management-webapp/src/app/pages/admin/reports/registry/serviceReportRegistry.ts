@@ -1,9 +1,10 @@
 import { serviceVariables } from '../../../../../featureFlag';
 import { ReportSectionId, SectionLoader, ServiceReportDescriptor } from './types';
+import { agentReport } from './services/agentReport';
 import { pdfReport } from './services/pdfReport';
 
 /** Every service with a report. Add new services here and nowhere else. */
-const descriptors: ServiceReportDescriptor[] = [pdfReport];
+const descriptors: ServiceReportDescriptor[] = [pdfReport, agentReport];
 
 const loaders = new Map<string, SectionLoader>();
 

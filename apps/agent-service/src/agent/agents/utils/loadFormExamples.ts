@@ -404,6 +404,20 @@ function formatBestPractices(data: BestPracticesData): string {
   return lines.join('\n');
 }
 
+/**
+ * Every anti-pattern on one line, without the bad and good JSON, for instructions re-sent with every model call. The
+ * worked examples come with any group formExamplesTool loads.
+ */
+function formatAntiPatternSummary(data: AntiPatternsData): string {
+  const lines = ['# Anti-Patterns — What NOT To Do', data.summary, ''];
+  const all = [...data.schemaAntiPatterns, ...(data.schemaAntiPatterns2 ?? []), ...data.designAntiPatterns];
+  for (const ap of all) {
+    lines.push(`- ❌ ${ap.name} (${ap.severity}): ${ap.description}`);
+  }
+  lines.push('', 'formExamplesTool returns a bad and a good example of each, with any group it loads.', '');
+  return lines.join('\n');
+}
+
 const exampleGroups = {
   controls: { examples: controlExamples, heading: 'UI Control Examples' },
   layouts: { examples: layoutExamples, heading: 'Layout Examples' },
@@ -431,7 +445,10 @@ export type FormExampleGroup = keyof typeof exampleGroups;
  * Pass `groups` to load only the examples relevant to one increment; every step of a
  * generation run re-sends its prompt, so the full catalogue is too expensive per step.
  */
-export function loadFormExamples(groups?: readonly FormExampleGroup[]): string {
+export function loadFormExamples(
+  groups?: readonly FormExampleGroup[],
+  { antiPatternDetail = 'full' }: { antiPatternDetail?: 'full' | 'summary' } = {},
+): string {
   const sections: string[] = [];
   const selected = groups ?? (Object.keys(exampleGroups) as FormExampleGroup[]);
 
@@ -447,7 +464,10 @@ export function loadFormExamples(groups?: readonly FormExampleGroup[]): string {
     }
   }
 
-  sections.push(formatAntiPatterns(antiPatterns as unknown as AntiPatternsData));
+  const antiPatternData = antiPatterns as unknown as AntiPatternsData;
+  sections.push(
+    antiPatternDetail === 'summary' ? formatAntiPatternSummary(antiPatternData) : formatAntiPatterns(antiPatternData),
+  );
 
   return sections.join('\n');
 }

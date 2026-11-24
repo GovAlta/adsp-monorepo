@@ -13,7 +13,7 @@ export * from './events';
 export * from './fileTypes';
 export * from './jobs';
 export * from './roles';
-export { createUsageLedger, setUsageLedger } from './usage';
+export { createUsageLedger, ModelUsageReporter, ModelUsageValueDefinition, setUsageLedger } from './usage';
 
 interface AgentMiddlewareProps {
   logger: Logger;

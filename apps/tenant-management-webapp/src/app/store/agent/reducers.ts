@@ -16,6 +16,7 @@ import {
   GET_AGENTS_SUCCESS_ACTION,
   LOCAL_ANSWER_ACTION,
   MESSAGE_AGENT_ACTION,
+  MODEL_WAITING,
   NEW_PREVIEW_THREAD_ACTION,
   REASONING_DELTA,
   REASONING_END,
@@ -180,6 +181,14 @@ function processResponseChunk(
       output: action.output ?? message.output,
       ...(action.usage ? { usage: action.usage } : {}),
     };
+  }
+
+  if (action.chunk?.type === MODEL_WAITING) {
+    return { ...message, waitingMs: action.chunk.payload.waitMs };
+  }
+  // Anything else the reply sends means it is no longer waiting.
+  if (message.waitingMs && (action.chunk || action.done)) {
+    message = { ...message, waitingMs: undefined };
   }
 
   switch (action.chunk?.type) {

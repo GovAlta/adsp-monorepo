@@ -39,8 +39,8 @@ export interface LimitHit {
   reported?: ModelCallRecord['reported'];
 }
 
+/** MaaS limits a key's tokens in five-minute windows. */
 export interface KeyUsageLimits {
-  perMinute: number;
   per5Minutes: number;
 }
 
@@ -48,7 +48,6 @@ export interface KeyUsageSummary {
   generatedAt: string;
   /** The key's limits as configured for this service; 0 is not set. */
   limits: KeyUsageLimits;
-  lastMinute: UsageTotals;
   last5Minutes: UsageTotals;
   lastHour: UsageTotals;
   last24Hours: UsageTotals;
@@ -73,6 +72,7 @@ export interface UsageLedger extends EventEmitter {
   prune(retentionDays: number): Promise<number>;
 }
 
+/** Emitted with each call once it is recorded. */
 export const USAGE_RECORDED_EVENT = 'recorded';
 
 const MINUTE_MS = 60_000;
@@ -81,7 +81,6 @@ const BUCKET_MINUTES = 60;
 /** The figures a summary is built from, the same whichever store produced them. */
 interface SummaryParts {
   now: number;
-  lastMinute: UsageTotals;
   last5Minutes: UsageTotals;
   lastHour: UsageTotals;
   last24Hours: UsageTotals;
@@ -105,7 +104,6 @@ function buildSummary(parts: SummaryParts, limits: KeyUsageLimits): KeyUsageSumm
   return {
     generatedAt: new Date(parts.now).toISOString(),
     limits,
-    lastMinute: parts.lastMinute,
     last5Minutes: parts.last5Minutes,
     lastHour: parts.lastHour,
     last24Hours: parts.last24Hours,
@@ -211,7 +209,7 @@ export class MemoryUsageLedger extends EventEmitter implements UsageLedger {
       this.calls.shift();
     }
     this.calls.push({ ...call, at });
-    this.emit(USAGE_RECORDED_EVENT);
+    this.emit(USAGE_RECORDED_EVENT, call);
   }
 
   async summarize(): Promise<KeyUsageSummary> {
@@ -222,7 +220,6 @@ export class MemoryUsageLedger extends EventEmitter implements UsageLedger {
     return buildSummary(
       {
         now,
-        lastMinute: totalsOf(since(1)),
         last5Minutes: totalsOf(since(5)),
         lastHour: totalsOf(lastHour),
         last24Hours: totalsOf(since(24 * 60)),
@@ -268,8 +265,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`;
 const SELECT_TOTALS = `
 SELECT
   extract(epoch FROM now()) * 1000 AS now_ms,
-  coalesce(sum(total_tokens) FILTER (WHERE at > now() - interval '1 minute'), 0) AS tokens_1m,
-  count(*) FILTER (WHERE outcome = 'ok' AND at > now() - interval '1 minute') AS calls_1m,
   coalesce(sum(total_tokens) FILTER (WHERE at > now() - interval '5 minutes'), 0) AS tokens_5m,
   count(*) FILTER (WHERE outcome = 'ok' AND at > now() - interval '5 minutes') AS calls_5m,
   coalesce(sum(total_tokens) FILTER (WHERE at > now() - interval '1 hour'), 0) AS tokens_1h,
@@ -379,7 +374,7 @@ export class PostgresUsageLedger extends EventEmitter implements UsageLedger {
         call.reported?.window ?? null,
       ])
       .then(() => {
-        this.emit(USAGE_RECORDED_EVENT);
+        this.emit(USAGE_RECORDED_EVENT, call);
       })
       .catch((err) => {
         this.logger.warn(`Failed to record model key usage: ${err instanceof Error ? err.message : err}`, {
@@ -400,7 +395,6 @@ export class PostgresUsageLedger extends EventEmitter implements UsageLedger {
     return buildSummary(
       {
         now: numberOf(total.now_ms),
-        lastMinute: { tokens: numberOf(total.tokens_1m), calls: numberOf(total.calls_1m) },
         last5Minutes: { tokens: numberOf(total.tokens_5m), calls: numberOf(total.calls_5m) },
         lastHour: { tokens: numberOf(total.tokens_1h), calls: numberOf(total.calls_1h) },
         last24Hours: { tokens: numberOf(total.tokens_24h), calls: numberOf(total.calls_24h) },

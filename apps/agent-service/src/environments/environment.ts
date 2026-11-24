@@ -89,9 +89,8 @@ export const environment = envalid.cleanEnv(
     AGENT_TOKEN_WARN_RATIO: envalid.num({ default: 0.7 }),
     // Tenants whose tenant admins may watch the model key's usage, by name; core realm users always may.
     AGENT_KEY_USAGE_TENANTS: envalid.str({ default: 'platform,autotest' }),
-    // The model key's own limits, shown against its usage; 0 uses the budget limits above. They differ when several
-    // pods split the key's limits between them.
-    AGENT_KEY_TOKEN_LIMIT_PER_MINUTE: envalid.num({ default: 0 }),
+    // The model key's own five-minute limit, shown against its usage; 0 uses the budget limit above. They differ when
+    // several pods split the key's limit between them.
     AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES: envalid.num({ default: 0 }),
     // Days of model key usage kept in the database, and when older usage is removed.
     AGENT_USAGE_RETENTION_DAYS: envalid.num({ default: 30 }),

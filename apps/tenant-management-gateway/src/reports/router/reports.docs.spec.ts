@@ -23,7 +23,7 @@ describe('reports router documented behaviour', () => {
     error: jest.fn(),
   } as unknown as Logger;
   const valueClientMock = {
-    readEventMetrics: jest.fn(),
+    readMetrics: jest.fn(),
     countDistinctContext: jest.fn(),
   };
 
@@ -43,7 +43,7 @@ describe('reports router documented behaviour', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    valueClientMock.readEventMetrics.mockResolvedValue({
+    valueClientMock.readMetrics.mockResolvedValue({
       'pdf-service:pdf-generation-queued:count': {
         name: 'pdf-service:pdf-generation-queued:count',
         values: [{ interval: '2025-01-01T00:00:00.000Z', sum: '15' }],
@@ -90,7 +90,13 @@ describe('reports router documented behaviour', () => {
           templatesUsed: 6,
         },
       });
-      expect(valueClientMock.readEventMetrics).toHaveBeenCalledWith(token, 'pdf-service', '2025-01-01', '2025-01-31');
+      expect(valueClientMock.readMetrics).toHaveBeenCalledWith(
+        token,
+        'pdf-service',
+        '2025-01-01',
+        '2025-01-31',
+        undefined,
+      );
     });
 
     it('returns zeros when the period has no completed days', async () => {
@@ -103,7 +109,7 @@ describe('reports router documented behaviour', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.pdfRequested).toBe(0);
       expect(res.body.data.templatesUsed).toBe(0);
-      expect(valueClientMock.readEventMetrics).not.toHaveBeenCalled();
+      expect(valueClientMock.readMetrics).not.toHaveBeenCalled();
     });
 
     it('returns 400 when from is missing', async () => {
@@ -161,9 +167,7 @@ describe('reports router documented behaviour', () => {
     });
 
     it('returns 401 when value-service rejects the token', async () => {
-      valueClientMock.readEventMetrics.mockRejectedValueOnce(
-        new UnauthorizedError('Not authorized to read report data.'),
-      );
+      valueClientMock.readMetrics.mockRejectedValueOnce(new UnauthorizedError('Not authorized to read report data.'));
 
       const res = await request(createApp())
         .get(`${path}/pdf/summary`)
@@ -191,6 +195,81 @@ describe('reports router documented behaviour', () => {
         .set('Authorization', token);
 
       expect(res.status).toBe(404);
+    });
+
+    it('returns the agent summary for the period', async () => {
+      // Arrange
+      valueClientMock.readMetrics.mockResolvedValueOnce({
+        'agent-service:model-usage:tokens': {
+          name: 'agent-service:model-usage:tokens',
+          values: [{ interval: '2025-01-01T00:00:00.000Z', sum: '182340' }],
+        },
+        'agent-service:model-usage:calls': {
+          name: 'agent-service:model-usage:calls',
+          values: [{ interval: '2025-01-01T00:00:00.000Z', sum: '412' }],
+        },
+      });
+
+      // Act
+      const res = await request(createApp())
+        .get(`${path}/agent/summary`)
+        .query({ from: '2025-01-01', to: '2025-01-31' })
+        .set('Authorization', token);
+
+      // Assert
+      expect(res.body).toEqual({
+        serviceId: 'agent',
+        sectionId: 'summary',
+        period: { from: '2025-01-01', to: '2025-01-31' },
+        data: {
+          tokensUsed: 182340,
+          inputTokens: 0,
+          outputTokens: 0,
+          modelCalls: 412,
+          limitHits: 0,
+          budgetRefusals: 0,
+          modelErrors: 0,
+        },
+      });
+    });
+
+    it('returns the agents with the most tokens as top resources', async () => {
+      // Arrange
+      valueClientMock.readMetrics.mockResolvedValueOnce({
+        'agent-service:agent:formGenerationAgent:tokens': {
+          name: 'agent-service:agent:formGenerationAgent:tokens',
+          values: [{ interval: '2025-01-01T00:00:00.000Z', sum: '120400' }],
+        },
+        'agent-service:agent:formGenerationAgent:calls': {
+          name: 'agent-service:agent:formGenerationAgent:calls',
+          values: [{ interval: '2025-01-01T00:00:00.000Z', sum: '212' }],
+        },
+      });
+
+      // Act
+      const res = await request(createApp())
+        .get(`${path}/agent/topResources`)
+        .query({ from: '2025-01-01', to: '2025-01-31' })
+        .set('Authorization', token);
+
+      // Assert
+      expect(res.body.data).toEqual([
+        { id: 'formGenerationAgent', label: 'formGenerationAgent', values: { tokens: 120400, calls: 212 } },
+      ]);
+    });
+
+    it('returns an empty top resources list when the period has no completed days', async () => {
+      // Arrange
+      const today = new Date().toISOString().slice(0, 10);
+
+      // Act
+      const res = await request(createApp())
+        .get(`${path}/agent/topResources`)
+        .query({ from: today, to: today })
+        .set('Authorization', token);
+
+      // Assert
+      expect(res.body.data).toEqual([]);
     });
   });
 });

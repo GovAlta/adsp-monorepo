@@ -21,9 +21,8 @@ jest.mock('@store/agent/actions', () => ({
 
 const usage: KeyUsageSummary = {
   generatedAt: '2026-11-23T18:00:30.000Z',
-  limits: { perMinute: 20000, per5Minutes: 100000 },
-  lastMinute: { tokens: 18500, calls: 3 },
-  last5Minutes: { tokens: 40000, calls: 9 },
+  limits: { per5Minutes: 100000 },
+  last5Minutes: { tokens: 93000, calls: 9 },
   lastHour: { tokens: 90000, calls: 30 },
   last24Hours: { tokens: 250000, calls: 80 },
   perMinute: Array.from({ length: 60 }, (_, index) => ({
@@ -49,7 +48,7 @@ const usage: KeyUsageSummary = {
       outcome: 'rate_limited',
       agent: 'formGenerationAgent',
       tenantName: 'autotest',
-      reported: { used: 21000, limit: 20000, window: '1m' },
+      reported: { used: 106173, limit: 100000, window: '5m' },
     },
   },
 };
@@ -64,17 +63,15 @@ describe('KeyUsage', () => {
     (useNavigate as jest.Mock).mockReturnValue(jest.fn());
   });
 
-  it("shows each window's tokens against the key's limits", () => {
+  it("shows the last five minutes' tokens against the key's five-minute limit, the only window MaaS limits", () => {
     // Act
     render(<KeyUsage initial={usage} tabIndex={2} setActiveIndex={jest.fn()} />);
 
     // Assert
-    expect(screen.getByTestId('key-usage-meter-last-minute')).toHaveTextContent('18,500 of 20,000 tokens (93%)');
-    expect(screen.getByTestId('key-usage-meter-last-5-minutes')).toHaveTextContent('40,000 of 100,000 tokens (40%)');
-    expect(screen.getByTestId('key-usage-meter-last-minute').querySelector('[data-level]')).toHaveAttribute(
-      'data-level',
-      'alert',
-    );
+    const meter = screen.getByTestId('key-usage-meter-last-5-minutes');
+    expect(meter).toHaveTextContent('93,000 of 100,000 tokens (93%)');
+    expect(meter.querySelector('[data-level]')).toHaveAttribute('data-level', 'alert');
+    expect(screen.queryByTestId('key-usage-meter-last-minute')).toBeNull();
   });
 
   it("shows when limits were hit, with the AI service's own count", () => {
@@ -83,7 +80,7 @@ describe('KeyUsage', () => {
 
     // Assert
     expect(screen.getByTestId('key-usage-limit-hits')).toHaveTextContent('The AI service refused 2 calls');
-    expect(screen.getByTestId('key-usage-latest-hit')).toHaveTextContent('counted 21,000 of 20,000 tokens per 1m');
+    expect(screen.getByTestId('key-usage-latest-hit')).toHaveTextContent('counted 106,173 of 100,000 tokens per 5m');
   });
 
   it('shows the usage by agent and tenant', () => {

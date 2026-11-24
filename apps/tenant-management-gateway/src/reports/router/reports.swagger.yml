@@ -108,6 +108,85 @@ components:
           type: number
           description: Distinct templateId values on queued, generated, and failed events.
           example: 6
+    AgentSummaryData:
+      type: object
+      description: >
+        Keys match TMW agentReport.summaryMetrics ids. Totals of the metrics agent-service writes with its
+        `model-usage` value in the `agent-service` namespace. Missing activity is 0, not null.
+      properties:
+        tokensUsed:
+          type: number
+          description: Model tokens used, input plus output.
+          example: 182340
+        inputTokens:
+          type: number
+          description: Input (prompt) tokens sent to the model.
+          example: 151200
+        outputTokens:
+          type: number
+          description: Output (completion) tokens the model returned.
+          example: 31140
+        modelCalls:
+          type: number
+          description: >
+            Model calls made, whether answered, refused by the model service because the shared key reached its token
+            limit, or failed.
+          example: 412
+        limitHits:
+          type: number
+          description: Model calls the model service refused because the shared key reached its token limit.
+          example: 3
+        budgetRefusals:
+          type: number
+          description: Messages agent-service's own token budget turned away before calling the model.
+          example: 1
+        modelErrors:
+          type: number
+          description: Model calls that failed for another reason.
+          example: 2
+    TopResource:
+      type: object
+      description: >
+        One resource in a `topResources` section, for example an agent. The keys of `values` depend on the service.
+      required:
+        - id
+        - label
+        - values
+      properties:
+        id:
+          type: string
+          example: formGenerationAgent
+        label:
+          type: string
+          example: formGenerationAgent
+        values:
+          type: object
+          additionalProperties:
+            type: number
+          example:
+            tokens: 120400
+            calls: 212
+    AgentTopResourcesData:
+      type: array
+      description: >
+        Up to 20 agents with the most model tokens used in the period, most first. `id` and `label` are the agent ID,
+        with any character other than letters, digits, `_` and `-` replaced by `-`; calls made without an agent are
+        `unattributed`. `values.tokens` is the tokens used and `values.calls` the model calls made. A period without
+        usage is an empty array.
+      maxItems: 20
+      items:
+        $ref: '#/components/schemas/TopResource'
+      example:
+        - id: formGenerationAgent
+          label: formGenerationAgent
+          values:
+            tokens: 120400
+            calls: 212
+        - id: unattributed
+          label: unattributed
+          values:
+            tokens: 61940
+            calls: 200
     ReportSectionResponse:
       type: object
       required:
@@ -118,6 +197,9 @@ components:
       properties:
         serviceId:
           type: string
+          enum:
+            - pdf
+            - agent
           example: pdf
         sectionId:
           type: string
@@ -131,10 +213,14 @@ components:
         period:
           $ref: '#/components/schemas/ReportPeriod'
         data:
-          description: Section payload, or zeros for an empty PDF summary period. Shape depends on serviceId and sectionId.
+          description: >
+            Section payload. Shape depends on serviceId and sectionId. A summary for an empty period is zeros, and a
+            top resources section for an empty period is an empty array.
           nullable: true
           oneOf:
             - $ref: '#/components/schemas/PdfSummaryData'
+            - $ref: '#/components/schemas/AgentSummaryData'
+            - $ref: '#/components/schemas/AgentTopResourcesData'
             - type: object
               additionalProperties: true
       example:
@@ -168,17 +254,20 @@ components:
 
       Implemented now:
       - `pdf` / `summary`
+      - `agent` / `summary` and `agent` / `topResources`, from the model token usage agent-service records
 
       Unknown `serviceId`/`sectionId` pairs return 404 so later sections (trends, topResources, insights, apiDrilldown)
       can be added without a new URL shape.
 
       The period is inclusive and `to` is clipped to the last completed UTC day. If the clipped period is empty (for
-      example `from` is today), the PDF summary responds with zeros.
+      example `from` is today), a summary responds with zeros and a top resources section with an empty array.
     parameters:
       - name: serviceId
         in: path
         required: true
-        description: TMW report registry id (kebab-case, not the service URN). `pdf` is the only service implemented.
+        description: >
+          TMW report registry id (kebab-case, not the service URN). `pdf` and `agent` are implemented; any other value
+          responds with 404.
         schema:
           type: string
           minLength: 1
@@ -188,8 +277,9 @@ components:
         in: path
         required: true
         description: >
-          Report section. Planned sections are `summary`, `trends`, `topResources`, `insights` and `apiDrilldown`; only
-          `summary` is implemented for `pdf`. Any other value responds with 404.
+          Report section. Planned sections are `summary`, `trends`, `topResources`, `insights` and `apiDrilldown`;
+          `summary` is implemented for `pdf`, and `summary` and `topResources` for `agent`. Any other value responds
+          with 404.
         schema:
           type: string
           minLength: 1
@@ -246,6 +336,41 @@ components:
                     generationDuration: 2.9
                     generationDurationMax: 4
                     templatesUsed: 6
+              agentSummary:
+                summary: Agent model usage summary cards
+                value:
+                  serviceId: agent
+                  sectionId: summary
+                  period:
+                    from: '2026-08-20'
+                    to: '2026-09-17'
+                  data:
+                    tokensUsed: 182340
+                    inputTokens: 151200
+                    outputTokens: 31140
+                    modelCalls: 412
+                    limitHits: 3
+                    budgetRefusals: 1
+                    modelErrors: 2
+              agentTopResources:
+                summary: Agents with the most model tokens used
+                value:
+                  serviceId: agent
+                  sectionId: topResources
+                  period:
+                    from: '2026-08-20'
+                    to: '2026-09-17'
+                  data:
+                    - id: formGenerationAgent
+                      label: formGenerationAgent
+                      values:
+                        tokens: 120400
+                        calls: 212
+                    - id: unattributed
+                      label: unattributed
+                      values:
+                        tokens: 61940
+                        calls: 200
               emptyPeriod:
                 summary: Period with no completed days
                 value:
@@ -262,6 +387,15 @@ components:
                     generationDuration: 0
                     generationDurationMax: 0
                     templatesUsed: 0
+              emptyTopResources:
+                summary: Top resources for a period with no completed days
+                value:
+                  serviceId: agent
+                  sectionId: topResources
+                  period:
+                    from: '2026-09-18'
+                    to: '2026-09-17'
+                  data: []
       400:
         $ref: '#/components/responses/ReportBadRequest'
       401:

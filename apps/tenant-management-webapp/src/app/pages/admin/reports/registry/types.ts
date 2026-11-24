@@ -14,6 +14,22 @@ export interface SummaryMetricDescriptor {
   format: SummaryMetricFormat;
 }
 
+/** One numeric column of the top-resources table. */
+export interface TopResourcesColumnDescriptor {
+  /** Key in each resource's `values`, matching the gateway's top resources payload. */
+  id: string;
+  /** Column heading. */
+  label: string;
+  format: SummaryMetricFormat;
+}
+
+/** One row of a top-resources section, as the gateway returns it (most used first). */
+export interface TopResource {
+  id: string;
+  label: string;
+  values: Record<string, number>;
+}
+
 export interface ServiceReportDescriptor {
   /** Stable id, used as the `:serviceId` URL segment. Lowercase kebab-case. */
   id: string;
@@ -34,6 +50,8 @@ export interface ServiceReportDescriptor {
   summaryMetrics?: SummaryMetricDescriptor[];
   /** Noun for the top-resources section, e.g. 'Templates'. */
   topResourcesLabel?: string;
+  /** Numeric columns of the top-resources table, after the resource name. */
+  topResourcesColumns?: TopResourcesColumnDescriptor[];
 }
 
 export interface SectionLoaderContext {

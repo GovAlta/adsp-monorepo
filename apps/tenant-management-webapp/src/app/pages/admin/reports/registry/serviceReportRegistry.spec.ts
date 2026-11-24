@@ -1,3 +1,4 @@
+import { agentReport } from './services/agentReport';
 import { pdfReport } from './services/pdfReport';
 import {
   getAvailableServiceReports,
@@ -63,5 +64,68 @@ describe('serviceReportRegistry', () => {
       'generationDurationMax',
       'templatesUsed',
     ]);
+  });
+
+  it('returns the agent descriptor for id agent', () => {
+    // Arrange
+    const serviceId = 'agent';
+
+    // Act
+    const descriptor = getServiceReport(serviceId);
+
+    // Assert
+    expect(descriptor).toEqual(agentReport);
+  });
+
+  it('includes the agent report after PDF when the Agent service is enabled', () => {
+    // Arrange
+    const featureFlags = { PDF: true, Agent: true };
+
+    // Act
+    const reports = getAvailableServiceReports(featureFlags);
+
+    // Assert
+    expect(reports).toEqual([pdfReport, agentReport]);
+  });
+
+  it('excludes the agent report when the Agent service is feature-flagged off', () => {
+    // Arrange
+    const featureFlags = { PDF: true, Agent: false };
+
+    // Act
+    const reports = getAvailableServiceReports(featureFlags);
+
+    // Assert
+    expect(reports.find((report) => report.id === 'agent')).toBeUndefined();
+  });
+
+  it('lists the agent summary metric ids the gateway payload must use', () => {
+    // Arrange
+    const metrics = agentReport.summaryMetrics ?? [];
+
+    // Act
+    const ids = metrics.map((metric) => metric.id);
+
+    // Assert
+    expect(ids).toEqual([
+      'tokensUsed',
+      'inputTokens',
+      'outputTokens',
+      'modelCalls',
+      'limitHits',
+      'budgetRefusals',
+      'modelErrors',
+    ]);
+  });
+
+  it('lists the agent top resources value keys the gateway payload must use', () => {
+    // Arrange
+    const columns = agentReport.topResourcesColumns ?? [];
+
+    // Act
+    const ids = columns.map((column) => column.id);
+
+    // Assert
+    expect(ids).toEqual(['tokens', 'calls']);
   });
 });

@@ -398,6 +398,28 @@ describe('AgentChat', () => {
   });
 });
 
+describe('AgentChat waiting for the AI service', () => {
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = jest.fn();
+  });
+
+  it('says the reply is waiting for the AI service, and for about how long', () => {
+    // Act
+    renderChat({
+      id: 'reply-1',
+      threadId: 'thread-1',
+      from: 'agent',
+      streaming: true,
+      content: '',
+      toolCalls: [],
+      waitingMs: 30000,
+    });
+
+    // Assert
+    expect(screen.getByText('The AI service is busy. Waiting about 30 seconds, then carrying on…')).toBeInTheDocument();
+  });
+});
+
 describe('AgentChat errors', () => {
   beforeAll(() => {
     Element.prototype.scrollIntoView = jest.fn();

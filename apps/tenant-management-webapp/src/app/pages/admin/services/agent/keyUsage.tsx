@@ -130,8 +130,8 @@ export const KeyUsage: FunctionComponent<KeyUsageProps> = ({ initial, tabIndex, 
   return (
     <section data-testid="key-usage">
       <p>
-        Every agent, in every tenant, calls the AI model with one shared key. This shows how much of the key's limits
-        that traffic uses, and updates as calls are made.
+        Every agent, in every tenant, calls the AI model with one shared key. The AI service limits the key's tokens in
+        five-minute windows. This shows how much of that limit the traffic uses, and updates as calls are made.
       </p>
       {error && (
         <GoabCallout type="important" heading="Live updates paused" testId="key-usage-error">
@@ -140,12 +140,6 @@ export const KeyUsage: FunctionComponent<KeyUsageProps> = ({ initial, tabIndex, 
       )}
 
       <Meters>
-        <Meter
-          label="Last minute"
-          used={usage.lastMinute.tokens}
-          limit={usage.limits.perMinute}
-          calls={usage.lastMinute.calls}
-        />
         <Meter
           label="Last 5 minutes"
           used={usage.last5Minutes.tokens}

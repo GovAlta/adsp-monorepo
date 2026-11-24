@@ -27,7 +27,7 @@ describe('createValueServiceClient', () => {
       valueServiceUrl: 'https://value-service.example/value/v1',
     });
 
-    const metrics = await client.readEventMetrics('Bearer t', 'pdf-service', '2026-08-18', '2026-09-16');
+    const metrics = await client.readMetrics('Bearer t', 'pdf-service', '2026-08-18', '2026-09-16');
 
     expect(mockedAxios.get).toHaveBeenCalledWith(
       'https://value-service.example/value/v1/event-service/values/event/metrics',
@@ -63,7 +63,7 @@ describe('createValueServiceClient', () => {
       valueServiceUrl: 'https://value-service.example/value/v1',
     });
 
-    const metrics = await client.readEventMetrics('Bearer t', 'pdf-service', '2026-09-15', '2026-09-16');
+    const metrics = await client.readMetrics('Bearer t', 'pdf-service', '2026-09-15', '2026-09-16');
 
     expect(metrics['pdf-service:pdf-generated:count'].values.map((row) => row.sum)).toEqual(['4', '6']);
     expect(mockedAxios.get).toHaveBeenNthCalledWith(
@@ -90,7 +90,7 @@ describe('createValueServiceClient', () => {
       valueServiceUrl: 'https://value-service.example/value/v1',
     });
 
-    const metrics = await client.readEventMetrics('Bearer t', 'pdf-service', '2026-09-15', '2026-09-16');
+    const metrics = await client.readMetrics('Bearer t', 'pdf-service', '2026-09-15', '2026-09-16');
 
     expect(mockedAxios.get).toHaveBeenCalledTimes(2);
     expect(metrics['pdf-service:pdf-generated:count'].values).toHaveLength(2);
@@ -114,7 +114,7 @@ describe('createValueServiceClient', () => {
       valueServiceUrl: 'https://value-service.example/value/v1',
     });
 
-    const metrics = await client.readEventMetrics('Bearer t', 'pdf-service', '2026-08-18', '2026-10-28');
+    const metrics = await client.readMetrics('Bearer t', 'pdf-service', '2026-08-18', '2026-10-28');
 
     const requested = mockedAxios.get.mock.calls.map(([, config]: [string, { params: Record<string, string> }]) => ({
       interval: config.params.interval,
@@ -159,7 +159,7 @@ describe('createValueServiceClient', () => {
     mockedAxios.get.mockResolvedValue({ data: { page: {} } });
     const client = createValueServiceClient({ directory });
 
-    await expect(client.readEventMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).resolves.toEqual({});
+    await expect(client.readMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).resolves.toEqual({});
     expect(mockedAxios.get).toHaveBeenCalledWith(
       'https://value-service.directory/value/v1/event-service/values/event/metrics',
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer t' }) })
@@ -169,9 +169,89 @@ describe('createValueServiceClient', () => {
   it('requires a URL when there is no directory', async () => {
     const client = createValueServiceClient({});
 
-    await expect(client.readEventMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).rejects.toThrow(
+    await expect(client.readMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).rejects.toThrow(
       'VALUE_SERVICE_URL is required'
     );
+  });
+
+  it('reads the metrics of the value it is given instead of the event log', async () => {
+    // Arrange
+    mockedAxios.get.mockResolvedValue({ data: { page: {} } });
+    const client = createValueServiceClient({ valueServiceUrl: 'https://value-service.example/value/v1' });
+
+    // Act
+    await client.readMetrics('t', 'agent-service:model-usage:', '2026-09-15', '2026-09-16', {
+      namespace: 'agent-service',
+      name: 'model-usage',
+    });
+
+    // Assert
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://value-service.example/value/v1/agent-service/values/model-usage/metrics',
+      expect.objectContaining({
+        params: expect.objectContaining({
+          criteria: expect.stringContaining('"metricLike":"agent-service:model-usage:"'),
+        }),
+      })
+    );
+  });
+
+  it('splits and pages the metrics of another value the same way as the event log', async () => {
+    // Arrange
+    mockedAxios.get
+      .mockResolvedValueOnce({
+        data: {
+          page: { size: 1, next: 'cursor-2' },
+          'agent-service:model-usage:tokens': { name: 'agent-service:model-usage:tokens', values: [{ sum: '400' }] },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          page: { size: 1 },
+          'agent-service:model-usage:tokens': { name: 'agent-service:model-usage:tokens', values: [{ sum: '600' }] },
+        },
+      });
+    const client = createValueServiceClient({ valueServiceUrl: 'https://value-service.example/value/v1' });
+
+    // Act
+    const metrics = await client.readMetrics('t', 'agent-service:model-usage:', '2026-09-15', '2026-09-16', {
+      namespace: 'agent-service',
+      name: 'model-usage',
+    });
+
+    // Assert
+    expect(metrics['agent-service:model-usage:tokens'].values.map((row) => row.sum)).toEqual(['400', '600']);
+  });
+
+  it('encodes the value namespace and name in the metrics path', async () => {
+    // Arrange
+    mockedAxios.get.mockResolvedValue({ data: { page: {} } });
+    const client = createValueServiceClient({ valueServiceUrl: 'https://value-service.example/value/v1' });
+
+    // Act
+    await client.readMetrics('t', 'usage', '2026-09-15', '2026-09-16', { namespace: 'my service', name: 'usage/day' });
+
+    // Assert
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://value-service.example/value/v1/my%20service/values/usage%2Fday/metrics',
+      expect.anything()
+    );
+  });
+
+  it.each([401, 403])('reports a %s for another value as unauthorized', async (status) => {
+    // Arrange
+    mockedAxios.get.mockRejectedValue({ response: { status } });
+    mockedAxios.isAxiosError.mockReturnValue(true);
+    const client = createValueServiceClient({ valueServiceUrl: 'https://value-service.example/value/v1' });
+
+    // Act
+    const read = client.readMetrics('t', 'agent-service:agent:', '2026-09-15', '2026-09-16', {
+      namespace: 'agent-service',
+      name: 'model-usage',
+    });
+
+    // Assert
+    await expect(read).rejects.toThrow('Not authorized to read report data.');
   });
 
   it.each([401, 403])('reports a %s from value-service as unauthorized', async (status) => {
@@ -179,7 +259,7 @@ describe('createValueServiceClient', () => {
     mockedAxios.isAxiosError.mockReturnValue(true);
     const client = createValueServiceClient({ valueServiceUrl: 'https://value-service.example/value/v1' });
 
-    await expect(client.readEventMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).rejects.toThrow(
+    await expect(client.readMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).rejects.toThrow(
       'Not authorized to read report data.'
     );
   });
@@ -368,7 +448,7 @@ describe('createValueServiceClient', () => {
     mockedAxios.isAxiosError.mockReturnValue(false);
     const client = createValueServiceClient({ valueServiceUrl: 'https://value-service.example/value/v1' });
 
-    await expect(client.readEventMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).rejects.toBe(error);
+    await expect(client.readMetrics('t', 'pdf-service', '2026-09-15', '2026-09-16')).rejects.toBe(error);
   });
 });
 

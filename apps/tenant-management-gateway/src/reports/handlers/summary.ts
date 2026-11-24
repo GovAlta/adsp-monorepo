@@ -1,6 +1,6 @@
-import { DistinctContextQuery, ValueServiceClient } from '../client';
+import { DistinctContextQuery, ValueReference, ValueServiceClient } from '../client';
 import { isEmptyPeriod } from '../period';
-import { EventMetrics, ReportHandler, ReportHandlerContext } from '../types';
+import { ReportHandler, ReportHandlerContext, ValueMetrics } from '../types';
 
 export type SummaryField =
   | { id: string; type: 'sum'; metric: string }
@@ -14,7 +14,9 @@ export type SummaryField =
  * and register it in the catalog — no new route.
  */
 export interface ServiceSummarySource {
-  /** metricLike sent to value-service event-metrics, e.g. 'pdf-service'. */
+  /** Value whose metrics are read, e.g. agent-service `model-usage`. Defaults to the event log. */
+  value?: ValueReference;
+  /** metricLike sent to value-service metrics, e.g. 'pdf-service'. */
   metricLike: string;
   fields: SummaryField[];
 }
@@ -27,15 +29,15 @@ function toNumber(value: string | number | undefined, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-export function sumMetric(metrics: EventMetrics, name: string): number {
+export function sumMetric(metrics: ValueMetrics, name: string): number {
   return (metrics[name]?.values || []).reduce((total, row) => total + toNumber(row.sum), 0);
 }
 
-export function maxMetric(metrics: EventMetrics, name: string): number {
+export function maxMetric(metrics: ValueMetrics, name: string): number {
   return (metrics[name]?.values || []).reduce((highest, row) => Math.max(highest, toNumber(row.max)), 0);
 }
 
-export function avgMetric(metrics: EventMetrics, name: string): number {
+export function avgMetric(metrics: ValueMetrics, name: string): number {
   const values = metrics[name]?.values || [];
   let sum = 0;
   let count = 0;
@@ -65,7 +67,7 @@ export function createSummaryHandler(client: ValueServiceClient, source: Service
     const distinctFields = source.fields.filter((field): field is Extract<SummaryField, { type: 'distinct' }> => field.type === 'distinct');
 
     const [metrics, ...distinctCounts] = await Promise.all([
-      client.readEventMetrics(context.token, source.metricLike, context.period.from, context.period.to),
+      client.readMetrics(context.token, source.metricLike, context.period.from, context.period.to, source.value),
       ...distinctFields.map((field) =>
         client.countDistinctContext(context.token, field.query, context.period.from, context.period.to)
       ),

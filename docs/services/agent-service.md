@@ -128,7 +128,7 @@ Events the client sends:
 | `workspace-read`   | `{ agent, threadId? }`                                                                                                               | `workspace-state` with `revision`, `updatedAt`, and `files`          |
 | `workspace-update` | `{ agent, threadId?, writes?: [{ path, content }], deletes?: [path] }`                                                               | `workspace-updated` with `revision`, `writeCount`, and `deleteCount` |
 
-A missing `threadId` or `messageId` is generated. `stream` events carry `agent`, `threadId`, `messageId` (of the reply), and `replyTo` (the message ID). By default each carries a text `content` delta. With `rawChunks: true`, each instead carries a `chunk` of `{ type, payload }`, including `tool-call`, `tool-result`, and `reasoning-delta` chunks, and the service also sends `workspace-change` events. In both modes the service sends a `chunk` of type `heartbeat` every 15 seconds while a reply is in progress. The last `stream` event has `done: true`, with `output` and `usage`; when a reply stops early, for example at the agent's time or step limit, it has an `error` chunk with a `code` of `GENERATION_DEADLINE` or `MAX_STEPS`.
+A missing `threadId` or `messageId` is generated. `stream` events carry `agent`, `threadId`, `messageId` (of the reply), and `replyTo` (the message ID). By default each carries a text `content` delta. With `rawChunks: true`, each instead carries a `chunk` of `{ type, payload }`, including `tool-call`, `tool-result`, and `reasoning-delta` chunks, and the service also sends `workspace-change` events. In both modes the service sends a `chunk` of type `heartbeat` every 15 seconds while a reply is in progress, and `model-waiting` and `model-resumed` chunks while an agent that waits for the model key's limit is waiting (see [Model endpoint](#model-endpoint)). The last `stream` event has `done: true`, with `output` and `usage`; when a reply stops early, for example at the agent's time or step limit, it has an `error` chunk with a `code` of `GENERATION_DEADLINE` or `MAX_STEPS`.
 
 ## Events
 
@@ -383,30 +383,48 @@ The endpoint's own error messages are never sent to the client, because they can
 
 A form build (`formGenerationAgent`) makes many model calls in a row, so a token limit pauses it instead of failing the step: the run sends a `form-generation-progress` event with `phase: 'waiting'` and `waitMs`, waits (30 seconds unless the endpoint gives a retry time), sends `phase: 'resumed'`, and calls again. The run's deadline still applies.
 
+The form build's chat agent, and the prompt injection check of its messages, wait the same way rather than ending the reply: while a call waits, the reply's `stream` events carry a `chunk` of type `model-waiting` with `waitMs`, then `model-resumed` when it calls again, and heartbeats keep the connection open in between. A reply waits at most 6 minutes in all, a little over one MaaS window, and then ends with `RATE_LIMITED`.
+
+The form build's chat agent is sent only the outline of a large document (8,000 characters or 4 pages and up): each section's ID, title and length. The build reads the section text itself, and the agent reads one section with `documentExtractTool` and its `sectionId` when it needs the exact wording. The document's text stays in the message, so the prompt injection check still reads it once, when it is attached.
+
 #### Model key usage
 
 MaaS doesn't tell a key's holder how much of the key's limits it has used, so agent-service records every model call itself: its tokens, the tenant, agent and user it was for, and whether MaaS refused it for the key's limit, in which case MaaS's own count is kept too. Messages the [shared token budget](#shared-token-budget) turns away are recorded as well. With `DB_HOST` set, calls go to the `agent_model_usage` table in the service's Postgres database, created on startup, so every pod sees the same usage and it survives restarts; without it, the last day is kept in memory.
 
-`GET /agent/v1/usage` returns the usage in the last minute, 5 minutes, hour and day against the key's limits, tokens per minute for the last hour, a breakdown by agent and tenant, and limit hits in the last hour. The key is shared by every tenant, so only core users and users with the tenant service's `tenant-admin` role (`urn:ads:platform:tenant-service:tenant-admin`) in a tenant named in `AGENT_KEY_USAGE_TENANTS` may see it; everyone else gets `403`. The tenant admin app shows it live on the **Usage** tab of the Agent service page.
+`GET /agent/v1/usage` returns the usage in the last 5 minutes, hour and day, the last 5 minutes against the key's five-minute limit, tokens per minute for the last hour, a breakdown by agent and tenant, and limit hits in the last hour. The key is shared by every tenant, so only core users and users with the tenant service's `tenant-admin` role (`urn:ads:platform:tenant-service:tenant-admin`) in a tenant named in `AGENT_KEY_USAGE_TENANTS` may see it; everyone else gets `403`. The tenant admin app shows it live on the **Usage** tab of the Agent service page.
 
-| Variable                              | Default             | Meaning                                                                                            |
-| ------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
-| `AGENT_KEY_USAGE_TENANTS`             | `platform,autotest` | Tenants, by name, whose tenant admins may see the key usage                                        |
-| `AGENT_KEY_TOKEN_LIMIT_PER_MINUTE`    | `0`                 | The key's MaaS limit per minute, shown against its usage; `0` shows `AGENT_TOKEN_LIMIT_PER_MINUTE` |
-| `AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES` | `0`                 | The key's MaaS limit per 5 minutes; `0` shows `AGENT_TOKEN_LIMIT_PER_5_MINUTES`                    |
-| `AGENT_USAGE_RETENTION_DAYS`          | `30`                | Days of usage kept in the database                                                                 |
-| `AGENT_USAGE_PRUNE_CRON`              | `15 3 * * *`        | When usage older than `AGENT_USAGE_RETENTION_DAYS` is removed                                      |
+| Variable                              | Default             | Meaning                                                                         |
+| ------------------------------------- | ------------------- | ------------------------------------------------------------------------------- |
+| `AGENT_KEY_USAGE_TENANTS`             | `platform,autotest` | Tenants, by name, whose tenant admins may see the key usage                     |
+| `AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES` | `0`                 | The key's MaaS limit per 5 minutes; `0` shows `AGENT_TOKEN_LIMIT_PER_5_MINUTES` |
+| `AGENT_USAGE_RETENTION_DAYS`          | `30`                | Days of usage kept in the database                                              |
+| `AGENT_USAGE_PRUNE_CRON`              | `15 3 * * *`        | When usage older than `AGENT_USAGE_RETENTION_DAYS` is removed                   |
 
-Usage is recorded across every pod, so it's shown against the key's own limits. With one pod, set `AGENT_TOKEN_LIMIT_PER_MINUTE` and `AGENT_TOKEN_LIMIT_PER_5_MINUTES` to the key's MaaS limits and leave the `AGENT_KEY_` limits at `0`. With several pods, set the `AGENT_KEY_` limits to the key's limits, and the budget limits to the key's limits divided by the number of pods. When another environment shares the key, its calls are not in this environment's usage; MaaS's own count, shown with the latest limit hit, includes them.
+Usage is recorded across every pod, so it's shown against the key's own limit. MaaS limits a key's tokens in five-minute windows. With one pod, set `AGENT_TOKEN_LIMIT_PER_5_MINUTES` to the key's MaaS limit and leave `AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES` at `0`. With several pods, set `AGENT_KEY_TOKEN_LIMIT_PER_5_MINUTES` to the key's limit, and `AGENT_TOKEN_LIMIT_PER_5_MINUTES` to the key's limit divided by the number of pods. When another environment shares the key, its calls are not in this environment's usage; MaaS's own count, shown with the latest limit hit, includes them.
 
 The same summary is pushed live over socket.io on the `/_key-usage` namespace, when it connects and then at most once a second while calls are recorded (and every 5 seconds as usage ages out of the windows). A user who may not see it is refused with a `connect_error`. Shortly before the viewer's token expires, the service sends `session-expired` and disconnects; reconnecting with a fresh token checks the role again.
 
 ```typescript
 const usage = io(`${agentServiceUrl}/_key-usage`, { auth: { token } });
-usage.on('key-usage', ({ lastMinute, limits }) => {
-  console.log(`${lastMinute.tokens} of ${limits.perMinute} tokens in the last minute`);
+usage.on('key-usage', ({ last5Minutes, limits }) => {
+  console.log(`${last5Minutes.tokens} of ${limits.per5Minutes} tokens in the last 5 minutes`);
 });
 ```
+
+#### Model usage history
+
+The usage ledger keeps calls for `AGENT_USAGE_RETENTION_DAYS`. For longer, agent-service also reports each tenant's usage to [value service](value-service.md) once a minute, as records of the `model-usage` value in the `agent-service` namespace, written to the tenant the calls were for. Each record totals one agent and model's calls in that minute, with these metrics (a metric with nothing to count is left out):
+
+| Metric                                                                    | Counts                                                                               |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `agent-service:model-usage:tokens`, `:input-tokens`, `:output-tokens`     | Tokens used                                                                          |
+| `agent-service:model-usage:calls`                                         | Model calls: answered, refused for the key's limit, or failed                        |
+| `agent-service:model-usage:rate-limited`                                  | Calls MaaS refused because the key was over its limit                                |
+| `agent-service:model-usage:refused`                                       | Messages the [shared token budget](#shared-token-budget) turned away                 |
+| `agent-service:model-usage:errors`                                        | Calls that failed for another reason                                                 |
+| `agent-service:agent:{agent}:tokens`, `agent-service:agent:{agent}:calls` | Tokens and calls of one agent; calls made outside a message are under `unattributed` |
+
+Value service rolls these up by day and month like any other metrics, so they last as long as value service keeps them. A tenant's **Reports** page in the tenant admin app shows its own usage under **Agent**, with the busiest agents. Core users with `value-platform-metrics-reader` can read every tenant's usage from `/value/v1/agent-service/values/model-usage/platform-metrics`. Calls made for core users, with no tenant, are not reported.
 
 #### Access Service agent
 

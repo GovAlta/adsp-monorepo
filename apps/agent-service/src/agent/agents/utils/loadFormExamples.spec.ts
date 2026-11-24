@@ -705,3 +705,15 @@ describe('loadFormExamples', () => {
     });
   });
 });
+
+describe('loadFormExamples with anti-pattern summary', () => {
+  it('lists every anti-pattern on one line, without its bad and good JSON', () => {
+    const summary = loadFormExamples([], { antiPatternDetail: 'summary' });
+    const full = loadFormExamples([]);
+
+    expect(summary).toContain('- ❌ UI Schema Scope Mismatch (critical): ');
+    expect(summary).toContain('- ❌ Using Dropdown for 2-3 Options (low): ');
+    expect(summary).not.toContain('**Bad:**');
+    expect(full).toContain('**Bad:**');
+  });
+});

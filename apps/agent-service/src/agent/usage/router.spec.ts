@@ -64,7 +64,7 @@ function fakeNamespace() {
 }
 
 describe('getKeyUsage', () => {
-  const ledger = new MemoryUsageLedger({ perMinute: 20000, per5Minutes: 100000 });
+  const ledger = new MemoryUsageLedger({ per5Minutes: 100000 });
 
   it('answers a tenant admin of a listed tenant with the key usage', async () => {
     // Arrange
@@ -79,9 +79,7 @@ describe('getKeyUsage', () => {
     );
 
     // Assert
-    expect(res.send).toHaveBeenCalledWith(
-      expect.objectContaining({ limits: { perMinute: 20000, per5Minutes: 100000 } }),
-    );
+    expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ limits: { per5Minutes: 100000 } }));
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -112,7 +110,7 @@ describe('startKeyUsageNamespace', () => {
     jest.useRealTimers();
   });
 
-  function start(ledger = new MemoryUsageLedger({ perMinute: 0, per5Minutes: 0 })) {
+  function start(ledger = new MemoryUsageLedger({ per5Minutes: 0 })) {
     const fake = fakeNamespace();
     stop = startKeyUsageNamespace(fake.namespace, { ledger, tenantNames: TENANT_NAMES, logger, tenantService });
     return { ...fake, ledger };
@@ -129,7 +127,7 @@ describe('startKeyUsageNamespace', () => {
     expect(error).toBeUndefined();
     expect(socket.emit).toHaveBeenCalledWith(
       KEY_USAGE_EVENT,
-      expect.objectContaining({ lastMinute: expect.any(Object) }),
+      expect.objectContaining({ last5Minutes: expect.any(Object) }),
     );
   });
 
@@ -163,7 +161,7 @@ describe('startKeyUsageNamespace', () => {
     expect(emitToAll).toHaveBeenCalledTimes(1);
     expect(emitToAll).toHaveBeenCalledWith(
       KEY_USAGE_EVENT,
-      expect.objectContaining({ lastMinute: { tokens: 300, calls: 2 } }),
+      expect.objectContaining({ last5Minutes: { tokens: 300, calls: 2 } }),
     );
   });
 

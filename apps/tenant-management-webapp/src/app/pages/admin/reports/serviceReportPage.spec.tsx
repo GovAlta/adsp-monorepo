@@ -5,6 +5,7 @@ import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import configureStore from 'redux-mock-store';
 import { pdfReport } from './registry/services/pdfReport';
+import { registerAgentReportLoaders } from './registry/registerAgentLoaders';
 import { registerPdfReportLoaders } from './registry/registerPdfLoaders';
 import * as registry from './registry/serviceReportRegistry';
 import { ServiceReportPage } from './serviceReportPage';
@@ -122,6 +123,22 @@ describe('ServiceReportPage', () => {
 
     expect(loadActions).toEqual([
       { type: LOAD_REPORT_SECTION_ACTION, serviceId: 'pdf', sectionId: 'summary' },
+    ]);
+  });
+
+  it('dispatches loads for agent summary and top resources when the Agent service is enabled', () => {
+    // Arrange
+    registerAgentReportLoaders();
+    const state = { ...baseState, config: { featureFlags: { Agent: true }, serviceUrls: {} } };
+
+    // Act
+    const { store } = renderPage('/admin/reports/agent', state);
+    const loadActions = store.getActions().filter((action) => action.type === LOAD_REPORT_SECTION_ACTION);
+
+    // Assert
+    expect(loadActions).toEqual([
+      { type: LOAD_REPORT_SECTION_ACTION, serviceId: 'agent', sectionId: 'summary' },
+      { type: LOAD_REPORT_SECTION_ACTION, serviceId: 'agent', sectionId: 'topResources' },
     ]);
   });
 
