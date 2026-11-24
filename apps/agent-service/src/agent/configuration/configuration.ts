@@ -173,6 +173,7 @@ export class AgentServiceConfiguration {
             id: 'memoryStore',
             host: environment.DB_HOST,
             port: environment.DB_PORT,
+            database: environment.DB_NAME,
             user: environment.DB_USER,
             password: environment.DB_PASSWORD,
             ssl: environment.DB_TLS,
@@ -381,6 +382,7 @@ export class AgentServiceConfiguration {
       this.logger.error('Error encountered initializing agent brokers.', {
         context: 'AgentServiceConfiguration',
         tenant: tenantId?.toString(),
+        error: err instanceof Error ? err.message : String(err),
       });
     }
   }

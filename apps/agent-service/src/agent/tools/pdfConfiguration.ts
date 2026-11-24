@@ -6,6 +6,7 @@ import type { Logger } from 'winston';
 import z from 'zod';
 import { describeTemplate, elideTemplate, restoreElided } from '../agents/pdf/templateView';
 import { PdfDefinition, PdfDefinitionReader, PdfTemplateFields } from '../agents/pdf/types';
+import { getJobRun } from '../queue/jobContext';
 import { AdspRequestContext } from '../types';
 
 // Reject invalid content before it is persisted; the pdf-service compiles these fields with
@@ -83,6 +84,12 @@ type PdfRequestContext = AdspRequestContext<{ pdfDefinitionId: string }>;
 /** Reads the saved definition of the PDF template in the request context from the configuration service. */
 export function createPdfDefinitionReader({ directory, tokenProvider }: Omit<PdfConfigurationToolsProps, 'logger'>) {
   const read: PdfDefinitionReader = async (requestContext) => {
+    // A queued job edits its own copy of the template, so it reads that copy.
+    const draft = getJobRun(requestContext)?.draft;
+    if (draft) {
+      return draft.read() as unknown as PdfDefinition;
+    }
+
     const tenantId = requestContext.get('tenantId') as { toString(): string } | undefined;
     const pdfDefinitionId = requestContext.get('pdfDefinitionId') as string | undefined;
     if (!pdfDefinitionId) {
@@ -221,6 +228,18 @@ export async function createPdfConfigurationTools({ directory, tokenProvider, lo
         ]);
       }
       currentPdfDefinition.id = pdfDefinitionId;
+
+      // A queued job keeps its changes in its draft; the user applies them to the live template after review.
+      const draft = getJobRun(requestContext)?.draft;
+      if (draft) {
+        draft.write({ ...currentPdfDefinition });
+        logger.info(`PDF template changes saved to the draft of a queued request.`, {
+          context: 'pdfConfigurationUpdateTool',
+          tenant: tenantId?.toString(),
+          pdfDefinitionId,
+        });
+        return { ...currentPdfDefinition };
+      }
 
       try {
         const pdfDefinitionUrl = new URL(`v2/configuration/platform/pdf-service`, configurationServiceUrl);

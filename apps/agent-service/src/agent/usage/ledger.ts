@@ -65,11 +65,19 @@ export interface KeyUsageSummary {
 }
 
 export interface UsageLedger extends EventEmitter {
+  /** The key's limits as configured for this service; 0 is not set. */
+  readonly limits: KeyUsageLimits;
   /** Records a call without waiting; a failure to record is logged and never fails the call. */
   record(call: ModelCallRecord): void;
   summarize(): Promise<KeyUsageSummary>;
+  /** Tokens used in the last 5 minutes: a cheap read for deciding whether there is room. */
+  recentTokens(): Promise<RecentTokens>;
   /** Removes calls older than the given number of days and returns how many were removed. */
   prune(retentionDays: number): Promise<number>;
+}
+
+export interface RecentTokens {
+  last5Minutes: number;
 }
 
 /** Emitted with each call once it is recorded. */
@@ -197,10 +205,18 @@ export class MemoryUsageLedger extends EventEmitter implements UsageLedger {
   private readonly calls: StoredCall[] = [];
 
   constructor(
-    private readonly limits: KeyUsageLimits,
+    readonly limits: KeyUsageLimits,
     private readonly now: () => number = Date.now,
   ) {
     super();
+  }
+
+  async recentTokens(): Promise<RecentTokens> {
+    const now = this.now();
+    const last5Minutes = this.calls
+      .filter((call) => call.at > now - 5 * MINUTE_MS)
+      .reduce((total, call) => total + (call.totalTokens ?? 0), 0);
+    return { last5Minutes };
   }
 
   record(call: ModelCallRecord): void {
@@ -308,6 +324,11 @@ WHERE outcome IN ('rate_limited', 'refused') AND at > now() - interval '1 hour'
 ORDER BY at DESC
 LIMIT 1`;
 
+const SELECT_RECENT = `
+SELECT coalesce(sum(total_tokens), 0) AS tokens_5m
+FROM agent_model_usage
+WHERE at > now() - interval '5 minutes'`;
+
 const DELETE_OLD = `DELETE FROM agent_model_usage WHERE at < now() - make_interval(days => $1)`;
 
 type Row = Record<string, string | number | null>;
@@ -347,10 +368,15 @@ function latestHitFromRow(row: Row | undefined): LimitHit | undefined {
 export class PostgresUsageLedger extends EventEmitter implements UsageLedger {
   constructor(
     private readonly pool: Pick<Pool, 'query'>,
-    private readonly limits: KeyUsageLimits,
+    readonly limits: KeyUsageLimits,
     private readonly logger: Logger,
   ) {
     super();
+  }
+
+  async recentTokens(): Promise<RecentTokens> {
+    const { rows } = await this.pool.query<Row>(SELECT_RECENT);
+    return { last5Minutes: numberOf(rows[0]?.tokens_5m) };
   }
 
   async initialize(): Promise<void> {

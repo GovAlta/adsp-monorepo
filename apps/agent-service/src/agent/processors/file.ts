@@ -52,6 +52,17 @@ function pushLabeledImageParts(
   }
 }
 
+/** How an agent's documents are read; the size check reads them the same way, so the cached result serves both. */
+export function documentExtractOptions(agentId: string | undefined) {
+  const isFormGeneration = agentId === FORM_GENERATION_AGENT_ID;
+  return {
+    maxPageImages: isFormGeneration ? FORM_GENERATION_MAX_PAGE_IMAGES : undefined,
+    skipPageImagesIf: isFormGeneration
+      ? (charCount: number, pageCount?: number) => isLargeFormDocument(charCount, pageCount)
+      : undefined,
+  };
+}
+
 export class FileServiceDownloadProcessor implements BrokerInputProcessor {
   readonly name = 'file-service-download-processor';
   private fileServiceClient: ReturnType<typeof createFileServiceClient>;
@@ -171,12 +182,13 @@ export class FileServiceDownloadProcessor implements BrokerInputProcessor {
       const extracted = await getCachedDocumentExtract(
         documentCacheKey(tenantId?.toString(), fileIdFromResource(resourceId)),
         async () => {
-          const result = await extractDocumentText(rawData, mediaType, filename, this.logger, {
-            maxPageImages: isFormGeneration ? FORM_GENERATION_MAX_PAGE_IMAGES : undefined,
-            skipPageImagesIf: isFormGeneration
-              ? (charCount, pageCount) => isLargeFormDocument(charCount, pageCount)
-              : undefined,
-          });
+          const result = await extractDocumentText(
+            rawData,
+            mediaType,
+            filename,
+            this.logger,
+            documentExtractOptions(agentId),
+          );
           return result ?? { text: '' };
         },
       );
@@ -308,7 +320,7 @@ function buildTextDocumentParts(
   return parts;
 }
 
-function fileIdFromResource(resourceId: AdspId): string {
+export function fileIdFromResource(resourceId: AdspId): string {
   const resource = resourceId.resource ?? resourceId.toString();
   const parts = resource.split('/').filter(Boolean);
   return parts[parts.length - 1] || resource;

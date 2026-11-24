@@ -4,6 +4,7 @@ import type { ToolExecutionContext } from '@mastra/core/tools';
 import type { Logger } from 'winston';
 import z from 'zod';
 import { createFileServiceClient } from '../clients';
+import { getJobRun } from '../queue/jobContext';
 import { AdspRequestContext} from '../types';
 
 interface FileToolsProps {
@@ -29,6 +30,13 @@ export async function createFileTools({ directory, tokenProvider, logger }: File
       const requestContext = context.requestContext as AdspRequestContext;
       const tenantId = requestContext.get('tenantId');
       const { fileId } = inputData;
+
+      // A queued job runs with the service's account after the user's sign-in has expired, so it only reads what the
+      // user attached to the request.
+      const job = getJobRun(requestContext);
+      if (job && ![...job.attachmentUrns].some((urn) => urn.endsWith(`/files/${fileId}`))) {
+        throw new Error('This request can only read the files attached to it.');
+      }
 
       const { data } = await fileServiceClient.getFileAndMetadata(
         tenantId,

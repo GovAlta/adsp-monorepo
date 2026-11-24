@@ -39,6 +39,10 @@ import { getUsageLedger, type UsageLedger } from './usage/ledger';
 import { parseTenantNames } from './usage/access';
 import { getKeyUsage, startKeyUsageNamespace } from './usage/router';
 import { getUserTokenExpiry } from './utils/tokenExpiry';
+import type { AgentQueue } from './queue';
+import { userRoom } from './queue/notifier';
+import { createQueueRouter, disabledQueueSummary } from './queue/router';
+import { routeMessage } from './queue/socket';
 const TOKEN_EXPIRY_THRESHOLD_MS = environment.AGENT_TOKEN_EXPIRY_THRESHOLD_MS;
 
 // Track in-progress workspace initializations to prevent concurrent init requests.
@@ -132,9 +136,14 @@ function createModelWaitNotifier(socket: Socket, meta: StreamMeta): ModelWaitLis
   };
 }
 
+/** Ends a reply with a plain message, such as why a request can't be queued. */
+function emitPlainStreamError(socket: Socket, meta: StreamMeta, message: string): void {
+  socket.emit('stream', { ...meta, chunk: { type: 'error', payload: { message } }, done: true });
+}
+
 /**
  * Reserves the turn's share of the model key's budget, waiting in line, with the client told, when the budget frees up
- * within the live wait; a longer wait is refused with the "AI service busy" message.
+ * within the live wait; a longer wait is refused, and the client can offer to queue the request instead.
  */
 async function reserveOrWait(
   budget: TokenBudget,
@@ -356,7 +365,11 @@ function disconnectExpiredSocket(socket: Socket, logger: Logger, user: User, ten
   socket.disconnect(true);
 }
 
-export function onIoConnection(logger: Logger, budget: TokenBudget = createTokenBudget(logger)) {
+export function onIoConnection(
+  logger: Logger,
+  budget: TokenBudget = createTokenBudget(logger),
+  queue?: AgentQueue,
+) {
   return (socket: Socket): void => {
     try {
       const req = socket.request as Request;
@@ -399,6 +412,9 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
       };
 
       const expiryTimeout = timeToExpiry !== null ? setTimeout(() => deferredDisconnect(), timeToExpiry) : null;
+
+      // Updates to the user's queued requests are pushed to this room.
+      void socket.join(userRoom(tenant.id.toString(), user.id));
 
       logger.info(`User ${user.name} (ID: ${user.id}) connected.`, {
         context: 'AgentRouter',
@@ -482,6 +498,37 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
             modelWaits = createModelWaitNotifier(socket, streamMeta);
             setModelWaitListener(modelWaits);
             const tenantId = tenant?.id?.toString();
+
+            // A big request, or one the user asked to queue, waits in the queue instead of running now.
+            let routing: Awaited<ReturnType<typeof routeMessage>>;
+            try {
+              routing = await routeMessage(queue, {
+                tenant,
+                user,
+                agent,
+                threadId,
+                content: userContent as unknown[],
+                context: context ?? {},
+                queue: payload.queue,
+                jobId: payload.jobId,
+                turnEstimate: budget.estimate(agent),
+              });
+            } catch (err) {
+              if (err instanceof InvalidOperationError) {
+                emitPlainStreamError(socket, streamMeta, err.message);
+                return;
+              }
+              throw err;
+            }
+            if (routing.queued === true) {
+              socket.emit('stream', {
+                ...streamMeta,
+                chunk: { type: 'queued', payload: { ...(routing.job as object), reason: routing.reason } },
+                done: true,
+              });
+              return;
+            }
+
             const budgetTurn: BudgetTurn = { agent, userKey: `${tenantId}:${user.id}`, tenant: tenantId };
             const budgetDecision = await reserveOrWait(budget, socket, modelWaits, {
               agent,
@@ -508,8 +555,9 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
                   role: 'user',
                   content: userContent,
                 },
-                context,
+                routing.context,
                 toolUsage,
+                routing.turn,
               );
             } catch (err) {
               // A model call made before the stream starts, such as the prompt injection check, can be rate limited.
@@ -628,6 +676,8 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
               );
 
               const usage = await readUsage(logger, result, toolUsage, streamMeta);
+              // A follow-up about a request in review saves its draft before the client reads it again.
+              await routing.afterReply?.();
               recordReplyUsage(logger, budget, budgetTurn, usage);
               socket.emit('stream', {
                 agent,
@@ -959,13 +1009,20 @@ export function messageAgent(logger: Logger): RequestHandler {
 /**
  * Deletes one of the user's own conversation threads so a new chat starts without its context. Responds with
  * deleted false, rather than an error, when the user has no such thread, so repeating the request is harmless.
+ * A thread a queued request still needs is kept, with the request's ID, and expires on its own later.
  */
-export function deleteThread(logger: Logger): RequestHandler {
+export function deleteThread(logger: Logger, queue?: AgentQueue): RequestHandler {
   return async function (req, res, next) {
     try {
       const { agentId, threadId } = req.params;
       const user = req.user;
       const agent = req[AGENT_KEY] as AgentBroker;
+
+      const openJob = await queue?.service.findOpenInThread(user, req.tenant.id.toString(), threadId);
+      if (openJob) {
+        res.send({ deleted: false, jobId: openJob.id });
+        return;
+      }
 
       const deleted = await agent.deleteThread(user, threadId);
 
@@ -992,7 +1049,52 @@ interface AgentRouterProps {
   usageLedger?: UsageLedger;
   /** The socket.io namespace that pushes the key's usage to those viewers. */
   keyUsageIo?: IoNamespace;
+  /** The queue of big requests; without it every request is answered live. */
+  queue?: AgentQueue;
 }
+
+/** The user's own chats with an agent, newest first, each with the queued request it came from, if any. */
+export function getThreads(queue?: AgentQueue): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      const { agentId } = req.params;
+      const { targetId } = req.query;
+      const agent = req[AGENT_KEY] as AgentBroker;
+      const threads = await agent.listThreads(req.user, typeof targetId === 'string' ? targetId : undefined);
+      const jobs = queue
+        ? await queue.service.findByThreads(
+            req.user,
+            req.tenant.id.toString(),
+            agentId,
+            threads.map((thread) => thread.threadId),
+          )
+        : new Map();
+      res.send({
+        results: threads.map((thread) => {
+          const job = jobs.get(thread.threadId);
+          return job ? { ...thread, jobId: job.id, jobStatus: job.status } : thread;
+        }),
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+/** The messages of one of the user's own chats, so it can be picked up again. */
+export const getThreadMessages: RequestHandler = async (req, res, next) => {
+  try {
+    const { threadId } = req.params;
+    const agent = req[AGENT_KEY] as AgentBroker;
+    const messages = await agent.getThreadMessages(req.user, threadId);
+    if (!messages) {
+      throw new NotFoundError('thread', threadId);
+    }
+    res.send({ messages });
+  } catch (err) {
+    next(err);
+  }
+};
 
 /**
  * Returns the Access Service environment and realm the user may inspect. Deterministic and AI-free; it
@@ -1020,9 +1122,11 @@ export const getAccessGuide: RequestHandler = (req, res, next) => {
 
 export function createAgentRouter(
   ios: IoNamespace[],
-  { logger, tenantService, usageLedger, keyUsageIo }: AgentRouterProps,
+  { logger, tenantService, usageLedger, keyUsageIo, queue }: AgentRouterProps,
 ): Router {
   const router = Router();
+  // One budget for the process, shared by every tenant namespace, since they all use the same model key.
+  const budget = createTokenBudget(logger);
 
   router.get('/access/scope', getAccessScope(new URL(environment.KEYCLOAK_ROOT_URL)));
   router.get('/access/guide/:topic', getAccessGuide);
@@ -1053,13 +1157,27 @@ export function createAgentRouter(
 
   router.post('/agents/:agentId', getAgent, messageAgent(logger));
 
-  router.delete('/agents/:agentId/threads/:threadId', getAgent, deleteThread(logger));
+  router.get('/agents/:agentId/threads', getAgent, getThreads(queue));
+  router.get('/agents/:agentId/threads/:threadId/messages', getAgent, getThreadMessages);
+  router.delete('/agents/:agentId/threads/:threadId', getAgent, deleteThread(logger, queue));
 
-  // One budget for the process, shared by every tenant namespace, since they all use the same model key.
-  const budget = createTokenBudget(logger);
+  if (queue) {
+    router.use(
+      createQueueRouter({
+        service: queue.service,
+        logger,
+        tenantNames: parseTenantNames(environment.AGENT_KEY_USAGE_TENANTS),
+        turnEstimate: (agentId) => budget.estimate(agentId),
+        createAttachmentReader: queue.createAttachmentReader,
+      }),
+    );
+  } else {
+    router.get('/jobs/summary', disabledQueueSummary);
+  }
+
   for (const io of ios) {
     io.use(tenantHandler(tenantService));
-    io.on('connection', onIoConnection(logger, budget));
+    io.on('connection', onIoConnection(logger, budget, queue));
   }
 
   return router;

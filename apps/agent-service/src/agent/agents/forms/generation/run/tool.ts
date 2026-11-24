@@ -10,6 +10,8 @@ import { readSourceDocuments } from './sourceDocuments';
 import { AdspRequestContext } from '../../../../types';
 import { getUsageRecorder } from '../../../../model/conversationUsage';
 import { describeModelFailure } from '../../../../model/streamAbort';
+import { getJobRun } from '../../../../queue/jobContext';
+import type { GenerationPlan } from '../types';
 
 interface FormGenerationToolsProps {
   directory: ServiceDirectory;
@@ -73,6 +75,9 @@ for a targeted edit to content that already exists.`,
       const requestContext = context.requestContext as AdspRequestContext<{ formDefinitionId: string }>;
       const tenantId = requestContext.get('tenantId')?.toString();
       const formDefinitionId = requestContext.get('formDefinitionId') as string;
+      // A queued build saves its progress, so a build stopped by a restart continues where it stopped.
+      const formBuild = getJobRun(requestContext)?.formBuild;
+      const checkpoint = formBuild?.checkpoint;
 
       const result = await runFormGeneration({
         agents,
@@ -86,6 +91,10 @@ for a targeted edit to content that already exists.`,
         emit: createProgressEmitter(context.writer),
         abortSignal: context.abortSignal,
         usage: getUsageRecorder(requestContext),
+        resume: checkpoint?.plan
+          ? { plan: checkpoint.plan as GenerationPlan, savedIndexes: checkpoint.savedIndexes ?? [] }
+          : undefined,
+        onCheckpoint: formBuild ? (progress) => formBuild.save(progress) : undefined,
       }).catch((err) => {
         // The chat agent passes a tool's error on to the user, so a failed planner call gives it plain words.
         const message = describeModelFailure(err);

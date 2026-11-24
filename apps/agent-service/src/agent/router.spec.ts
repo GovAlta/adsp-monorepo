@@ -90,6 +90,7 @@ describe('onIoConnection workspace socket events', () => {
       }),
       emit: jest.fn(),
       send: jest.fn(),
+      join: jest.fn(),
       connected: true,
       disconnect: jest.fn(),
     };
@@ -1780,6 +1781,34 @@ describe('deleteThread', () => {
 
     expect(res.send).toHaveBeenCalledWith({ deleted: false });
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('keeps a thread a queued request still needs, and says which request', async () => {
+    const { req, broker } = createRequest(Promise.resolve(true));
+    const findOpenInThread = jest.fn().mockResolvedValue({ id: 'job-1' });
+    const res = { send: jest.fn() };
+    const next = jest.fn();
+
+    await deleteThread(logger as never, { service: { findOpenInThread } } as never)(req as never, res as never, next);
+
+    expect(findOpenInThread).toHaveBeenCalledWith(
+      user,
+      'urn:ads:platform:tenant-service:v2:/tenants/tenant-1',
+      'thread-1',
+    );
+    expect(broker.deleteThread).not.toHaveBeenCalled();
+    expect(res.send).toHaveBeenCalledWith({ deleted: false, jobId: 'job-1' });
+  });
+
+  it('deletes a thread when no queued request needs it', async () => {
+    const { req, broker } = createRequest(Promise.resolve(true));
+    const findOpenInThread = jest.fn().mockResolvedValue(undefined);
+    const res = { send: jest.fn() };
+
+    await deleteThread(logger as never, { service: { findOpenInThread } } as never)(req as never, res as never, jest.fn());
+
+    expect(broker.deleteThread).toHaveBeenCalledWith(user, 'thread-1');
+    expect(res.send).toHaveBeenCalledWith({ deleted: true });
   });
 
   it('passes failures to the error handler', async () => {

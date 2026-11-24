@@ -22,8 +22,11 @@ import {
   AgentAttachmentsFileType,
   AgentAuditActions,
   AgentConfigurations,
+  AgentJobFinishedDefinition,
+  AgentJobFinishedNotificationType,
   AgentServiceConfiguration,
   applyAgentMiddleware,
+  createAgentQueue,
   configurationSchema,
   CoreAgents,
   createUsageLedger,
@@ -42,7 +45,7 @@ import { fromSocketHandshake, REQ_SOCKET_PROP } from './socket';
 const logger = createLogger('agent-service', environment.LOG_LEVEL);
 assertWorkspaceEnvironment();
 
-const initializeApp = async (): Promise<{ server: Server; auditService: AuditService }> => {
+const initializeApp = async (): Promise<{ server: Server; auditService: AuditService; stopQueue: () => Promise<void> }> => {
   const app = express();
   const server = createServer(app);
 
@@ -72,6 +75,7 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
     traceHandler,
     eventService,
     auditService,
+    configurationService,
   } = await initializePlatform(
     {
       serviceId,
@@ -97,7 +101,9 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
         WorkspaceCreationFailedDefinition,
         ThreadCreatedDefinition,
         ThreadDeletedDefinition,
+        AgentJobFinishedDefinition,
       ],
+      notifications: [AgentJobFinishedNotificationType],
       fileTypes: [AgentAttachmentsFileType],
       values: [ServiceMetricsValueDefinition, ModelUsageValueDefinition],
       configuration: {
@@ -186,6 +192,24 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
   setUsageLedger(usageLedger);
   new ModelUsageReporter({ logger, directory, tokenProvider }).start(usageLedger);
 
+  // Big requests wait in a queue and a worker runs them in the background, with the same agents a live chat uses.
+  const queue = await createAgentQueue({
+    logger,
+    directory,
+    tokenProvider,
+    eventService,
+    ledger: usageLedger,
+    getBroker: async (tenantId, agentId) =>
+      (
+        await configurationService.getServiceConfiguration<AgentServiceConfiguration, AgentServiceConfiguration>(
+          undefined,
+          tenantId,
+        )
+      ).getAgent(agentId),
+  });
+  queue?.notifier.attach([defaultIo, io]);
+  queue?.worker.start();
+
   app.use(
     '/agent',
     metricsHandler,
@@ -201,6 +225,7 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
     tenantService,
     usageLedger,
     keyUsageIo,
+    queue,
   });
 
   const swagger = JSON.parse(await promisify(readFile)(`${__dirname}/swagger.json`, 'utf8'));
@@ -230,13 +255,27 @@ const initializeApp = async (): Promise<{ server: Server; auditService: AuditSer
   const errorHandler = createErrorHandler(logger);
   app.use(errorHandler);
 
-  return { server, auditService };
+  return { server, auditService, stopQueue: async () => queue?.worker.stop() };
 };
 
 // Node exits immediately on SIGTERM by default, which would abandon a form generation run mid-build.
 const SHUTDOWN_DRAIN_MS = 15 * 60 * 1000;
+// Longest the process waits for the request queue to put its running requests back in line.
+const QUEUE_STOP_MS = 15 * 1000;
 
-initializeApp().then(({ server: app, auditService }) => {
+/**
+ * Holds any process.exit until the work is done, or the time is up. Mastra's MCP client uses exit-hook, which ends the
+ * process on SIGTERM as soon as its own hooks finish, whatever other SIGTERM listeners are still doing.
+ */
+function holdExitUntil(work: Promise<unknown>, maxMs: number): void {
+  const exit = process.exit.bind(process);
+  const settled = Promise.race([work.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, maxMs))]);
+  process.exit = ((code?: number) => {
+    void settled.then(() => exit(code));
+  }) as typeof process.exit;
+}
+
+initializeApp().then(({ server: app, auditService, stopQueue }) => {
   const port = environment.PORT || 3380;
 
   const server = app.listen(port, () => {
@@ -249,7 +288,11 @@ initializeApp().then(({ server: app, auditService }) => {
 
   process.on('SIGTERM', () => {
     logger.info('SIGTERM received; refusing new connections and draining in-flight agent runs.');
-    server.close(exit);
+    // Queued requests that are running go straight back in line, so the next pod continues them. That happens before
+    // the server closes, since closing exits as soon as no connection is open.
+    const queueStopped = stopQueue().catch((err) => logger.warn(`Stopping the request queue failed: ${err}`));
+    holdExitUntil(queueStopped, QUEUE_STOP_MS);
+    void queueStopped.finally(() => server.close(exit));
     setTimeout(() => {
       logger.warn('Drain window elapsed; exiting with agent runs still open.');
       exit();

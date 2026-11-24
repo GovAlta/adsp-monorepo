@@ -51,6 +51,10 @@ import {
   usesObservationalMemory,
 } from './conversationUsage';
 import { deleteThreadAndWorkspace } from './threadDeletion';
+import { toIsoString, toThreadMessages, type ThreadMessage, type ThreadSummary } from './threadMessages';
+import { AGENT_JOB_KEY, type JobRunHandle } from '../queue/jobContext';
+import { targetOf } from '../queue/target';
+import type { JobTarget } from '../queue/types';
 
 type ThreadMetadataRecord = {
   id: string;
@@ -85,10 +89,41 @@ type AgentWithOptionalMemory<TAgentId extends string = string, TTools extends To
   getMemory?: () => Promise<ThreadMemoryAccessor | undefined>;
 };
 
+/** How a turn runs when it isn't a plain live reply, such as when it runs as a queued job. */
+export interface AgentTurnOptions {
+  /** The queued job the turn runs for; its tools then edit the job's draft and save its progress. */
+  job?: JobRunHandle;
+  /** Stops the turn from outside, such as when its job is cancelled or its worker loses the job. */
+  abortSignal?: AbortSignal;
+  /** Replaces the agent's own time limit. */
+  timeoutMs?: number;
+  /** When the thread may be removed; an expiry already later than this is kept. */
+  threadExpiresAt?: number;
+}
+
+const TITLE_MAX_LENGTH = 80;
+
+/** A short title for a thread, from the first text of the message that started it. */
+export function titleOf(input: CoreUserMessage | CoreUserMessage[]): string | undefined {
+  for (const { content } of Array.isArray(input) ? input : [input]) {
+    const text =
+      typeof content === 'string'
+        ? content
+        : (content as { type?: string; text?: string }[]).find((part) => part?.type === 'text')?.text;
+    const title = text?.replace(/\s+/g, ' ').trim();
+    if (title) {
+      return title.length > TITLE_MAX_LENGTH ? `${title.slice(0, TITLE_MAX_LENGTH - 1)}…` : title;
+    }
+  }
+  return undefined;
+}
+
 export class AgentBroker<TAgentId extends string = string, TTools extends ToolsInput = ToolsInput> {
   private userRoles: string[];
   private limits: { timeoutMs?: number; maxSteps?: number };
   private readonly threadTtlMs = Math.max(environment.AGENT_THREAD_TTL_MINUTES, 1) * 60 * 1000;
+  // Chats about a form or template are kept longer, so the user can pick them up again.
+  private readonly targetThreadTtlMs = Math.max(environment.AGENT_TARGET_THREAD_TTL_DAYS, 1) * 24 * 60 * 60 * 1000;
   // Abort signals of streamed replies, so the code of an abort can be recorded once the stream is consumed.
   private readonly responseAbortSignals = new WeakMap<object, AbortSignal>();
   public get Agent() {
@@ -111,7 +146,13 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
     this.limits = { maxSteps, timeoutMs };
   }
 
-  private getExecutionOptions(requestContext: RequestContext<Record<string, unknown>>, user: User, threadId: string, streaming = false) {
+  private getExecutionOptions(
+    requestContext: RequestContext<Record<string, unknown>>,
+    user: User,
+    threadId: string,
+    streaming = false,
+    turn: AgentTurnOptions = {},
+  ) {
     const limits = getAgentExecutionLimits(this.limits);
     const controller = new AbortController();
     const timeout = setTimeout(() => {
@@ -120,9 +161,18 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
         STREAM_ERROR_CODES.GENERATION_DEADLINE,
         'Generation exceeded the time limit. Anything already saved is in the editor.',
       );
-    }, limits.timeoutMs);
+    }, turn.timeoutMs ?? limits.timeoutMs);
     timeout.unref?.();
     const clearAbortTimeout = () => clearTimeout(timeout);
+
+    if (turn.abortSignal) {
+      const stop = () => abortExecution(controller, STREAM_ERROR_CODES.STOPPED, 'The request was stopped.');
+      if (turn.abortSignal.aborted) {
+        stop();
+      } else {
+        turn.abortSignal.addEventListener('abort', stop, { once: true });
+      }
+    }
 
     requestContext.set('agentId', this.agentId);
     requestContext.set('abortController', controller);
@@ -164,11 +214,18 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
     user: User,
     threadId: string,
     context: Record<string, unknown> = {},
+    job?: JobRunHandle,
   ): RequestContext<Record<string, unknown>> {
     const requestContext = new RequestContext<Record<string, unknown>>();
 
     for (const [key, value] of Object.entries(context || {})) {
-      requestContext.set(key, value);
+      // Only agent-service says a turn runs for a queued job; a client can't claim one to edit its draft.
+      if (key !== AGENT_JOB_KEY) {
+        requestContext.set(key, value);
+      }
+    }
+    if (job) {
+      requestContext.set(AGENT_JOB_KEY, job);
     }
 
     // Reserve identity fields so client-supplied context cannot override workspace selection.
@@ -196,11 +253,16 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
     threadId: string,
     input: CoreUserMessage | CoreUserMessage[],
     context: Record<string, unknown> = {},
+    turn: AgentTurnOptions = {},
   ): Promise<RequestContext<Record<string, unknown>>> {
     this.assertAllowedUser(user);
 
-    const requestContext = this.buildRequestContext(user, threadId, context);
-    await this.updateThreadExpiry(user, threadId);
+    const requestContext = this.buildRequestContext(user, threadId, context, turn.job);
+    await this.updateThreadExpiry(user, threadId, {
+      target: targetOf(this.agentId, context),
+      title: titleOf(input),
+      expiresAt: turn.threadExpiresAt,
+    });
 
     // Described before the input processors, which can replace attachment parts in place.
     const message = describeMessage(input);
@@ -276,7 +338,15 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
     });
   }
 
-  private async updateThreadExpiry(user: User, threadId: string): Promise<void> {
+  /**
+   * Keeps the thread for another stretch after each message, and labels a new thread with what it is about so the user
+   * can find it again. An expiry is never brought forward, so a queued request's chat outlives a short live reply.
+   */
+  private async updateThreadExpiry(
+    user: User,
+    threadId: string,
+    { target, title, expiresAt: requestedExpiry }: { target?: JobTarget; title?: string; expiresAt?: number } = {},
+  ): Promise<void> {
     try {
       if (!this.agent.getMemory) {
         return;
@@ -287,15 +357,26 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
         return;
       }
 
-      const expiresAt = Date.now() + this.threadTtlMs;
+      const ttlMs = target ? this.targetThreadTtlMs : this.threadTtlMs;
       const tenantId = this.tenantId?.toString();
       const existingThread = await memory.getThreadById?.({ threadId });
+      const existingExpiry = Number(existingThread?.metadata?.expiresAt);
+      const expiresAt = Math.max(
+        requestedExpiry ?? Date.now() + ttlMs,
+        Number.isFinite(existingExpiry) ? existingExpiry : 0,
+      );
 
       if (!existingThread) {
         await memory.createThread?.({
           threadId,
           resourceId: user.id,
-          metadata: { expiresAt, tenantId },
+          metadata: {
+            expiresAt,
+            tenantId,
+            ...(this.agentId ? { agentId: this.agentId } : {}),
+            ...(target ? { targetId: target.id, targetType: target.type } : {}),
+            ...(title ? { title } : {}),
+          },
         });
 
         // Signal thread-created event for new threads
@@ -323,6 +404,9 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
             ...(existingThread.metadata || {}),
             expiresAt,
             tenantId,
+            ...(this.agentId && !existingThread.metadata?.agentId ? { agentId: this.agentId } : {}),
+            ...(target && !existingThread.metadata?.targetId ? { targetId: target.id, targetType: target.type } : {}),
+            ...(title && !existingThread.metadata?.title ? { title } : {}),
           },
         },
       });
@@ -501,13 +585,14 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
     input: CoreUserMessage | CoreUserMessage[],
     context: Record<string, unknown> = {},
     usageRecorder?: UsageRecorder,
+    turn: AgentTurnOptions = {},
   ) {
-    const requestContext = await this.prepareAgentRequest(user, threadId, input, context);
+    const requestContext = await this.prepareAgentRequest(user, threadId, input, context, turn);
     if (usageRecorder) {
       requestContext.set(USAGE_RECORDER_KEY, usageRecorder);
     }
 
-    const options = this.getExecutionOptions(requestContext, user, threadId, true);
+    const options = this.getExecutionOptions(requestContext, user, threadId, true, turn);
     try {
       const result = await this.agent.stream(input, options);
       if (typeof result === 'object' && result !== null && options.abortSignal) {
@@ -518,6 +603,56 @@ export class AgentBroker<TAgentId extends string = string, TTools extends ToolsI
       this.recordResponse(user, threadId, { error: err, abortReason: options.abortSignal?.reason });
       throw err;
     }
+  }
+
+  /**
+   * The user's own chats with this agent in this tenant, newest first; only those about the target when one is given.
+   */
+  public async listThreads(user: User, targetId?: string, top = 20): Promise<ThreadSummary[]> {
+    this.assertAllowedUser(user);
+
+    const memory = await this.agent.getMemory?.();
+    if (!memory?.listThreads) {
+      return [];
+    }
+
+    const { threads } = await memory.listThreads({
+      filter: {
+        resourceId: user.id,
+        metadata: {
+          tenantId: this.tenantId?.toString(),
+          ...(this.agentId ? { agentId: this.agentId } : {}),
+          ...(targetId ? { targetId } : {}),
+        },
+      },
+      orderBy: { field: 'updatedAt', direction: 'DESC' },
+      page: 0,
+      perPage: top,
+    });
+
+    return threads
+      .filter((thread) => Number(thread.metadata?.expiresAt ?? Infinity) > Date.now())
+      .map((thread) => ({
+        threadId: thread.id,
+        title: (thread.metadata?.title as string) ?? thread.title,
+        targetId: thread.metadata?.targetId as string | undefined,
+        updatedAt: toIsoString(thread.updatedAt),
+        expiresAt: thread.metadata?.expiresAt ? new Date(Number(thread.metadata.expiresAt)).toISOString() : undefined,
+      }));
+  }
+
+  /** The messages of one of the user's own threads; null when the user has no such thread in this tenant. */
+  public async getThreadMessages(user: User, threadId: string): Promise<ThreadMessage[] | null> {
+    this.assertAllowedUser(user);
+
+    const memory = await this.agent.getMemory?.();
+    const thread = await memory?.getThreadById?.({ threadId });
+    if (!thread || thread.resourceId !== user.id || thread.metadata?.tenantId !== this.tenantId?.toString()) {
+      return null;
+    }
+
+    const { messages } = await memory.recall({ threadId, resourceId: user.id, perPage: false });
+    return toThreadMessages(messages);
   }
 
   /**

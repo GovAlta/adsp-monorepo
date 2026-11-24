@@ -11,6 +11,7 @@ import { createRetryingFetch } from './modelFetch';
 import { getModelLimits, withModelLimits } from './modelLimits';
 import { RATE_LIMIT_MAX_WAIT_MS, withRateLimitWait } from './rateLimitWait';
 import { withKeyUsageRecording } from '../usage/keyUsageModel';
+import { withBackgroundPacing } from '../queue/pacer';
 
 export interface AgentModelConfiguration {
   id?: string;
@@ -28,9 +29,10 @@ export function getAgentModelId(agentId?: string, modelConfig?: AgentModelConfig
 }
 
 /**
- * How long an agent's model calls wait for the key's token limit instead of failing. A live reply waits a short while.
- * A form build's chat agent waits longer: it calls the model several times around one long run, so ending its reply on
- * a limit that frees up within minutes would leave the build half done.
+ * How long an agent's model calls wait for the key's token limit instead of failing. A live reply waits a short while,
+ * after which the user can queue the request instead. A form build's chat agent waits longer: it calls the model
+ * several times around one long run, so ending its reply on a limit that frees up within minutes would leave the build
+ * half done.
  */
 export function rateLimitWaitMs(agentId?: string): number {
   return agentId === FORM_GENERATION_AGENT_ID ? RATE_LIMIT_MAX_WAIT_MS : environment.AGENT_LIVE_WAIT_MAX_MS;
@@ -44,8 +46,8 @@ interface AgentModelOptions {
 /**
  * The model for an agent. An OpenAI-compatible endpoint is built here rather than by Mastra's model router, because
  * the router leaves out stream_options.include_usage, so the endpoint reports no token usage on streamed replies.
- * Brief connection failures are retried, the model is held to the limits configured for it, and every call is recorded
- * against the key's usage, including each call the key's limit refuses.
+ * Brief connection failures are retried, the model is held to the limits configured for it, background work waits for
+ * spare room on the key, and every call is recorded against the key's usage, including each call the key's limit refuses.
  */
 export function getAgentModelConfiguration(
   modelId = environment.MODEL,
@@ -65,7 +67,10 @@ export function getAgentModelConfiguration(
     supportsStructuredOutputs: true,
     fetch: createRetryingFetch(environment.MODEL_CONNECTION_RETRIES),
   }).chatModel(modelId);
-  const recorded = withKeyUsageRecording(withModelLimits(model, getModelLimits(modelId)), modelId);
+  const recorded = withKeyUsageRecording(
+    withBackgroundPacing(withModelLimits(model, getModelLimits(modelId))),
+    modelId,
+  );
   return maxWaitMs > 0 ? withRateLimitWait(recorded, { maxWaitMs }) : recorded;
 }
 

@@ -3,6 +3,8 @@ export const STREAM_ERROR_CODES = {
   MAX_STEPS: 'MAX_STEPS',
   RATE_LIMITED: 'RATE_LIMITED',
   MODEL_ERROR: 'MODEL_ERROR',
+  // A queued request was stopped from outside its reply: cancelled, or its worker shut down or lost it.
+  STOPPED: 'STOPPED',
 } as const;
 
 const RATE_LIMITED_PREFIX = 'The AI service is busy right now.';

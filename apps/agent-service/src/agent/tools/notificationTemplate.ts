@@ -4,6 +4,7 @@ import type { ToolExecutionContext } from '@mastra/core/tools';
 import axios, { isAxiosError } from 'axios';
 import type { Logger } from 'winston';
 import { z } from 'zod';
+import { getJobRun } from '../queue/jobContext';
 import { AdspRequestContext } from '../types';
 
 interface NotificationTemplateToolsProps {
@@ -100,6 +101,13 @@ export async function createNotificationTemplateTools({
           tenant: tenantId?.toString(),
         });
         return { ...proposal, saved: false, reason: 'Missing notification type context for save.' };
+      }
+
+      // A queued job keeps its changes in its draft; the user applies them to the live template after review.
+      const draft = getJobRun(requestContext)?.draft;
+      if (draft) {
+        draft.write({ ...draft.read(), ...proposal });
+        return { ...proposal, saved: true };
       }
 
       try {

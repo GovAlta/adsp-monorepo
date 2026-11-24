@@ -245,9 +245,108 @@ components:
       properties:
         deleted:
           type: boolean
+        jobId:
+          type: string
+          description: The request that still needs the thread, when it was kept for one.
       required: [deleted]
       example:
         deleted: true
+    ThreadSummary:
+      type: object
+      readOnly: true
+      properties:
+        threadId:
+          type: string
+        title:
+          type: string
+          description: The first line of the message that started the chat.
+        targetId:
+          type: string
+          description: The form definition, PDF template or email template the chat is about.
+        updatedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        jobId:
+          type: string
+          description: The queued AI request the chat came from, if any.
+        jobStatus:
+          type: string
+          enum: [queued, running, review, done, failed, cancelled]
+      required: [threadId, updatedAt]
+    ThreadList:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ThreadSummary'
+      example:
+        results:
+          - threadId: 0f8fad5b-d9cb-469f-a165-70867728950e
+            title: Redesign the invoice header
+            targetId: invoice
+            updatedAt: '2026-11-24T09:14:00.000Z'
+            expiresAt: '2026-12-08T09:14:00.000Z'
+            jobId: 3b241101-e2bb-4255-8caf-4136c566a962
+            jobStatus: review
+    ThreadMessage:
+      type: object
+      readOnly: true
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [user, agent]
+        createdAt:
+          type: string
+          format: date-time
+        text:
+          type: string
+        files:
+          type: array
+          description: Files attached to a user message, by name; their extracted text is left out.
+          items:
+            type: object
+            properties:
+              filename:
+                type: string
+        toolCalls:
+          type: array
+          items:
+            type: object
+            properties:
+              toolCallId:
+                type: string
+              toolName:
+                type: string
+              args: {}
+              result: {}
+              error: {}
+    ThreadMessageList:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ThreadMessage'
+      example:
+        messages:
+          - id: 5c2f1a0e-1b2c-4d3e-8f9a-0b1c2d3e4f5a
+            role: user
+            createdAt: '2026-11-23T23:58:00.000Z'
+            text: Redesign the invoice header with our logo on the left.
+            files: []
+            toolCalls: []
+          - id: 6d3a2b1f-2c3d-4e5f-9a0b-1c2d3e4f5a6b
+            role: agent
+            createdAt: '2026-11-24T09:05:00.000Z'
+            text: I put the logo and invoice number in a two-column header.
+            files: []
+            toolCalls: []
     KeyUsageTotals:
       type: object
       properties:
@@ -639,7 +738,8 @@ components:
       workspace, so a new chat starts without its context. Available to any authenticated user when the agent has no
       userRoles; otherwise the user needs one of the agent's userRoles in the tenant. Returns deleted false when the
       user has no thread with this ID in the tenant, including one that belongs to another user or tenant, so
-      repeating the request is harmless.
+      repeating the request is harmless. A thread that a queued, running or ready-for-review request still needs is
+      kept and returned as deleted false with the request's jobId; it expires on its own later.
     responses:
       200:
         description: Request completed successfully.
@@ -656,6 +756,11 @@ components:
                 summary: User has no thread with the ID
                 value:
                   deleted: false
+              keptForRequest:
+                summary: A queued request still needs the thread
+                value:
+                  deleted: false
+                  jobId: 6c1f0e52-3a8e-4f4b-9a39-1f2d4c5b6a7e
       400:
         $ref: '#/components/responses/AgentBadRequest'
       401:
@@ -664,6 +769,76 @@ components:
         $ref: '#/components/responses/AgentForbidden'
       404:
         $ref: '#/components/responses/AgentNotFound'
+
+/agent/v1/agents/{agentId}/threads:
+  parameters:
+    - $ref: '#/components/parameters/AgentId'
+    - $ref: '#/components/parameters/AgentTenantId'
+  get:
+    tags:
+      - Agent
+    description: >-
+      Lists the signed-in user's own chats with an agent in the tenant, newest first, so a chat can be picked up
+      again. Chats about a form definition, PDF template or email template are kept for AGENT_TARGET_THREAD_TTL_DAYS
+      days (14 by default); other chats expire AGENT_THREAD_TTL_MINUTES after their last message. A chat that came from
+      a queued AI request includes the request's ID and status. Available to any authenticated user when the agent has
+      no userRoles; otherwise the user needs one of the agent's userRoles in the tenant.
+    parameters:
+      - name: targetId
+        in: query
+        description: Only chats about this form definition, PDF template or email template.
+        schema:
+          type: string
+        example: invoice
+    responses:
+      200:
+        description: Chats retrieved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThreadList'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentForbidden'
+      404:
+        $ref: '#/components/responses/AgentNotFound'
+
+/agent/v1/agents/{agentId}/threads/{threadId}/messages:
+  parameters:
+    - $ref: '#/components/parameters/AgentId'
+    - $ref: '#/components/parameters/ThreadId'
+    - $ref: '#/components/parameters/AgentTenantId'
+  get:
+    tags:
+      - Agent
+    description: >-
+      Gets the messages of one of the signed-in user's own chats, oldest first. A thread that belongs to another user
+      or tenant answers 404, so its existence is not revealed. Available to any authenticated user when the agent has
+      no userRoles; otherwise the user needs one of the agent's userRoles in the tenant.
+    responses:
+      200:
+        description: Messages retrieved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThreadMessageList'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentForbidden'
+      404:
+        description: No agent with the ID, or the user has no chat with the ID in the tenant.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentError'
+            example:
+              errorMessage: thread with ID '0f8fad5b-d9cb-469f-a165-70867728950e' could not be found.
 
 /agent/v1/usage:
   get:

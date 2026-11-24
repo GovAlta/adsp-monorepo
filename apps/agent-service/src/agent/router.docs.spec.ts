@@ -41,6 +41,8 @@ describe('agent router documented behaviour', () => {
   const memoryMock = {
     getThreadById: jest.fn(),
     deleteThread: jest.fn(),
+    listThreads: jest.fn(),
+    recall: jest.fn(),
   };
 
   const createMastraAgent = (id: string, name: string) => ({
@@ -127,6 +129,8 @@ describe('agent router documented behaviour', () => {
     restrictedAgent.generate.mockResolvedValue({ text: 'Done.', object: { fields: 3 } });
     memoryMock.getThreadById.mockResolvedValue(null);
     memoryMock.deleteThread.mockResolvedValue(undefined);
+    memoryMock.listThreads.mockResolvedValue({ threads: [], hasMore: false });
+    memoryMock.recall.mockResolvedValue({ messages: [], total: 0 });
   });
 
   describe('GET /agent/v1/usage', () => {
@@ -397,6 +401,92 @@ describe('agent router documented behaviour', () => {
 
     it('responds 401 when there is no authenticated user', async () => {
       const res = await request(createApp(null)).delete(`/agent/v1/agents/my-assistant/threads/${threadId}`);
+      expect(res.status).toBe(401);
+    });
+  });
+
+  describe('GET /agent/v1/agents/:agentId/threads', () => {
+    it("lists the user's own chats with the agent, about the target", async () => {
+      memoryMock.listThreads.mockResolvedValueOnce({
+        threads: [
+          {
+            id: 'thread-1',
+            title: 'Thread thread-1',
+            updatedAt: new Date('2026-11-24T09:14:00.000Z'),
+            metadata: { title: 'Redesign the invoice header', targetId: 'invoice', expiresAt: Date.now() + 86_400_000 },
+          },
+        ],
+        hasMore: false,
+      });
+      const res = await request(createApp(noRole)).get('/agent/v1/agents/my-assistant/threads').query({ targetId: 'invoice' });
+      expect(res.status).toBe(200);
+      expect(res.body.results).toEqual([
+        expect.objectContaining({ threadId: 'thread-1', title: 'Redesign the invoice header', targetId: 'invoice' }),
+      ]);
+    });
+
+    it('responds 403 without one of the userRoles of the agent', async () => {
+      const res = await request(createApp(agentUser)).get('/agent/v1/agents/formGenerationAgent/threads');
+      expect(res.status).toBe(403);
+    });
+
+    it('responds 404 for an agent that is not configured', async () => {
+      const res = await request(createApp(agentUser)).get('/agent/v1/agents/unknown/threads');
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 400 for a tenantId that is not an ADSP ID', async () => {
+      const res = await request(createApp(user([], { isCore: true, tenantId: undefined })))
+        .get('/agent/v1/agents/my-assistant/threads')
+        .query({ tenantId: 'my-tenant' });
+      expect(res.status).toBe(400);
+    });
+
+    it('responds 401 when there is no authenticated user', async () => {
+      const res = await request(createApp(null)).get('/agent/v1/agents/my-assistant/threads');
+      expect(res.status).toBe(401);
+    });
+  });
+
+  describe('GET /agent/v1/agents/:agentId/threads/:threadId/messages', () => {
+    const threadId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+    it("responds with the messages of the user's own chat", async () => {
+      memoryMock.getThreadById.mockResolvedValueOnce({
+        id: threadId,
+        resourceId: noRole.id,
+        metadata: { tenantId: tenantId.toString() },
+      });
+      memoryMock.recall.mockResolvedValueOnce({
+        messages: [
+          { id: 'm1', role: 'user', createdAt: new Date(), content: { format: 2, parts: [{ type: 'text', text: 'Hi' }] } },
+        ],
+        total: 1,
+      });
+      const res = await request(createApp(noRole)).get(`/agent/v1/agents/my-assistant/threads/${threadId}/messages`);
+      expect(res.status).toBe(200);
+      expect(res.body.messages).toEqual([expect.objectContaining({ role: 'user', text: 'Hi' })]);
+    });
+
+    it("responds 404 for another user's chat", async () => {
+      memoryMock.getThreadById.mockResolvedValueOnce({
+        id: threadId,
+        resourceId: 'another-user',
+        metadata: { tenantId: tenantId.toString() },
+      });
+      const res = await request(createApp(noRole)).get(`/agent/v1/agents/my-assistant/threads/${threadId}/messages`);
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 403 without one of the userRoles of the agent', async () => {
+      const res = await request(createApp(agentUser)).get(
+        `/agent/v1/agents/formGenerationAgent/threads/${threadId}/messages`,
+      );
+      expect(res.status).toBe(403);
+    });
+
+    it('responds 401 when there is no authenticated user', async () => {
+      const res = await request(createApp(null)).get(`/agent/v1/agents/my-assistant/threads/${threadId}/messages`);
       expect(res.status).toBe(401);
     });
   });

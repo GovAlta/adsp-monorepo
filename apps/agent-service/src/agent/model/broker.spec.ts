@@ -675,4 +675,122 @@ describe('AgentBroker', () => {
       expect(requestContext.get(USAGE_RECORDER_KEY)).toBe(recorder);
     });
   });
+
+  describe('queued requests and saved chats', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    function pdfBroker(memory: Record<string, jest.Mock>, stream = jest.fn().mockResolvedValue({})) {
+      const agent = { id: 'pdfGenerationAgent', name: 'PDF agent', generate: jest.fn(), stream, getMemory: async () => memory };
+      return new AgentBroker(
+        logger as never,
+        tenantId as never,
+        [],
+        agent as never,
+        {},
+        undefined,
+        undefined,
+        'pdfGenerationAgent',
+      );
+    }
+
+    it('keeps a chat about a template for days, labelled with what it is about', async () => {
+      const createThread = jest.fn();
+      const broker = pdfBroker({ getThreadById: jest.fn().mockResolvedValue(null), createThread, saveThread: jest.fn() });
+
+      await broker.stream(
+        user as never,
+        'thread-1',
+        { role: 'user', content: [{ type: 'text', text: 'Make  the\ntitle bold' }] },
+        { pdfDefinitionId: 'invoice' },
+      );
+
+      const { metadata } = createThread.mock.calls[0][0];
+      expect(metadata).toMatchObject({ agentId: 'pdfGenerationAgent', targetId: 'invoice', title: 'Make the title bold' });
+      expect(metadata.expiresAt).toBeGreaterThan(Date.now() + 13 * DAY_MS);
+    });
+
+    it("never brings a thread's expiry forward", async () => {
+      const queuedExpiry = Date.now() + 14 * DAY_MS;
+      const saveThread = jest.fn();
+      const broker = pdfBroker({
+        getThreadById: jest.fn().mockResolvedValue({ id: 'thread-1', metadata: { expiresAt: queuedExpiry } }),
+        createThread: jest.fn(),
+        saveThread,
+      });
+
+      await broker.stream(user as never, 'thread-1', { role: 'user', content: [{ type: 'text', text: 'Hi' }] }, {});
+
+      expect(saveThread.mock.calls[0][0].thread.metadata.expiresAt).toBe(queuedExpiry);
+    });
+
+    it('only lets agent-service say a turn runs for a queued job', async () => {
+      const stream = jest.fn().mockResolvedValue({});
+      const broker = pdfBroker({}, stream);
+      const job = { jobId: 'job-1', attachmentUrns: new Set<string>() };
+
+      await broker.stream(user as never, 'thread-1', { role: 'user', content: [] }, { agentJob: { jobId: 'forged' } });
+      await broker.stream(user as never, 'thread-1', { role: 'user', content: [] }, {}, undefined, { job });
+
+      const contextOf = (call: number) =>
+        (stream.mock.calls[call][1] as { requestContext: RequestContext<Record<string, unknown>> }).requestContext;
+      expect(contextOf(0).get('agentJob')).toBeUndefined();
+      expect(contextOf(1).get('agentJob')).toBe(job);
+    });
+
+    it("lists only the user's own chats about the target that haven't expired", async () => {
+      const listThreads = jest.fn().mockResolvedValue({
+        threads: [
+          { id: 'kept', title: 'Thread kept', updatedAt: new Date(), metadata: { title: 'Bold title', targetId: 'invoice', expiresAt: Date.now() + DAY_MS } },
+          { id: 'old', title: 'Thread old', updatedAt: new Date(), metadata: { targetId: 'invoice', expiresAt: Date.now() - 1 } },
+        ],
+      });
+      const broker = pdfBroker({ listThreads });
+
+      const threads = await broker.listThreads(user as never, 'invoice');
+
+      expect(listThreads).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filter: {
+            resourceId: 'user-123',
+            metadata: { tenantId: tenantId.toString(), agentId: 'pdfGenerationAgent', targetId: 'invoice' },
+          },
+        }),
+      );
+      expect(threads).toEqual([expect.objectContaining({ threadId: 'kept', title: 'Bold title', targetId: 'invoice' })]);
+    });
+
+    it("reads back a chat's messages for its owner only", async () => {
+      const recall = jest.fn().mockResolvedValue({
+        messages: [
+          {
+            id: 'm1',
+            role: 'user',
+            createdAt: new Date(),
+            content: {
+              format: 2,
+              parts: [
+                { type: 'text', text: 'Use this design' },
+                { type: 'text', text: "Provided document has filename 'Design.pdf' and file service URN of: urn:x" },
+                { type: 'text', text: "Extracted text content from 'Design.pdf':\n\nlots of text" },
+              ],
+            },
+          },
+          { id: 'm2', role: 'assistant', createdAt: new Date(), content: { format: 2, parts: [{ type: 'text', text: 'Done.' }] } },
+        ],
+      });
+      const getThreadById = jest
+        .fn()
+        .mockResolvedValue({ id: 'thread-1', resourceId: 'user-123', metadata: { tenantId: tenantId.toString() } });
+      const broker = pdfBroker({ getThreadById, recall });
+
+      const messages = await broker.getThreadMessages(user as never, 'thread-1');
+      const otherUser = await broker.getThreadMessages({ id: 'someone-else' } as never, 'thread-1');
+
+      expect(messages).toEqual([
+        expect.objectContaining({ role: 'user', text: 'Use this design', files: [{ filename: 'Design.pdf' }] }),
+        expect.objectContaining({ role: 'agent', text: 'Done.' }),
+      ]);
+      expect(otherUser).toBeNull();
+    });
+  });
 });

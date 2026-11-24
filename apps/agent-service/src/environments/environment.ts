@@ -24,8 +24,8 @@ export const environment = envalid.cleanEnv(
     MODELS_WITHOUT_TOOLS: envalid.str({ default: '' }),
     // Retries of a model call whose connection fails or that gets a 502 or 503 before any reply.
     MODEL_CONNECTION_RETRIES: envalid.num({ default: 2 }),
-    // How long a live reply waits for room on the model key before ending with the "AI service busy" message. Form AI
-    // builds wait longer (RATE_LIMIT_MAX_WAIT_MS).
+    // How long a live reply waits for room on the model key before ending with the "AI service busy" message, when
+    // the user can queue it instead. Form AI builds wait longer (RATE_LIMIT_MAX_WAIT_MS).
     AGENT_LIVE_WAIT_MAX_MS: envalid.num({ default: 120000 }),
     DB_HOST: envalid.str({ default: '' }),
     DB_PORT: envalid.num({ default: 5432 }),
@@ -98,6 +98,36 @@ export const environment = envalid.cleanEnv(
     // Days of model key usage kept in the database, and when older usage is removed.
     AGENT_USAGE_RETENTION_DAYS: envalid.num({ default: 30 }),
     AGENT_USAGE_PRUNE_CRON: envalid.str({ default: '15 3 * * *' }),
+    // Big requests wait in a queue in the database and run in the background; off without a database.
+    AGENT_QUEUE_ENABLED: envalid.bool({ default: true }),
+    // Time zone of the quiet hours.
+    AGENT_QUEUE_TIME_ZONE: envalid.str({ default: 'America/Edmonton' }),
+    // Defaults of the settings the platform team can change on the Queue tab.
+    AGENT_QUEUE_QUIET_START: envalid.str({ default: '19:00' }),
+    AGENT_QUEUE_QUIET_END: envalid.str({ default: '07:00' }),
+    AGENT_QUEUE_AUTO_TOKENS: envalid.num({ default: 25000 }),
+    AGENT_QUEUE_AUTO_PAGES: envalid.num({ default: 4 }),
+    AGENT_QUEUE_AUTO_CHARACTERS: envalid.num({ default: 8000 }),
+    AGENT_QUEUE_DAY_SHARE: envalid.num({ default: 0.3 }),
+    AGENT_QUEUE_QUIET_SHARE: envalid.num({ default: 0.9 }),
+    AGENT_QUEUE_MAX_WAITING_PER_USER: envalid.num({ default: 5 }),
+    AGENT_QUEUE_RETENTION_DAYS: envalid.num({ default: 14 }),
+    // How often the worker looks for work, how long its hold on a running job lasts without a heartbeat, and how often
+    // it renews the hold. A job whose worker stops renewing goes back in line once the hold lapses.
+    AGENT_QUEUE_POLL_MS: envalid.num({ default: 5000 }),
+    AGENT_QUEUE_LEASE_MS: envalid.num({ default: 120000 }),
+    AGENT_QUEUE_HEARTBEAT_MS: envalid.num({ default: 20000 }),
+    // Tries before a job that keeps failing, or keeps losing its worker, is marked failed.
+    AGENT_QUEUE_MAX_ATTEMPTS: envalid.num({ default: 3 }),
+    // Jobs running at once across all pods.
+    AGENT_QUEUE_MAX_RUNNING: envalid.num({ default: 1 }),
+    // A background run is paced to the key's spare room, so it gets longer than a live reply.
+    AGENT_QUEUE_JOB_TIMEOUT_MS: envalid.num({ default: 2 * 60 * 60 * 1000 }),
+    // Chats about a form or template are kept this long so users can pick them up again; other chats keep
+    // AGENT_THREAD_TTL_MINUTES.
+    AGENT_TARGET_THREAD_TTL_DAYS: envalid.num({ default: 14 }),
+    // Address of the tenant admin app, for links in "request finished" emails; left out of emails when not set.
+    AGENT_ADMIN_APP_URL: envalid.str({ default: '' }),
     AGENT_MCP_SERVER_CREDENTIALS_FILE: envalid.str({ default: '/var/run/secrets/adsp/mcp/mcp-servers.json' }),
     AGENT_WORKSPACE_INIT_RETRY_ATTEMPTS: envalid.num({ default: 5 }),
     AGENT_WORKSPACE_INIT_RETRY_DELAY_MS: envalid.num({ default: 50 }),

@@ -34,6 +34,7 @@ Agents, threads, and workspaces are scoped to a tenant.
 - **Core (platform) users** act on the tenant in the `tenantId` query parameter (for example, `?tenantId=urn:ads:platform:tenant-service:v2:/tenants/{id}`). Without it they only see the platform agents. A `tenantId` that is not an ADSP ID responds `400`. Core users have no tenant roles, so they can only use agents without `userRoles`, and they can't chat over socket.io; they can watch the [model key usage](#model-key-usage).
 - **Platform and tenant agents** are combined. The platform provides core agents (for example, `formGenerationAgent`) to every tenant, and tenants add their own in their `platform:agent-service` configuration. A platform agent replaces a tenant agent with the same ID, so give tenant agents distinct IDs.
 - **Threads** belong to the user and tenant that created them. Deleting another user's thread, or a thread from another tenant, responds `{ "deleted": false }` rather than an error, so callers can't tell whether it exists.
+- **Queued requests** belong to the user and tenant that queued them; tenant admins (the tenant service's `tenant-admin`) can see and act on everyone's in their tenant. The queue itself, its line and settings, is shared by every tenant, because they all use one model key; only the platform team (the same people who can see the [model key usage](#model-key-usage)) can see or change it.
 
 ## API overview
 
@@ -45,6 +46,10 @@ REST endpoints are under `https://agent-service.adsp.alberta.ca/agent/v1` and re
 | Agents       | `GET /agents`, `GET /agents/{agentId}`        | Any authenticated user                                                                                                                      |
 | Messages     | `POST /agents/{agentId}`                      | Any authenticated user, or one of the agent's `userRoles` when it has any                                                                   |
 | Threads      | `DELETE /agents/{agentId}/threads/{threadId}` | Any authenticated user, or one of the agent's `userRoles` when it has any                                                                   |
+| Chats        | `GET /agents/{agentId}/threads`, `GET /agents/{agentId}/threads/{threadId}/messages` | The user's own chats; any authenticated user, or one of the agent's `userRoles` when it has any                          |
+| Request size | `POST /agents/{agentId}/size`                 | Any authenticated user                                                                                                                      |
+| AI requests  | `GET /jobs`, `GET /jobs/summary`, `PUT /jobs/preferences`, `GET /jobs/{jobId}`, `POST /jobs/{jobId}`, `GET /jobs/{jobId}/messages` | The user's own requests; the tenant service's `tenant-admin` for everyone's in the tenant (see [Request queue](#request-queue)) |
+| Queue        | `GET /queue`, `PUT /queue/settings`, `POST /queue/jobs/{jobId}` | The platform team: the same users as key usage                                                                            |
 | Key usage    | `GET /usage`                                  | Core users, or the tenant service's `tenant-admin` in a tenant named in `AGENT_KEY_USAGE_TENANTS` (see [Model key usage](#model-key-usage)) |
 
 `POST /agents/{agentId}` responds with the complete reply and starts a new thread for every request. Streaming replies, multi-turn conversations, and workspaces are only available over [socket.io](#socketio-interface). socket.io isn't a REST transport, so it isn't in the API documentation; its events are described below.
@@ -93,6 +98,8 @@ Conversations with agents are organized into threads. Each thread maintains cont
 
 A thread's context belongs only to that thread, so a client can start a fresh conversation by sending messages with a new thread ID. Threads expire after a period of inactivity (`AGENT_THREAD_TTL_MINUTES`, 30 minutes by default) and are then deleted; a user can also delete one of their own threads right away (see [Delete a thread](#delete-a-thread)).
 
+A chat with Form AI, the PDF template agent or the email template agent about a particular form definition, PDF template or email template is kept for `AGENT_TARGET_THREAD_TTL_DAYS` (14 by default) after its last message, so the user can pick it up again: `GET /agents/{agentId}/threads?targetId=` lists the user's own chats about it, newest first, and `GET /agents/{agentId}/threads/{threadId}/messages` reads one back. A thread's expiry is never brought forward, so a queued request's chat lasts as long as the request.
+
 Threads only carry context across messages sent over socket.io. Each REST `POST /agents/{agentId}` request uses a new thread.
 
 ### Workspaces
@@ -123,12 +130,12 @@ Events the client sends:
 
 | Event              | Payload                                                                                                                              | Service responds with                                                |
 | :----------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------- |
-| `message`          | `{ agent, threadId?, messageId?, content, context?, rawChunks? }`. `content` is a string or an array of text, image, and file parts. | `stream` events, then `conversation-status`                          |
+| `message`          | `{ agent, threadId?, messageId?, content, context?, rawChunks?, queue?, jobId? }`. `content` is a string or an array of text, image, and file parts. `queue` (`soon` or `tonight`) sends the message to the [request queue](#request-queue) whatever its size; `jobId` makes it a follow-up about a request in review. | `stream` events, then `conversation-status`; a queued message gets one `stream` event with a `queued` chunk |
 | `workspace-init`   | `{ agent, threadId?, workspaceTarball }`. `workspaceTarball` is the file service URN of a `.tar.gz` file.                            | `workspace-ready` with `revision` and `updatedAt`                    |
 | `workspace-read`   | `{ agent, threadId? }`                                                                                                               | `workspace-state` with `revision`, `updatedAt`, and `files`          |
 | `workspace-update` | `{ agent, threadId?, writes?: [{ path, content }], deletes?: [path] }`                                                               | `workspace-updated` with `revision`, `writeCount`, and `deleteCount` |
 
-A missing `threadId` or `messageId` is generated. `stream` events carry `agent`, `threadId`, `messageId` (of the reply), and `replyTo` (the message ID). By default each carries a text `content` delta. With `rawChunks: true`, each instead carries a `chunk` of `{ type, payload }`, including `tool-call`, `tool-result`, and `reasoning-delta` chunks, and the service also sends `workspace-change` events. In both modes the service sends a `chunk` of type `heartbeat` every 15 seconds while a reply is in progress, and `model-waiting` and `model-resumed` chunks while an agent that waits for the model key's limit is waiting (see [Model endpoint](#model-endpoint)). The last `stream` event has `done: true`, with `output` and `usage`; when a reply stops early, for example at the agent's time or step limit, it has an `error` chunk with a `code` of `GENERATION_DEADLINE` or `MAX_STEPS`.
+A missing `threadId` or `messageId` is generated. `stream` events carry `agent`, `threadId`, `messageId` (of the reply), and `replyTo` (the message ID). By default each carries a text `content` delta. With `rawChunks: true`, each instead carries a `chunk` of `{ type, payload }`, including `tool-call`, `tool-result`, and `reasoning-delta` chunks, and the service also sends `workspace-change` events. In both modes the service sends a `chunk` of type `heartbeat` every 15 seconds while a reply is in progress, and `model-waiting` and `model-resumed` chunks while an agent that waits for the model key's limit is waiting (see [Model endpoint](#model-endpoint)). The last `stream` event has `done: true`, with `output` and `usage`; when a reply stops early, for example at the agent's time or step limit, it has an `error` chunk with a `code` of `GENERATION_DEADLINE` or `MAX_STEPS`. A message that goes to the [request queue](#request-queue) instead gets a single `stream` event with `done: true` and a `queued` chunk whose payload is the request. The service also sends a `job-update` event with the request whenever one of the user's queued requests changes, to every connection the user has open on that pod.
 
 ## Events
 
@@ -140,6 +147,9 @@ The agent service sends the following domain events under the `agent-service` na
 | `thread-deleted`            | A thread was deleted, because the user deleted it or it expired. |
 | `workspace-created`         | A thread's workspace was created from an uploaded file.          |
 | `workspace-creation-failed` | Creating a thread's workspace from an uploaded file failed.      |
+| `agent-job-finished`        | A queued AI request finished: ready to review, done, failed or cancelled. |
+
+The `agent-job-finished` notification type emails the person who queued the request when it finishes, if they turned on **Also email me when a request finishes** (`PUT /jobs/preferences`). It is a direct notification: the event carries the address only for those users. Set `AGENT_ADMIN_APP_URL` to include a link to the request in the email.
 
 The service doesn't consume domain events, but it listens for configuration service updates so that changed agent configuration applies without waiting for its cache to expire.
 
@@ -336,7 +346,7 @@ Observational memory summarises older messages at `AGENT_OM_MESSAGE_TOKENS` unob
 
 #### Shared token budget
 
-Every agent uses the same model key, so the service can hold agents to a token budget for that key. Before a message reaches the model, the service estimates the reply from the agent's recent replies. When the estimate does not fit but will within `AGENT_LIVE_WAIT_MAX_MS` (2 minutes by default), the message waits in line, with `model-waiting` and `model-resumed` chunks telling the client, and then runs. When it won't fit by then, the model is not called and the client gets a final stream event (`done: true`) with an error chunk with code `RATE_LIMITED` and a message saying how many seconds to wait. A rate-limit failure (HTTP 429) from the model provider during a reply is sent as an error chunk with the same code.
+Every agent uses the same model key, so the service can hold agents to a token budget for that key. Before a message reaches the model, the service estimates the reply from the agent's recent replies. When the estimate does not fit but will within `AGENT_LIVE_WAIT_MAX_MS` (2 minutes by default), the message waits in line, with `model-waiting` and `model-resumed` chunks telling the client, and then runs. When it won't fit by then, the model is not called and the client gets a final stream event (`done: true`) with an error chunk with code `RATE_LIMITED` and a message saying how many seconds to wait; for a request the [request queue](#request-queue) can take, the client can offer to queue it instead. A rate-limit failure (HTTP 429) from the model provider during a reply is sent as an error chunk with the same code.
 
 | Variable                            | Default | Meaning                                                                                        |
 | ----------------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
@@ -383,9 +393,72 @@ The endpoint's own error messages are never sent to the client, because they can
 
 A form build (`formGenerationAgent`) makes many model calls in a row, so a token limit pauses it instead of failing the step: the run sends a `form-generation-progress` event with `phase: 'waiting'` and `waitMs`, waits (30 seconds unless the endpoint gives a retry time), sends `phase: 'resumed'`, and calls again. The run's deadline still applies.
 
-Every agent's model calls, and the prompt injection check of its messages, wait the same way rather than ending the reply: while a call waits, the reply's `stream` events carry a `chunk` of type `model-waiting` with `waitMs`, then `model-resumed` when it calls again, and heartbeats keep the connection open in between. A reply waits at most `AGENT_LIVE_WAIT_MAX_MS` in all (2 minutes by default); the form build's chat agent waits up to 6 minutes, a little over one MaaS window. A reply that still can't go ahead ends with `RATE_LIMITED`.
+Every agent's model calls, and the prompt injection check of its messages, wait the same way rather than ending the reply: while a call waits, the reply's `stream` events carry a `chunk` of type `model-waiting` with `waitMs`, then `model-resumed` when it calls again, and heartbeats keep the connection open in between. A reply waits at most `AGENT_LIVE_WAIT_MAX_MS` in all (2 minutes by default), after which the user can queue the request instead; the form build's chat agent waits up to 6 minutes, a little over one MaaS window. A reply that still can't go ahead ends with `RATE_LIMITED`.
 
 The form build's chat agent is sent only the outline of a large document (8,000 characters or 4 pages and up): each section's ID, title and length. The build reads the section text itself, and the agent reads one section with `documentExtractTool` and its `sectionId` when it needs the exact wording. The document's text stays in the message, so the prompt injection check still reads it once, when it is attached.
+
+#### Request queue
+
+Big requests to Form AI (`formGenerationAgent`), the PDF template agent (`pdfGenerationAgent`) and the email template agent (`notificationEmailTemplateAgent`) wait in a queue and run in the background, so they don't take the shared model key from people chatting live. The Access Service agent never queues: its tools read Keycloak with the user's own sign-in, which expires long before a queued request would run.
+
+**What is big.** Before a message reaches the model, the service estimates its size without AI, from the message, its context and its attachments, read the way the agent will read them. A form build from documents with `autoQueuePages` pages (4) or a document of `autoQueueCharacters` characters (8,000) is big; any other message is big when its estimate is over `autoQueueTokens` (25,000). `POST /agents/{agentId}/size` answers the same question, so a client can say so before the user sends. A message is only queued when its context names the form definition (`formDefinitionId`), PDF template (`pdfDefinitionId`) or notification event (`notificationTypeId` and `notificationType`) it is about. A user can also queue a message on purpose by sending it with `queue: 'soon'` or `queue: 'tonight'`, for example after `RATE_LIMITED`.
+
+**When it runs.** A worker in agent-service takes one request at a time (`AGENT_QUEUE_MAX_RUNNING`) in order. A `soon` request starts once the key has room; a `tonight` request waits for quiet hours (7 PM to 7 AM, Mountain time). Background work uses only spare room: before each of its model calls, the key's use over the last 5 minutes must be under the background share of its limit, 30% in the day and 90% in quiet hours, so live chats always have the rest. A request runs as the user who queued it, with the roles they had then, using agent-service's own account because their sign-in has expired by then; it can only download the files attached to it.
+
+**What it changes.** A form build saves to the form definition page by page, as it does live, and the form editor warns that the AI is still building. A PDF or email request never changes the live template: the agent edits a copy kept with the request, and the request finishes in `review` with the changed fields. The user applies the draft (`POST /jobs/{jobId}` with `operation: 'apply'`), discards it, or keeps chatting about it on the socket with `jobId`, which edits the same draft. Applying answers `409` when the live template changed since the request was queued, unless sent with `force: true`; a request whose template changed before it ran fails with that reason, and `retry` runs it on the latest version.
+
+**Surviving crashes and restarts.** Requests are rows in the `agent_jobs` table of the service's Postgres database, created on startup with `agent_queue_settings` and `agent_user_preferences`, so nothing is held only in memory:
+
+- A worker claims a request with a lease (`AGENT_QUEUE_LEASE_MS`, 2 minutes) and renews it every `AGENT_QUEUE_HEARTBEAT_MS` (20 seconds) while it runs. Claims use `FOR UPDATE SKIP LOCKED` under an advisory lock, so pods never run the same request twice or more than `AGENT_QUEUE_MAX_RUNNING` at once.
+- If the pod crashes, the lease lapses and the next poll, on any pod, puts the request back in line. Every change a worker makes is guarded by its lease, so a worker that stalled and lost a request can't overwrite what the next one did.
+- A form build saves its plan and each finished page to the request, so after a restart it continues from the next page without planning again. A PDF or email request starts its draft again, which is safe because nothing live changed.
+- On shutdown (SIGTERM) running requests go straight back in line without using up a try. A request that keeps failing, or keeps losing its worker, is marked `failed` after `AGENT_QUEUE_MAX_ATTEMPTS` tries (3); a refusal for the key's limit waits and tries again without using one.
+- Without `DB_HOST`, requests are kept in memory and lost on restart, and a warning is logged.
+
+Finished requests and their chats are removed after `retentionDays` (14). The platform team can change the settings below on the **Queue** tab of the Agent service page, or with `PUT /queue/settings`; they are saved in the database, so every pod uses them within 30 seconds. The environment variables set their defaults.
+
+| Setting               | Variable                                                    | Default        |
+| --------------------- | ----------------------------------------------------------- | -------------- |
+| `paused`              |                                                             | `false`        |
+| `quietHours`          | `AGENT_QUEUE_QUIET_START`, `AGENT_QUEUE_QUIET_END`          | `19:00`, `07:00` |
+| `autoQueueTokens`     | `AGENT_QUEUE_AUTO_TOKENS`                                   | `25000`        |
+| `autoQueuePages`      | `AGENT_QUEUE_AUTO_PAGES`                                    | `4`            |
+| `autoQueueCharacters` | `AGENT_QUEUE_AUTO_CHARACTERS`                               | `8000`         |
+| `backgroundShare`     | `AGENT_QUEUE_DAY_SHARE`, `AGENT_QUEUE_QUIET_SHARE`          | `0.3`, `0.9`   |
+| `maxWaitingPerUser`   | `AGENT_QUEUE_MAX_WAITING_PER_USER`                          | `5`            |
+| `retentionDays`       | `AGENT_QUEUE_RETENTION_DAYS`                                | `14`           |
+
+| Variable                     | Default            | Meaning                                                                        |
+| ---------------------------- | ------------------ | ------------------------------------------------------------------------------ |
+| `AGENT_QUEUE_ENABLED`        | `true`             | `false` answers every request live, as before                                  |
+| `AGENT_QUEUE_TIME_ZONE`      | `America/Edmonton` | Time zone of the quiet hours                                                   |
+| `AGENT_QUEUE_POLL_MS`        | `5000`             | How often the worker looks for a request to start                              |
+| `AGENT_QUEUE_LEASE_MS`       | `120000`           | How long a worker's hold on a running request lasts without a heartbeat        |
+| `AGENT_QUEUE_HEARTBEAT_MS`   | `20000`            | How often a worker renews its hold                                             |
+| `AGENT_QUEUE_MAX_ATTEMPTS`   | `3`                | Tries before a request is marked failed                                        |
+| `AGENT_QUEUE_MAX_RUNNING`    | `1`                | Requests running at once across all pods                                       |
+| `AGENT_QUEUE_JOB_TIMEOUT_MS` | `7200000`          | Time limit of a background run, which is paced and so longer than a live reply |
+| `AGENT_TARGET_THREAD_TTL_DAYS` | `14`             | Days a chat about a form or template is kept after its last message           |
+| `AGENT_LIVE_WAIT_MAX_MS`     | `120000`           | How long a live reply waits for room on the key                                |
+| `AGENT_ADMIN_APP_URL`        | `''`               | Address of the tenant admin app, for links in "request finished" emails       |
+
+```typescript
+// A big message is queued instead of answered.
+socket.on('stream', ({ chunk }) => {
+  if (chunk?.type === 'queued') {
+    const { id, position, estimatedStart, reason } = chunk.payload;
+    console.log(`${reason} Request ${id} is number ${position} in line, likely starting ${estimatedStart}.`);
+  }
+});
+socket.on('job-update', ({ id, status, progress }) => console.log(id, status, progress?.message));
+
+// Once it is ready to review, apply its draft to the live template.
+await fetch(`${agentServiceUrl}/agent/v1/jobs/${id}`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ operation: 'apply' }),
+});
+```
 
 #### Model key usage
 

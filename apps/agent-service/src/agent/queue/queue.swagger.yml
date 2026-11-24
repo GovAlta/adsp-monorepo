@@ -1,0 +1,749 @@
+components:
+  parameters:
+    AgentJobId:
+      name: jobId
+      description: ID of the queued AI request.
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 3b241101-e2bb-4255-8caf-4136c566a962
+  responses:
+    AgentJobNotFound:
+      description: No AI request with the ID in the tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AgentError'
+          example:
+            errorMessage: AI request with ID '3b241101-e2bb-4255-8caf-4136c566a962' could not be found.
+    AgentJobForbidden:
+      description: The AI request belongs to another user, and the user is not a tenant admin of its tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AgentError'
+          example:
+            errorMessage: 'User Test User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to access this AI request.'
+    AgentQueueForbidden:
+      description: >-
+        The user is not on the platform team: not a core user, or not a tenant admin of a tenant named in
+        AGENT_KEY_USAGE_TENANTS.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AgentError'
+          example:
+            errorMessage: 'User Test User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to manage the AI request queue.'
+  schemas:
+    AgentJobTarget:
+      type: object
+      description: What the request works on.
+      properties:
+        type:
+          type: string
+          enum: [form, pdf-template, notification-template]
+        id:
+          type: string
+          description: >-
+            Form definition ID, PDF template ID, or for an email template the notification type ID and event, as
+            notificationTypeId:namespace:name.
+        name:
+          type: string
+      required: [type, id]
+    AgentJobProgress:
+      type: object
+      readOnly: true
+      properties:
+        message:
+          type: string
+          example: Step 5 of 12 — Dependants
+        total:
+          type: integer
+        saved:
+          type: integer
+        current:
+          type: string
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              label:
+                type: string
+              status:
+                type: string
+                enum: [pending, running, saved, failed]
+        waitingUntil:
+          type: string
+          format: date-time
+          description: Set while the request waits for spare room on the model key.
+        updatedAt:
+          type: string
+          format: date-time
+    AgentJob:
+      type: object
+      description: A big AI request queued to run in the background.
+      readOnly: true
+      properties:
+        id:
+          type: string
+          format: uuid
+        agentId:
+          type: string
+          example: formGenerationAgent
+        agentName:
+          type: string
+          example: Form AI
+        threadId:
+          type: string
+          description: The conversation thread the request and its reply belong to.
+        title:
+          type: string
+          description: The first line of the user's message.
+        target:
+          $ref: '#/components/schemas/AgentJobTarget'
+        status:
+          type: string
+          enum: [queued, running, review, done, failed, cancelled]
+          description: >-
+            queued is waiting its turn; running is in progress; review finished with template changes that wait to be
+            applied or discarded; done finished; failed stopped for good with the reason in error; cancelled was
+            stopped by a person.
+        timing:
+          type: string
+          enum: [soon, tonight]
+          description: soon runs when the model key has room; tonight waits for quiet hours.
+        position:
+          type: integer
+          description: Place in line of a queued request; 1 is next.
+        estimatedStart:
+          type: string
+          format: date-time
+          description: Rough start time of a queued request.
+        estimateTokens:
+          type: integer
+        tokensUsed:
+          type: integer
+        progress:
+          $ref: '#/components/schemas/AgentJobProgress'
+        result:
+          type: object
+          properties:
+            text:
+              type: string
+              description: The agent's reply.
+            summary:
+              type: string
+              example: Built 12 of 12 steps, 84 questions.
+            resolution:
+              type: string
+              enum: [applied, discarded]
+            resolvedAt:
+              type: string
+              format: date-time
+        error:
+          type: string
+          description: Why the request failed, in plain words.
+        changedFields:
+          type: array
+          items:
+            type: string
+          description: Template fields the draft changes, for PDF and email requests.
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+        tenantName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the request and its result are removed.
+    AgentJobDetail:
+      allOf:
+        - $ref: '#/components/schemas/AgentJob'
+        - type: object
+          properties:
+            draft:
+              type: object
+              description: >-
+                PDF and email requests only. base is the template when the request was queued; current is the agent's
+                version, which is not live until applied.
+              properties:
+                base:
+                  type: object
+                  additionalProperties: true
+                current:
+                  type: object
+                  additionalProperties: true
+                changedFields:
+                  type: array
+                  items:
+                    type: string
+            liveChanged:
+              type: boolean
+              description: The live template changed since the request was queued, so applying replaces those changes.
+    AgentJobPage:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentJob'
+        page:
+          type: object
+          properties:
+            after:
+              type: string
+            next:
+              type: string
+            size:
+              type: integer
+    AgentJobSummary:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: False when agent-service runs without the queue; the other properties are then left out.
+        counts:
+          type: object
+          description: The user's requests by status.
+          additionalProperties:
+            type: integer
+        latest:
+          type: array
+          description: The user's 5 most recent requests that are ready to review, done or failed.
+          items:
+            $ref: '#/components/schemas/AgentJob'
+        emailOnFinish:
+          type: boolean
+        quietHours:
+          type: object
+          properties:
+            start:
+              type: string
+              example: '19:00'
+            end:
+              type: string
+              example: '07:00'
+            now:
+              type: boolean
+      required: [enabled]
+    AgentQueueSettings:
+      type: object
+      properties:
+        paused:
+          type: boolean
+          description: Stops background runs; live chats are unaffected.
+        quietHours:
+          type: object
+          properties:
+            start:
+              type: string
+              pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+            end:
+              type: string
+              pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+        autoQueueTokens:
+          type: integer
+          minimum: 1000
+          description: A request estimated to need more tokens than this is queued.
+        autoQueuePages:
+          type: integer
+          minimum: 1
+          description: A form build from documents with this many pages is queued.
+        autoQueueCharacters:
+          type: integer
+          minimum: 500
+          description: A form build from a document with this many characters is queued.
+        backgroundShare:
+          type: object
+          description: Share of the model key's 5-minute limit background runs may use.
+          properties:
+            day:
+              type: number
+              minimum: 0
+              maximum: 1
+            quiet:
+              type: number
+              minimum: 0
+              maximum: 1
+        maxWaitingPerUser:
+          type: integer
+          minimum: 1
+          maximum: 100
+        retentionDays:
+          type: integer
+          minimum: 1
+          maximum: 90
+    AgentQueueOverview:
+      type: object
+      properties:
+        settings:
+          $ref: '#/components/schemas/AgentQueueSettings'
+        quietNow:
+          type: boolean
+        share:
+          type: number
+          description: Share of the key background runs may use right now.
+        usage:
+          type: object
+          properties:
+            last5Minutes:
+              type: integer
+            per5Minutes:
+              type: integer
+        line:
+          type: array
+          description: Running requests of every tenant, then queued ones in the order they will run.
+          items:
+            $ref: '#/components/schemas/AgentJob'
+    AgentRequestSize:
+      type: object
+      properties:
+        size:
+          type: string
+          enum: [small, big]
+        queueable:
+          type: boolean
+          description: The agent can queue requests and the context names the form or template it is about.
+        estimateTokens:
+          type: integer
+        reason:
+          type: string
+          example: Building a form from 14 pages of documents takes about 280,000 AI tokens.
+
+/agent/v1/agents/{agentId}/size:
+  parameters:
+    - $ref: '#/components/parameters/AgentId'
+    - $ref: '#/components/parameters/AgentTenantId'
+  post:
+    tags:
+      - Agent
+    description: >-
+      Estimates, without AI, what a message would cost on the shared model key and whether it is big enough to be
+      queued instead of answered live. A form build from a document of at least autoQueuePages pages or
+      autoQueueCharacters characters is big; any other message is big when its estimate is over autoQueueTokens.
+      Attached files are read the way the agent reads them. Available to any authenticated user. Only
+      formGenerationAgent, pdfGenerationAgent and notificationEmailTemplateAgent queue requests, when the context names
+      the form definition, PDF template or notification event. Sending a big, queueable message on the socket.io
+      message event queues it, and the reply is a stream chunk of type queued that carries the request.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              content:
+                type: array
+                description: The message parts, as sent on the socket.io message event.
+                items:
+                  oneOf:
+                    - $ref: '#/components/schemas/TextPart'
+                    - $ref: '#/components/schemas/FilePart'
+                    - $ref: '#/components/schemas/ImagePart'
+              context:
+                type: object
+                additionalProperties: true
+            required: [content]
+          example:
+            content:
+              - type: text
+                text: Build this form from the attached document.
+              - type: file
+                data: urn:ads:platform:file-service:v1:/files/5b8f3c1e-7d24-4f6b-9a1e-2c3d4e5f6a7b
+            context:
+              formDefinitionId: income-support
+    responses:
+      200:
+        description: Size estimated.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentRequestSize'
+            example:
+              size: big
+              queueable: true
+              estimateTokens: 282000
+              reason: Building a form from 14 pages of documents takes about 280,000 AI tokens.
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      404:
+        $ref: '#/components/responses/AgentNotFound'
+
+/agent/v1/jobs:
+  get:
+    tags:
+      - Agent
+    description: >-
+      Lists the signed-in user's queued AI requests in the tenant, newest first. With scope tenant, lists everyone's
+      requests in the tenant, for users with the tenant service's tenant-admin role
+      (urn:ads:platform:tenant-service:tenant-admin). Waiting requests include their place in line.
+    parameters:
+      - $ref: '#/components/parameters/AgentTenantId'
+      - name: status
+        in: query
+        description: Comma-separated statuses to include.
+        schema:
+          type: string
+        example: queued,running
+      - name: agentId
+        in: query
+        schema:
+          type: string
+      - name: targetId
+        in: query
+        description: Only requests about this form definition, PDF template or email template.
+        schema:
+          type: string
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum: [mine, tenant]
+          default: mine
+      - name: top
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: after
+        in: query
+        schema:
+          type: string
+    responses:
+      200:
+        description: Requests retrieved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentJobPage'
+            example:
+              results:
+                - id: 3b241101-e2bb-4255-8caf-4136c566a962
+                  agentId: formGenerationAgent
+                  agentName: Form AI
+                  threadId: 0f8fad5b-d9cb-469f-a165-70867728950e
+                  title: Build this form from the attached document.
+                  target: { type: form, id: income-support, name: Income Support Application }
+                  status: queued
+                  timing: soon
+                  position: 1
+                  estimatedStart: '2026-11-24T22:40:00.000Z'
+                  estimateTokens: 282000
+                  tokensUsed: 0
+                  user: { id: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d, name: Test User }
+                  createdAt: '2026-11-24T22:12:00.000Z'
+                  expiresAt: '2026-12-08T22:12:00.000Z'
+              page: { size: 1 }
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        description: Scope tenant was asked for by a user who is not a tenant admin.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentError'
+            example:
+              errorMessage: "User Test User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to see the tenant's AI requests."
+
+/agent/v1/jobs/summary:
+  get:
+    tags:
+      - Agent
+    description: >-
+      Gets counts of the signed-in user's AI requests by status, their latest finished requests, whether they are
+      emailed when a request finishes, and the quiet hours. Answers enabled false when the queue is off. Available to
+      any authenticated user.
+    parameters:
+      - $ref: '#/components/parameters/AgentTenantId'
+    responses:
+      200:
+        description: Summary retrieved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentJobSummary'
+            example:
+              enabled: true
+              counts: { queued: 1, running: 1, review: 2, done: 4, failed: 0, cancelled: 0 }
+              latest: []
+              emailOnFinish: false
+              quietHours: { start: '19:00', end: '07:00', now: false }
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+
+/agent/v1/jobs/preferences:
+  put:
+    tags:
+      - Agent
+    description: >-
+      Sets whether the signed-in user is emailed when one of their AI requests finishes. The email is sent by the
+      notification service, as the agent-job-finished notification. Available to any authenticated user.
+    parameters:
+      - $ref: '#/components/parameters/AgentTenantId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              emailOnFinish:
+                type: boolean
+            required: [emailOnFinish]
+          example:
+            emailOnFinish: true
+    responses:
+      200:
+        description: Preference saved.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                emailOnFinish:
+                  type: boolean
+            example:
+              emailOnFinish: true
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+
+/agent/v1/jobs/{jobId}:
+  parameters:
+    - $ref: '#/components/parameters/AgentJobId'
+    - $ref: '#/components/parameters/AgentTenantId'
+  get:
+    tags:
+      - Agent
+    description: >-
+      Gets an AI request, with the draft of a PDF or email request that waits for review. Available to the user who
+      queued it, and to tenant admins of its tenant.
+    responses:
+      200:
+        description: Request retrieved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentJobDetail'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentJobForbidden'
+      404:
+        $ref: '#/components/responses/AgentJobNotFound'
+  post:
+    tags:
+      - Agent
+    description: >-
+      Acts on an AI request. cancel stops a waiting request at once, and a running one at its worker's next heartbeat.
+      run-soon and run-tonight change when a waiting request runs. retry queues a failed or cancelled request again,
+      on the live template as it is now. apply writes a reviewed draft to the live template; it answers 409 when the
+      template changed since the request was queued, unless force is true. discard closes a review without changing
+      the template. Available to the user who queued it, and to tenant admins of its tenant.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              operation:
+                type: string
+                enum: [cancel, run-soon, run-tonight, retry, apply, discard]
+              force:
+                type: boolean
+                description: Apply even though the live template changed since the request was queued.
+            required: [operation]
+          examples:
+            apply:
+              summary: Apply a reviewed draft
+              value:
+                operation: apply
+            tonight:
+              summary: Wait for quiet hours
+              value:
+                operation: run-tonight
+    responses:
+      200:
+        description: Operation completed.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentJob'
+      400:
+        description: The operation is unknown, or does not fit the request's status, such as applying a request that is not in review.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentError'
+            example:
+              errorMessage: Only a request waiting for review can be applied.
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentJobForbidden'
+      404:
+        $ref: '#/components/responses/AgentJobNotFound'
+      409:
+        description: The live template changed since the request was queued; send force true to replace those changes.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentError'
+            example:
+              errorMessage: The template changed since this request was queued. Applying it replaces those changes.
+
+/agent/v1/jobs/{jobId}/messages:
+  parameters:
+    - $ref: '#/components/parameters/AgentJobId'
+    - $ref: '#/components/parameters/AgentTenantId'
+  get:
+    tags:
+      - Agent
+    description: >-
+      Gets the saved conversation of an AI request. Available to the user who queued it, and to tenant admins of its
+      tenant.
+    responses:
+      200:
+        description: Messages retrieved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThreadMessageList'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentJobForbidden'
+      404:
+        $ref: '#/components/responses/AgentJobNotFound'
+
+/agent/v1/queue:
+  get:
+    tags:
+      - Agent
+    description: >-
+      Gets the queue of every tenant, its settings, and the model key's usage against the share background runs may
+      use. Available to the platform team: core users, and users with the tenant service's tenant-admin role in a
+      tenant named in AGENT_KEY_USAGE_TENANTS.
+    parameters:
+      - $ref: '#/components/parameters/AgentTenantId'
+    responses:
+      200:
+        description: Queue retrieved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentQueueOverview'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentQueueForbidden'
+
+/agent/v1/queue/settings:
+  put:
+    tags:
+      - Agent
+    description: >-
+      Changes the queue's settings; properties left out keep their values. Saved in agent-service's database, so every
+      pod uses them within 30 seconds. Available to the platform team.
+    parameters:
+      - $ref: '#/components/parameters/AgentTenantId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AgentQueueSettings'
+          example:
+            quietHours: { start: '20:00', end: '06:00' }
+            backgroundShare: { day: 0.3, quiet: 0.9 }
+    responses:
+      200:
+        description: Settings saved.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentQueueSettings'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentQueueForbidden'
+
+/agent/v1/queue/jobs/{jobId}:
+  parameters:
+    - $ref: '#/components/parameters/AgentJobId'
+    - $ref: '#/components/parameters/AgentTenantId'
+  post:
+    tags:
+      - Agent
+    description: >-
+      Moves a waiting request of any tenant up or down the line, or cancels it. Available to the platform team.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              operation:
+                type: string
+                enum: [move-up, move-down, cancel]
+            required: [operation]
+          example:
+            operation: move-up
+    responses:
+      200:
+        description: Operation completed; responds with the line as it is now.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                line:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/AgentJob'
+      400:
+        $ref: '#/components/responses/AgentBadRequest'
+      401:
+        $ref: '#/components/responses/AgentUnauthorized'
+      403:
+        $ref: '#/components/responses/AgentQueueForbidden'
+      404:
+        $ref: '#/components/responses/AgentJobNotFound'

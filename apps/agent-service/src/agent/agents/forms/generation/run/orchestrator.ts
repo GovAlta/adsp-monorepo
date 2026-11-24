@@ -39,6 +39,15 @@ export interface RunFormGenerationInput {
   abortSignal?: AbortSignal;
   /** Collects planner and step builder usage, which the chat agent's own usage leaves out. */
   usage?: UsageRecorder;
+  /** Where an earlier run of the same build stopped: its plan and the steps it saved, which are not built again. */
+  resume?: FormBuildProgress;
+  /** Told the plan, and each step once it is saved, so a run that stops can be resumed. */
+  onCheckpoint?: (progress: FormBuildProgress) => Promise<void>;
+}
+
+export interface FormBuildProgress {
+  plan: GenerationPlan;
+  savedIndexes: number[];
 }
 
 interface StepCounts {
@@ -72,8 +81,11 @@ const GENERATION_FAILED = 'generation_failed';
 const MAX_CONSECUTIVE_GENERATION_FAILURES = 2;
 const STALE_READ = 'stale_read';
 
-// The guarded reader is run-scoped state, so it is added here rather than on the caller-supplied input.
-type RunInput = RunFormGenerationInput & { readLatest: () => Promise<FormDefinitionLatest> };
+// The guarded reader and the checkpoint are run-scoped state, so they are added here rather than on the caller's input.
+type RunInput = RunFormGenerationInput & {
+  readLatest: () => Promise<FormDefinitionLatest>;
+  onStepSaved: (step: PlannedStep) => Promise<void>;
+};
 
 /**
  * Every save replaces both schemas wholesale, so a read that comes back empty after content was saved
@@ -106,8 +118,6 @@ export async function runFormGeneration(input: RunFormGenerationInput): Promise<
     input;
 
   const readLatest = createGuardedReader(input);
-  const run: RunInput = { ...input, readLatest };
-
   const initial = await readLatest();
   const log = createGenerationLog(logger, formDefinitionId, tenantId);
   log.record('run-start', {
@@ -122,24 +132,38 @@ export async function runFormGeneration(input: RunFormGenerationInput): Promise<
     current: describeCurrent(initial),
   });
 
-  const plan = await waitForModelCapacity(
-    () =>
-      planFormGeneration({
-        agents,
-        requirement,
-        documents,
-        current: describeCurrent(initial),
-        variant,
+  // A resumed build keeps its plan: planning again would name different pages than the ones already saved.
+  const plan =
+    input.resume?.plan ??
+    (await waitForModelCapacity(
+      () =>
+        planFormGeneration({
+          agents,
+          requirement,
+          documents,
+          current: describeCurrent(initial),
+          variant,
+          abortSignal,
+          log,
+          usage: input.usage,
+        }),
+      {
         abortSignal,
-        log,
-        usage: input.usage,
-      }),
-    {
-      abortSignal,
-      onWait: (waitMs) => emit({ type: FORM_GENERATION_PROGRESS, phase: 'waiting', waitMs }),
-      onResume: () => emit({ type: FORM_GENERATION_PROGRESS, phase: 'resumed' }),
+        onWait: (waitMs) => emit({ type: FORM_GENERATION_PROGRESS, phase: 'waiting', waitMs }),
+        onResume: () => emit({ type: FORM_GENERATION_PROGRESS, phase: 'resumed' }),
+      },
+    ));
+  const savedIndexes = new Set<number>(input.resume?.plan ? input.resume.savedIndexes : []);
+  const checkpoint = () => input.onCheckpoint?.({ plan, savedIndexes: [...savedIndexes] });
+  const run: RunInput = {
+    ...input,
+    readLatest,
+    onStepSaved: async (step) => {
+      savedIndexes.add(step.index);
+      await checkpoint();
     },
-  );
+  };
+  await checkpoint();
 
   await emit({
     type: FORM_GENERATION_PROGRESS,
@@ -150,12 +174,36 @@ export async function runFormGeneration(input: RunFormGenerationInput): Promise<
     steps: plan.steps.map(({ index, type, label }) => ({ index, type, label })),
   });
 
-  const first = await runPass(run, plan, plan.steps, log, 1);
-  const savedSteps = [...first.savedSteps];
+  const resumedSteps = plan.steps.filter((step) => savedIndexes.has(step.index));
+  for (const step of resumedSteps) {
+    await emit({
+      type: FORM_GENERATION_PROGRESS,
+      phase: 'step',
+      index: step.index,
+      total: plan.steps.length,
+      stepType: step.type,
+      label: step.label,
+      status: 'saved',
+      attempt: 1,
+      pass: 1,
+    });
+  }
+  if (resumedSteps.length) {
+    log.record('run-resumed', { saved: resumedSteps.map((step) => step.label) });
+  }
+
+  const first = await runPass(
+    run,
+    plan,
+    plan.steps.filter((step) => !savedIndexes.has(step.index)),
+    log,
+    1,
+  );
+  const savedSteps = [...resumedSteps, ...first.savedSteps];
   const recoveredLabels: string[] = [];
   let failed = first.failed;
 
-  if (canSweep(first, abortSignal)) {
+  if (canSweep({ ...first, savedSteps }, abortSignal)) {
     log.record('sweep-start', { steps: failed.map(({ failure }) => failure) });
 
     const sweep = await runPass(
@@ -246,6 +294,7 @@ async function runPass(
     if (outcome.ok) {
       consecutiveGenerationFailures = 0;
       savedSteps.push(step);
+      await input.onStepSaved(step);
       await emit({
         type: FORM_GENERATION_PROGRESS,
         phase: 'step',
