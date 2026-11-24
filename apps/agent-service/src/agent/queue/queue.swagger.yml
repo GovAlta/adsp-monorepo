@@ -145,6 +145,14 @@ components:
             resolvedAt:
               type: string
               format: date-time
+            resolvedBy:
+              type: object
+              description: Who applied or discarded the draft, the owner or a tenant admin.
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
         error:
           type: string
           description: Why the request failed, in plain words.

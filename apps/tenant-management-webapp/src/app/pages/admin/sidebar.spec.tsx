@@ -75,6 +75,35 @@ describe('Sidebar', () => {
 
     expect(() => fireEvent.click(getByTestId('menu-task'))).not.toThrow();
   });
+  describe('AI requests link', () => {
+    const renderWithQueue = (enabled: boolean, roles: string[] = []) =>
+      render(
+        <Provider
+          store={mockStore({
+            ...initialState,
+            session: { ...initialState.session, resourceAccess: { 'urn:ads:platform:tenant-service': { roles } } },
+            agentJobs: { summary: { enabled } },
+          })}
+        >
+          <MemoryRouter>
+            <Sidebar type="desktop" />
+          </MemoryRouter>
+        </Provider>,
+      );
+
+    it('links to the AI requests page for any signed-in user while the queue is on', () => {
+      const { getByTestId } = renderWithQueue(true);
+
+      expect(getByTestId('menu-ai-requests')).toHaveAttribute('href', '/admin/ai-requests');
+    });
+
+    it('has no link while the queue is off', () => {
+      const { queryByTestId } = renderWithQueue(false, ['tenant-admin']);
+
+      expect(queryByTestId('menu-ai-requests')).not.toBeInTheDocument();
+    });
+  });
+
   it('marks the reports menu item as alpha', () => {
     const { getByTestId } = renderSidebar();
 

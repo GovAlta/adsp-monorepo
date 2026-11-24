@@ -2,7 +2,8 @@ import * as handlebars from 'handlebars';
 import { DateTime } from 'luxon';
 const TIME_ZONE = 'America/Edmonton';
 
-handlebars.registerHelper('formatDate', function (value: unknown, { hash = {} }: { hash: Record<string, string> }) {
+/** Formats an ISO date or Date in Alberta time, as the platform's template services do. */
+export function formatDate(value: unknown, { hash = {} }: { hash: Record<string, string> }): unknown {
   try {
     if (value instanceof Date) {
       value = DateTime.fromJSDate(value)
@@ -17,7 +18,9 @@ handlebars.registerHelper('formatDate', function (value: unknown, { hash = {} }:
     // If this fails, then just fallback to default.
   }
   return value;
-});
+}
+
+handlebars.registerHelper('formatDate', formatDate);
 
 export const generateMessage = (template, data) => {
   return handlebars.compile(template || '')(data);

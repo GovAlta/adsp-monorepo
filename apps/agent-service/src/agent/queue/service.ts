@@ -312,7 +312,7 @@ export class AgentQueueService {
       case 'apply':
         return this.apply(job, user, force);
       case 'discard':
-        return this.resolve(job, 'discarded');
+        return this.resolve(job, user, 'discarded');
       default:
         throw new InvalidOperationError(`Operation ${operation} is not supported.`);
     }
@@ -430,18 +430,20 @@ export class AgentQueueService {
       tenant: job.tenantId,
       fields: job.draft.changedFields,
     });
-    return this.resolve(job, 'applied');
+    return this.resolve(job, user, 'applied');
   }
 
-  private resolve(job: AgentJob, resolution: 'applied' | 'discarded'): Promise<AgentJobView> {
+  private resolve(job: AgentJob, user: User, resolution: 'applied' | 'discarded'): Promise<AgentJobView> {
     if (job.status !== 'review') {
       throw new InvalidOperationError('Only a request waiting for review can be applied or discarded.');
     }
-    return this.change(
-      job,
-      { status: 'done', result: { ...job.result, resolution, resolvedAt: new Date(this.now()).toISOString() } },
-      ['review'],
-    );
+    const result = {
+      ...job.result,
+      resolution,
+      resolvedAt: new Date(this.now()).toISOString(),
+      resolvedBy: { id: user.id, name: user.name },
+    };
+    return this.change(job, { status: 'done', result }, ['review']);
   }
 
   private async change(job: AgentJob, changes: AgentJobChanges, statuses: JobStatus[]): Promise<AgentJobView> {

@@ -114,13 +114,16 @@ describe('AgentQueueService', () => {
       return repository.get(job.id);
     }
 
-    it('writes the draft to the live template and marks the request applied', async () => {
+    it('writes the draft to the live template and marks the request applied, by whom', async () => {
       const job = await reviewJob();
 
-      const view = await service.operate(job, owner, 'apply');
+      const view = await service.operate(job, admin, 'apply');
 
       expect(live.header).toBe('New header');
-      expect(view).toMatchObject({ status: 'done', result: { resolution: 'applied' } });
+      expect(view).toMatchObject({
+        status: 'done',
+        result: { resolution: 'applied', resolvedBy: { id: 'admin', name: admin.name } },
+      });
     });
 
     it('refuses with a conflict when the live template changed since queued, unless forced', async () => {

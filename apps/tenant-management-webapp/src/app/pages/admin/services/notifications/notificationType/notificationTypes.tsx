@@ -1,6 +1,6 @@
 import React, { FunctionComponent, useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { GoabButton, GoabContainer, GoabGrid, GoabIcon, GoabPagination, GoabTable } from '@abgov/react-components';
 import type { GoabPaginationOnChangeDetail } from '@abgov/ui-components-common';
 import { GoAContextMenuIcon } from '@components/ContextMenu';
@@ -615,6 +615,34 @@ export const NotificationTypes: FunctionComponent<ParentCompProps> = ({ activeEd
     mainTitle: 'Add a',
   };
   const [eventTemplateFormState, setEventTemplateFormState] = useState(addNewEventTemplateContent);
+
+  // A link to one event's templates, such as from an AI request, opens them as Edit does. The link names the template
+  // as `${notificationTypeId}:${namespace}:${name}`.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedTemplate = searchParams.get('template');
+  useEffect(() => {
+    if (!linkedTemplate) {
+      return;
+    }
+    const [linkedTypeId, ...linkedEventParts] = linkedTemplate.split(':');
+    const linkedType: NotificationItem =
+      coreNotification?.[linkedTypeId] ?? notification?.notificationTypes?.[linkedTypeId];
+    const linkedEvent = linkedType?.events?.find(
+      (event) => `${event.namespace}:${event.name}` === linkedEventParts.join(':'),
+    );
+    if (!linkedEvent) {
+      return;
+    }
+    setSelectedEvent(linkedEvent);
+    setSelectedType(linkedType);
+    setEventTemplateFormState(editEventTemplateContent);
+    setShowTemplateForm(true);
+    setCoreEvent(false);
+    setCurrentChannel(linkedType.sortedChannels?.includes('email') ? 'email' : linkedType.sortedChannels?.[0]);
+    const remaining = new URLSearchParams(searchParams);
+    remaining.delete('template');
+    setSearchParams(remaining, { replace: true });
+  }, [linkedTemplate, coreNotification, notification?.notificationTypes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const validateEventTemplateFields = () => {
     try {

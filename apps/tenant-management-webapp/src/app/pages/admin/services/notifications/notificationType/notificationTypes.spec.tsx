@@ -13,8 +13,8 @@ jest.mock('@lib/dynamicPlaceHolder', () => ({
 }));
 jest.mock('../previewEditor/TemplateEditor', () => ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  TemplateEditor: ({ saveAndReset, resetToSavedAction, previewVisible, onTogglePreview }: any) => (
-    <div data-testid="template-editor-mock">
+  TemplateEditor: ({ saveAndReset, resetToSavedAction, previewVisible, onTogglePreview, modelOpen, serviceName }: any) => (
+    <div data-testid="template-editor-mock" data-open={String(!!modelOpen)} data-event={serviceName}>
       <div data-testid="templated-editor-title" />
       <div data-testid="templated-editor-subtitle" />
       <span data-testid="preview-visible-state">{String(previewVisible)}</span>
@@ -580,6 +580,25 @@ describe('NotificationTypes Page', () => {
     const actions = store.getActions();
     const saveAction = actions.find((action) => action.type === UPDATE_NOTIFICATION_TYPE);
     expect(saveAction).toBeTruthy();
+  });
+
+  it("opens an event's templates when linked to them", async () => {
+    // Act
+    const { getByTestId } = renderNotificationTypes(
+      '/types/notificationId?template=notificationId%3Afile-service%3Afile-uploaded',
+    );
+
+    // Assert
+    await waitFor(() => expect(getByTestId('template-editor-mock')).toHaveAttribute('data-open', 'true'));
+    expect(getByTestId('template-editor-mock')).toHaveAttribute('data-event', 'file-service:file-uploaded');
+  });
+
+  it('opens no templates for a link to an event the type does not have', () => {
+    // Act
+    const { getByTestId } = renderNotificationTypes('/types/notificationId?template=notificationId%3Afile-service%3Agone');
+
+    // Assert
+    expect(getByTestId('template-editor-mock')).toHaveAttribute('data-open', 'false');
   });
 
   it('shows preview on open and lets the editor toggle it', async () => {

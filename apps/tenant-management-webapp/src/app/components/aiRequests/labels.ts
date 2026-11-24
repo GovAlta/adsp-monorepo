@@ -1,4 +1,4 @@
-import { AgentJobView, JobStatus, JobTargetType } from '@store/agentJobs/model';
+import { AgentJobView, JobResult, JobStatus, JobTargetType } from '@store/agentJobs/model';
 
 /** The agents whose big requests wait in the queue. */
 export const QUEUEABLE_AGENTS = [
@@ -149,7 +149,10 @@ export function runTimeLabel({ createdAt, startedAt, finishedAt }: AgentJobView)
     : `running since ${formatClockTime(startedAt)}`;
 }
 
-/** Where the form or template of a request is edited. An email template's ID is `${notificationTypeId}:${event}`. */
+/**
+ * Where the form or template of a request is edited. An email template's ID is `${notificationTypeId}:${event}`; its
+ * link opens that event's templates on the notification type.
+ */
 export function targetEditorPath({ type, id }: AgentJobView['target']): string {
   switch (type) {
     case 'form':
@@ -157,8 +160,16 @@ export function targetEditorPath({ type, id }: AgentJobView['target']): string {
     case 'pdf-template':
       return `/admin/services/pdf/edit/${encodeURIComponent(id)}`;
     case 'notification-template':
-      return `/admin/services/notification/types/${encodeURIComponent(id.split(':')[0])}`;
+      return `/admin/services/notification/types/${encodeURIComponent(id.split(':')[0])}?template=${encodeURIComponent(id)}`;
   }
+}
+
+/** Who applied or discarded a request's draft, to follow what they did: " by you", " by Jane Smith", or nothing. */
+export function resolvedByLabel(resolvedBy: JobResult['resolvedBy'], currentUserId?: string): string {
+  if (!resolvedBy) {
+    return '';
+  }
+  return resolvedBy.id === currentUserId ? ' by you' : ` by ${resolvedBy.name}`;
 }
 
 /** The header's count of the user's requests, such as "1 running · 2 ready"; empty when nothing is. */

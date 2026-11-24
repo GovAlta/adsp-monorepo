@@ -1,17 +1,19 @@
 import { GoabButton, GoabButtonGroup, GoabCallout, GoabIcon, GoabModal } from '@abgov/react-components';
 import { GoabIconType } from '@abgov/ui-components-common';
 import { FunctionComponent, useState } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { JobStatus } from '@components/aiRequests/JobStatus';
-import { formatWhen, targetEditorPath } from '@components/aiRequests/labels';
+import { formatWhen, resolvedByLabel, targetEditorPath } from '@components/aiRequests/labels';
+import { Tab, Tabs } from '@components/Tabs';
 import { LiveTemplateChangedError, updateJob } from '@store/agentJobs/actions';
 import { AgentJobDetail, JobProgressStep, JobTargetType } from '@store/agentJobs/model';
 import { isWaiting } from '@store/agentJobs/transitions';
-import { AppDispatch } from '@store/index';
+import { AppDispatch, RootState } from '@store/index';
 import { SuccessNotification } from '@store/notifications/actions';
 import { DraftChanges, isTemplateTarget } from './draftChanges';
+import { DraftPdfPreview } from './draftPdfPreview';
 import { JobActions } from './jobsTable';
 
 const STEP_ICONS: Record<JobProgressStep['status'], GoabIconType> = {
@@ -21,7 +23,10 @@ const STEP_ICONS: Record<JobProgressStep['status'], GoabIconType> = {
   failed: 'close-circle',
 };
 
-const RESOLUTION_NOTES = { applied: 'Applied to the template', discarded: "Discarded. The template wasn't changed" };
+const RESOLUTION_NOTES = {
+  applied: (by: string) => `Applied to the template${by}`,
+  discarded: (by: string) => `Discarded${by}. The template wasn't changed`,
+};
 
 interface ResultProps {
   job: AgentJobDetail;
@@ -108,12 +113,13 @@ const ReviewActions: FunctionComponent<ResultProps> = ({ job }: ResultProps) => 
 };
 
 const ResolutionNote: FunctionComponent<ResultProps> = ({ job }: ResultProps) => {
+  const currentUserId = useSelector((state: RootState) => state.session?.userInfo?.sub);
   const resolution = job.result?.resolution;
   return (
     <>
       {resolution && (
         <p data-testid="ai-request-resolution">
-          {RESOLUTION_NOTES[resolution]}
+          {RESOLUTION_NOTES[resolution](resolvedByLabel(job.result?.resolvedBy, currentUserId))}
           {job.result?.resolvedAt && ` · ${formatWhen(job.result.resolvedAt)}`}
         </p>
       )}
@@ -128,8 +134,21 @@ interface DraftReviewProps extends ResultProps {
 
 const DraftReview: FunctionComponent<DraftReviewProps> = ({ job, type }: DraftReviewProps) => (
   <>
-    <h2>Changes</h2>
-    {job.draft && <DraftChanges type={type} draft={job.draft} />}
+    {type === 'pdf-template' && job.draft ? (
+      <Tabs activeIndex={0}>
+        <Tab label="Changes" testId="ai-request-changes">
+          <DraftChanges type={type} draft={job.draft} />
+        </Tab>
+        <Tab label="Preview" testId="ai-request-preview">
+          <DraftPdfPreview fields={job.draft.current} />
+        </Tab>
+      </Tabs>
+    ) : (
+      <>
+        <h2>Changes</h2>
+        {job.draft && <DraftChanges type={type} draft={job.draft} />}
+      </>
+    )}
     {job.status === 'review' ? (
       <>
         {job.liveChanged && (

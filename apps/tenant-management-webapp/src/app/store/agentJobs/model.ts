@@ -25,6 +25,8 @@ export interface JobResult {
   summary?: string;
   resolution?: 'applied' | 'discarded';
   resolvedAt?: string;
+  /** Who applied or discarded the draft: the owner, or a tenant admin. */
+  resolvedBy?: { id: string; name: string };
 }
 
 /** A big AI request that waits in agent-service's queue and runs in the background. */

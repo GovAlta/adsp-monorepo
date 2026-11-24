@@ -82,6 +82,8 @@ export interface JobResult {
   /** How the user resolved a review: applied the draft, or discarded it. */
   resolution?: 'applied' | 'discarded';
   resolvedAt?: string;
+  /** Who applied or discarded the draft: the owner, or a tenant admin. */
+  resolvedBy?: { id: string; name: string };
 }
 
 export interface AgentJob {

@@ -8,6 +8,7 @@ import { RootState } from '@store/index';
 import { FetchTenant } from '@store/tenant/actions';
 
 import { scrollAppToTop } from '@lib/scrollAppToTop';
+import { AI_REQUESTS_PATH } from '@components/aiRequests/labels';
 
 import { externalServices, serviceVariables } from '../../../featureFlag';
 import { GoabSideMenu } from '@abgov/react-components';
@@ -32,8 +33,10 @@ const Sidebar = ({ type }: SidebarProps) => {
   const tenantAdminRole = 'tenant-admin';
   const dispatch = useDispatch();
 
-  const { tenantName, authenticated, realm, hasAdminRole, config } = useSelector((state: RootState) => {
+  const { tenantName, authenticated, realm, hasAdminRole, config, aiRequestsEnabled } = useSelector((state: RootState) => {
     return {
+      // The header's AI requests menu loads the summary; the queue may be turned off in agent-service.
+      aiRequestsEnabled: !!state.agentJobs?.summary?.enabled,
       tenantName: state.tenant.name.replace(/[-_]/g, ' '),
       config: state.config,
       authenticated: state.session.authenticated,
@@ -77,6 +80,17 @@ const Sidebar = ({ type }: SidebarProps) => {
               >
                 <span>Dashboard</span>
               </NavLink>
+              {aiRequestsEnabled && (
+                <NavLink
+                  to={AI_REQUESTS_PATH}
+                  onClick={scrollAppToTop}
+                  className={({ isActive }) => (isActive ? 'current' : '')}
+                  title="AI requests"
+                  data-testid="menu-ai-requests"
+                >
+                  <span>AI requests</span>
+                </NavLink>
+              )}
               {hasAdminRole && (
                 <>
                   <NavLink

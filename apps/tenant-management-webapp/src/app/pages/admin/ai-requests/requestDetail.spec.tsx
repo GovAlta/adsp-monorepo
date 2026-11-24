@@ -201,6 +201,32 @@ describe('RequestDetail', () => {
     expect(screen.getByTestId('ai-request-changes-summary')).toHaveTextContent('1 part changed: header.');
   });
 
+  it('previews the PDF draft next to its changes', () => {
+    // Arrange
+    renderPage();
+
+    // Act
+    fireEvent.click(screen.getByTestId('ai-request-preview-tab-btn'));
+
+    // Assert
+    expect(screen.getByTitle('Header preview')).toBeInTheDocument();
+    expect(screen.getByTitle('PDF preview')).toBeInTheDocument();
+  });
+
+  it('says who applied the result', () => {
+    // Act
+    renderPage(
+      stateOf({
+        ...invoiceRedesign,
+        status: 'done',
+        result: { resolution: 'applied', resolvedBy: { id: 'admin-1', name: 'Pat Admin' } },
+      }),
+    );
+
+    // Assert
+    expect(screen.getByTestId('ai-request-resolution')).toHaveTextContent('Applied to the template by Pat Admin');
+  });
+
   it("says the live template hasn't changed yet", () => {
     // Act
     const { container } = renderPage();

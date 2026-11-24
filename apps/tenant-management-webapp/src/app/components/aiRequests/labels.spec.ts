@@ -7,6 +7,7 @@ import {
   formatShortTokens,
   formatWhen,
   progressPercent,
+  resolvedByLabel,
   resultSubject,
   runTimeLabel,
   statusDetail,
@@ -167,9 +168,9 @@ describe('targetEditorPath', () => {
     ['form', formBuild.target, '/admin/services/form/edit/income-support'],
     ['PDF template', invoiceTemplate, '/admin/services/pdf/edit/invoice'],
     [
-      'email template, on its notification type page',
+      'email template, opening its event on the notification type page',
       { type: 'notification-template', id: 'application-status:form-service:form-submitted' },
-      '/admin/services/notification/types/application-status',
+      '/admin/services/notification/types/application-status?template=application-status%3Aform-service%3Aform-submitted',
     ],
   ])('opens a %s', (_case, target, expected) => {
     // Act
@@ -177,6 +178,20 @@ describe('targetEditorPath', () => {
 
     // Assert
     expect(path).toBe(expected);
+  });
+});
+
+describe('resolvedByLabel', () => {
+  it.each([
+    ['the user', { id: 'user-1', name: 'Jane Smith' }, ' by you'],
+    ['someone else', { id: 'admin-1', name: 'Pat Admin' }, ' by Pat Admin'],
+    ['nobody recorded', undefined, ''],
+  ])('names who resolved it when it was %s', (_case, resolvedBy, expected) => {
+    // Act
+    const label = resolvedByLabel(resolvedBy, 'user-1');
+
+    // Assert
+    expect(label).toBe(expected);
   });
 });
 
