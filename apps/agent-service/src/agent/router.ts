@@ -2,6 +2,7 @@ import { isAllowedUser, Tenant, TenantService, UnauthorizedUserError, User } fro
 import { InvalidOperationError, InvalidValueError, NotFoundError } from '@core-services/core-common';
 import { Request, RequestHandler, Router } from 'express';
 import { Namespace as IoNamespace, Socket } from 'socket.io';
+import { setTimeout as delay } from 'timers/promises';
 import { v4 as uuid } from 'uuid';
 import { Logger } from 'winston';
 import { ServiceRoles } from './roles';
@@ -129,6 +130,31 @@ function createModelWaitNotifier(socket: Socket, meta: StreamMeta): ModelWaitLis
     },
     stop,
   };
+}
+
+/**
+ * Reserves the turn's share of the model key's budget, waiting in line, with the client told, when the budget frees up
+ * within the live wait; a longer wait is refused with the "AI service busy" message.
+ */
+async function reserveOrWait(
+  budget: TokenBudget,
+  socket: Socket,
+  waits: ModelWaitListener,
+  request: Parameters<TokenBudget['reserve']>[0],
+): Promise<ReturnType<TokenBudget['reserve']>> {
+  const waitUntil = Date.now() + environment.AGENT_LIVE_WAIT_MAX_MS;
+  let decision = budget.reserve(request);
+  let waited = false;
+  while (decision.allowed === false && socket.connected && Date.now() + decision.retryAfterMs <= waitUntil) {
+    waited = true;
+    waits.onWait(decision.retryAfterMs);
+    await delay(Math.max(decision.retryAfterMs, 1000));
+    decision = budget.reserve(request);
+  }
+  if (waited && decision.allowed) {
+    waits.onResume();
+  }
+  return decision;
 }
 
 /** Answers a turn the shared model key cannot afford with the error chunk the client already shows. */
@@ -457,7 +483,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
             setModelWaitListener(modelWaits);
             const tenantId = tenant?.id?.toString();
             const budgetTurn: BudgetTurn = { agent, userKey: `${tenantId}:${user.id}`, tenant: tenantId };
-            const budgetDecision = budget.reserve({
+            const budgetDecision = await reserveOrWait(budget, socket, modelWaits, {
               agent,
               userKey: budgetTurn.userKey,
               estimate: budget.estimate(agent),

@@ -2,7 +2,7 @@ import { ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
 import { type InputProcessor, PromptInjectionDetector } from '@mastra/core/processors';
 import type { RequestContext } from '@mastra/core/request-context';
 import { Logger } from 'winston';
-import { getAgentModelConfiguration, getAgentModelId, waitsOnRateLimit } from '../model/modelConfiguration';
+import { getAgentModelConfiguration, getAgentModelId, rateLimitWaitMs } from '../model/modelConfiguration';
 import { withUsageRecording } from '../model/usageRecordingModel';
 import {
   ACCESS_SERVICE_AGENT_ID,
@@ -39,9 +39,9 @@ export function createInputProcessors({ requestContext }: InputProcessorProps): 
   processors.push(
     new PromptInjectionDetector({
       // The detector's model calls are not part of the agent's own usage, so they are recorded for the reply.
-      // An agent that waits for the key's limit has its check wait too, since a failed check lets the message through.
+      // The check waits for the key's limit as long as its agent does, since a failed check lets the message through.
       model: withUsageRecording(
-        getAgentModelConfiguration(getAgentModelId(agentId), undefined, { waitOnRateLimit: waitsOnRateLimit(agentId) }),
+        getAgentModelConfiguration(getAgentModelId(agentId), undefined, { rateLimitWaitMs: rateLimitWaitMs(agentId) }),
         requestContext,
       ),
       threshold: 0.8,

@@ -84,6 +84,6 @@ describe('createInputProcessors', () => {
 
     createInputProcessors({ logger, requestContext });
 
-    expect(modelFor).toHaveBeenCalledWith(expect.any(String), undefined, { waitOnRateLimit: true });
+    expect(modelFor).toHaveBeenCalledWith(expect.any(String), undefined, { rateLimitWaitMs: 6 * 60_000 });
   });
 });

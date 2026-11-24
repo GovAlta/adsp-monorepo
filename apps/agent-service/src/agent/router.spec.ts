@@ -635,9 +635,12 @@ describe('onIoConnection workspace socket events', () => {
       return { budget, moveClockTo };
     }
 
-    /** A budget whose 1-minute key limit the agent's previous 9000-token reply, 20 seconds ago, nearly used up. */
+    /**
+     * A budget whose 5-minute key limit the agent's previous 9000-token reply, 20 seconds ago, nearly used up: it frees
+     * up in 280 seconds, longer than a live reply waits in line, so the message is refused.
+     */
     function createSpentBudget() {
-      const { budget, moveClockTo } = createBudget({ limitPerMinute: 10_000 });
+      const { budget, moveClockTo } = createBudget({ limitPer5Minutes: 10_000 });
       budget.record({ agent: 'AccessServiceAgent', userKey, tokens: 9000 });
       moveClockTo(20_000);
       return budget;
@@ -683,7 +686,7 @@ describe('onIoConnection workspace socket events', () => {
           type: 'error',
           payload: {
             code: 'RATE_LIMITED',
-            message: 'The AI service is busy right now. Please try again in about 40 seconds.',
+            message: 'The AI service is busy right now. Please try again in about 280 seconds.',
           },
         },
         done: true,
@@ -744,7 +747,7 @@ describe('onIoConnection workspace socket events', () => {
       // Assert
       expect(logger.info).toHaveBeenCalledWith(
         'Refused a message to agent AccessServiceAgent because its key token budget is used up.',
-        expect.objectContaining({ agent: 'AccessServiceAgent', scope: 'key', retryAfterMs: 40_000 }),
+        expect.objectContaining({ agent: 'AccessServiceAgent', scope: 'key', retryAfterMs: 280_000 }),
       );
     });
 
@@ -765,18 +768,34 @@ describe('onIoConnection workspace socket events', () => {
       });
     });
 
-    it('refuses a message from a user who has used up the per-user limit', async () => {
-      // Arrange
-      const { budget } = createBudget({ userLimitPerMinute: 8000 });
+    it('holds a message in line, telling the client, until the per-user limit frees up', async () => {
+      // Arrange: a clock that follows real time, so the wait in line really frees up the limit.
+      const realStart = Date.now();
+      let offsetMs = 0;
+      const budget = new TokenBudget(
+        { limitPerMinute: 0, limitPer5Minutes: 0, agentShares: new Map(), userLimitPerMinute: 8000, warnRatio: 0.8 },
+        logger as never,
+        () => START_MS + offsetMs + (Date.now() - realStart),
+      );
       budget.record({ agent: 'AccessServiceAgent', userKey, tokens: 7000 });
+      // The user's earlier reply was 59.2 seconds ago, so their per-minute limit frees up in under a second.
+      offsetMs = 59_200;
       const stream = replyingStream();
-      const { eventHandlers } = await connectWithBudget(budget, { stream });
+      const { socket, eventHandlers } = await connectWithBudget(budget, { stream });
 
       // Act
       await eventHandlers['message'](message);
 
       // Assert
-      expect(stream).not.toHaveBeenCalled();
+      expect(socket.emit).toHaveBeenCalledWith(
+        'stream',
+        expect.objectContaining({ chunk: { type: 'model-waiting', payload: { waitMs: expect.any(Number) } } }),
+      );
+      expect(socket.emit).toHaveBeenCalledWith(
+        'stream',
+        expect.objectContaining({ chunk: { type: 'model-resumed', payload: {} } }),
+      );
+      expect(stream).toHaveBeenCalledTimes(1);
     });
 
     it("does not refuse a message because of another user's usage", async () => {
@@ -844,7 +863,7 @@ describe('onIoConnection workspace socket events', () => {
 
     it('refuses the next message once a recorded reply has used up the budget', async () => {
       // Arrange
-      const { budget } = createBudget({ limitPerMinute: 30_000 });
+      const { budget } = createBudget({ limitPer5Minutes: 30_000 });
       const { socket, eventHandlers } = await connectWithBudget(budget, { stream: replyingStream() });
       await eventHandlers['message'](message);
 
@@ -860,7 +879,7 @@ describe('onIoConnection workspace socket events', () => {
             type: 'error',
             payload: {
               code: 'RATE_LIMITED',
-              message: 'The AI service is busy right now. Please try again in about 60 seconds.',
+              message: 'The AI service is busy right now. Please try again in about 300 seconds.',
             },
           },
           done: true,

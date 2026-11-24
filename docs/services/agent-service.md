@@ -336,7 +336,7 @@ Observational memory summarises older messages at `AGENT_OM_MESSAGE_TOKENS` unob
 
 #### Shared token budget
 
-Every agent uses the same model key, so the service can hold agents to a token budget for that key. Before a message reaches the model, the service estimates the reply from the agent's recent replies; when the estimate does not fit, the model is not called and the client gets a final stream event (`done: true`) with an error chunk with code `RATE_LIMITED` and a message saying how many seconds to wait. A rate-limit failure (HTTP 429) from the model provider during a reply is sent as an error chunk with the same code.
+Every agent uses the same model key, so the service can hold agents to a token budget for that key. Before a message reaches the model, the service estimates the reply from the agent's recent replies. When the estimate does not fit but will within `AGENT_LIVE_WAIT_MAX_MS` (2 minutes by default), the message waits in line, with `model-waiting` and `model-resumed` chunks telling the client, and then runs. When it won't fit by then, the model is not called and the client gets a final stream event (`done: true`) with an error chunk with code `RATE_LIMITED` and a message saying how many seconds to wait. A rate-limit failure (HTTP 429) from the model provider during a reply is sent as an error chunk with the same code.
 
 | Variable                            | Default | Meaning                                                                                        |
 | ----------------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
@@ -383,7 +383,7 @@ The endpoint's own error messages are never sent to the client, because they can
 
 A form build (`formGenerationAgent`) makes many model calls in a row, so a token limit pauses it instead of failing the step: the run sends a `form-generation-progress` event with `phase: 'waiting'` and `waitMs`, waits (30 seconds unless the endpoint gives a retry time), sends `phase: 'resumed'`, and calls again. The run's deadline still applies.
 
-The form build's chat agent, and the prompt injection check of its messages, wait the same way rather than ending the reply: while a call waits, the reply's `stream` events carry a `chunk` of type `model-waiting` with `waitMs`, then `model-resumed` when it calls again, and heartbeats keep the connection open in between. A reply waits at most 6 minutes in all, a little over one MaaS window, and then ends with `RATE_LIMITED`.
+Every agent's model calls, and the prompt injection check of its messages, wait the same way rather than ending the reply: while a call waits, the reply's `stream` events carry a `chunk` of type `model-waiting` with `waitMs`, then `model-resumed` when it calls again, and heartbeats keep the connection open in between. A reply waits at most `AGENT_LIVE_WAIT_MAX_MS` in all (2 minutes by default); the form build's chat agent waits up to 6 minutes, a little over one MaaS window. A reply that still can't go ahead ends with `RATE_LIMITED`.
 
 The form build's chat agent is sent only the outline of a large document (8,000 characters or 4 pages and up): each section's ID, title and length. The build reads the section text itself, and the agent reads one section with `documentExtractTool` and its `sectionId` when it needs the exact wording. The document's text stays in the message, so the prompt injection check still reads it once, when it is attached.
 

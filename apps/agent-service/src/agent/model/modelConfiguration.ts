@@ -9,7 +9,7 @@ import {
 } from './executionLimits';
 import { createRetryingFetch } from './modelFetch';
 import { getModelLimits, withModelLimits } from './modelLimits';
-import { withRateLimitWait } from './rateLimitWait';
+import { RATE_LIMIT_MAX_WAIT_MS, withRateLimitWait } from './rateLimitWait';
 import { withKeyUsageRecording } from '../usage/keyUsageModel';
 
 export interface AgentModelConfiguration {
@@ -28,17 +28,17 @@ export function getAgentModelId(agentId?: string, modelConfig?: AgentModelConfig
 }
 
 /**
- * Agents whose model calls wait for the key's token limit instead of failing. A form build's chat agent calls the
- * model several times around one long run, so ending its reply on a limit that frees up within minutes would leave the
- * build half done.
+ * How long an agent's model calls wait for the key's token limit instead of failing. A live reply waits a short while.
+ * A form build's chat agent waits longer: it calls the model several times around one long run, so ending its reply on
+ * a limit that frees up within minutes would leave the build half done.
  */
-export function waitsOnRateLimit(agentId?: string): boolean {
-  return agentId === FORM_GENERATION_AGENT_ID;
+export function rateLimitWaitMs(agentId?: string): number {
+  return agentId === FORM_GENERATION_AGENT_ID ? RATE_LIMIT_MAX_WAIT_MS : environment.AGENT_LIVE_WAIT_MAX_MS;
 }
 
 interface AgentModelOptions {
-  /** Wait and call again while the key's token limit refuses a call, instead of failing it. */
-  waitOnRateLimit?: boolean;
+  /** How long to wait and call again while the key's token limit refuses a call, instead of failing it; 0 fails. */
+  rateLimitWaitMs?: number;
 }
 
 /**
@@ -50,7 +50,7 @@ interface AgentModelOptions {
 export function getAgentModelConfiguration(
   modelId = environment.MODEL,
   modelConfig?: AgentModelConfiguration,
-  { waitOnRateLimit = false }: AgentModelOptions = {},
+  { rateLimitWaitMs: maxWaitMs = 0 }: AgentModelOptions = {},
 ) {
   if (!environment.MODEL_URL) {
     return modelId;
@@ -66,7 +66,7 @@ export function getAgentModelConfiguration(
     fetch: createRetryingFetch(environment.MODEL_CONNECTION_RETRIES),
   }).chatModel(modelId);
   const recorded = withKeyUsageRecording(withModelLimits(model, getModelLimits(modelId)), modelId);
-  return waitOnRateLimit ? withRateLimitWait(recorded) : recorded;
+  return maxWaitMs > 0 ? withRateLimitWait(recorded, { maxWaitMs }) : recorded;
 }
 
 /** The longest reply an agent's model may write in one call, for agents that set one. */

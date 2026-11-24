@@ -24,6 +24,9 @@ export const environment = envalid.cleanEnv(
     MODELS_WITHOUT_TOOLS: envalid.str({ default: '' }),
     // Retries of a model call whose connection fails or that gets a 502 or 503 before any reply.
     MODEL_CONNECTION_RETRIES: envalid.num({ default: 2 }),
+    // How long a live reply waits for room on the model key before ending with the "AI service busy" message. Form AI
+    // builds wait longer (RATE_LIMIT_MAX_WAIT_MS).
+    AGENT_LIVE_WAIT_MAX_MS: envalid.num({ default: 120000 }),
     DB_HOST: envalid.str({ default: '' }),
     DB_PORT: envalid.num({ default: 5432 }),
     DB_NAME: envalid.str({ default: 'postgres' }),

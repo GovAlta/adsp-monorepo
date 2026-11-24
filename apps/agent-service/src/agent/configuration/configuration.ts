@@ -19,7 +19,7 @@ import {
   AgentModelConfiguration,
   getAgentModelConfiguration,
   getAgentModelId,
-  waitsOnRateLimit,
+  rateLimitWaitMs,
 } from '../model/modelConfiguration';
 import { getModelLimits, getToolAgentModelId } from '../model/modelLimits';
 import { withPlainDelegationErrors } from '../model/delegationErrors';
@@ -269,7 +269,7 @@ export class AgentServiceConfiguration {
                   description: configuration.description,
                   instructions: withContextualInstructions(configuration.instructions),
                   model: getAgentModelConfiguration(modelId, configuration.model, {
-                    waitOnRateLimit: waitsOnRateLimit(key),
+                    rateLimitWaitMs: rateLimitWaitMs(key),
                   }),
                   defaultOptions: Object.keys(defaultOptions).length ? (defaultOptions as unknown as never) : undefined,
                   agents: () => {
