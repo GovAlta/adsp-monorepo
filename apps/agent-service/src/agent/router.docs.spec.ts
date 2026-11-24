@@ -132,7 +132,9 @@ describe('agent router documented behaviour', () => {
   describe('GET /agent/v1/usage', () => {
     it('responds with the key usage to a tenant admin of a tenant allowed to see it', async () => {
       tenantServiceMock.getTenant.mockResolvedValue({ id: tenantId, name: 'autotest', realm: 'test-realm' });
-      const res = await request(createApp(user(['tenant-admin']))).get('/agent/v1/usage');
+      const res = await request(createApp(user(['urn:ads:platform:tenant-service:tenant-admin']))).get(
+        '/agent/v1/usage',
+      );
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ limits: { perMinute: 20000, per5Minutes: 100000 } });
     });
@@ -143,7 +145,9 @@ describe('agent router documented behaviour', () => {
     });
 
     it('responds 403 to a tenant admin of another tenant', async () => {
-      const res = await request(createApp(user(['tenant-admin']))).get('/agent/v1/usage');
+      const res = await request(createApp(user(['urn:ads:platform:tenant-service:tenant-admin']))).get(
+        '/agent/v1/usage',
+      );
       expect(res.status).toBe(403);
     });
 

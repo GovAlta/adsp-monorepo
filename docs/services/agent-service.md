@@ -39,13 +39,13 @@ Agents, threads, and workspaces are scoped to a tenant.
 
 REST endpoints are under `https://agent-service.adsp.alberta.ca/agent/v1` and require a bearer token. See the [API documentation](https://api.adsp.alberta.ca) for request and response schemas.
 
-| Area         | Endpoints                                     | Required role                                                                                                          |
-| :----------- | :-------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| Access scope | `GET /access/scope`                           | Any authenticated user                                                                                                 |
-| Agents       | `GET /agents`, `GET /agents/{agentId}`        | Any authenticated user                                                                                                 |
-| Messages     | `POST /agents/{agentId}`                      | Any authenticated user, or one of the agent's `userRoles` when it has any                                              |
-| Threads      | `DELETE /agents/{agentId}/threads/{threadId}` | Any authenticated user, or one of the agent's `userRoles` when it has any                                              |
-| Key usage    | `GET /usage`                                  | Core users, or `tenant-admin` in a tenant named in `AGENT_KEY_USAGE_TENANTS` (see [Model key usage](#model-key-usage)) |
+| Area         | Endpoints                                     | Required role                                                                                                                               |
+| :----------- | :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| Access scope | `GET /access/scope`                           | Any authenticated user                                                                                                                      |
+| Agents       | `GET /agents`, `GET /agents/{agentId}`        | Any authenticated user                                                                                                                      |
+| Messages     | `POST /agents/{agentId}`                      | Any authenticated user, or one of the agent's `userRoles` when it has any                                                                   |
+| Threads      | `DELETE /agents/{agentId}/threads/{threadId}` | Any authenticated user, or one of the agent's `userRoles` when it has any                                                                   |
+| Key usage    | `GET /usage`                                  | Core users, or the tenant service's `tenant-admin` in a tenant named in `AGENT_KEY_USAGE_TENANTS` (see [Model key usage](#model-key-usage)) |
 
 `POST /agents/{agentId}` responds with the complete reply and starts a new thread for every request. Streaming replies, multi-turn conversations, and workspaces are only available over [socket.io](#socketio-interface). socket.io isn't a REST transport, so it isn't in the API documentation; its events are described below.
 
@@ -387,7 +387,7 @@ A form build (`formGenerationAgent`) makes many model calls in a row, so a token
 
 MaaS doesn't tell a key's holder how much of the key's limits it has used, so agent-service records every model call itself: its tokens, the tenant, agent and user it was for, and whether MaaS refused it for the key's limit, in which case MaaS's own count is kept too. Messages the [shared token budget](#shared-token-budget) turns away are recorded as well. With `DB_HOST` set, calls go to the `agent_model_usage` table in the service's Postgres database, created on startup, so every pod sees the same usage and it survives restarts; without it, the last day is kept in memory.
 
-`GET /agent/v1/usage` returns the usage in the last minute, 5 minutes, hour and day against the key's limits, tokens per minute for the last hour, a breakdown by agent and tenant, and limit hits in the last hour. The key is shared by every tenant, so only core users and users with the `tenant-admin` role in a tenant named in `AGENT_KEY_USAGE_TENANTS` may see it; everyone else gets `403`. The tenant admin app shows it live on the **Usage** tab of the Agent service page.
+`GET /agent/v1/usage` returns the usage in the last minute, 5 minutes, hour and day against the key's limits, tokens per minute for the last hour, a breakdown by agent and tenant, and limit hits in the last hour. The key is shared by every tenant, so only core users and users with the tenant service's `tenant-admin` role (`urn:ads:platform:tenant-service:tenant-admin`) in a tenant named in `AGENT_KEY_USAGE_TENANTS` may see it; everyone else gets `403`. The tenant admin app shows it live on the **Usage** tab of the Agent service page.
 
 | Variable                              | Default             | Meaning                                                                                            |
 | ------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------- |

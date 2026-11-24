@@ -682,7 +682,8 @@ components:
       minutes, hour and day against the key's configured limits, tokens per minute for the last hour, a breakdown by
       agent and tenant, and when limits were hit. Each model call is recorded by agent-service, because the model
       service (MaaS) does not report a key's usage to the key holder. Available to core (platform) users, and to users
-      with the tenant-admin role in a tenant named in AGENT_KEY_USAGE_TENANTS (platform and autotest by default). The
+      with the tenant service's tenant-admin role (urn:ads:platform:tenant-service:tenant-admin) in a tenant named in
+      AGENT_KEY_USAGE_TENANTS (platform and autotest by default). The
       same summary is pushed live on the socket.io namespace /_key-usage, as the key-usage event.
     parameters:
       - $ref: '#/components/parameters/AgentTenantId'

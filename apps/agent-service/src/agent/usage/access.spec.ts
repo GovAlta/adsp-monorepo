@@ -1,5 +1,5 @@
 import { AdspId, type User } from '@abgov/adsp-service-sdk';
-import { canViewKeyUsage, parseTenantNames } from './access';
+import { canViewKeyUsage, parseTenantNames, TENANT_ADMIN_ROLE } from './access';
 
 const PLATFORM = { id: AdspId.parse('urn:ads:platform:tenant-service:v2:/tenants/platform'), name: 'Platform' };
 const OTHER = { id: AdspId.parse('urn:ads:platform:tenant-service:v2:/tenants/other'), name: 'other' };
@@ -23,10 +23,18 @@ describe('canViewKeyUsage', () => {
 
   it('lets a tenant admin of a listed tenant see it, whatever the case of the tenant name', () => {
     // Act
-    const allowed = canViewKeyUsage(tenantUser(PLATFORM, ['tenant-admin']), PLATFORM, TENANT_NAMES);
+    const allowed = canViewKeyUsage(tenantUser(PLATFORM, [TENANT_ADMIN_ROLE]), PLATFORM, TENANT_NAMES);
 
     // Assert
     expect(allowed).toBe(true);
+  });
+
+  it('refuses a tenant-admin role that is not the tenant service client role', () => {
+    // Act
+    const allowed = canViewKeyUsage(tenantUser(PLATFORM, ['tenant-admin']), PLATFORM, TENANT_NAMES);
+
+    // Assert
+    expect(allowed).toBe(false);
   });
 
   it('refuses a user of a listed tenant who is not a tenant admin', () => {
@@ -39,7 +47,7 @@ describe('canViewKeyUsage', () => {
 
   it('refuses a tenant admin of a tenant that is not listed', () => {
     // Act
-    const allowed = canViewKeyUsage(tenantUser(OTHER, ['tenant-admin']), OTHER, TENANT_NAMES);
+    const allowed = canViewKeyUsage(tenantUser(OTHER, [TENANT_ADMIN_ROLE]), OTHER, TENANT_NAMES);
 
     // Assert
     expect(allowed).toBe(false);
@@ -47,7 +55,7 @@ describe('canViewKeyUsage', () => {
 
   it('refuses a tenant admin whose token is for another tenant than the one named', () => {
     // Act
-    const allowed = canViewKeyUsage(tenantUser(OTHER, ['tenant-admin']), PLATFORM, TENANT_NAMES);
+    const allowed = canViewKeyUsage(tenantUser(OTHER, [TENANT_ADMIN_ROLE]), PLATFORM, TENANT_NAMES);
 
     // Assert
     expect(allowed).toBe(false);

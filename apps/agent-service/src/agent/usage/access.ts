@@ -1,7 +1,7 @@
 import { isAllowedUser, type Tenant, type User } from '@abgov/adsp-service-sdk';
 
-/** The tenant realm role of tenant administrators. */
-export const TENANT_ADMIN_ROLE = 'tenant-admin';
+/** Tenant administrators hold tenant-admin as a client role of the tenant service, so it is named with the client. */
+export const TENANT_ADMIN_ROLE = 'urn:ads:platform:tenant-service:tenant-admin';
 
 /** Reads comma-separated tenant names, compared without case. */
 export function parseTenantNames(value: string): Set<string> {

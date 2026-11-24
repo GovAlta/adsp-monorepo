@@ -1,7 +1,7 @@
 import { AdspId, UnauthorizedUserError, type TenantService, type User } from '@abgov/adsp-service-sdk';
 import { EventEmitter } from 'events';
 import type { Request, Response } from 'express';
-import type { Namespace, Socket } from 'socket.io';
+import type { Namespace } from 'socket.io';
 import type { Logger } from 'winston';
 import { MemoryUsageLedger } from './ledger';
 import {
@@ -21,7 +21,7 @@ const tenantAdmin = {
   name: 'Admin',
   isCore: false,
   tenantId: AUTOTEST.id,
-  roles: ['tenant-admin'],
+  roles: ['urn:ads:platform:tenant-service:tenant-admin'],
 } as User;
 const agentUser = { ...tenantAdmin, id: 'user-1', roles: ['urn:ads:platform:agent-service:agent-user'] } as User;
 
