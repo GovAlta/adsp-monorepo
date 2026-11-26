@@ -5,7 +5,8 @@ An MCP (Model Context Protocol) server that gives an AI coding assistant grounde
 (`@abgov/adsp-service-sdk`), instead of guessing.
 
 It bundles the ADSP documentation site content, the OpenAPI specs of ADSP services, and a curated reference of every
-`@abgov/adsp-service-sdk` export, and exposes them over stdio via twelve tools:
+`@abgov/adsp-service-sdk` export, and exposes them via twelve tools, plus `list_my_tenants` on the hosted server
+([HTTP transport](#http-transport)):
 
 - `find_adsp_services` — match a product need, in the user's own words, to the ADSP services that provide it, so an
   agent reuses a platform service instead of building one. See [Matching needs to services](#matching-needs-to-services).
@@ -25,6 +26,9 @@ It bundles the ADSP documentation site content, the OpenAPI specs of ADSP servic
   instead of defaulting to an admin role.
 - `get_service_configuration_schema` — **live.** Reads platform services' configuration schemas from
   configuration-service, for the shape of `serviceConfigurations` entries in `initializeService`.
+- `list_my_tenants` — **live, hosted server only.** The active tenants the signed-in user administers (name, realm
+  and id), read from tenant-service with the server's own sign-in for the user. Always says the user can also
+  create a new tenant. See [Signing in for the server](#signing-in-for-the-server).
 - `get_adsp_mcp_server_info` — this server's version and where its bundled content came from: the docs source
   commit, the `@abgov/adsp-service-sdk` version the SDK reference matches, and the release time. Lets an agent warn
   that an answer may be stale.
@@ -40,12 +44,12 @@ It bundles the ADSP documentation site content, the OpenAPI specs of ADSP servic
 `find_adsp_services` takes one `need`, or several requirement lines as `needs`, and returns `structuredContent` that
 matches the tool's `outputSchema`, with the same JSON as text. For each need:
 
-| Field | Meaning |
-|---|---|
-| `matches` | Up to five services, best first. Each has `service`, `fit` (`strong`, `partial` or `weak`) and `reason`, the catalog sentence that best explains the match. With `response_format: "detailed"`, each also has `name`, `dependsOn`, `registration`, `doc`, `fitQuestions`, `risks` and `specialist`. |
-| `ask` | `true` when no match is strong, or more than one is. The agent should ask the user instead of choosing. |
-| `fitQuestions` | What to ask when `ask` is `true`: each candidate's fit questions, or what the service is for. |
-| `noMatch` | Present when no service fits the need, or when the need hits a gap a planner pattern records, such as fee payment. A known gap carries the pattern's `reason` and `suggestedApproach`. |
+| Field          | Meaning                                                                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `matches`      | Up to five services, best first. Each has `service`, `fit` (`strong`, `partial` or `weak`) and `reason`, the catalog sentence that best explains the match. With `response_format: "detailed"`, each also has `name`, `dependsOn`, `registration`, `doc`, `fitQuestions`, `risks` and `specialist`. |
+| `ask`          | `true` when no match is strong, or more than one is. The agent should ask the user instead of choosing.                                                                                                                                                                                             |
+| `fitQuestions` | What to ask when `ask` is `true`: each candidate's fit questions, or what the service is for.                                                                                                                                                                                                       |
+| `noMatch`      | Present when no service fits the need, or when the need hits a gap a planner pattern records, such as fee payment. A known gap carries the pattern's `reason` and `suggestedApproach`.                                                                                                              |
 
 `registration` says how a service built with `@abgov/adsp-service-sdk` sets the service up: `fields` lists the
 `ServiceRegistration` fields the SDK writes to it (`fileTypes` for file-service), and `serviceConfigurations` is the
@@ -78,8 +82,10 @@ setup.
 
 The `initialize` result carries an `instructions` string (`src/instructions.ts`, about 10 lines). It covers only what
 no single tool description says: call `find_adsp_services` before designing a capability, and ask the user when a
-result has `ask` set; which tool answers which kind of question; that only the two live tools need
-`npx @abgov/adsp-cli login`, and that `get_adsp_mcp_server_info` tells how fresh the bundled content is. Clients such
+result has `ask` set; which tool answers which kind of question; how the live tools sign in, and that
+`get_adsp_mcp_server_info` tells how fresh the bundled content is. The sign-in part depends on the transport: over
+stdio, the two live tools need `npx @abgov/adsp-cli login`; over HTTP, `list_my_tenants` comes first and the user
+signs in through their AI client. Clients such
 as Claude Code use it to decide when to search this server's deferred tools. It must not restate a tool description;
 `server.spec.ts` fails if it shares six or more consecutive words with one.
 
@@ -114,92 +120,124 @@ Add it to your MCP client's server config, run via `npx`:
 ### HTTP transport
 
 To host the server instead of running it per user, start it with `MCP_TRANSPORT=http`. It serves Streamable HTTP
-on two endpoints, with a liveness check at `GET /health` and a readiness check at `GET /ready`:
+on one endpoint, `POST /mcp`, with a liveness check at `GET /health` and a readiness check at `GET /ready`. Every
+request to `/mcp` must be signed in to the core realm (see [Signing in](#signing-in)), including `tools/list` and the
+tools that answer from bundled content. A signed-in caller gets all 13 tools: the 12 above and `list_my_tenants`,
+which only the hosted server has.
 
-| Endpoint | Sign-in | Tools |
-|---|---|---|
-| `POST /mcp` | Never asked for; a token sent here is ignored | The 10 tools that answer from bundled content. `list_service_roles` and `get_service_configuration_schema` aren't listed, and calling them answers with an error saying to sign in at `/mcp/<tenant realm>` |
-| `POST /mcp/<tenant realm>` | Required for that tenant realm (see [Signing in](#signing-in)) | All 12 |
-
-Without the three sign-in settings below, the server serves only `/mcp`. There is no way to call the live tools
-without signing in: anyone who can't sign in, and needs them, runs the server locally over stdio, as in
+There is no endpoint without a sign-in any more, and the per-tenant-realm endpoint `/mcp/<tenant realm>` and its
+metadata have been removed (`404`). Anyone who can't sign in runs the server locally over stdio, as in
 [Usage](#usage).
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `MCP_TRANSPORT` | `stdio` | `http` to serve HTTP |
-| `PORT` | `3000` | Port to listen on |
-| `MCP_PUBLIC_URL` | unset | The server's external base URL, for example `https://adsp-sdk-mcp.example`. Used in the sign-in metadata and the `WWW-Authenticate` header, never taken from request headers |
-| `ADSP_ACCESS_SERVICE_URL` | unset | Keycloak base URL. A realm's issuer is `<url>/auth/realms/<realm>` and its signing keys are read from there |
-| `ADSP_DIRECTORY_SERVICE_URL` | unset | Directory service the live tools use to find ADSP services. Set all three sign-in settings to serve `/mcp/<tenant realm>` |
-| `CORS_ORIGIN` | unset | Comma-separated browser origins allowed to call `/mcp` and `/mcp/<tenant realm>`, for example `https://a.example,https://b.example`. Unset allows none; `*` allows any (not for hosted use) |
-| `MCP_MAX_IN_FLIGHT` | `64` | Requests handled at once per process, on each endpoint: `POST /mcp`, and signed-in `POST /mcp/<tenant realm>`. Each endpoint has its own slots, so requests without a token can't take the ones signed-in callers need |
-| `MCP_IN_FLIGHT_WAIT_MS` | `1000` | How long a request waits for a free slot before getting `503`. Also how long a live tool waits for a free upstream slot |
-| `MCP_RATE_LIMIT_PER_MINUTE` | `1200` | `POST /mcp` and `POST /mcp/<tenant realm>` requests allowed per client IP per minute, per process, counted together. `0` turns the limit off |
-| `MCP_LIVE_TOOL_MAX_CONCURRENT` | `8` | Live-tool calls to ADSP running at once per process, across both live tools |
-| `MCP_SHUTDOWN_DELAY_MS` | `5000` | After a shutdown signal, how long to keep serving with `/ready` failing, so the router stops sending traffic first |
-| `MCP_SHUTDOWN_TIMEOUT_MS` | `30000` | Hard deadline from the signal to exit, even if a request is still running. Must be longer than the delay |
-| `TRUSTED_PROXY` | `uniquelocal` | Express [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html) setting, so the client IP comes from the router's `X-Forwarded-For` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OTLP/HTTP collector base URL. When set, metrics are exported to `<endpoint>/v1/metrics` |
-| `OTEL_METRIC_EXPORT_INTERVAL` | `60000` | Metric export interval, in milliseconds |
+| Variable                       | Default                            | Purpose                                                                                                                                                                                                                                                                                        |
+| ------------------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_TRANSPORT`                | `stdio`                            | `http` to serve HTTP                                                                                                                                                                                                                                                                           |
+| `PORT`                         | `3000`                             | Port to listen on                                                                                                                                                                                                                                                                              |
+| `MCP_PUBLIC_URL`               | unset, required                    | The server's external base URL, for example `https://adsp-sdk-mcp.example`. `<MCP_PUBLIC_URL>/mcp` is the audience callers' tokens must carry, and `<MCP_PUBLIC_URL>/oauth/callback` the server's sign-in redirect. Never taken from request headers. Run locally, use `http://localhost:3000` |
+| `ADSP_ACCESS_SERVICE_URL`      | unset, required                    | Keycloak base URL. A realm's issuer is `<url>/auth/realms/<realm>` and its signing keys are read from there                                                                                                                                                                                    |
+| `ADSP_DIRECTORY_SERVICE_URL`   | unset, required                    | Directory service the live tools use to find ADSP services                                                                                                                                                                                                                                     |
+| `ADSP_CORE_REALM`              | `core`                             | The realm callers sign in to                                                                                                                                                                                                                                                                   |
+| `MCP_CLIENT_ID`                | `urn:ads:platform:adsp-mcp`        | The client callers' MCP clients sign in with. `/mcp` accepts tokens from no other client                                                                                                                                                                                                       |
+| `MCP_SERVER_CLIENT_ID`         | `urn:ads:platform:adsp-mcp-server` | The client the server signs callers in with, to call tenant-service                                                                                                                                                                                                                            |
+| `CORS_ORIGIN`                  | unset                              | Comma-separated browser origins allowed to call `/mcp` and its metadata, for example `https://a.example,https://b.example`. Unset allows none; `*` allows any (not for hosted use)                                                                                                             |
+| `MCP_MAX_IN_FLIGHT`            | `64`                               | Signed-in `POST /mcp` requests handled at once per process. Requests without a valid token never take a slot                                                                                                                                                                                   |
+| `MCP_IN_FLIGHT_WAIT_MS`        | `1000`                             | How long a request waits for a free slot before getting `503`. Also how long a live tool waits for a free upstream slot                                                                                                                                                                        |
+| `MCP_RATE_LIMIT_PER_MINUTE`    | `1200`                             | `POST /mcp` and `/oauth/*` requests allowed per client IP per minute, per process, counted together. `0` turns the limit off                                                                                                                                                                   |
+| `MCP_LIVE_TOOL_MAX_CONCURRENT` | `8`                                | Live-tool calls to ADSP running at once per process, across all live tools                                                                                                                                                                                                                     |
+| `MCP_SHUTDOWN_DELAY_MS`        | `5000`                             | After a shutdown signal, how long to keep serving with `/ready` failing, so the router stops sending traffic first                                                                                                                                                                             |
+| `MCP_SHUTDOWN_TIMEOUT_MS`      | `30000`                            | Hard deadline from the signal to exit, even if a request is still running. Must be longer than the delay                                                                                                                                                                                       |
+| `TRUSTED_PROXY`                | `uniquelocal`                      | Express [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html) setting, so the client IP comes from the router's `X-Forwarded-For`                                                                                                                                                |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`  | unset                              | OTLP/HTTP collector base URL. When set, metrics are exported to `<endpoint>/v1/metrics`                                                                                                                                                                                                        |
+| `OTEL_METRIC_EXPORT_INTERVAL`  | `60000`                            | Metric export interval, in milliseconds                                                                                                                                                                                                                                                        |
 
-An invalid value for one of the `MCP_*` numbers, `*` mixed with origins in `CORS_ORIGIN`, some but not all of the
-three sign-in settings, or a sign-in URL that isn't `https` (plain `http` is allowed only for `localhost` and `127.0.0.1`) stops the server at
-startup with an error naming the variable.
+A missing sign-in setting, an invalid value for one of the `MCP_*` numbers or `ADSP_CORE_REALM`, `*` mixed with
+origins in `CORS_ORIGIN`, or a sign-in URL that isn't `https` (plain `http` is allowed only for `localhost` and
+`127.0.0.1`) stops the server at startup with an error naming the variable.
 
-HTTP mode is stateless: each `POST` to either endpoint gets its own MCP server, the response is JSON (the server
-never streams), and nothing is kept between requests. The response carries no `Mcp-Session-Id`, so any replica can
-serve any request and an idle client never loses its session. `GET` and `DELETE` on both endpoints return
-`405` with `Allow: POST`, because there is no stream to open and no session to delete.
+MCP requests are stateless: each `POST /mcp` gets its own MCP server, the response is JSON (the server never
+streams), and the response carries no `Mcp-Session-Id`. `GET` and `DELETE` on `/mcp` return `405` with
+`Allow: POST`, because there is no stream to open and no session to delete. `SESSION_TTL_MINUTES` has been removed
+and is ignored: there are no sessions to expire.
 
-`SESSION_TTL_MINUTES` has been removed and is ignored: there are no sessions to expire.
+The server's own sign-ins (see [Signing in for the server](#signing-in-for-the-server)) are the one thing it keeps
+between requests, and it keeps them in memory. So:
+
+- **Run one replica.** A second replica wouldn't have the sign-ins the first one holds, so a caller would be asked to
+  sign in again whenever the router sent them to the other pod. Don't add a horizontal autoscaler. Sharing the
+  sign-ins between replicas (for example in Redis) would only replace `src/signIn/store.ts`.
+- **A restart signs everyone out of the server.** The next call that needs a sign-in asks for it again, and signing
+  in works as before. Callers' own sign-ins to `/mcp` aren't affected.
 
 #### Signing in
 
-`/mcp/<tenant realm>` is an OAuth protected resource; plain `/mcp` never asks for a sign-in.
-Each tenant realm is its own authorization server, so the realm is part of the URL: a client connects to
-`<MCP_PUBLIC_URL>/mcp/<tenant realm>` and signs in to that realm with the public client `adsp-mcp` (PKCE, no secret).
+`/mcp` is an OAuth protected resource on the core realm. A developer's MCP client connects to `<MCP_PUBLIC_URL>/mcp`
+and signs in to `core` with the public client `urn:ads:platform:adsp-mcp` (PKCE, no secret). See
+[docs/keycloak-setup.md](docs/keycloak-setup.md) for the clients each environment needs.
 
 - A request without a token gets `401` with
-  `WWW-Authenticate: Bearer resource_metadata="<MCP_PUBLIC_URL>/.well-known/oauth-protected-resource/mcp/<realm>"`.
-  That document ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)) names the realm as the only authorization
-  server, and the client finds Keycloak through `<issuer>/.well-known/openid-configuration`.
-- A token is accepted only if it is signed by that realm (RS256), its issuer is exactly
-  `<ADSP_ACCESS_SERVICE_URL>/auth/realms/<realm>`, its audience includes `urn:ads:platform:adsp-sdk-mcp-server`, and
-  it hasn't expired (30 s clock tolerance). Anything else gets `401` with `error="invalid_token"`. A realm's token is
-  never accepted on another realm's URL.
-- The server keeps no secret. It verifies tokens with each realm's public signing keys, refreshed after 10 minutes.
-  A token with a key id the server hasn't seen triggers a refresh at most once every 30 s, so rotated keys are
-  picked up and junk key ids can't drive traffic. If a refresh fails, the realm keeps working with its last keys.
-- If a realm's keys have never been fetched and can't be within 5 s, requests for that realm get `503` with
-  `Retry-After` for the next 60 s. A realm that doesn't exist looks the same to the server, so a mistyped realm in the
-  URL also gets `503`. Key fetches are capped at 20 a minute across all realms per process, so made-up realm names
-  can't make the server send unbounded traffic to Keycloak, and they never push out a realm whose keys are known.
-  After a restart, each replica can therefore start verifying at most 20 new realms a minute.
-- Every request is checked on its own token, and nothing from one request is kept for the next. Tokens are never
+  `WWW-Authenticate: Bearer resource_metadata="<MCP_PUBLIC_URL>/.well-known/oauth-protected-resource/mcp"`.
+  That document ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)) names `<MCP_PUBLIC_URL>/mcp` as the resource
+  and the core realm as the only authorization server, and the client finds Keycloak through
+  `<issuer>/.well-known/openid-configuration`.
+- A token is accepted only if it is signed by the core realm (RS256), its issuer is exactly
+  `<ADSP_ACCESS_SERVICE_URL>/auth/realms/core`, its audience includes `<MCP_PUBLIC_URL>/mcp`, its `azp` is
+  `urn:ads:platform:adsp-mcp`, and it hasn't expired (30 s clock tolerance). Anything else gets `401` with
+  `error="invalid_token"`: tenant-realm tokens, tokens with the old audience `urn:ads:platform:adsp-sdk-mcp-server`,
+  and core tokens from `adsp-cli`, `adsp-cli-ci`, service accounts or the server's own client.
+- The server verifies tokens with the realm's public signing keys, refreshed after 10 minutes. A token with a key id
+  the server hasn't seen triggers a refresh at most once every 30 s, so rotated keys are picked up and junk key ids
+  can't drive traffic. If a refresh fails, the server keeps working with the last keys. If the keys have never been
+  fetched and can't be within 5 s, requests get `503` with `Retry-After` for the next 60 s.
+- The caller's token is never sent anywhere: the server only reads who the caller is (`sub`) from it. It is never
   logged or written to disk.
 
-The live tools (`list_service_roles` and `get_service_configuration_schema`) call ADSP **as the signed-in caller**,
-with the caller's token and `ADSP_DIRECTORY_SERVICE_URL`. The host needs no `adsp-cli` login, `ADSP_CLIENT_ID` or
-`ADSP_CLIENT_SECRET`. If ADSP rejects the token, the tool answers "Your sign-in was rejected or has expired. Sign in
-again from your MCP client." The tool descriptions still mention `adsp-cli login`, which applies only to stdio.
+#### Signing in for the server
 
-A realm can sign in only if it has the `adsp-mcp` client. New tenant realms get it when they're created; existing
-realms need it added.
+The caller's token is only good for this server, so a tool that calls ADSP uses the server's own sign-in for that
+caller instead. `list_my_tenants` uses one to the core realm, through the client `urn:ads:platform:adsp-mcp-server`:
 
-Connecting each supported client, with `<url>` standing for `<MCP_PUBLIC_URL>/mcp/<tenant realm>`:
+1. The first call answers with JSON-RPC error `-32042` (URL elicitation required) carrying one `url` elicitation,
+   `<MCP_PUBLIC_URL>/oauth/start?state=<state>`. The error message has the same link, for clients that don't show
+   elicitations.
+2. The client opens the link. `GET /oauth/start` redirects to Keycloak with PKCE (S256); the user is usually already
+   signed in to Keycloak, so it takes one click.
+3. Keycloak redirects to `GET /oauth/callback`. The server exchanges the code, keeps the token only if it is signed
+   by the core realm, its `azp` is `urn:ads:platform:adsp-mcp-server` and its `sub` is the caller's, and shows a page
+   saying to return to the AI client.
+4. The client calls the tool again, and the server calls tenant-service with its token, refreshing it when it's about
+   to expire. When it can't, or tenant-service rejects it, the caller is asked to sign in again through their AI
+   client.
 
-- **Claude Code:** `claude mcp add --transport http --client-id adsp-mcp --callback-port 33419 adsp-sdk <url>`, then
-  `/mcp` in Claude Code to sign in. Without `--callback-port` it picks a random port that isn't registered.
+The `state` in the link is random (256 bits), works once, expires after 10 minutes, and is tied to the caller who got
+it, so a link completed by anyone else is refused. `/oauth/*` takes no bearer token and no CORS headers, because the
+browser opens it directly; its pages are static, never cached and never sent as a referrer. Tokens, codes and states
+are never logged or written to disk. At most 10,000 entries (pending and completed sign-ins) are kept; past that,
+the oldest is dropped.
+
+`list_my_tenants` lists the active tenants whose administrator email is the email on the server's token, and always
+says the user can also create a new tenant. It uses the email only if the token's `email_verified` is `true`;
+otherwise it answers with an error and never calls tenant-service, because an unverified email could match someone
+else's tenants. `list_service_roles` and `get_service_configuration_schema` read a
+tenant's configuration, which needs a sign-in to that tenant's realm. The hosted server doesn't offer that yet
+(CS-5865), so over HTTP they answer with an error saying so, and suggest running the server locally.
+
+Over HTTP, the server instructions, tool descriptions and errors never mention `adsp-cli login`; over stdio they're
+unchanged.
+
+Connecting each supported client, with `<url>` standing for `<MCP_PUBLIC_URL>/mcp`:
+
+- **Claude Code:** `claude mcp add --transport http --client-id urn:ads:platform:adsp-mcp --callback-port 33419 adsp-sdk <url>`,
+  then `/mcp` in Claude Code to sign in. Without `--callback-port` it picks a random port that isn't registered.
 - **VS Code (GitHub Copilot):** add the server as type `http` with `<url>`. When VS Code says the server doesn't
-  support dynamic client registration, enter `adsp-mcp` as the client id and leave the secret empty. VS Code
-  receives the sign-in on port 33418, which must be free.
-- **Cursor:** in `mcp.json`, `"adsp-sdk": { "url": "<url>", "auth": { "CLIENT_ID": "adsp-mcp" } }`.
-- **MCP Inspector:** transport Streamable HTTP, URL `<url>`, and client id `adsp-mcp` in the authentication settings.
+  support dynamic client registration, enter `urn:ads:platform:adsp-mcp` as the client id and leave the secret
+  empty. VS Code receives the sign-in on port 33418, which must be free.
+- **Cursor:** in `mcp.json`, `"adsp-sdk": { "url": "<url>", "auth": { "CLIENT_ID": "urn:ads:platform:adsp-mcp" } }`.
+- **MCP Inspector:** transport Streamable HTTP, URL `<url>`, and client id `urn:ads:platform:adsp-mcp` in the
+  authentication settings.
 
 Known client issues reported upstream: some Claude Code versions store `--client-id` under the wrong key, VS Code
 fails to sign in when port 33418 is busy, and Cursor's redirect has changed between versions. If sign-in fails with
-a redirect error, the client's redirect is probably not one the `adsp-mcp` client allows.
+a redirect error, the client's redirect is probably not one the `urn:ads:platform:adsp-mcp` client allows.
 
 #### Health and shutdown
 
@@ -221,9 +259,8 @@ than it takes the router to stop sending traffic to a pod that fails readiness.
 
 #### Overload guards
 
-`POST /mcp` and `POST /mcp/<tenant realm>` pass these checks in order, and `POST /mcp` skips the sign-in step.
-`GET /health` skips all of them. Every rejection is a
-JSON-RPC error body (`code: -32000`) and is counted in `mcp.requests.rejected`.
+`POST /mcp` passes these checks in order; `/oauth/*` passes only the rate limit. `GET /health` skips all of them.
+Every rejection is a JSON-RPC error body (`code: -32000`) and is counted in `mcp.requests.rejected`.
 
 1. **Origin.** A request with an `Origin` header not in `CORS_ORIGIN` gets `403` (`Origin not allowed`), as the MCP
    specification requires. `Origin: null` is never allowed. A request without an `Origin` header, which is what
@@ -231,10 +268,9 @@ JSON-RPC error body (`code: -32000`) and is counted in `mcp.requests.rejected`.
    for an allowed origin.
 2. **Rate limit.** Over `MCP_RATE_LIMIT_PER_MINUTE` from one client IP, a request gets `429` with `Retry-After`
    (`Rate limit exceeded`). This runs before sign-in, so requests with bad tokens count too.
-3. **Sign-in.** A realm name that isn't letters, digits, `-` and `_` (up to 64) gets `404`, a missing or invalid
-   token `401`, and unavailable signing keys `503` (see [Signing in](#signing-in)). Requests that fail here never take
-   an in-flight slot.
-4. **In-flight cap.** With `MCP_MAX_IN_FLIGHT` requests already running on the same endpoint, a request waits up to
+3. **Sign-in.** A missing or invalid token gets `401`, and unavailable signing keys `503` (see
+   [Signing in](#signing-in)). Requests that fail here never take an in-flight slot.
+4. **In-flight cap.** With `MCP_MAX_IN_FLIGHT` requests already running, a request waits up to
    `MCP_IN_FLIGHT_WAIT_MS` for a slot, so a short burst completes. A request still waiting after that, or arriving
    when as many requests are already waiting as `MCP_MAX_IN_FLIGHT`, gets `503` with `Retry-After: 1`
    (`Server busy`). Requests already running are never affected. A request is admitted before its body arrives, so
@@ -248,17 +284,18 @@ place and never calls ADSP. This applies in stdio mode too.
 
 Things to know when sizing and tuning these:
 
-- **The limits are per process.** With N replicas, the cluster takes about N times each limit.
+- **The limits are per process.** The hosted server runs as one replica (see [HTTP transport](#http-transport)), so
+  they are also the limits for the whole deployment.
 - **The rate limit is per client IP, not per signed-in user,** because it runs before the token is checked. Every
   agent-service pod is one client, and so is any group of users behind one NAT or proxy. Connecting and calling one
   tool is 3 `POST`s, so the default allows about 400 such client sessions a minute from one IP. Retune it once the
   deployment shows which client IPs reach the pod.
 - **Clients don't retry.** Measured locally with `MCP_MAX_IN_FLIGHT=2` and both slots held:
 
-  | Client | Over the cap for longer than `MCP_IN_FLIGHT_WAIT_MS` | Over the cap briefly (`MCP_IN_FLIGHT_WAIT_MS=3000`, slots freed after 0.5 s) |
-  |---|---|---|
-  | `@modelcontextprotocol/sdk` 1.32.1 | `connect()` throws `StreamableHTTPError` (code 503) after the wait. One request, no retry, `Retry-After` ignored | Connects and calls the tool after about 0.5 s |
-  | `@mastra/mcp` 1.8.1 | Logs `MCP_CLIENT_GET_TOOLS_FAILED` and `listTools()` returns no tools from this server, without throwing. One request, no retry | Lists all tools and calls one after about 0.5 s |
+  | Client                             | Over the cap for longer than `MCP_IN_FLIGHT_WAIT_MS`                                                                            | Over the cap briefly (`MCP_IN_FLIGHT_WAIT_MS=3000`, slots freed after 0.5 s) |
+  | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+  | `@modelcontextprotocol/sdk` 1.32.1 | `connect()` throws `StreamableHTTPError` (code 503) after the wait. One request, no retry, `Retry-After` ignored                | Connects and calls the tool after about 0.5 s                                |
+  | `@mastra/mcp` 1.8.1                | Logs `MCP_CLIENT_GET_TOOLS_FAILED` and `listTools()` returns no tools from this server, without throwing. One request, no retry | Lists all tools and calls one after about 0.5 s                              |
 
   So a `503` becomes a failed tool call, or an agent turn with no ADSP tools at all. Size `MCP_MAX_IN_FLIGHT` and
   the replica count so it stays rare, and watch `mcp.requests.rejected`.
@@ -269,33 +306,34 @@ In HTTP mode with `OTEL_EXPORTER_OTLP_ENDPOINT` set, the server exports these Op
 `adsp-sdk-mcp-server`, resource `service.name=adsp-sdk-mcp-server`). With no endpoint, nothing is created and the
 OpenTelemetry SDK isn't loaded. Stdio mode never exports metrics.
 
-| Name | Kind | Unit | Labels | Meaning |
-|---|---|---|---|---|
-| `mcp.requests.in_flight` | UpDownCounter | `{request}` | none | `POST /mcp` and `POST /mcp/<tenant realm>` requests admitted by the in-flight cap and not yet answered (waiting requests aren't counted) |
-| `mcp.requests.rejected` | Counter | `{request}` | `reason` | Requests or tool calls refused by an overload guard or by sign-in |
-| `mcp.request.duration` | Histogram | `s` | `mcp.method.name`, and `http.response.status_code` or `error.type=aborted` | Time to answer a `POST /mcp` request, or a `POST /mcp/<tenant realm>` request that passed sign-in, or until the client disconnected |
-| `mcp.tool.duration` | Histogram | `s` | `mcp.tool.name`, `error.type` (absent on success) | Time to run a tool call |
-| `mcp.live_tool.upstream.errors` | Counter | `{error}` | `mcp.tool.name`, `error.type` | Failed ADSP calls from `list_service_roles` and `get_service_configuration_schema` |
-| `nodejs.eventloop.delay.p50`, `.p99`, `.max` | Gauge | `s` | none | Event-loop delay since the previous export |
-| `v8js.memory.heap.used` | Gauge | `By` | none | V8 heap in use |
-| `process.memory.usage` | Gauge | `By` | none | Resident set size |
-| `mcp.docs_index.build.duration` | Histogram | `s` | none | Time to build the docs index, once per process at startup |
+| Name                                         | Kind          | Unit        | Labels                                                                     | Meaning                                                                                                   |
+| -------------------------------------------- | ------------- | ----------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `mcp.requests.in_flight`                     | UpDownCounter | `{request}` | none                                                                       | `POST /mcp` requests admitted by the in-flight cap and not yet answered (waiting requests aren't counted) |
+| `mcp.requests.rejected`                      | Counter       | `{request}` | `reason`                                                                   | Requests or tool calls refused by an overload guard or by sign-in                                         |
+| `mcp.request.duration`                       | Histogram     | `s`         | `mcp.method.name`, and `http.response.status_code` or `error.type=aborted` | Time to answer a `POST /mcp` request that passed sign-in, or until the client disconnected                |
+| `mcp.tool.duration`                          | Histogram     | `s`         | `mcp.tool.name`, `error.type` (absent on success)                          | Time to run a tool call                                                                                   |
+| `mcp.live_tool.upstream.errors`              | Counter       | `{error}`   | `mcp.tool.name`, `error.type`                                              | Failed ADSP calls from the live tools                                                                     |
+| `nodejs.eventloop.delay.p50`, `.p99`, `.max` | Gauge         | `s`         | none                                                                       | Event-loop delay since the previous export                                                                |
+| `v8js.memory.heap.used`                      | Gauge         | `By`        | none                                                                       | V8 heap in use                                                                                            |
+| `process.memory.usage`                       | Gauge         | `By`        | none                                                                       | Resident set size                                                                                         |
+| `mcp.docs_index.build.duration`              | Histogram     | `s`         | none                                                                       | Time to build the docs index, once per process at startup                                                 |
 
 Every label takes a value from a fixed set:
 
-- `mcp.tool.name`: one of the twelve tool names, or `unknown` for any name the server doesn't have.
+- `mcp.tool.name`: one of the thirteen tool names, or `unknown` for any name the server doesn't have.
 - `mcp.method.name`: an MCP method such as `initialize`, `tools/list` or `tools/call`; `other` for any other method;
   `batch` for a JSON-RPC batch; `unparsed` when the body wasn't valid JSON-RPC or was too large.
 - `error.type` on `mcp.request.duration`: `aborted` when the client disconnected before the response was written; the
   status code is then left out.
 - `error.type` on `mcp.tool.duration`: `tool_error` (the tool answered with `isError`), `exception` (the tool threw),
-  `unknown_tool`, or `busy` (no live-tool slot was free in time).
+  `unknown_tool`, `busy` (no live-tool slot was free in time), or `sign_in_required` (the tool asked the caller to
+  sign in, with error `-32042`).
 - `error.type` on `mcp.live_tool.upstream.errors`: `http_4xx`, `http_5xx`, `network`, `not_in_directory`,
   `not_authenticated` or `other`. `not_authenticated` covers both a missing `adsp-cli` login and a failed token
   request, which `adsp-cli` reports the same way.
 - `reason` on `mcp.requests.rejected`: `in_flight_cap`, `rate_limit`, `origin`, `live_tool_cap`, `auth` (a `401`
   for an invalid token; a request with no token isn't counted, because every client's first request has none) or
-  `auth_unavailable` (a `503` because a realm's signing keys couldn't be fetched).
+  `auth_unavailable` (a `503` because the core realm's signing keys couldn't be fetched).
 
 ### Using the live tools
 

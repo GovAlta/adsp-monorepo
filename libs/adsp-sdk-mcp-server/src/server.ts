@@ -1,42 +1,56 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { CallToolRequestSchema, CallToolResult, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema,
+  CallToolResult,
+  ListToolsRequestSchema,
+  UrlElicitationRequiredError,
+} from '@modelcontextprotocol/sdk/types.js';
 import { join, resolve } from 'path';
 import { performance } from 'perf_hooks';
 import { ApiSpecsRepository } from './api-specs/apiSpecsRepository';
 import { loadCapabilityCatalog } from './capabilities/catalog';
 import { DocsRepository } from './docs/docsRepository';
-import { OFFLINE_ENDPOINT_INSTRUCTIONS, SERVER_INSTRUCTIONS } from './instructions';
+import { HTTP_INSTRUCTIONS, STDIO_INSTRUCTIONS } from './instructions';
 import { getMetrics, ToolErrorType } from './metrics';
+import type { ServerSignIn } from './signIn/serverSignIn';
 import { createApiTools } from './tools/registerApiTools';
 import { createConfigurationSchemaTools } from './tools/registerConfigurationSchemaTool';
 import { isBusyResult } from './tools/liveToolLimit';
 import { createDocsTools } from './tools/registerDocsTools';
 import { createFindServicesTool } from './tools/registerFindServicesTool';
+import { createListMyTenantsTools } from './tools/registerListMyTenantsTool';
 import { createQuickstartTool } from './tools/registerQuickstartTool';
 import { createServiceRolesTools } from './tools/registerServiceRolesTool';
 import { createSdkTools } from './tools/registerSdkTools';
 import { createServerInfoTool } from './tools/registerServerInfoTool';
-import { CallerSignIn, isOfflineTool, LiveToolDefinition, ToolDefinition } from './tools/types';
+import { CallerSignIn, LiveToolDefinition, McpTransportKind, ToolDefinition } from './tools/types';
 import { readPackageVersion } from './version';
+
+export interface HostedAuthOptions {
+  directoryServiceUrl: string;
+  coreRealm: string;
+  /** The client the server signs callers in to the core realm with. */
+  serverClientId: string;
+  signIn: ServerSignIn;
+}
 
 export interface CreateAdspMcpServerOptions {
   /** Root directory of bundled ADSP docs. Defaults to the assets copied alongside the built package. */
   docsRoot?: string;
   /** Root directory of bundled OpenAPI specs. Defaults to the assets copied alongside the built package. */
   apiSpecsRoot?: string;
-  /** Hosted mode: live tools use each request's verified token and this directory, never the CLI login. */
-  hostedAuth?: { directoryServiceUrl: string };
+  /**
+   * Hosted (HTTP) mode: each request's verified caller, never their token, reaches the tools, which call ADSP with
+   * the server's own sign-in for that caller and never with the CLI login.
+   */
+  hostedAuth?: HostedAuthOptions;
   /** The capability catalog find_adsp_services ranks. Defaults to the one bundled with the package. */
   capabilitiesPath?: string;
-  /** Serve only the tools that answer from bundled content, for callers that haven't signed in. */
-  offlineToolsOnly?: boolean;
 }
 
 export interface AdspMcpTools {
   tools: (ToolDefinition | LiveToolDefinition)[];
   toolsByName: Map<string, ToolDefinition | LiveToolDefinition>;
-  offlineTools: ToolDefinition[];
-  offlineToolsByName: Map<string, ToolDefinition>;
 }
 
 // Compiled output places this file under dist/.../src/, while the docs asset copy lands one level up at dist/.../assets/docs.
@@ -53,10 +67,11 @@ function lazy<T>(create: () => T): () => T {
 }
 
 export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): AdspMcpTools {
+  const transport: McpTransportKind = options.hostedAuth ? 'http' : 'stdio';
   const docsRoot = resolve(options.docsRoot ?? DEFAULT_DOCS_ROOT);
   const apiSpecsRoot = resolve(options.apiSpecsRoot ?? DEFAULT_API_SPECS_ROOT);
   const capabilitiesPath = resolve(options.capabilitiesPath ?? DEFAULT_CAPABILITIES_PATH);
-  const cacheKey = `${docsRoot}\0${apiSpecsRoot}\0${capabilitiesPath}`;
+  const cacheKey = `${transport}\0${docsRoot}\0${apiSpecsRoot}\0${capabilitiesPath}`;
   const cached = toolsByRoots.get(cacheKey);
   if (cached) {
     return cached;
@@ -69,28 +84,29 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
     ...createDocsTools(docs),
     ...createSdkTools(),
     ...createQuickstartTool(),
-    ...createServiceRolesTools(),
-    ...createConfigurationSchemaTools(),
+    ...(transport === 'http' ? createListMyTenantsTools() : []),
+    ...createServiceRolesTools(transport),
+    ...createConfigurationSchemaTools(transport),
     ...createServerInfoTool(docs),
     ...createApiTools(lazy(() => new ApiSpecsRepository(apiSpecsRoot))),
   ];
-  const offlineTools = tools.filter(isOfflineTool);
-  const loaded = {
-    tools,
-    toolsByName: new Map(tools.map((tool) => [tool.name, tool])),
-    offlineTools,
-    offlineToolsByName: new Map(offlineTools.map((tool) => [tool.name, tool])),
-  };
+  const loaded = { tools, toolsByName: new Map(tools.map((tool) => [tool.name, tool])) };
   toolsByRoots.set(cacheKey, loaded);
   getMetrics().recordDocsIndexBuild(secondsSince(started));
   return loaded;
 }
 
+function createCaller(hostedAuth: HostedAuthOptions, callerSub: string): CallerSignIn {
+  const { directoryServiceUrl, coreRealm, serverClientId, signIn } = hostedAuth;
+  return {
+    directoryServiceUrl,
+    getCoreToken: () => signIn.getToken({ callerSub, realm: coreRealm, clientId: serverClientId }),
+    forgetCoreToken: () => signIn.forget(callerSub, coreRealm),
+  };
+}
+
 export function createAdspMcpServer(options: CreateAdspMcpServerOptions = {}): Server {
-  const loaded = loadAdspMcpTools(options);
-  const { tools, toolsByName } = options.offlineToolsOnly
-    ? { tools: loaded.offlineTools, toolsByName: loaded.offlineToolsByName }
-    : loaded;
+  const { tools, toolsByName } = loadAdspMcpTools(options);
 
   // Deliberately using the low-level Server (McpServer is recommended for typical cases) rather than an oversight:
   // this workspace hoists multiple physical copies of zod (root zod@3.x plus nested zod@4.x/3.x under unrelated
@@ -104,7 +120,7 @@ export function createAdspMcpServer(options: CreateAdspMcpServerOptions = {}): S
     { name: 'adsp-sdk-mcp-server', version: readPackageVersion() },
     {
       capabilities: { tools: {} },
-      instructions: options.offlineToolsOnly ? OFFLINE_ENDPOINT_INSTRUCTIONS : SERVER_INSTRUCTIONS,
+      instructions: options.hostedAuth ? HTTP_INSTRUCTIONS : STDIO_INSTRUCTIONS,
     },
   );
 
@@ -121,10 +137,6 @@ export function createAdspMcpServer(options: CreateAdspMcpServerOptions = {}): S
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const started = performance.now();
     const tool = toolsByName.get(request.params.name);
-    if (!tool && loaded.toolsByName.has(request.params.name)) {
-      getMetrics().recordToolCall(request.params.name, secondsSince(started), 'tool_error');
-      return { isError: true, content: [{ type: 'text', text: liveToolNeedsSignIn(request.params.name) }] };
-    }
     if (!tool) {
       // The label is fixed so client-supplied names can't create new metric series.
       getMetrics().recordToolCall('unknown', secondsSince(started), 'unknown_tool');
@@ -133,13 +145,16 @@ export function createAdspMcpServer(options: CreateAdspMcpServerOptions = {}): S
 
     let caller: CallerSignIn | undefined;
     if (options.hostedAuth) {
-      const accessToken = extra.authInfo?.token;
+      const callerSub = extra.authInfo?.extra?.['sub'];
       // Refused rather than falling through, so a hosted server never acts with its own CLI login.
-      if (!accessToken) {
+      if (typeof callerSub !== 'string' || !callerSub) {
         getMetrics().recordToolCall(tool.name, secondsSince(started), 'tool_error');
-        return { isError: true, content: [{ type: 'text', text: 'Sign-in required. Sign in from your MCP client.' }] };
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Sign-in required. Sign in through your AI client.' }],
+        };
       }
-      caller = { accessToken, directoryServiceUrl: options.hostedAuth.directoryServiceUrl };
+      caller = createCaller(options.hostedAuth, callerSub);
     }
 
     try {
@@ -148,19 +163,14 @@ export function createAdspMcpServer(options: CreateAdspMcpServerOptions = {}): S
       getMetrics().recordToolCall(tool.name, secondsSince(started), toolErrorType(result));
       return result;
     } catch (err) {
-      getMetrics().recordToolCall(tool.name, secondsSince(started), 'exception');
+      // Rethrown either way: the SDK answers a sign-in prompt with JSON-RPC error -32042 and its sign-in URL.
+      const errorType = err instanceof UrlElicitationRequiredError ? 'sign_in_required' : 'exception';
+      getMetrics().recordToolCall(tool.name, secondsSince(started), errorType);
       throw err;
     }
   });
 
   return server;
-}
-
-function liveToolNeedsSignIn(name: string): string {
-  return (
-    `${name} reads the live platform, so it needs a sign-in. Connect to /mcp/<tenant realm> on this server and ` +
-    'sign in, or run the server locally with npx @abgov/adsp-sdk-mcp-server.'
-  );
 }
 
 function toolErrorType(result: CallToolResult): ToolErrorType | undefined {

@@ -9,16 +9,28 @@ export interface McpServerConfig {
   corsOrigins: '*' | string[];
   shutdownDelayMs: number;
   shutdownTimeoutMs: number;
-  /** Required in HTTP mode, where every request signs in; unused over stdio. */
-  auth?: HostedAuthConfig;
+}
+
+/** HTTP mode, where every request signs in. */
+export interface HostedMcpServerConfig extends McpServerConfig {
+  auth: HostedAuthConfig;
 }
 
 export interface HostedAuthConfig {
-  /** This server's external origin, used in sign-in metadata; never taken from request headers. */
+  /** This server's external origin, used in sign-in metadata and redirects; never taken from request headers. */
   publicUrl: string;
   accessServiceUrl: string;
   directoryServiceUrl: string;
+  /** The realm callers sign in to on /mcp. */
+  coreRealm: string;
+  /** The only client whose tokens /mcp accepts: the developer's MCP client. */
+  mcpClientId: string;
+  /** The client this server signs the caller in with, to call tenant-service as them. */
+  serverClientId: string;
 }
+
+/** New realms are UUIDs; older ones are simple names. Anything else never reaches a URL. */
+export const REALM_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 function readInteger(env: NodeJS.ProcessEnv, name: string, defaultValue: number, minimum: number): number {
   const raw = env[name]?.trim();
@@ -78,16 +90,29 @@ function readUrl(name: string, raw: string): string {
   return raw.replace(/\/+$/, '');
 }
 
-function readHostedAuth(env: NodeJS.ProcessEnv): HostedAuthConfig | undefined {
+function readCoreRealm(env: NodeJS.ProcessEnv): string {
+  const realm = env['ADSP_CORE_REALM']?.trim() || 'core';
+  if (!REALM_PATTERN.test(realm)) {
+    throw new Error(`ADSP_CORE_REALM must be letters, digits, - and _ (up to 64), but is "${realm}".`);
+  }
+  return realm;
+}
+
+function readHostedAuth(env: NodeJS.ProcessEnv): HostedAuthConfig {
   const entries = Object.entries(AUTH_SETTINGS).map(([key, name]) => [key, name, env[name]?.trim()] as const);
   const missing = entries.filter(([, , value]) => !value).map(([, name]) => name);
-  if (missing.length === entries.length) {
-    return undefined;
-  }
   if (missing.length > 0) {
-    throw new Error(`Hosted sign-in needs all of ${Object.values(AUTH_SETTINGS).join(', ')}; missing ${missing.join(', ')}.`);
+    throw new Error(
+      `HTTP mode needs all of ${Object.values(AUTH_SETTINGS).join(', ')}; missing ${missing.join(', ')}.`,
+    );
   }
-  return Object.fromEntries(entries.map(([key, name, value]) => [key, readUrl(name, value as string)])) as unknown as HostedAuthConfig;
+  const urls = Object.fromEntries(entries.map(([key, name, value]) => [key, readUrl(name, value as string)]));
+  return {
+    ...(urls as Pick<HostedAuthConfig, keyof typeof AUTH_SETTINGS>),
+    coreRealm: readCoreRealm(env),
+    mcpClientId: env['MCP_CLIENT_ID']?.trim() || 'urn:ads:platform:adsp-mcp',
+    serverClientId: env['MCP_SERVER_CLIENT_ID']?.trim() || 'urn:ads:platform:adsp-mcp-server',
+  };
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): McpServerConfig {
@@ -95,7 +120,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): McpServerConfi
   const shutdownTimeoutMs = readInteger(env, 'MCP_SHUTDOWN_TIMEOUT_MS', 30000, 1);
   if (shutdownDelayMs >= shutdownTimeoutMs) {
     throw new Error(
-      `MCP_SHUTDOWN_DELAY_MS (${shutdownDelayMs}) must be shorter than MCP_SHUTDOWN_TIMEOUT_MS (${shutdownTimeoutMs}).`
+      `MCP_SHUTDOWN_DELAY_MS (${shutdownDelayMs}) must be shorter than MCP_SHUTDOWN_TIMEOUT_MS (${shutdownTimeoutMs}).`,
     );
   }
 
@@ -112,6 +137,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): McpServerConfi
 }
 
 /** HTTP mode only: stdio users may set ADSP_ACCESS_SERVICE_URL or ADSP_DIRECTORY_SERVICE_URL as adsp-cli overrides. */
-export function readHostedConfig(env: NodeJS.ProcessEnv = process.env): McpServerConfig {
+export function readHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedMcpServerConfig {
   return { ...readConfig(env), auth: readHostedAuth(env) };
 }

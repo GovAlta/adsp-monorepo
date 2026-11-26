@@ -1,18 +1,17 @@
 import type { Server as HttpServer } from 'http';
 import type { AddressInfo } from 'net';
-import { McpServerConfig, readHostedConfig } from './config';
-import { createMcpHttpApp, createMcpHttpServer } from './http';
+import { HostedMcpServerConfig, readHostedConfig } from './config';
+import { createMcpHttpApp, createMcpHttpServer, McpHttpAppOptions } from './http';
 import { createGracefulShutdown, createLifecycle } from './lifecycle';
 import { startMetricsFromEnv } from './metrics';
-import type { CreateAdspMcpServerOptions } from './server';
 
-export interface StartMcpHttpServerOptions extends CreateAdspMcpServerOptions {
+export interface StartMcpHttpServerOptions extends Omit<McpHttpAppOptions, 'config' | 'lifecycle'> {
   /** Defaults to `PORT`, then 3000. */
   port?: number;
   host?: string;
   env?: NodeJS.ProcessEnv;
   /** Defaults to `readHostedConfig(env)`. */
-  config?: McpServerConfig;
+  config?: HostedMcpServerConfig;
   /** Where SIGTERM and SIGINT arrive; defaults to `process`. */
   signals?: NodeJS.EventEmitter;
   exit?: (code: number) => void;
@@ -40,7 +39,7 @@ export async function startMcpHttpServer({
   const httpServer = createMcpHttpServer(app);
 
   await new Promise<void>((resolveListening) =>
-    httpServer.listen(port ?? parseInt(env['PORT'] ?? '3000', 10), host, resolveListening)
+    httpServer.listen(port ?? parseInt(env['PORT'] ?? '3000', 10), host, resolveListening),
   );
   const listeningPort = (httpServer.address() as AddressInfo).port;
   console.error(`[adsp-sdk-mcp-server] HTTP server listening on :${listeningPort}`);

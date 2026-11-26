@@ -19,10 +19,18 @@ import {
 } from './fixtures/toolContract';
 import { createMetricsTestKit, histogramCount, MetricsTestKit } from './fixtures/metricsTestKit';
 import { installMetrics } from './metrics';
-import { OFFLINE_ENDPOINT_INSTRUCTIONS, SERVER_INSTRUCTIONS } from './instructions';
-import { createAdspMcpServer } from './server';
+import { HTTP_INSTRUCTIONS, STDIO_INSTRUCTIONS } from './instructions';
+import { createAdspMcpServer, HostedAuthOptions } from './server';
+import type { ServerSignIn } from './signIn/serverSignIn';
 import * as quickstartModule from './tools/registerQuickstartTool';
 import { OFFLINE_TOOL_ANNOTATIONS } from './tools/types';
+
+const HOSTED_AUTH: HostedAuthOptions = {
+  directoryServiceUrl: 'https://directory.example.test',
+  coreRealm: 'core',
+  serverClientId: 'urn:ads:platform:adsp-mcp-server',
+  signIn: {} as ServerSignIn,
+};
 
 class StreamClientTransport implements Transport {
   onmessage?: (message: JSONRPCMessage) => void;
@@ -30,7 +38,10 @@ class StreamClientTransport implements Transport {
   onerror?: (error: Error) => void;
   private readonly readBuffer = new ReadBuffer();
 
-  constructor(private readonly input: Readable, private readonly output: Writable) {}
+  constructor(
+    private readonly input: Readable,
+    private readonly output: Writable,
+  ) {}
 
   async start(): Promise<void> {
     this.input.on('data', (chunk: Buffer) => {
@@ -77,7 +88,7 @@ describe('adsp-sdk-mcp-server', () => {
     writeDoc(
       docsRoot,
       'services/event-service.md',
-      '---\ntitle: Event service\n---\n\nThe event service routes domain events over RabbitMQ.'
+      '---\ntitle: Event service\n---\n\nThe event service routes domain events over RabbitMQ.',
     );
 
     const server = createAdspMcpServer({ docsRoot });
@@ -108,7 +119,7 @@ describe('adsp-sdk-mcp-server', () => {
         'list_service_apis',
         'search_service_endpoints',
         'read_service_endpoint',
-      ])
+      ]),
     );
   });
 
@@ -177,57 +188,112 @@ describe('tool contract', () => {
 
     for (const { name, annotations } of TOOL_CONTRACT.tools) {
       expect(annotations).toEqual(
-        live.includes(name) ? { readOnlyHint: true } : { readOnlyHint: true, openWorldHint: false }
+        live.includes(name) ? { readOnlyHint: true } : { readOnlyHint: true, openWorldHint: false },
       );
     }
   });
 
-  it.each(TOOL_CONTRACT.calls)('tools/call $call.name $call.arguments matches the golden', async ({ call, outcome }) => {
-    const actual = await callForContract(client, call);
+  it.each(TOOL_CONTRACT.calls)(
+    'tools/call $call.name $call.arguments matches the golden',
+    async ({ call, outcome }) => {
+      const actual = await callForContract(client, call);
 
-    expect(actual).toEqual(outcome);
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(outcome));
-  });
+      expect(actual).toEqual(outcome);
+      expect(JSON.stringify(actual)).toBe(JSON.stringify(outcome));
+    },
+  );
 });
 
 describe('server instructions', () => {
   let client: Client;
+  let hostedClient: Client;
 
   beforeAll(async () => {
     client = await connectInMemoryClient(createAdspMcpServer({ docsRoot: FIXTURE_DOCS_ROOT }));
+    hostedClient = await connectInMemoryClient(
+      createAdspMcpServer({ docsRoot: FIXTURE_DOCS_ROOT, hostedAuth: HOSTED_AUTH }),
+    );
   });
 
-  afterAll(() => client.close());
+  afterAll(async () => {
+    await client.close();
+    await hostedClient.close();
+  });
 
   // Six or more consecutive words shared with a tool description count as restating it.
   function wordRuns(text: string, length = 6): Set<string> {
     const words = text.toLowerCase().match(/[a-z0-9_@/-]+/g) ?? [];
-    return new Set(words.slice(0, Math.max(words.length - length + 1, 0)).map((_, i) => words.slice(i, i + length).join(' ')));
+    return new Set(
+      words.slice(0, Math.max(words.length - length + 1, 0)).map((_, i) => words.slice(i, i + length).join(' ')),
+    );
   }
 
-  it('are returned in the initialize result', () => {
-    expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS);
+  it('are returned in the initialize result, by transport', () => {
+    expect(client.getInstructions()).toBe(STDIO_INSTRUCTIONS);
+    expect(hostedClient.getInstructions()).toBe(HTTP_INSTRUCTIONS);
   });
 
-  it.each([SERVER_INSTRUCTIONS, OFFLINE_ENDPOINT_INSTRUCTIONS])('stay about 10 lines', (instructions) => {
+  it.each([STDIO_INSTRUCTIONS, HTTP_INSTRUCTIONS])('stay about 10 lines', (instructions) => {
     expect(instructions.split('\n').length).toBeLessThanOrEqual(12);
   });
 
-  it('name the login the live tools need, and where to check content freshness', () => {
-    expect(SERVER_INSTRUCTIONS).toContain('npx @abgov/adsp-cli login');
-    expect(SERVER_INSTRUCTIONS).toContain('list_service_roles');
-    expect(SERVER_INSTRUCTIONS).toContain('get_service_configuration_schema');
-    expect(SERVER_INSTRUCTIONS).toContain('get_adsp_mcp_server_info');
+  it('over stdio, name the login the live tools need, and where to check content freshness', () => {
+    expect(STDIO_INSTRUCTIONS).toContain('npx @abgov/adsp-cli login');
+    expect(STDIO_INSTRUCTIONS).toContain('list_service_roles');
+    expect(STDIO_INSTRUCTIONS).toContain('get_service_configuration_schema');
+    expect(STDIO_INSTRUCTIONS).toContain('get_adsp_mcp_server_info');
   });
 
-  it.each([SERVER_INSTRUCTIONS, OFFLINE_ENDPOINT_INSTRUCTIONS])('do not restate any tool description', async (instructions) => {
-    const { tools } = await client.listTools();
+  it('over HTTP, send the user to list_my_tenants and their AI client to sign in, never to adsp-cli', () => {
+    expect(HTTP_INSTRUCTIONS).toContain('list_my_tenants');
+    expect(HTTP_INSTRUCTIONS).toContain('sign in again through their AI client');
+    expect(HTTP_INSTRUCTIONS).toContain('get_adsp_mcp_server_info');
+    expect(HTTP_INSTRUCTIONS).not.toContain('adsp-cli');
+    expect(HTTP_INSTRUCTIONS).not.toContain('/mcp/<');
+  });
+
+  it.each([
+    ['stdio', STDIO_INSTRUCTIONS, () => client],
+    ['HTTP', HTTP_INSTRUCTIONS, () => hostedClient],
+  ])('over %s, do not restate any tool description', async (_transport, instructions, connected) => {
+    const { tools } = await connected().listTools();
     const instructionRuns = wordRuns(instructions);
 
     for (const { name, description } of tools) {
       const shared = [...wordRuns(description ?? '')].filter((run) => instructionRuns.has(run));
       expect({ name, shared }).toEqual({ name, shared: [] });
     }
+  });
+});
+
+describe('tools by transport', () => {
+  async function listTools(hosted: boolean) {
+    const client = await connectInMemoryClient(
+      createAdspMcpServer({ docsRoot: FIXTURE_DOCS_ROOT, ...(hosted && { hostedAuth: HOSTED_AUTH }) }),
+    );
+    const { tools } = await client.listTools();
+    await client.close();
+    return tools;
+  }
+
+  it('lists list_my_tenants only over HTTP, so stdio is unchanged', async () => {
+    const [stdio, http] = await Promise.all([listTools(false), listTools(true)]);
+
+    expect(stdio.map(({ name }) => name)).not.toContain('list_my_tenants');
+    expect(http.map(({ name }) => name)).toEqual(
+      expect.arrayContaining([...stdio.map(({ name }) => name), 'list_my_tenants']),
+    );
+    expect(http.find(({ name }) => name === 'list_my_tenants')?.annotations).toEqual({ readOnlyHint: true });
+  });
+
+  it('tells stdio users to log in with adsp-cli, and HTTP users never', async () => {
+    const [stdio, http] = await Promise.all([listTools(false), listTools(true)]);
+    const describedLogin = (tools: typeof stdio) =>
+      tools.filter(({ description }) => description?.includes('adsp-cli login')).map(({ name }) => name);
+
+    expect(describedLogin(stdio)).toEqual(['list_service_roles', 'get_service_configuration_schema']);
+    expect(describedLogin(http)).toEqual([]);
+    expect(http.filter(({ description }) => description?.includes('/mcp/<'))).toEqual([]);
   });
 });
 
@@ -245,12 +311,15 @@ describe('stdio transport', () => {
     await inMemoryClient.close();
   });
 
-  it.each(TOOL_CONTRACT.calls)('tools/call $call.name $call.arguments over stdio matches the golden', async ({ call, outcome }) => {
-    const actual = await callForContract(stdioClient, call);
+  it.each(TOOL_CONTRACT.calls)(
+    'tools/call $call.name $call.arguments over stdio matches the golden',
+    async ({ call, outcome }) => {
+      const actual = await callForContract(stdioClient, call);
 
-    expect(actual).toEqual(outcome);
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(outcome));
-  });
+      expect(actual).toEqual(outcome);
+      expect(JSON.stringify(actual)).toBe(JSON.stringify(outcome));
+    },
+  );
 
   it('tools/list over stdio equals the in-memory output', async () => {
     const [overStdio, inMemory] = await Promise.all([stdioClient.listTools(), inMemoryClient.listTools()]);
@@ -258,14 +327,17 @@ describe('stdio transport', () => {
     expect(JSON.stringify(overStdio)).toBe(JSON.stringify(inMemory));
   });
 
-  it.each(TRANSPORT_EQUIVALENCE_CALLS)('tools/call $name $arguments over stdio equals the in-memory output', async (call) => {
-    const [overStdio, inMemory] = await Promise.all([
-      callForContract(stdioClient, call),
-      callForContract(inMemoryClient, call),
-    ]);
+  it.each(TRANSPORT_EQUIVALENCE_CALLS)(
+    'tools/call $name $arguments over stdio equals the in-memory output',
+    async (call) => {
+      const [overStdio, inMemory] = await Promise.all([
+        callForContract(stdioClient, call),
+        callForContract(inMemoryClient, call),
+      ]);
 
-    expect(JSON.stringify(overStdio)).toBe(JSON.stringify(inMemory));
-  });
+      expect(JSON.stringify(overStdio)).toBe(JSON.stringify(inMemory));
+    },
+  );
 });
 
 describe('shared tools', () => {
@@ -330,7 +402,9 @@ describe('shared tools', () => {
     const fromAlpha = await alphaClient.callTool({ name: 'search_adsp_docs', arguments: { query: 'beta' } });
     const fromBeta = await betaClient.callTool({ name: 'search_adsp_docs', arguments: { query: 'beta' } });
 
-    expect(firstText(fromAlpha)).toBe('No ADSP docs match "beta". Try other keywords, or call list_adsp_docs to browse.');
+    expect(firstText(fromAlpha)).toBe(
+      'No ADSP docs match "beta". Try other keywords, or call list_adsp_docs to browse.',
+    );
     expect(JSON.parse(firstText(fromBeta))[0].path).toBe('services/beta-service.md');
   });
 
@@ -346,13 +420,18 @@ describe('shared tools', () => {
   });
 
   it('keeps serving one session after another session closes', async () => {
-    const root = createDocsRoot({ 'services/event-service.md': '---\ntitle: Event service\n---\n\nRoutes domain events.' });
+    const root = createDocsRoot({
+      'services/event-service.md': '---\ntitle: Event service\n---\n\nRoutes domain events.',
+    });
     const closingServer = createAdspMcpServer({ docsRoot: root });
     await connectInMemoryClient(closingServer);
     const remainingClient = await connectInMemoryClient(createAdspMcpServer({ docsRoot: root }));
 
     await closingServer.close();
-    const result = await remainingClient.callTool({ name: 'read_adsp_doc', arguments: { path: 'services/event-service.md' } });
+    const result = await remainingClient.callTool({
+      name: 'read_adsp_doc',
+      arguments: { path: 'services/event-service.md' },
+    });
 
     expect(result.isError).toBeUndefined();
   });
@@ -371,7 +450,9 @@ describe('tool and docs index metrics', () => {
   }
 
   function toolPoints() {
-    return kit.points('mcp.tool.duration').map((point) => ({ attributes: point.attributes, count: histogramCount(point) }));
+    return kit
+      .points('mcp.tool.duration')
+      .map((point) => ({ attributes: point.attributes, count: histogramCount(point) }));
   }
 
   beforeEach(() => {

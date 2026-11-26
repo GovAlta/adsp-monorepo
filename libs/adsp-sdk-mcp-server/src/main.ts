@@ -10,18 +10,20 @@ type Transport = 'stdio' | 'http';
 function resolveTransport(): Transport {
   const raw = process.env['MCP_TRANSPORT'] ?? 'stdio';
   if (raw === 'stdio' || raw === 'http') return raw;
-  console.error(`[adsp-sdk-mcp-server] Unknown MCP_TRANSPORT="${raw}". Valid values: stdio, http. Defaulting to stdio.`);
+  console.error(
+    `[adsp-sdk-mcp-server] Unknown MCP_TRANSPORT="${raw}". Valid values: stdio, http. Defaulting to stdio.`,
+  );
   return 'stdio';
 }
 
 async function main(): Promise<void> {
   const transport = resolveTransport();
-  const config = transport === 'http' ? readHostedConfig() : readConfig();
   console.error(`[adsp-sdk-mcp-server] transport=${transport}`);
 
   if (transport === 'http') {
-    await startMcpHttpServer({ config });
+    await startMcpHttpServer({ config: readHostedConfig() });
   } else {
+    const config = readConfig();
     configureLiveToolLimit({ maxConcurrent: config.liveToolMaxConcurrent, waitMs: config.inFlightWaitMs });
     const server = createAdspMcpServer();
     await server.connect(new StdioServerTransport());
