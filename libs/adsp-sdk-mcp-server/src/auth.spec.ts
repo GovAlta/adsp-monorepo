@@ -4,9 +4,11 @@ import type { AddressInfo } from 'net';
 import {
   AuthUnavailableError,
   createAuthMiddleware,
+  createOfflineAuthMiddleware,
   createProtectedResourceMetadataHandler,
   createTokenVerifier,
   InvalidTokenError,
+  OFFLINE_CALLER_SUB,
 } from './auth';
 import {
   AuthTestKit,
@@ -405,5 +407,26 @@ describe('auth middleware and metadata', () => {
       bearer_methods_supported: ['header'],
       resource_name: 'ADSP SDK MCP server',
     });
+  });
+});
+
+describe('createOfflineAuthMiddleware', () => {
+  it('sets the fixed local caller without reading the Authorization header', () => {
+    const req = { headers: { authorization: 'Bearer ignored' } } as express.Request & { auth?: unknown };
+    const next = jest.fn();
+
+    createOfflineAuthMiddleware({ realm: TEST_CORE_REALM, clientId: TEST_MCP_CLIENT_ID })(
+      req,
+      {} as express.Response,
+      next,
+    );
+
+    expect(req.auth).toEqual({
+      token: '',
+      clientId: TEST_MCP_CLIENT_ID,
+      scopes: [],
+      extra: { realm: TEST_CORE_REALM, sub: OFFLINE_CALLER_SUB },
+    });
+    expect(next).toHaveBeenCalledWith();
   });
 });

@@ -14,6 +14,8 @@ export interface McpServerConfig {
 /** HTTP mode, where every request signs in. */
 export interface HostedMcpServerConfig extends McpServerConfig {
   auth: HostedAuthConfig;
+  /** Local development only: POST /mcp skips sign-in and every request runs as one fixed caller. */
+  offlineMode?: boolean;
 }
 
 export interface HostedAuthConfig {
@@ -109,7 +111,7 @@ function readHostedAuth(env: NodeJS.ProcessEnv): HostedAuthConfig {
   const urls = Object.fromEntries(entries.map(([key, name, value]) => [key, readUrl(name, value as string)]));
   return {
     ...(urls as Pick<HostedAuthConfig, keyof typeof AUTH_SETTINGS>),
-    coreRealm: readCoreRealm(env),
+    coreRealm: readCoreRealm(env) || 'core',
     mcpClientId: env['MCP_CLIENT_ID']?.trim() || 'urn:ads:platform:adsp-mcp',
     serverClientId: env['MCP_SERVER_CLIENT_ID']?.trim() || 'urn:ads:platform:adsp-mcp-server',
   };
@@ -136,7 +138,22 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): McpServerConfi
   };
 }
 
+function readOfflineMode(env: NodeJS.ProcessEnv, publicUrl: string): boolean {
+  const raw = env['MCP_OFFLINE_MODE']?.trim();
+  if (!raw || raw === 'false') {
+    return false;
+  }
+  if (raw !== 'true') {
+    throw new Error(`MCP_OFFLINE_MODE must be true or false, but is "${raw}".`);
+  }
+  if (!LOOPBACK_HOSTS.has(new URL(publicUrl).hostname)) {
+    throw new Error(`MCP_OFFLINE_MODE is only allowed when MCP_PUBLIC_URL is on 127.0.0.1 or localhost.`);
+  }
+  return true;
+}
+
 /** HTTP mode only: stdio users may set ADSP_ACCESS_SERVICE_URL or ADSP_DIRECTORY_SERVICE_URL as adsp-cli overrides. */
 export function readHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedMcpServerConfig {
-  return { ...readConfig(env), auth: readHostedAuth(env) };
+  const auth = readHostedAuth(env);
+  return { ...readConfig(env), auth, offlineMode: readOfflineMode(env, auth.publicUrl) };
 }

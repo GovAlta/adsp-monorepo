@@ -167,5 +167,26 @@ describe('readConfig', () => {
     it.each(['http://127.0.0.1:4321', 'http://localhost:4321'])('allows plain http on loopback (%p)', (value) => {
       expect(readHostedConfig({ ...AUTH_ENV, MCP_PUBLIC_URL: value }).auth?.publicUrl).toBe(value);
     });
+
+    it.each([undefined, '', 'false'])('leaves offline mode off for MCP_OFFLINE_MODE=%p', (value) => {
+      expect(readHostedConfig({ ...AUTH_ENV, MCP_OFFLINE_MODE: value }).offlineMode).toBe(false);
+    });
+
+    it('turns offline mode on when MCP_PUBLIC_URL is on loopback', () => {
+      expect(
+        readHostedConfig({ ...AUTH_ENV, MCP_PUBLIC_URL: 'http://localhost:3000', MCP_OFFLINE_MODE: 'true' })
+          .offlineMode,
+      ).toBe(true);
+    });
+
+    it('refuses offline mode when MCP_PUBLIC_URL is not on loopback', () => {
+      expect(() => readHostedConfig({ ...AUTH_ENV, MCP_OFFLINE_MODE: 'true' })).toThrow(/MCP_OFFLINE_MODE/);
+    });
+
+    it('rejects a value other than true or false for MCP_OFFLINE_MODE', () => {
+      expect(() =>
+        readHostedConfig({ ...AUTH_ENV, MCP_PUBLIC_URL: 'http://localhost:3000', MCP_OFFLINE_MODE: 'yes' }),
+      ).toThrow(/MCP_OFFLINE_MODE/);
+    });
   });
 });

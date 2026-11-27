@@ -2,7 +2,13 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import * as express from 'express';
 import { createServer, Server as HttpServer } from 'http';
 import { performance } from 'perf_hooks';
-import { createAuthMiddleware, createProtectedResourceMetadataHandler, createTokenVerifier, issuerFor } from './auth';
+import {
+  createAuthMiddleware,
+  createOfflineAuthMiddleware,
+  createProtectedResourceMetadataHandler,
+  createTokenVerifier,
+  issuerFor,
+} from './auth';
 import { HostedMcpServerConfig, readHostedConfig } from './config';
 import { createCorsAndOriginGuard, createInFlightGate, createRateLimit } from './guards';
 import { createLifecycle, ServerLifecycle } from './lifecycle';
@@ -125,17 +131,24 @@ export function createMcpHttpApp({
   const resource = `${publicUrl}/mcp`;
   const metadataPath = '/.well-known/oauth-protected-resource/mcp';
 
+  if (config.offlineMode) {
+    console.error('[adsp-sdk-mcp-server] MCP_OFFLINE_MODE=true: POST /mcp skips sign-in. Local development only.');
+  }
+  const authenticate = config.offlineMode
+    ? createOfflineAuthMiddleware({ realm: coreRealm, clientId: mcpClientId })
+    : createAuthMiddleware({
+        verifier,
+        realm: coreRealm,
+        resourceMetadataUrl: `${publicUrl}${metadataPath}`,
+        verifyOptions: { audience: resource, clientId: mcpClientId },
+      });
+
   app.use('/mcp', corsAndOrigin);
   app.post(
     '/mcp',
     rateLimit,
     // Before the gate, so requests without a valid token never hold an in-flight slot.
-    createAuthMiddleware({
-      verifier,
-      realm: coreRealm,
-      resourceMetadataUrl: `${publicUrl}${metadataPath}`,
-      verifyOptions: { audience: resource, clientId: mcpClientId },
-    }),
+    authenticate,
     createInFlightGate(new Semaphore(config.maxInFlight, { maxWaiters: config.maxInFlight }), config.inFlightWaitMs),
     createStatelessPostHandler({ ...serverOptions, hostedAuth }),
   );

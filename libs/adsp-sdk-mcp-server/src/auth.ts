@@ -237,8 +237,10 @@ export function createAuthMiddleware({
   verifyOptions,
 }: AuthMiddlewareOptions): express.RequestHandler {
   const resourceMetadata = `resource_metadata="${resourceMetadataUrl}"`;
+
   return async (req, res, next) => {
     const token = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '')?.[1] ?? '';
+
     if (!token) {
       res.setHeader('WWW-Authenticate', `Bearer ${resourceMetadata}`);
       sendJsonRpcError(res, 401, 'Sign-in required');
@@ -247,8 +249,33 @@ export function createAuthMiddleware({
 
     try {
       (req as express.Request & { auth?: AuthInfo }).auth = await verifier.verify(realm, token, verifyOptions);
+      const claims = decode(token, { json: true });
+      console.info('[adsp-sdk-mcp-server] Token rejected:', {
+        received: {
+          iss: claims?.iss,
+          aud: claims?.aud,
+          azp: claims?.['azp'],
+          sub: claims?.sub,
+          exp: claims?.exp,
+          expired: typeof claims?.exp === 'number' ? claims.exp * 1000 < Date.now() : undefined,
+        },
+        expected: { realm, aud: verifyOptions.audience, azp: verifyOptions.clientId },
+      });
       next();
     } catch (err) {
+      // TODO: local debugging only; remove before committing.
+      const claims = decode(token, { json: true });
+      console.error('[adsp-sdk-mcp-server] Token rejected:', (err as Error).message, {
+        received: {
+          iss: claims?.iss,
+          aud: claims?.aud,
+          azp: claims?.['azp'],
+          sub: claims?.sub,
+          exp: claims?.exp,
+          expired: typeof claims?.exp === 'number' ? claims.exp * 1000 < Date.now() : undefined,
+        },
+        expected: { realm, aud: verifyOptions.audience, azp: verifyOptions.clientId },
+      });
       if (err instanceof AuthUnavailableError) {
         getMetrics().recordRejection('auth_unavailable');
         res.setHeader('Retry-After', String(err.retryAfterSeconds));
@@ -259,6 +286,23 @@ export function createAuthMiddleware({
       res.setHeader('WWW-Authenticate', `Bearer error="invalid_token", ${resourceMetadata}`);
       sendJsonRpcError(res, 401, 'Sign-in rejected or expired');
     }
+  };
+}
+
+export const OFFLINE_CALLER_SUB = 'offline-local-caller';
+
+/** Offline mode: no token is read or verified; every request runs as the same local caller. */
+export function createOfflineAuthMiddleware({
+  realm,
+  clientId,
+}: {
+  realm: string;
+  clientId: string;
+}): express.RequestHandler {
+  const auth: AuthInfo = { token: '', clientId, scopes: [], extra: { realm, sub: OFFLINE_CALLER_SUB } };
+  return (req, _res, next) => {
+    (req as express.Request & { auth?: AuthInfo }).auth = auth;
+    next();
   };
 }
 
