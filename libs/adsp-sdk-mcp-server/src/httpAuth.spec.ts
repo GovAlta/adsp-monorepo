@@ -19,6 +19,20 @@ import { createMcpHttpApp } from './http';
 import { HTTP_INSTRUCTIONS } from './instructions';
 
 const PUBLIC_URL = 'https://mcp.example.test';
+const OFFLINE_TOOL_NAMES = [
+  'find_adsp_services',
+  'search_adsp_docs',
+  'list_adsp_docs',
+  'read_adsp_doc',
+  'search_sdk_reference',
+  'get_platform_quickstart',
+  'get_app_quickstart',
+  'diagnose_adsp_error',
+  'get_adsp_mcp_server_info',
+  'list_service_apis',
+  'search_service_endpoints',
+  'read_service_endpoint',
+];
 const METADATA_PATH = '/.well-known/oauth-protected-resource/mcp';
 const INITIALIZE_REQUEST = {
   jsonrpc: '2.0',
