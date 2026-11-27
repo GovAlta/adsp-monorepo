@@ -238,26 +238,11 @@ describe('server instructions', () => {
     expect(instructions.split('\n').length).toBeLessThanOrEqual(12);
   });
 
-  it.each([SERVER_INSTRUCTIONS, OFFLINE_ENDPOINT_INSTRUCTIONS])(
-    'point browser apps at get_app_quickstart',
-    (instructions) => {
-      expect(instructions).toContain('get_app_quickstart');
-    },
-  );
-
-  it.each([SERVER_INSTRUCTIONS, OFFLINE_ENDPOINT_INSTRUCTIONS])('explain next and related', (instructions) => {
-    expect(instructions).toContain('next.suggested_calls');
-    expect(instructions).toContain('related');
+  it.each([STDIO_INSTRUCTIONS, HTTP_INSTRUCTIONS])('point browser apps at get_app_quickstart', (instructions) => {
+    expect(instructions).toContain('get_app_quickstart');
   });
 
-  it.each([SERVER_INSTRUCTIONS, OFFLINE_ENDPOINT_INSTRUCTIONS])(
-    'point browser apps at get_app_quickstart',
-    (instructions) => {
-      expect(instructions).toContain('get_app_quickstart');
-    },
-  );
-
-  it.each([SERVER_INSTRUCTIONS, OFFLINE_ENDPOINT_INSTRUCTIONS])('explain next and related', (instructions) => {
+  it.each([STDIO_INSTRUCTIONS, HTTP_INSTRUCTIONS])('explain next and related', (instructions) => {
     expect(instructions).toContain('next.suggested_calls');
     expect(instructions).toContain('related');
   });
