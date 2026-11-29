@@ -7,8 +7,6 @@ import { Subscriptions } from '../views/Subscriptions';
 import { AuditLog } from '../views/AuditLog';
 import { Reports } from '../views/Reports';
 import { Feedback } from '../views/Feedback';
-import { DataSourceProvider, useDataSource } from '../DataSourceContext';
-import { DataSourceToggle } from '../components/DataSourceToggle';
 
 interface AuthenticatedShellProps {
   session: SessionResponse;
@@ -33,7 +31,6 @@ function getActiveHash(): string {
 function AuthenticatedShellInner({ session, isOperator = false }: AuthenticatedShellProps) {
   const [activeView, setActiveView] = useState(getActiveHash);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const { source } = useDataSource();
 
   useEffect(() => {
     const onHashChange = () => setActiveView(getActiveHash());
@@ -51,11 +48,11 @@ function AuthenticatedShellInner({ session, isOperator = false }: AuthenticatedS
       case 'overview':
         return <Overview session={session} />;
       case 'tenants':
-        return <MyTenants session={session} source={source} />;
+        return <MyTenants session={session} />;
       case 'services':
-        return <Services source={source} />;
+        return <Services />;
       case 'subscriptions':
-        return <Subscriptions source={source} />;
+        return <Subscriptions />;
       case 'audit':
         return <AuditLog session={session} />;
       case 'reports':
@@ -224,7 +221,6 @@ function AuthenticatedShellInner({ session, isOperator = false }: AuthenticatedS
             {NAV_ITEMS.find((n) => n.hash === activeView)?.label ?? 'Overview'}
           </h1>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <DataSourceToggle />
             {isOperator && (
               <span
                 style={{
@@ -249,9 +245,5 @@ function AuthenticatedShellInner({ session, isOperator = false }: AuthenticatedS
 }
 
 export function AuthenticatedShell(props: AuthenticatedShellProps) {
-  return (
-    <DataSourceProvider>
-      <AuthenticatedShellInner {...props} />
-    </DataSourceProvider>
-  );
+  return <AuthenticatedShellInner {...props} />;
 }

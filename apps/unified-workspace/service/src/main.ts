@@ -13,6 +13,7 @@ import { createSubscriptionsRouter } from './subscriptions/router';
 import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
 import { createAuthRouter } from './auth/router';
+import { createAnnouncementsRouter } from './announcements/router';
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use('/api/audit', createAuditRouter());
 app.use('/api/subscriptions', createSubscriptionsRouter());
 app.use('/api/feedback', createFeedbackRouter());
 app.use('/api/discovery', createDiscoveryRouter());
+app.use('/api/announcements', createAnnouncementsRouter());
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'healthy', service: 'unified-workspace-service', timestamp: new Date().toISOString() });

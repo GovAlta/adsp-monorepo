@@ -1,9 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { SessionResponse } from '../types';
-import { MOCK_TENANTS } from '../mockData';
 import { RoleBadge } from '../components/RoleBadge';
-import { ServiceChip } from '../components/ServiceChip';
-import type { DataSource } from '../DataSourceContext';
 
 function RoleList({ roles }: { roles: string[] }) {
   const [expanded, setExpanded] = useState(false);
@@ -37,7 +34,6 @@ function RoleList({ roles }: { roles: string[] }) {
 
 interface MyTenantsProps {
   session: SessionResponse;
-  source?: DataSource;
 }
 
 type StatusFilter = 'all' | 'active' | 'inactive';
@@ -48,15 +44,10 @@ interface TenantRow {
   realm: string;
   status: string;
   roles: string[];
-  serviceCount: number;
-  openUrl: string;
-  createdAt: string;
-  lastActivityAt?: string;
   adminEmail?: string;
-  services: { serviceId: string; name: string; url: string }[];
 }
 
-export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps) {
+export function MyTenants({ session: _session }: MyTenantsProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [tenants, setTenants] = useState<TenantRow[]>([]);
@@ -64,11 +55,6 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (source === 'fake') {
-      setTenants(MOCK_TENANTS as unknown as TenantRow[]);
-      setError(null);
-      return;
-    }
     setLoading(true);
     setError(null);
     fetch('/api/tenants?source=real')
@@ -84,7 +70,7 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [source]);
+  }, []);
 
   const filtered = tenants.filter((t) => {
     const matchSearch =
@@ -95,7 +81,7 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
     return matchSearch && matchStatus;
   });
 
-  const colCount = source === 'real' ? 6 : 7;
+  const colCount = 6;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -103,11 +89,7 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
         <div>
           <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: '#111827' }}>
             All Tenants{' '}
-            {source === 'real' ? (
-              <span style={{ fontSize: '13px', fontWeight: 500, color: '#10B981', marginLeft: '8px' }}>● Live</span>
-            ) : (
-              <span style={{ fontSize: '13px', fontWeight: 500, color: '#D97706', marginLeft: '8px' }}>● Demo</span>
-            )}
+            <span style={{ fontSize: '13px', fontWeight: 500, color: '#10B981', marginLeft: '8px' }}>● Live</span>
           </h2>
           <p style={{ margin: '4px 0 0', color: '#6B7280', fontSize: '14px' }}>
             {loading ? 'Loading…' : error ? `Error loading` : `${filtered.length} of ${tenants.length} tenants`}
@@ -180,10 +162,7 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
           <thead>
             <tr style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
-              {(source === 'real'
-                ? ['Tenant Name', 'Realm ID', 'Admin Email', 'Roles', 'Status', 'Actions']
-                : ['Tenant Name', 'Realm ID', 'Role', 'Services', 'Status', 'Last Active', 'Actions']
-              ).map((h) => (
+              {['Tenant Name', 'Realm ID', 'Admin Email', 'Roles', 'Status', 'Actions'].map((h) => (
                 <th
                   key={h}
                   style={{
@@ -226,32 +205,12 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
                       {tenant.realm}
                     </code>
                   </td>
-                  {source === 'real' ? (
-                    <>
-                      <td style={{ padding: '14px 16px', fontSize: '13px', color: '#6B7280' }}>
-                        {tenant.adminEmail ?? '—'}
-                      </td>
-                      <td style={{ padding: '14px 16px' }}>
-                        <RoleList roles={tenant.roles ?? []} />
-                      </td>
-                    </>
-                  ) : (
-                    <>
-                      <td style={{ padding: '14px 16px' }}>
-                        <RoleList roles={tenant.roles ?? []} />
-                      </td>
-                      <td style={{ padding: '14px 16px' }}>
-                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', maxWidth: '220px' }}>
-                          {(tenant.services ?? []).slice(0, 3).map((s) => (
-                            <ServiceChip key={s.serviceId} serviceName={s.name} url={s.url} />
-                          ))}
-                          {(tenant.services ?? []).length > 3 && (
-                            <span style={{ fontSize: '11px', color: '#6B7280' }}>+{tenant.services.length - 3}</span>
-                          )}
-                        </div>
-                      </td>
-                    </>
-                  )}
+                  <td style={{ padding: '14px 16px', fontSize: '13px', color: '#6B7280' }}>
+                    {tenant.adminEmail ?? '—'}
+                  </td>
+                  <td style={{ padding: '14px 16px' }}>
+                    <RoleList roles={tenant.roles ?? []} />
+                  </td>
                   <td style={{ padding: '14px 16px' }}>
                     <span
                       style={{
@@ -266,17 +225,12 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
                       {tenant.status}
                     </span>
                   </td>
-                  {source !== 'real' && (
-                    <td style={{ padding: '14px 16px', color: '#9CA3AF', fontSize: '13px' }}>
-                      {tenant.lastActivityAt ? new Date(tenant.lastActivityAt).toLocaleDateString() : '—'}
-                    </td>
-                  )}
                   <td style={{ padding: '14px 16px' }}>
                     <a
                       href={
-                        source === 'real' && tenant.realm
+                        tenant.realm
                           ? `https://adsp-dev.gov.ab.ca/admin?realm=${tenant.realm}`
-                          : tenant.openUrl || 'https://adsp-dev.gov.ab.ca'
+                          : 'https://adsp-dev.gov.ab.ca'
                       }
                       target="_blank"
                       rel="noopener noreferrer"
@@ -306,7 +260,7 @@ export function MyTenants({ session: _session, source = 'fake' }: MyTenantsProps
           </tbody>
         </table>
       </div>
-      {source === 'real' && !loading && tenants.length > 0 && (
+      {!loading && tenants.length > 0 && (
         <div style={{ fontSize: '11px', color: '#9CA3AF', display: 'flex', alignItems: 'center', gap: '6px' }}>
           <span
             style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981', display: 'inline-block' }}
