@@ -70,6 +70,26 @@ describe.each([
     jest.useRealTimers();
   });
 
+  it('preserves an injected logger even when logLevel is also provided', async () => {
+    // Arrange / Act
+    const result = await initialize(options, { logger, logLevel: 'silly' });
+
+    // Assert
+    expect(result.logger).toBe(logger);
+  });
+
+  it('creates the existing SDK fallback logger when only logLevel is provided', async () => {
+    // Arrange / Act
+    const result = await initialize(options, { logLevel: 'debug' });
+
+    // Assert
+    expect(result.logger).not.toBe(logger);
+    expect(result.logger.level).toBe('debug');
+    expect(result.logger.defaultMeta).toEqual({ service: options.serviceId.toString() });
+
+    result.logger.close();
+  });
+
   it('returns a client that sends individual events without waiting for a timer', async () => {
     post.mockResolvedValue({ data: { accepted: 1, duplicates: 0, rejected: [] } });
     const { auditService } = await initialize({ ...options, auditActions: [action] }, { logger });
