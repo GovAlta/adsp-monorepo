@@ -9,6 +9,7 @@ import { Reports } from '../views/Reports';
 import { Feedback } from '../views/Feedback';
 import { PlatformAdmin } from '../views/PlatformAdmin';
 import { Announcements } from '../views/Announcements';
+import { EventLogs } from '../views/EventLogs';
 
 interface OperatorShellProps {
   session: SessionResponse;
@@ -19,6 +20,7 @@ const NAV_ITEMS = [
   { hash: 'tenants', label: 'All Tenants', icon: '🏢' },
   { hash: 'services', label: 'Services', icon: '⚙️' },
   { hash: 'subscriptions', label: 'Subscriptions', icon: '🔔' },
+  { hash: 'events', label: 'Event Logs', icon: '📡' },
   { hash: 'audit', label: 'Audit Log', icon: '📋' },
   { hash: 'reports', label: 'Reports', icon: '📊' },
   { hash: 'feedback', label: 'Feedback', icon: '💬' },
@@ -129,6 +131,8 @@ export function OperatorShell({ session }: OperatorShellProps) {
         return <Services />;
       case 'subscriptions':
         return <Subscriptions />;
+      case 'events':
+        return <EventLogs />;
       case 'audit':
         return <AuditLog session={session} />;
       case 'reports':
@@ -212,154 +216,132 @@ export function OperatorShell({ session }: OperatorShellProps) {
           </div>
         )}
 
-        {/* Nav */}
+        {/* Nav — scrollable, no Quick Links injected here */}
         <nav style={{ flex: 1, padding: '8px 0', overflowY: 'auto' }}>
           {NAV_ITEMS.map((item) => {
-            /* Insert separator + quick links after 'feedback' */
-            const isFeedback = item.hash === 'feedback';
             const isActive = activeView === item.hash;
             const isSpecial = item.operatorOnly;
             return (
-              <div key={item.hash}>
-                <button
-                  onClick={() => navigate(item.hash)}
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: sidebarOpen ? '10px 16px' : '10px 12px',
-                    background: isActive ? 'rgba(220,38,38,0.25)' : 'transparent',
-                    borderLeft: isActive
-                      ? '3px solid #DC2626'
-                      : isSpecial
-                        ? '3px solid rgba(220,38,38,0.4)'
-                        : '3px solid transparent',
-                    color: isActive ? '#fff' : isSpecial ? '#FCA5A5' : 'rgba(255,255,255,0.7)',
-                    border: 'none',
-                    fontSize: '13px',
-                    fontWeight: isActive ? 600 : 400,
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    transition: 'background 0.1s',
-                    justifyContent: sidebarOpen ? 'flex-start' : 'center',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={!sidebarOpen ? item.label : undefined}
-                >
-                  <span style={{ fontSize: '15px', flexShrink: 0 }}>{item.icon}</span>
-                  {sidebarOpen && item.label}
-                </button>
-
-                {/* Quick Links section — appears right after Feedback */}
-                {isFeedback && (
-                  <>
-                    <div
-                      style={{
-                        margin: sidebarOpen ? '10px 16px' : '10px 8px',
-                        borderTop: '1px solid rgba(255,255,255,0.12)',
-                      }}
-                    />
-                    {sidebarOpen && (
-                      <div
-                        style={{
-                          padding: '0 16px 4px',
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          letterSpacing: '0.1em',
-                          color: 'rgba(255,255,255,0.35)',
-                        }}
-                      >
-                        QUICK LINKS
-                      </div>
-                    )}
-                    {QUICK_LINKS.map((link) =>
-                      link.external ? (
-                        <a
-                          key={link.label}
-                          href={link.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: sidebarOpen ? '8px 16px' : '8px 12px',
-                            color: 'rgba(255,255,255,0.55)',
-                            fontSize: '12px',
-                            textDecoration: 'none',
-                            borderLeft: '3px solid transparent',
-                            transition: 'color 0.1s',
-                            whiteSpace: 'nowrap',
-                            justifyContent: sidebarOpen ? 'flex-start' : 'center',
-                          }}
-                          onMouseEnter={(e) => {
-                            (e.currentTarget as HTMLAnchorElement).style.color = 'rgba(255,255,255,0.9)';
-                          }}
-                          onMouseLeave={(e) => {
-                            (e.currentTarget as HTMLAnchorElement).style.color = 'rgba(255,255,255,0.55)';
-                          }}
-                          title={!sidebarOpen ? link.label : undefined}
-                        >
-                          <span style={{ fontSize: '14px', flexShrink: 0 }}>{link.icon}</span>
-                          {sidebarOpen && (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              {link.label}
-                              <span style={{ opacity: 0.5, fontSize: '10px' }}>↗</span>
-                            </span>
-                          )}
-                        </a>
-                      ) : (
-                        <button
-                          key={link.label}
-                          onClick={() => navigate(link.hash!)}
-                          style={{
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: sidebarOpen ? '8px 16px' : '8px 12px',
-                            color: 'rgba(255,255,255,0.55)',
-                            fontSize: '12px',
-                            background: 'transparent',
-                            border: 'none',
-                            borderLeft: '3px solid transparent',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            whiteSpace: 'nowrap',
-                            justifyContent: sidebarOpen ? 'flex-start' : 'center',
-                          }}
-                          onMouseEnter={(e) => {
-                            (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.9)';
-                          }}
-                          onMouseLeave={(e) => {
-                            (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.55)';
-                          }}
-                          title={!sidebarOpen ? link.label : undefined}
-                        >
-                          <span style={{ fontSize: '14px', flexShrink: 0 }}>{link.icon}</span>
-                          {sidebarOpen && (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              {link.label}
-                              <span style={{ opacity: 0.5, fontSize: '10px' }}>→</span>
-                            </span>
-                          )}
-                        </button>
-                      ),
-                    )}
-                    <div
-                      style={{
-                        margin: sidebarOpen ? '10px 16px' : '10px 8px',
-                        borderTop: '1px solid rgba(255,255,255,0.12)',
-                      }}
-                    />
-                  </>
-                )}
-              </div>
+              <button
+                key={item.hash}
+                onClick={() => navigate(item.hash)}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: sidebarOpen ? '10px 16px' : '10px 12px',
+                  background: isActive ? 'rgba(220,38,38,0.25)' : 'transparent',
+                  borderLeft: isActive
+                    ? '3px solid #DC2626'
+                    : isSpecial
+                      ? '3px solid rgba(220,38,38,0.4)'
+                      : '3px solid transparent',
+                  color: isActive ? '#fff' : isSpecial ? '#FCA5A5' : 'rgba(255,255,255,0.7)',
+                  border: 'none',
+                  fontSize: '13px',
+                  fontWeight: isActive ? 600 : 400,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  transition: 'background 0.1s',
+                  justifyContent: sidebarOpen ? 'flex-start' : 'center',
+                  whiteSpace: 'nowrap',
+                }}
+                title={!sidebarOpen ? item.label : undefined}
+              >
+                <span style={{ fontSize: '15px', flexShrink: 0 }}>{item.icon}</span>
+                {sidebarOpen && item.label}
+              </button>
             );
           })}
         </nav>
+
+        {/* Quick Links — fixed bottom, always visible above user info */}
+        <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: '6px', paddingBottom: '4px' }}>
+          {sidebarOpen && (
+            <div
+              style={{
+                padding: '4px 16px 4px',
+                fontSize: '10px',
+                fontWeight: 700,
+                letterSpacing: '0.1em',
+                color: 'rgba(255,255,255,0.3)',
+              }}
+            >
+              QUICK LINKS
+            </div>
+          )}
+          {QUICK_LINKS.map((link) =>
+            link.external ? (
+              <a
+                key={link.label}
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: sidebarOpen ? '7px 16px' : '7px 12px',
+                  color: 'rgba(255,255,255,0.5)',
+                  fontSize: '12px',
+                  textDecoration: 'none',
+                  transition: 'color 0.1s',
+                  whiteSpace: 'nowrap',
+                  justifyContent: sidebarOpen ? 'flex-start' : 'center',
+                }}
+                onMouseEnter={(e) => {
+                  (e.currentTarget as HTMLAnchorElement).style.color = 'rgba(255,255,255,0.9)';
+                }}
+                onMouseLeave={(e) => {
+                  (e.currentTarget as HTMLAnchorElement).style.color = 'rgba(255,255,255,0.5)';
+                }}
+                title={link.label}
+              >
+                <span style={{ fontSize: '13px', flexShrink: 0 }}>{link.icon}</span>
+                {sidebarOpen && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                    {link.label} <span style={{ opacity: 0.4, fontSize: '10px' }}>↗</span>
+                  </span>
+                )}
+              </a>
+            ) : (
+              <button
+                key={link.label}
+                onClick={() => navigate(link.hash!)}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: sidebarOpen ? '7px 16px' : '7px 12px',
+                  color: 'rgba(255,255,255,0.5)',
+                  fontSize: '12px',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  whiteSpace: 'nowrap',
+                  justifyContent: sidebarOpen ? 'flex-start' : 'center',
+                }}
+                onMouseEnter={(e) => {
+                  (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.9)';
+                }}
+                onMouseLeave={(e) => {
+                  (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.5)';
+                }}
+                title={link.label}
+              >
+                <span style={{ fontSize: '13px', flexShrink: 0 }}>{link.icon}</span>
+                {sidebarOpen && (
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                    {link.label} <span style={{ opacity: 0.4, fontSize: '10px' }}>→</span>
+                  </span>
+                )}
+              </button>
+            ),
+          )}
+        </div>
 
         {/* User info */}
         {sidebarOpen && session.user && (
