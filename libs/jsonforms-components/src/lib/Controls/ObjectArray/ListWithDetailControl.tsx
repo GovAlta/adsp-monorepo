@@ -482,7 +482,7 @@ function generateSummaryPairs(
 
 type UploadedFile = { urn: string; filename?: string };
 
-const isFileProperty = (schema: JsonSchema | undefined, path: string): boolean => {
+export const isFileProperty = (schema: JsonSchema | undefined, path: string): boolean => {
   const property = path
     .split('.')
     .reduce<JsonSchema | undefined>((current, key) => current?.properties?.[key] as JsonSchema | undefined, schema);
@@ -491,7 +491,7 @@ const isFileProperty = (schema: JsonSchema | undefined, path: string): boolean =
 };
 
 // A file field holds file references, which mean nothing to the person filling in the form.
-const fileLabel = (value: unknown, fileList?: Record<string, UploadedFile[]>): string => {
+export const fileLabel = (value: unknown, fileList?: Record<string, UploadedFile[]>): string => {
   const files = Object.values(fileList ?? {}).flat();
   const label = (urn: unknown) => files.find((file) => file?.urn === urn)?.filename ?? 'File uploaded';
   return Array.isArray(value) ? value.map(label).join(', ') : label(value);
@@ -513,9 +513,9 @@ const formatSummaryValue = (value: unknown): string => {
     .join(' ');
 };
 
-const useFileList = (): Record<string, UploadedFile[]> | undefined => {
+export const useFileList = (): Record<string, UploadedFile[]> | undefined => {
   const enumerators = useContext(JsonFormContext);
-  const fileListValue = enumerators?.data.get('file-list');
+  const fileListValue = enumerators?.data?.get('file-list');
   return fileListValue && (fileListValue() as Record<string, UploadedFile[]>);
 };
 

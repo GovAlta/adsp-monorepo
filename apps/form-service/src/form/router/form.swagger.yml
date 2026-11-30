@@ -85,6 +85,14 @@ components:
             $ref: '#/components/schemas/FormError'
           example:
             errorMessage: connect ECONNREFUSED configuration-service
+    FormKeycloakUnreachable:
+      description: Keycloak could not be reached to check the approver group or change the user group.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FormError'
+          example:
+            errorMessage: Keycloak could not be reached to add the applicant to the user group. Try again later.
   schemas:
     FormError:
       type: object
@@ -883,6 +891,13 @@ components:
               type: string
             name:
               type: string
+        reviewComment:
+          type: string
+          nullable: true
+          readOnly: true
+          description: >
+            Optional comment of the administrator who approved or denied the request. Returned to reviewers only; it
+            is not included when applicants read their own request, nor in events or notifications.
       example:
         id: 6f1c2a9e-3b4d-4c8e-9a2f-1d5e7b8c9a01
         formDefinitionId: medical-intake
@@ -898,6 +913,7 @@ components:
         reviewedBy:
           id: 1c0fa56b-f818-4cc7-9254-7513aecb5d9f
           name: Admin User
+        reviewComment: Licence number confirmed with the college registry.
     FormRegistrationCreate:
       type: object
       additionalProperties: false
@@ -918,6 +934,7 @@ components:
           type: string
           format: email
           maxLength: 254
+          description: Must be the email address of the signed-in user, who is the applicant.
         data:
           type: object
           description: >
@@ -998,9 +1015,15 @@ components:
       properties:
         status:
           type: string
-          enum: [pending, approved, denied]
+          enum: [approved, denied]
+        comment:
+          type: string
+          nullable: true
+          maxLength: 1000
+          description: Optional comment of the reviewer, kept with the request for other reviewers.
       example:
         status: approved
+        comment: Licence number confirmed with the college registry.
 
 /form/v1/definitions:
   get:
@@ -1117,7 +1140,8 @@ components:
     description: >
       Retrieves a form definition, with its current scheduled intake if it uses scheduled intakes. Requires the
       form-service admin or intake-application role, or one of the definition's applicant or clerk roles, in the
-      tenant of the definition.
+      tenant of the definition. If the definition accepts access requests, the `form-access-reader` and
+      `form-access-writer` roles can also read it, to review the requests.
 
 
       If the definition allows anonymous applications, any user can read it and the request does not need a bearer
@@ -1610,7 +1634,9 @@ components:
       (`urn:ads:platform:form-service:form-access-requester`) or the `form-admin` role; core users with either role must
       set `tenantId`. If the form definition doesn't have registration enabled yet, the request enables it by setting
       `registration.enabled` to true in the latest revision of the definition. The registration is created with status
-      `pending`. Only one pending registration is allowed per email address and form.
+      `pending`. Only one pending registration is allowed per email address and form. The signed-in user is the
+      applicant: `email` must be their email address, and their user ID is recorded so that approval can add them to the
+      form's user group.
     parameters:
       - $ref: '#/components/parameters/FormDefinitionIdPath'
       - $ref: '#/components/parameters/FormTenantId'
@@ -1629,8 +1655,8 @@ components:
               $ref: '#/components/schemas/FormRegistrationSubmitted'
       400:
         description: >
-          Request is invalid, the answers don't match the registration questions, or the request has no tenant
-          context.
+          Request is invalid, the answers don't match the registration questions, the email isn't the email of the
+          signed-in user, or the request has no tenant context.
         content:
           application/json:
             schema:
@@ -1659,7 +1685,9 @@ components:
     description: >
       Retrieves the access requests of a form definition, newest first. Requires the `form-access-reader`,
       `form-access-writer` or `form-admin` role; core users with any of these roles must set `tenantId`. Only requests
-      of the caller's tenant are returned.
+      of the caller's tenant are returned. When the definition has an approver group, the caller must also be a member
+      of it (or of one of its subgroups). Form service checks membership in Keycloak with the caller's own token, so
+      the caller needs the realm-management `view-users` role in the tenant realm.
     parameters:
       - $ref: '#/components/parameters/FormDefinitionIdPath'
       - $ref: '#/components/parameters/FormTenantId'
@@ -1696,9 +1724,17 @@ components:
       401:
         $ref: '#/components/responses/FormUnauthorized'
       403:
-        $ref: '#/components/responses/FormForbidden'
+        description: >
+          The caller doesn't have a reviewer role, isn't in the form's approver group, or Keycloak didn't allow
+          checking the approver group.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormError'
       404:
         $ref: '#/components/responses/FormDefinitionNotFound'
+      502:
+        $ref: '#/components/responses/FormKeycloakUnreachable'
   delete:
     tags:
       - Form registration
@@ -1729,18 +1765,19 @@ components:
     tags:
       - Form registration
     description: >
-      Retrieves the latest access request for an email address. Users can retrieve their own request (matching the
-      email of their token); retrieving the request of another email address requires the `form-access-reader`,
-      `form-access-writer` or `form-admin` role. Core users must set `tenantId`.
+      Retrieves an access request by its ID, or the latest access request of an email address. Users can retrieve
+      their own latest request (matching the email of their token), without the review comment. Retrieving a request
+      by ID, or the request of another email address, requires the `form-access-reader`, `form-access-writer` or
+      `form-admin` role and, when the definition has an approver group, membership of that group (see the list
+      endpoint). Core users must set `tenantId`.
     parameters:
       - $ref: '#/components/parameters/FormDefinitionIdPath'
       - name: id
-        description: Email address of the applicant. Matched without regard to case.
+        description: ID of the access request, or email address of the applicant (matched without regard to case).
         in: path
         required: true
         schema:
           type: string
-          format: email
         example: test.user@gov.ab.ca
       - $ref: '#/components/parameters/FormTenantId'
     responses:
@@ -1757,7 +1794,7 @@ components:
       403:
         $ref: '#/components/responses/FormForbidden'
       404:
-        description: Form definition not found, or there is no access request for the email address.
+        description: Form definition not found, or there is no access request with the ID or for the email address.
         content:
           application/json:
             schema:
@@ -1768,9 +1805,20 @@ components:
     tags:
       - Form registration
     description: >
-      Approves or denies a pending access request, and records the reviewing administrator and the review time.
-      Requires the `form-access-writer` or `form-admin` role; core users with either role must set `tenantId`. Requests
-      that are no longer pending respond 409. Requests of another tenant or form definition respond 404.
+      Approves or denies a pending access request, and records the reviewing administrator, the review time and an
+      optional comment. Requires the `form-access-writer` or `form-admin` role; core users with either role must set
+      `tenantId`. When the definition has an approver group, the caller must also be a member of it (see the list
+      endpoint).
+
+
+      Approving adds the applicant to the definition's user group (`registration.accessGroup`) in Keycloak, with the
+      caller's own token, before the request is marked approved: the caller needs the realm-management `manage-users`
+      role in the tenant realm. If the applicant can't be added, the request stays pending. Adding a user who is already
+      a member changes nothing, so retrying an approval is safe. While the approval changes Keycloak the request is
+      locked, so another review of it at the same time responds 409. Denying doesn't change group membership. The
+      applicant is notified of the decision (`form-access-request-updates`). Requests that are no longer pending respond
+      409.
+      Requests of another tenant or form definition respond 404.
     parameters:
       - $ref: '#/components/parameters/FormDefinitionIdPath'
       - name: id
@@ -1796,11 +1844,28 @@ components:
             schema:
               $ref: '#/components/schemas/FormRegistration'
       400:
-        $ref: '#/components/responses/FormBadRequest'
+        description: >
+          Request is invalid, the definition has no user group, the request doesn't record the applicant's account
+          (submitted before accounts were recorded), the user group doesn't exist in Keycloak, or the applicant's
+          account no longer exists.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormError'
+            example:
+              errorMessage: The form has no user group to add the applicant to. Set the user group in the form's access request settings first.
       401:
         $ref: '#/components/responses/FormUnauthorized'
       403:
-        $ref: '#/components/responses/FormForbidden'
+        description: >
+          The caller doesn't have the writer role, isn't in the form's approver group, or Keycloak didn't allow
+          checking the approver group or adding the applicant to the user group.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormError'
+            example:
+              errorMessage: Keycloak didn't allow adding the applicant to the form's user group. Approvers need the realm-management manage-users role in the tenant realm.
       404:
         description: Form definition or access request not found.
         content:
@@ -1810,13 +1875,15 @@ components:
             example:
               errorMessage: registration with ID '6f1c2a9e-3b4d-4c8e-9a2f-1d5e7b8c9a01' could not be found.
       409:
-        description: The access request has already been approved or denied.
+        description: The access request has already been approved or denied, or another review of it is in progress.
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/FormError'
             example:
               errorMessage: Registration has already been approved.
+      502:
+        $ref: '#/components/responses/FormKeycloakUnreachable'
 
 /form/v1/forms:
   get:

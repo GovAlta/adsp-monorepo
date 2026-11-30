@@ -1,6 +1,7 @@
 import {
   GoabButton,
   GoabButtonGroup,
+  GoabCallout,
   GoabDropdown,
   GoabDropdownItem,
   GoabFormItem,
@@ -35,6 +36,7 @@ import {
   formResultTotalsSelector,
   formSortSelector,
   isFormAdminSelector,
+  canReadResponsesSelector,
   DATA_VALUE_SORT_PREFIX,
 } from '../state';
 import { FilterDrawerLayout } from '../components/FilterDrawerLayout';
@@ -138,6 +140,7 @@ export const Responses: FunctionComponent<ResponsesProps> = ({ definitionId }) =
   const canExport = useSelector(canExportSelector);
   // Assessors are only served submitted responses, so the status filter is of no use to them.
   const isFormAdmin = useSelector(isFormAdminSelector);
+  const canReadResponses = useSelector(canReadResponsesSelector);
   const busy = useSelector(formBusySelector);
   const definition = useSelector(definitionSelector);
   const forms = useSelector(formsSelector);
@@ -151,11 +154,11 @@ export const Responses: FunctionComponent<ResponsesProps> = ({ definitionId }) =
   const formsExport = useSelector(formsExportSelector);
 
   useEffect(() => {
-    if (forms.length < 1) {
+    if (canReadResponses && forms.length < 1) {
       dispatch(findForms({ definitionId, criteria, sort }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch, definitionId]);
+  }, [dispatch, definitionId, canReadResponses]);
 
   // The table wires up its sort headers when it mounts, so it is remounted when the data value
   // columns of the definition are loaded and the set of sortable columns changes.
@@ -180,6 +183,17 @@ export const Responses: FunctionComponent<ResponsesProps> = ({ definitionId }) =
       dispatch(findForms({ definitionId, criteria, sort: update }));
     }
   };
+
+  if (!canReadResponses) {
+    return (
+      <ContentContainer>
+        <GoabCallout type="information" heading="You can't view responses" testId="responses-not-available">
+          Your roles don't include viewing the responses of this form.
+          {definition?.registration?.enabled && ' You can review its access requests on the Access requests tab.'}
+        </GoabCallout>
+      </ContentContainer>
+    );
+  }
 
   return (
     <FilterDrawerLayout

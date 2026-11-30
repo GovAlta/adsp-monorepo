@@ -26,7 +26,7 @@ import {
   fromRegistrationSchemas,
   toRegistrationSchemas,
 } from './accessRequestFields';
-import { H3, ReviewDescription, ReviewEmptyState, ReviewTabBody } from './style-components';
+import { AccessRequestsGuide, H3, ReviewDescription, ReviewEmptyState, ReviewTabBody } from './style-components';
 
 interface AccessRequestsTabProps {
   registration?: RegistrationConfiguration;
@@ -49,6 +49,9 @@ interface GroupFieldProps {
   groupsFailed: boolean;
   onChange: (value: string) => void;
 }
+
+export const ACCESS_REQUESTS_GUIDE_URL =
+  'https://govalta.github.io/adsp-monorepo/tutorials/form-service/access-requests.html';
 
 const typeLabels = Object.fromEntries(ACCESS_REQUEST_FIELD_TYPES.map(({ value, label }) => [value, label]));
 
@@ -146,6 +149,20 @@ export const AccessRequestsTab: FunctionComponent<AccessRequestsTabProps> = ({
           </p>
         </ReviewDescription>
       </GoabAccordion>
+
+      <AccessRequestsGuide>
+        <p>
+          <a
+            href={ACCESS_REQUESTS_GUIDE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="access-requests-guide"
+          >
+            Read the access requests guide
+          </a>{' '}
+          to set up the Keycloak groups, and the roles that applicants, approved users and approvers need.
+        </p>
+      </AccessRequestsGuide>
 
       {anonymousApply && (
         <GoabCallout

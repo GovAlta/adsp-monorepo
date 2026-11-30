@@ -11,6 +11,7 @@ export class FormRegistrationEntity implements FormRegistration {
   tenantId: AdspId;
   formDefinitionId: string;
   status: RegistrationStatus;
+  userId?: string;
   firstName: string;
   lastName: string;
   email: string;
@@ -18,13 +19,20 @@ export class FormRegistrationEntity implements FormRegistration {
   submittedAt: Date;
   reviewedAt?: Date;
   reviewedBy?: RegistrationReviewer;
+  reviewComment?: string;
 
-  static create(tenantId: AdspId, formDefinitionId: string, request: FormRegistrationCreate): FormRegistrationEntity {
+  static create(
+    tenantId: AdspId,
+    formDefinitionId: string,
+    applicant: User,
+    request: FormRegistrationCreate,
+  ): FormRegistrationEntity {
     return new FormRegistrationEntity({
       id: uuidv4(),
       tenantId,
       formDefinitionId,
       status: RegistrationStatus.Pending,
+      userId: applicant.id,
       firstName: request.firstName.trim(),
       lastName: request.lastName.trim(),
       email: normalizeEmail(request.email),
@@ -37,7 +45,7 @@ export class FormRegistrationEntity implements FormRegistration {
     Object.assign(this, values);
   }
 
-  review(user: User, status: RegistrationStatus): FormRegistrationEntity {
+  review(user: User, status: RegistrationStatus, comment?: string): FormRegistrationEntity {
     if (this.status !== RegistrationStatus.Pending) {
       throw new InvalidOperationError(`Registration has already been ${this.status}.`, {
         statusCode: HttpStatusCodes.CONFLICT,
@@ -47,6 +55,7 @@ export class FormRegistrationEntity implements FormRegistration {
     this.status = status;
     this.reviewedAt = new Date();
     this.reviewedBy = { id: user.id, name: user.name };
+    this.reviewComment = comment?.trim() || undefined;
     return this;
   }
 }
