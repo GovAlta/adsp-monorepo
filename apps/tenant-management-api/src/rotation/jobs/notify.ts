@@ -10,7 +10,7 @@ import {
 import * as schedule from 'node-schedule';
 import { Logger } from 'winston';
 import { TenantEntity, TenantRepository } from '../../tenant';
-import { getClientCredentialsUrl, RotationLinks } from '../links';
+import { getClientCredentialsUrl, getRealmConsoleUrl, RotationLinks } from '../links';
 import type { RotationEventSender } from '../router';
 
 const LOG_CONTEXT = { context: 'ClientSecretRotationNotifyJob' };
@@ -160,7 +160,11 @@ export function createClientSecretNotifyJob({
     }
 
     // Markers are set only after the realm's events are sent, so a failure is retried on the next run.
-    await send(ClientSecretRotationEventNames.digest, { realm }, { due, revoked });
+    await send(
+      ClientSecretRotationEventNames.digest,
+      { realm },
+      { due, revoked, ...(keycloakRoot ? { keycloakRealmUrl: getRealmConsoleUrl(keycloakRoot, realm) } : {}) },
+    );
     for (const { id, clientId, values } of markers) {
       try {
         await keycloak.setAttributes(realm, id, values);
