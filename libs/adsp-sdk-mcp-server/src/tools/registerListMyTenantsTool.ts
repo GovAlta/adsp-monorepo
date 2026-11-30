@@ -21,6 +21,7 @@ interface TenantsResponse {
 }
 
 async function fetchActiveTenants(caller: CallerSignIn, accessToken: string, email: string): Promise<Tenant[]> {
+  console.log(`making tenant service call === ${email}`);
   const tenantServiceUrl = (await getServiceUrls(caller.directoryServiceUrl))[TENANT_SERVICE_URN];
   if (!tenantServiceUrl) {
     throw new ServiceNotInDirectoryError(TENANT_SERVICE_URN);

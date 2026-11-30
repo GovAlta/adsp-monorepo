@@ -249,18 +249,6 @@ export function createAuthMiddleware({
 
     try {
       (req as express.Request & { auth?: AuthInfo }).auth = await verifier.verify(realm, token, verifyOptions);
-      const claims = decode(token, { json: true });
-      console.info('[adsp-sdk-mcp-server] Token rejected:', {
-        received: {
-          iss: claims?.iss,
-          aud: claims?.aud,
-          azp: claims?.['azp'],
-          sub: claims?.sub,
-          exp: claims?.exp,
-          expired: typeof claims?.exp === 'number' ? claims.exp * 1000 < Date.now() : undefined,
-        },
-        expected: { realm, aud: verifyOptions.audience, azp: verifyOptions.clientId },
-      });
       next();
     } catch (err) {
       // TODO: local debugging only; remove before committing.
@@ -317,6 +305,8 @@ export function createProtectedResourceMetadataHandler({
   const metadata = {
     resource,
     authorization_servers: [authorizationServer],
+    // Without this, clients fall back to Keycloak's realm-wide scopes_supported, which the client isn't allowed.
+    scopes_supported: ['openid'],
     bearer_methods_supported: ['header'],
     resource_name: 'ADSP SDK MCP server',
   };

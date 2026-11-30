@@ -96,8 +96,11 @@ export function createServerSignIn({
   const redirectUri = `${publicUrl}/oauth/callback`;
   // Keycloak rotates refresh tokens, so two refreshes racing with the same one would end the caller's session.
   const refreshing = new Map<string, Promise<StoredToken | undefined>>();
-  const endpoint = (realm: string, path: 'auth' | 'token') =>
-    `${issuerFor(accessServiceUrl, realm)}/protocol/openid-connect/${path}`;
+  const endpoint = (realm: string, path: 'auth' | 'token') => {
+    const val = `${issuerFor(accessServiceUrl, realm)}/protocol/openid-connect/${path}`;
+    console.log('endpoint', val);
+    return val;
+  };
 
   async function requestTokens(realm: string, params: Record<string, string>): Promise<TokenResponse> {
     const response = await fetch(endpoint(realm, 'token'), {
@@ -251,6 +254,8 @@ export function createServerSignIn({
         code_challenge: challengeFor(pending.codeVerifier),
         code_challenge_method: 'S256',
       });
+      console.log('query ===', `${endpoint(pending.realm, 'auth')}?${query}`);
+
       return `${endpoint(pending.realm, 'auth')}?${query}`;
     },
 

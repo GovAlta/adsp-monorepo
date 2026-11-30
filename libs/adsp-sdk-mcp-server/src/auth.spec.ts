@@ -404,6 +404,7 @@ describe('auth middleware and metadata', () => {
     expect(await response.json()).toEqual({
       resource: TEST_RESOURCE,
       authorization_servers: [kit.issuer(TEST_CORE_REALM)],
+      scopes_supported: ['openid'],
       bearer_methods_supported: ['header'],
       resource_name: 'ADSP SDK MCP server',
     });
