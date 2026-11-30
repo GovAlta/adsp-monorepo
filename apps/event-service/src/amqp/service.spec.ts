@@ -1,5 +1,6 @@
 import { adspId } from '@abgov/adsp-service-sdk';
 import { AmqpConnectionManager } from 'amqp-connection-manager';
+import * as HttpStatusCodes from 'http-status-codes';
 import type { Logger } from 'winston';
 import { AmqpDomainEventService } from './service';
 
@@ -55,7 +56,7 @@ describe('AmqpDomainEventService', () => {
     expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('Sent domain event with routing key'));
   });
 
-  it('can log error when publish returns false (server reject or connection close)', async () => {
+  it('can raise error when publish returns false (server reject or connection close)', async () => {
     const channel = {
       assertExchange: jest.fn(),
       assertQueue: jest.fn(),
@@ -70,7 +71,7 @@ describe('AmqpDomainEventService', () => {
 
     const service = new AmqpDomainEventService(logger, connection as unknown as AmqpConnectionManager);
     await service.connect();
-    await service.send(event);
+    await expect(service.send(event)).rejects.toThrow(/Broker rejected the domain event publish./);
 
     expect(channel.publish).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(
@@ -78,7 +79,27 @@ describe('AmqpDomainEventService', () => {
     );
   });
 
-  it('can log error when publish throws an exception', async () => {
+  it('can raise error with service unavailable status when publish returns false', async () => {
+    const channel = {
+      assertExchange: jest.fn(),
+      assertQueue: jest.fn(),
+      bindQueue: jest.fn(),
+      publish: jest.fn(() => false),
+    };
+
+    const connection = {
+      on: jest.fn(),
+      createChannel: jest.fn(() => channel),
+    };
+
+    const service = new AmqpDomainEventService(logger, connection as unknown as AmqpConnectionManager);
+    await service.connect();
+    await expect(service.send(event)).rejects.toMatchObject({
+      extra: { statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE },
+    });
+  });
+
+  it('can raise error when publish throws an exception', async () => {
     const publishError = new Error('AMQP connection lost');
     const channel = {
       assertExchange: jest.fn(),
@@ -96,7 +117,7 @@ describe('AmqpDomainEventService', () => {
 
     const service = new AmqpDomainEventService(logger, connection as unknown as AmqpConnectionManager);
     await service.connect();
-    await service.send(event);
+    await expect(service.send(event)).rejects.toThrow(publishError);
 
     expect(channel.publish).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Error encountered on sending domain event'));
