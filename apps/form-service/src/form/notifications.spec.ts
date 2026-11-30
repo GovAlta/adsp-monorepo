@@ -1,6 +1,10 @@
 import { Channel } from '@abgov/adsp-service-sdk';
 import { compile } from 'handlebars';
-import { FormMessageNotificationType, FormMessageReviewerNotificationType } from './notifications';
+import {
+  FormAccessRequestNotificationType,
+  FormMessageNotificationType,
+  FormMessageReviewerNotificationType,
+} from './notifications';
 import {
   formMessageForwarded,
   formMessageToApplicant,
@@ -132,5 +136,19 @@ describe('form message notification types', () => {
       expect(rendered).not.toContain('<a href');
       expect(rendered).not.toContain('undefined');
     });
+  });
+});
+
+describe('FormAccessRequestNotificationType', () => {
+  const [event] = FormAccessRequestNotificationType.events;
+  const render = (template: unknown, approved: boolean) =>
+    compile(template as string)({ event: { payload: { approved, definition: { name: 'Medical intake' } } } });
+
+  it.each([
+    [true, 'Access to Medical intake approved', 'was approved'],
+    [false, 'Request for access to Medical intake not approved', "wasn't approved"],
+  ])('tells the applicant the decision when approved is %s', (approved, subject, body) => {
+    expect(render(event.templates.email.subject, approved)).toBe(subject);
+    expect(render(event.templates.email.body, approved)).toContain(body);
   });
 });

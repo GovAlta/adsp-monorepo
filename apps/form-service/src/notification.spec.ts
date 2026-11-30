@@ -4,7 +4,7 @@ import axios from 'axios';
 import * as NodeCache from 'node-cache';
 import { Logger } from 'winston';
 import { createNotificationService } from './notification';
-import { FormDefinitionEntity } from './form';
+import { FormDefinitionEntity, RegistrationStatus } from './form';
 
 jest.mock('axios');
 const axiosMock = axios as jest.Mocked<typeof axios>;
@@ -180,6 +180,47 @@ describe('notification', () => {
         const error = new Error('oh noes!');
         axiosMock.post.mockRejectedValueOnce(error);
         await expect(service.subscribe(tenantId, definition, 'form-1', subscriber)).rejects.toThrow(error);
+      });
+    });
+
+    describe('subscribeToAccessRequest', () => {
+      const registration = {
+        id: 'request-1',
+        tenantId,
+        formDefinitionId: 'medical-intake',
+        status: RegistrationStatus.Pending,
+        userId: 'applicant-1',
+        firstName: 'Test',
+        lastName: 'User',
+        email: 'test.user@gov.ab.ca',
+        data: {},
+        submittedAt: new Date(),
+      };
+
+      it('subscribes the applicant to the decision on their request', async () => {
+        directoryMock.getServiceUrl.mockResolvedValueOnce(new URL('https://notification-service/notification/v1'));
+        axiosMock.post.mockResolvedValueOnce({ data: {} });
+
+        await service.subscribeToAccessRequest(tenantId, registration, 'Medical intake');
+
+        expect(axios.post).toHaveBeenCalledWith(
+          'https://notification-service/notification/v1/types/form-access-request-updates/subscriptions',
+          {
+            userId: 'applicant-1',
+            addressAs: 'Test User',
+            channels: [{ channel: Channel.email, address: 'test.user@gov.ab.ca' }],
+            criteria: { description: expect.stringContaining('Medical intake'), correlationId: 'request-1' },
+          },
+          expect.objectContaining({ params: { tenantId: tenantId.toString() } }),
+        );
+      });
+
+      it('throws on error', async () => {
+        directoryMock.getServiceUrl.mockResolvedValueOnce(new URL('https://notification-service/notification/v1'));
+        const error = new Error('oh noes!');
+        axiosMock.post.mockRejectedValueOnce(error);
+
+        await expect(service.subscribeToAccessRequest(tenantId, registration, 'Medical intake')).rejects.toThrow(error);
       });
     });
 
