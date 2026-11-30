@@ -1,4 +1,12 @@
-import { getClientCredentialsUrl } from './links';
+import { getClientCredentialsUrl, getRealmConsoleUrl } from './links';
+
+describe('getRealmConsoleUrl', () => {
+  it('links to the realm home in the Keycloak admin console', () => {
+    expect(getRealmConsoleUrl('https://access.test/auth', 'tenant-a')).toBe(
+      'https://access.test/auth/admin/tenant-a/console/',
+    );
+  });
+});
 
 describe('getClientCredentialsUrl', () => {
   it('links to the Credentials tab of the client in the Keycloak admin console', () => {
