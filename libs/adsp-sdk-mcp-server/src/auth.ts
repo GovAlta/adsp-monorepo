@@ -251,19 +251,6 @@ export function createAuthMiddleware({
       (req as express.Request & { auth?: AuthInfo }).auth = await verifier.verify(realm, token, verifyOptions);
       next();
     } catch (err) {
-      // TODO: local debugging only; remove before committing.
-      const claims = decode(token, { json: true });
-      console.error('[adsp-sdk-mcp-server] Token rejected:', (err as Error).message, {
-        received: {
-          iss: claims?.iss,
-          aud: claims?.aud,
-          azp: claims?.['azp'],
-          sub: claims?.sub,
-          exp: claims?.exp,
-          expired: typeof claims?.exp === 'number' ? claims.exp * 1000 < Date.now() : undefined,
-        },
-        expected: { realm, aud: verifyOptions.audience, azp: verifyOptions.clientId },
-      });
       if (err instanceof AuthUnavailableError) {
         getMetrics().recordRejection('auth_unavailable');
         res.setHeader('Retry-After', String(err.retryAfterSeconds));

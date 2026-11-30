@@ -98,7 +98,6 @@ export function createServerSignIn({
   const refreshing = new Map<string, Promise<StoredToken | undefined>>();
   const endpoint = (realm: string, path: 'auth' | 'token') => {
     const val = `${issuerFor(accessServiceUrl, realm)}/protocol/openid-connect/${path}`;
-    console.log('endpoint', val);
     return val;
   };
 
@@ -254,7 +253,6 @@ export function createServerSignIn({
         code_challenge: challengeFor(pending.codeVerifier),
         code_challenge_method: 'S256',
       });
-      console.log('query ===', `${endpoint(pending.realm, 'auth')}?${query}`);
 
       return `${endpoint(pending.realm, 'auth')}?${query}`;
     },
