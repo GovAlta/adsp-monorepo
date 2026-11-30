@@ -160,26 +160,6 @@ export const AccessRequest: FunctionComponent<AccessRequestProps> = ({ definitio
     );
   }
 
-  if (request?.status === 'approved') {
-    return (
-      <Layout title={`Request access to ${form.name}`} intro="This form is only available to approved users.">
-        <GoabCallout type="success" heading="Request approved" testId="access-request-approved">
-          Your request for access was approved. Sign out and sign in again to open the form. If you still can't open it,
-          contact the administrator of the form.
-        </GoabCallout>
-        <GoabButtonGroup alignment="end">
-          <GoabButton
-            type="primary"
-            testId="access-request-sign-out"
-            onClick={() => dispatch(logoutUser({ tenant, from: `/${tenant.name}/${definitionId}` }))}
-          >
-            Sign out
-          </GoabButton>
-        </GoabButtonGroup>
-      </Layout>
-    );
-  }
-
   const onCancel = () => {
     dispatch(accessRequestActions.clearSubmitError());
     setData({});
@@ -224,6 +204,26 @@ export const AccessRequest: FunctionComponent<AccessRequestProps> = ({ definitio
       {request?.status === 'denied' && (
         <GoabCallout type="important" heading="Your previous request wasn't approved" testId="access-request-denied">
           You can submit a new request.
+        </GoabCallout>
+      )}
+      {/* Approved users only get here when their sign-in still doesn't give them access: either the approval isn't in
+          their sign-in yet, or their access was removed later. They can sign in again, or ask for access again. */}
+      {request?.status === 'approved' && (
+        <GoabCallout type="important" heading="You can't open this form right now" testId="access-request-approved">
+          Your request for access was approved on{' '}
+          {DateTime.fromISO(request.reviewedAt || request.submittedAt).toLocaleString(DateTime.DATE_MED)}, but your
+          sign-in doesn't give you access to the form. If it was approved in the last few minutes, sign out and sign in
+          again. Otherwise your access may have been removed, and you can submit a new request.
+          <GoabButtonGroup alignment="start" mt="m">
+            <GoabButton
+              type="secondary"
+              size="compact"
+              testId="access-request-sign-out"
+              onClick={() => dispatch(logoutUser({ tenant, from: `/${tenant.name}/${definitionId}` }))}
+            >
+              Sign out
+            </GoabButton>
+          </GoabButtonGroup>
         </GoabCallout>
       )}
       <Applicant data-testid="access-request-applicant">

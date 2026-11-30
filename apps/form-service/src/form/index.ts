@@ -13,6 +13,7 @@ import { Application } from 'express';
 import { Logger } from 'winston';
 import { FileService } from '../file';
 import { NotificationService } from '../notification';
+import { AccessGroupService } from '../access';
 import { DataRegisterClient } from './dataRegisterClient';
 import { scheduleFormJobs } from './jobs';
 import { FormSubmissionRepository, Repositories } from './repository';
@@ -49,6 +50,7 @@ interface FormMiddlewareProps extends Repositories {
   auditService: AuditService;
   tenantService: TenantService;
   notificationService: NotificationService;
+  accessGroupService: AccessGroupService;
   fileService: FileService;
   commentService: CommentService;
   queueTaskService: QueueTaskService;
@@ -71,6 +73,7 @@ export const applyFormMiddleware = (
     auditService,
     tenantService,
     notificationService,
+    accessGroupService,
     fileService,
     commentService,
     queueTaskService,
@@ -103,6 +106,8 @@ export const applyFormMiddleware = (
     registrationRepository: formRegistrationRepository,
     eventService,
     auditService,
+    notificationService,
+    accessGroupService,
   });
   app.use('/form/v1', definitionRouter);
 

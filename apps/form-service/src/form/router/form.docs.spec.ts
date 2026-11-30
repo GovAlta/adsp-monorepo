@@ -48,17 +48,21 @@ describe('form routers documented behaviour', () => {
     getLatestByEmail: jest.fn(),
     find: jest.fn(),
     create: jest.fn(),
+    lockForReview: jest.fn(),
+    releaseReviewLock: jest.fn(),
     updateIfPending: jest.fn(),
     deleteAll: jest.fn(),
   };
   const eventServiceMock = { send: jest.fn() };
   const notificationServiceMock = {
     subscribe: jest.fn(),
+    subscribeToAccessRequest: jest.fn(),
     unsubscribe: jest.fn(),
     sendCode: jest.fn(),
     verifyCode: jest.fn(),
     getSubscriber: jest.fn(),
   };
+  const accessGroupServiceMock = { isMember: jest.fn(), addMember: jest.fn() };
 
   const createDefinition = (settings = {}) =>
     new FormDefinitionEntity(validationService, calendarService as never, tenantId, {
@@ -80,7 +84,10 @@ describe('form routers documented behaviour', () => {
   const definition = createDefinition();
   const anonymousDefinition = createDefinition({ id: 'anonymous', anonymousApply: true });
   const scheduledDefinition = createDefinition({ id: 'scheduled', scheduledIntakes: true });
-  const restrictedDefinition = createDefinition({ id: 'restricted', registration: { enabled: true } });
+  const restrictedDefinition = createDefinition({
+    id: 'restricted',
+    registration: { enabled: true, accessGroup: '/restricted/applicants', approverGroup: '/restricted/reviewers' },
+  });
   const definitions = {
     test: definition,
     anonymous: anonymousDefinition,
@@ -100,6 +107,7 @@ describe('form routers documented behaviour', () => {
       tenantId,
       formDefinitionId: 'restricted',
       status,
+      userId: 'requester',
       firstName: 'Test',
       lastName: 'User',
       email: 'test.user@gov.ab.ca',
@@ -183,6 +191,8 @@ describe('form routers documented behaviour', () => {
           flush: jest.fn(),
           droppedEventCount: 0,
         },
+        notificationService: notificationServiceMock,
+        accessGroupService: accessGroupServiceMock,
       } as never),
     );
     app.use(
@@ -251,6 +261,11 @@ describe('form routers documented behaviour', () => {
       Promise.resolve(id === registrationId ? createRegistration() : null),
     );
     registrationRepositoryMock.updateIfPending.mockImplementation((entity) => Promise.resolve(entity));
+    registrationRepositoryMock.lockForReview.mockResolvedValue('lock');
+    registrationRepositoryMock.releaseReviewLock.mockResolvedValue(undefined);
+    notificationServiceMock.subscribeToAccessRequest.mockResolvedValue(undefined);
+    accessGroupServiceMock.isMember.mockResolvedValue(true);
+    accessGroupServiceMock.addMember.mockResolvedValue(undefined);
   });
 
   describe('access requests', () => {
@@ -297,6 +312,13 @@ describe('form routers documented behaviour', () => {
         expect(res.status).toBe(400);
       });
 
+      it('responds 400 for an email other than the sign-in email', async () => {
+        const res = await request(createApp(requester))
+          .post(basePath)
+          .send({ ...body, email: 'someone.else@gov.ab.ca' });
+        expect(res.status).toBe(400);
+      });
+
       it('responds 403 without the requester role', async () => {
         const res = await request(createApp(reader)).post(basePath).send(body);
         expect(res.status).toBe(403);
@@ -335,9 +357,23 @@ describe('form routers documented behaviour', () => {
         expect(res.status).toBe(403);
       });
 
+      it('responds 403 outside the approver group', async () => {
+        accessGroupServiceMock.isMember.mockResolvedValueOnce(false);
+        const res = await request(createApp(reader)).get(basePath);
+        expect(res.status).toBe(403);
+      });
+
       it('responds 404 for an unknown definition', async () => {
         const res = await request(createApp(reader)).get('/form/v1/definitions/unknown/access-requests');
         expect(res.status).toBe(404);
+      });
+
+      it('responds 502 when Keycloak cannot be reached', async () => {
+        accessGroupServiceMock.isMember.mockRejectedValueOnce(
+          new InvalidOperationError('Keycloak could not be reached.', { statusCode: 502 }),
+        );
+        const res = await request(createApp(reader)).get(basePath);
+        expect(res.status).toBe(502);
       });
     });
 
@@ -348,7 +384,13 @@ describe('form routers documented behaviour', () => {
         expect(res.body.email).toBe('test.user@gov.ab.ca');
       });
 
-      it('responds 400 for a value that is not an email', async () => {
+      it('responds 200 with a request by ID to a reviewer', async () => {
+        const res = await request(createApp(reader)).get(`${basePath}/${registrationId}`);
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ id: registrationId, reviewComment: null });
+      });
+
+      it('responds 400 for a value that is neither a request ID nor an email', async () => {
         const res = await request(createApp(reader)).get(`${basePath}/not-an-email`);
         expect(res.status).toBe(400);
       });
@@ -366,17 +408,55 @@ describe('form routers documented behaviour', () => {
     });
 
     describe('PATCH /definitions/{definitionId}/access-requests/{id}', () => {
-      it('responds 200 with the reviewed request', async () => {
+      it('responds 200 with the reviewed request, after adding the applicant to the user group', async () => {
+        const res = await request(createApp(writer))
+          .patch(`${basePath}/${registrationId}`)
+          .send({ status: 'approved', comment: 'Licence checked.' });
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({
+          status: 'approved',
+          reviewedBy: { id: 'writer', name: 'writer' },
+          reviewComment: 'Licence checked.',
+        });
+        expect(accessGroupServiceMock.addMember).toHaveBeenCalledWith(
+          tenantId,
+          writer,
+          'requester',
+          '/restricted/applicants',
+        );
+      });
+
+      it.each(['maybe', 'pending'])('responds 400 for status %s', async (status) => {
+        const res = await request(createApp(writer)).patch(`${basePath}/${registrationId}`).send({ status });
+        expect(res.status).toBe(400);
+      });
+
+      it('responds 400 for a comment over 1000 characters', async () => {
+        const res = await request(createApp(writer))
+          .patch(`${basePath}/${registrationId}`)
+          .send({ status: 'denied', comment: 'x'.repeat(1001) });
+        expect(res.status).toBe(400);
+      });
+
+      it('responds 403 when Keycloak does not allow adding the applicant to the user group', async () => {
+        accessGroupServiceMock.addMember.mockRejectedValueOnce(
+          new InvalidOperationError("Keycloak didn't allow adding the applicant.", { statusCode: 403 }),
+        );
         const res = await request(createApp(writer))
           .patch(`${basePath}/${registrationId}`)
           .send({ status: 'approved' });
-        expect(res.status).toBe(200);
-        expect(res.body).toMatchObject({ status: 'approved', reviewedBy: { id: 'writer', name: 'writer' } });
+        expect(res.status).toBe(403);
+        expect(registrationRepositoryMock.updateIfPending).not.toHaveBeenCalled();
       });
 
-      it('responds 400 for an unknown status', async () => {
-        const res = await request(createApp(writer)).patch(`${basePath}/${registrationId}`).send({ status: 'maybe' });
-        expect(res.status).toBe(400);
+      it('responds 502 when Keycloak cannot be reached', async () => {
+        accessGroupServiceMock.addMember.mockRejectedValueOnce(
+          new InvalidOperationError('Keycloak could not be reached.', { statusCode: 502 }),
+        );
+        const res = await request(createApp(writer))
+          .patch(`${basePath}/${registrationId}`)
+          .send({ status: 'approved' });
+        expect(res.status).toBe(502);
       });
 
       it('responds 403 without the writer role', async () => {
