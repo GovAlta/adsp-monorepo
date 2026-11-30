@@ -94,7 +94,7 @@ export const ServiceRoles = (): JSX.Element => {
           {Object.entries(sortedTenantRoles).length > 0 &&
             Object.entries(sortedTenantRoles)
               .filter(([clientId, config]) => {
-                const roles = (config as ConfigServiceRole).roles.sort((a, b) => a.role.localeCompare(b.role));
+                const roles = ((config as ConfigServiceRole)?.roles ?? []).sort((a, b) => a.role.localeCompare(b.role));
                 return roles.length > 0;
               })
               .map(([clientId, config]): JSX.Element => {
@@ -127,7 +127,7 @@ export const ServiceRoles = (): JSX.Element => {
           {Object.entries(sortedCoreRoles).length > 0 &&
             Object.entries(sortedCoreRoles)
               .filter(([clientId, config]) => {
-                const roles = (config as ConfigServiceRole).roles.sort((a, b) => a.role.localeCompare(b.role));
+                const roles = ((config as ConfigServiceRole)?.roles ?? []).sort((a, b) => a.role.localeCompare(b.role));
                 return roles.length > 0;
               })
               .map(([clientId, config]): JSX.Element => {
