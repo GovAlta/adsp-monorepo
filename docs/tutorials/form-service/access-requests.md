@@ -94,6 +94,8 @@ In the Form Admin app, open the form. Forms with access requests turned on have 
 
 When you approve, form service adds the person to the user group first and only then marks the request approved. If Keycloak refuses (for example, you don't have `manage-users`), the request stays pending and you can try again. Approving the same person twice changes nothing.
 
+To take access away, remove the person from the user group in Keycloak. Their approved request stays in the list. If they open the form again, the Form App tells them they can't open it right now and lets them send a new request, which you review like any other.
+
 ### Who gets which roles
 
 | Who                                        | Roles                                                                     | What they can do                                           |
@@ -107,15 +109,15 @@ A person whose request was rejected keeps only the default roles. They can send 
 
 ### If something doesn't work
 
-| What you see                                                              | What to check                                                                                                     |
-| :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------- |
-| The person sees "Form not found" instead of the Access request page       | They need `form-access-requester` (step 3), and the form needs access requests turned on (step 5).                |
-| An approved person still can't open the form                              | They need to sign out and sign in again. Check that the user group has the form's applicant role (steps 1 and 2). |
-| "Only members of the form's approver group can..."                        | Add the reviewer to the approver group (step 4).                                                                  |
-| "Keycloak didn't allow checking that you're in the form's approver group" | The reviewer needs `view-users` (step 4).                                                                         |
-| "Keycloak didn't allow adding the applicant to the form's user group"     | The approver needs `manage-users` (step 4). The request is still pending.                                         |
-| "The form has no user group to add the applicant to"                      | Pick a user group on the form's Access requests tab (step 5).                                                     |
-| "The form's user group doesn't exist in Keycloak"                         | The group was renamed or deleted. Pick it again on the Access requests tab (step 5).                              |
-| "The request doesn't record the applicant's account"                      | The request was sent before this feature was released. Reject it and ask the person to send a new request.        |
+| What you see                                                              | What to check                                                                                                                                                                                                                             |
+| :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The person sees "Form not found" instead of the Access request page       | They need `form-access-requester` (step 3), and the form needs access requests turned on (step 5).                                                                                                                                        |
+| An approved person sees "You can't open this form right now"              | If they were approved in the last few minutes, they sign out and sign in again. If they were removed from the user group, they can send a new request. Otherwise check that the user group has the form's applicant role (steps 1 and 2). |
+| "Only members of the form's approver group can..."                        | Add the reviewer to the approver group (step 4).                                                                                                                                                                                          |
+| "Keycloak didn't allow checking that you're in the form's approver group" | The reviewer needs `view-users` (step 4).                                                                                                                                                                                                 |
+| "Keycloak didn't allow adding the applicant to the form's user group"     | The approver needs `manage-users` (step 4). The request is still pending.                                                                                                                                                                 |
+| "The form has no user group to add the applicant to"                      | Pick a user group on the form's Access requests tab (step 5).                                                                                                                                                                             |
+| "The form's user group doesn't exist in Keycloak"                         | The group was renamed or deleted. Pick it again on the Access requests tab (step 5).                                                                                                                                                      |
+| "The request doesn't record the applicant's account"                      | The request was sent before this feature was released. Reject it and ask the person to send a new request.                                                                                                                                |
 
 For the API, see the access request section of the [form service](/adsp-monorepo/services/form-service.html) documentation.
