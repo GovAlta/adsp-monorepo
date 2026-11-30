@@ -1,5 +1,6 @@
 import { trace as otelTrace, TraceFlags } from '@opentelemetry/api';
 import type { Logger } from 'winston';
+import * as winston from 'winston';
 import TransportStream = require('winston-transport');
 import { createLogger } from './logger';
 
@@ -8,35 +9,43 @@ const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 const ANSI_PATTERN = `${String.fromCharCode(27)}\\[[0-9;]*m`;
 const ANSI = new RegExp(ANSI_PATTERN, 'g');
 const LOKI_ERROR_PREFIX = new RegExp(`^(${ANSI_PATTERN})?error(${ANSI_PATTERN})?:\\s`);
+const SYNTHETIC_SECRET = 'synthetic-secret-sentinel-5808';
 const MESSAGE = Symbol.for('message');
+const SPLAT = Symbol.for('splat');
 
 interface CapturedLogger {
   logger: Logger;
+  info: Array<Record<PropertyKey, unknown>>;
   output: string[];
 }
 
 const activeLoggers: Logger[] = [];
 
 class CaptureTransport extends TransportStream {
-  constructor(private readonly output: string[]) {
+  constructor(
+    private readonly info: Array<Record<PropertyKey, unknown>>,
+    private readonly output: string[],
+  ) {
     super();
   }
 
-  log(info: unknown, callback: () => void): void {
-    this.output.push((info as Record<symbol, string>)[MESSAGE]);
+  log(info: Record<PropertyKey, unknown>, callback: () => void): void {
+    this.info.push(info);
+    this.output.push(info[MESSAGE] as string);
     callback();
   }
 }
 
 function createCapturedLogger(level = 'silly'): CapturedLogger {
+  const info: Array<Record<PropertyKey, unknown>> = [];
   const output: string[] = [];
   const logger = createLogger(SERVICE, level);
 
   logger.clear();
-  logger.add(new CaptureTransport(output));
+  logger.add(new CaptureTransport(info, output));
   activeLoggers.push(logger);
 
-  return { logger, output };
+  return { logger, info, output };
 }
 
 function stripAnsi(value: string): string {
@@ -62,6 +71,16 @@ afterEach(() => {
 });
 
 describe('ADSP SDK createLogger', () => {
+  it('creates the existing Console transport', () => {
+    // Arrange and Act
+    const logger = createLogger(SERVICE);
+    activeLoggers.push(logger);
+
+    // Assert
+    expect(logger.transports).toHaveLength(1);
+    expect(logger.transports[0]).toBeInstanceOf(winston.transports.Console);
+  });
+
   it('uses the existing Winston severity profile and filters at info', async () => {
     // Arrange
     const { logger, output } = createCapturedLogger('info');
@@ -256,7 +275,7 @@ describe('ADSP SDK createLogger', () => {
     expect(stripAnsi(output[0])).toMatch(/^error: secondary failure secondary detail /);
   });
 
-  it('accepts an Error nested in metadata without defining its empty representation as a contract', async () => {
+  it('renders an Error nested in supported structured metadata', async () => {
     // Arrange
     const { logger, output } = createCapturedLogger();
 
@@ -266,8 +285,80 @@ describe('ADSP SDK createLogger', () => {
     await flushLogs();
 
     // Assert
-    expect(stripAnsi(output[0])).toMatch(/^error: nested error /);
-    expect(output[0]).toContain('"error":');
+    expect(readMetadata(output[0], 'nested error').error).toEqual({
+      name: 'Error',
+      message: 'nested failure',
+    });
+  });
+
+  it('renders supported structured Error metadata without raw Error or credential copies', async () => {
+    // Arrange
+    const { logger, info, output } = createCapturedLogger();
+    const error = new Error(`password=${SYNTHETIC_SECRET}`);
+    error.stack = `Error: password=${SYNTHETIC_SECRET}\n at synthetic-origin.ts:1:1`;
+    const metadata = { error, context: 'SdkClient', tenant: 'test-tenant' };
+    const errorDescriptors = Object.getOwnPropertyDescriptors(error);
+    const metadataDescriptors = Object.getOwnPropertyDescriptors(metadata);
+
+    // Act
+    logger.error('structured failure', metadata);
+    await flushLogs();
+
+    // Assert
+    expect(readMetadata(output[0], 'structured failure')).toMatchObject({
+      service: SERVICE,
+      context: 'SdkClient',
+      tenant: 'test-tenant',
+      error: { name: 'Error', message: 'password=[REDACTED]' },
+    });
+    expect(readMetadata(output[0], 'structured failure').error).not.toHaveProperty('stack');
+    expect(readMetadata(output[0], 'structured failure').error).not.toHaveProperty('origin');
+    expect(output[0]).not.toContain(SYNTHETIC_SECRET);
+    expect(info[0].error).not.toBe(error);
+    expect((info[0][SPLAT] as unknown[] | undefined) ?? []).not.toContain(error);
+    expect(info[0][MESSAGE]).toBe(output[0]);
+    expect(Object.getOwnPropertyDescriptors(error)).toEqual(errorDescriptors);
+    expect(Object.getOwnPropertyDescriptors(metadata)).toEqual(metadataDescriptors);
+    expect(metadata.error).toBe(error);
+  });
+
+  it('preserves non-Error metadata named error', async () => {
+    // Arrange
+    const { logger, output } = createCapturedLogger();
+    const businessError = { code: 'BUSINESS_RULE', retryable: false };
+
+    // Act
+    logger.warn('business warning', { error: businessError, attempt: 2 });
+    await flushLogs();
+
+    // Assert
+    expect(readMetadata(output[0], 'business warning')).toMatchObject({
+      error: businessError,
+      attempt: 2,
+      service: SERVICE,
+    });
+  });
+
+  it('normalizes supported structured Errors from child loggers and preserves child metadata', async () => {
+    // Arrange
+    const { logger, info, output } = createCapturedLogger();
+    const child = logger.child({ context: 'Worker', tenantId: 'tenant-id' });
+    const error = new Error(`api_key=${SYNTHETIC_SECRET}`);
+
+    // Act
+    child.error('child failure', { error, operation: 'retry' });
+    await flushLogs();
+
+    // Assert
+    expect(readMetadata(output[0], 'child failure')).toMatchObject({
+      service: SERVICE,
+      context: 'Worker',
+      tenantId: 'tenant-id',
+      operation: 'retry',
+      error: { name: 'Error', message: 'api_key=[REDACTED]' },
+    });
+    expect(output[0]).not.toContain(SYNTHETIC_SECRET);
+    expect(info[0].error).not.toBe(error);
   });
 
   it('accepts an Error with a cause without defining lost cause detail as a contract', async () => {
