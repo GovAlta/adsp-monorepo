@@ -440,16 +440,22 @@ export function deleteFormDefinition(directory: ServiceDirectory, tokenProvider:
 
       const configurationApiUrl = await directory.getServiceUrl(configurationApiId);
       const token = await tokenProvider.getAccessToken();
+      let deleted: boolean;
       try {
-        await axios.delete(
+        const { data } = await axios.delete<{ deleted: boolean }>(
           new URL(`v2/configuration/form-service/${encodeURIComponent(definitionId)}`, configurationApiUrl).href,
           {
             headers: { Authorization: `Bearer ${token}` },
             params: { tenantId: tenantId?.toString() },
           },
         );
+        deleted = data?.deleted;
       } catch (err) {
         throw mapConfigurationError(err, { type: 'form definition', id: definitionId });
+      }
+
+      if (!deleted) {
+        throw new NotFoundError('form definition', definitionId);
       }
 
       res.status(HttpStatusCodes.NO_CONTENT).send();
