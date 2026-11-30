@@ -149,7 +149,7 @@ export const getDirectoryEntryForApi =
       const entries = await getNamespaceEntries(directoryRepository, namespace);
       result = entries.find((x) => x.service === `${service}:${api}`);
       if (!result) {
-        return res.sendStatus(HttpStatusCodes.NOT_FOUND);
+        throw new NotFoundError('directory API', `${namespace}:${service}:${api}`);
       }
       res.json(result);
     } catch (err) {
@@ -332,7 +332,7 @@ export const updateService =
             changeSet: { before: { url: didUpdate.previousUrl }, after: { url } },
           }),
         );
-        return res.sendStatus(HttpStatusCodes.CREATED);
+        return res.sendStatus(HttpStatusCodes.OK);
       } else {
         logger.error('modify service has error');
         return res.status(HttpStatusCodes.BAD_REQUEST).json({ errors: `${service} does not exist in ${namespace}` });
@@ -375,7 +375,7 @@ export const updateApi =
             changeSet: { before: { url: didUpdate.previousUrl }, after: { url } },
           }),
         );
-        return res.sendStatus(HttpStatusCodes.CREATED);
+        return res.sendStatus(HttpStatusCodes.OK);
       } else {
         logger.error('modify service has error');
         return res.status(HttpStatusCodes.BAD_REQUEST).json({ errors: `${entry} does not exist in ${namespace}` });

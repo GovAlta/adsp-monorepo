@@ -116,7 +116,10 @@ export class ConfigurationClient<C extends object = Record<string, unknown>> {
     const configurationApiUrl = await this.directory.getServiceUrl(configurationApiId);
     const token = await this.tokenProvider.getAccessToken();
     return {
-      url: new URL(`v2/configuration/${this.namespace}/${this.name}`, configurationApiUrl).href,
+      url: new URL(
+        `v2/configuration/${encodeURIComponent(this.namespace)}/${encodeURIComponent(this.name)}`,
+        configurationApiUrl,
+      ).href,
       headers: { Authorization: `Bearer ${token}` },
     };
   }

@@ -453,13 +453,14 @@ describe('router', () => {
       } as unknown as Request;
       const res = {
         json: jest.fn(),
-        sendStatus: jest.fn(),
       };
+      const nextMock = jest.fn();
 
       const entity = new DirectoryEntity(repositoryMock, testDirectory);
       repositoryMock.getDirectories.mockResolvedValueOnce(entity);
-      await handler(req, res as unknown as Response, next);
-      expect(res.sendStatus).toHaveBeenCalledWith(HttpStatusCodes.NOT_FOUND);
+      await handler(req, res as unknown as Response, nextMock);
+      expect(nextMock).toHaveBeenCalledWith(expect.any(NotFoundError));
+      expect(res.json).not.toHaveBeenCalled();
     });
     it('should call next(err) on error', async () => {
       const error = new Error('Test error');
@@ -905,7 +906,7 @@ describe('router', () => {
         services: [{ service: 'file-service', host: '/add-service/core' }],
       });
       await handler(req, res as unknown as Response, next);
-      expect(res.sendStatus).toHaveBeenCalledWith(HttpStatusCodes.CREATED);
+      expect(res.sendStatus).toHaveBeenCalledWith(HttpStatusCodes.OK);
       expect(auditServiceMock.record).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'entry.updated' }),
         expect.objectContaining({

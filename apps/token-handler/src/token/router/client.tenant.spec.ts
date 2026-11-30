@@ -30,7 +30,7 @@ describe('client router tenant of sign in', () => {
 
   const createApp = () => {
     const app = express();
-    app.use(session({ secret: 'test', resave: false, saveUninitialized: false, cookie: { secure: false } }));
+    app.use(session({ secret: 'test', resave: false, saveUninitialized: false, cookie: { secure: 'auto' } }));
 
     const configurationHandler: express.RequestHandler = (req, _res, next) => {
       Object.assign(req, {
