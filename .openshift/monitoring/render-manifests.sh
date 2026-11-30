@@ -25,6 +25,10 @@ grep -qx "NAMESPACE=$namespace" "$params" || {
 
 shopt -s nullglob
 templates=("$directory"/rules/*.yaml "$directory/alertmanager-config.yaml")
+# Paging is opt-in per environment; its routing key Secret only exists where it is enabled.
+if grep -qx 'PAGERDUTY_ENABLED=true' "$params"; then
+  templates+=("$directory/alertmanager-pagerduty.yaml")
+fi
 
 items='[]'
 for template in "${templates[@]}"; do

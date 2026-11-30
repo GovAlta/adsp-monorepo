@@ -1,0 +1,71 @@
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: adsp-alertmanager-pagerduty
+  annotations:
+    description: >-
+      Pages the ADSP on-call through PagerDuty for alerts labelled page=true. Rendered only for
+      environments whose params set PAGERDUTY_ENABLED=true. See .openshift/monitoring/README.md.
+parameters:
+  - name: NAMESPACE
+    description: Target namespace, e.g. adsp-prod.
+    required: true
+  - name: ENV_LABEL
+    description: Environment tag shown in incident titles, e.g. PROD.
+    required: true
+  - name: CONSOLE_URL
+    value: https://console-openshift-console.apps.aro-01.int.gov.ab.ca
+  - name: RUNBOOK_BASE_URL
+    value: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+objects:
+  # Separate from alertmanager-${NAMESPACE} so that a missing routing key Secret drops only paging,
+  # not email and Slack. The operator forces continue: true on each config's top-level route, so
+  # paged alerts are still sent by email and Slack too.
+  - apiVersion: monitoring.coreos.com/v1beta1
+    kind: AlertmanagerConfig
+    metadata:
+      name: alertmanager-${NAMESPACE}-pagerduty
+      namespace: ${NAMESPACE}
+      labels:
+        app: adsp-monitoring
+    spec:
+      route:
+        receiver: 'null'
+        groupBy: ['alertname', 'service']
+        groupWait: 0s
+        groupInterval: 1m
+        repeatInterval: 4h
+        routes:
+          - receiver: adsp-oncall
+            matchers:
+              - name: page
+                matchType: '='
+                value: 'true'
+      receivers:
+        - name: 'null'
+        - name: adsp-oncall
+          pagerdutyConfigs:
+            - routingKey:
+                name: adsp-alerts-pagerduty
+                key: routing-key
+              sendResolved: true
+              severity: '{{ or .CommonLabels.severity "critical" }}'
+              description: '[${ENV_LABEL}] {{ .CommonLabels.alertname }}{{ if .CommonLabels.service }} - {{ .CommonLabels.service }}{{ end }}: {{ .CommonAnnotations.summary }}'
+              class: '{{ .CommonLabels.alertname }}'
+              component: '{{ .CommonLabels.service }}'
+              group: ${NAMESPACE}
+              client: ADSP Alertmanager (${ENV_LABEL})
+              clientURL: ${CONSOLE_URL}/dev-monitoring/ns/${NAMESPACE}/alerts
+              details:
+                - key: runbook
+                  value: '{{ or .CommonAnnotations.runbook_url "${RUNBOOK_BASE_URL}" }}'
+                - key: what_is_happening
+                  value: '{{ .CommonAnnotations.description }}'
+                - key: impact
+                  value: '{{ .CommonAnnotations.impact }}'
+                - key: first_steps
+                  value: '{{ .CommonAnnotations.first_steps }}'
+                - key: namespace
+                  value: ${NAMESPACE}
+                - key: firing
+                  value: '{{ .Alerts.Firing | len }}'
