@@ -346,7 +346,7 @@ describe('event router', () => {
       res.location.mockReturnValue(res);
       return res;
     };
-    const handle = async (user: unknown, body: unknown) => {
+    const handle = async (user: unknown, body: unknown, query: Record<string, string> = {}) => {
       const res = createRes();
       const next = jest.fn();
       const handler = runServiceMetricRollup(
@@ -357,7 +357,7 @@ describe('event router', () => {
         auditServiceMock,
         60,
       );
-      await handler({ user, body } as unknown as Request, res as unknown as Response, next);
+      await handler({ user, body, query } as unknown as Request, res as unknown as Response, next);
       return { res, next };
     };
 
@@ -389,6 +389,36 @@ describe('event router', () => {
       expect(runServiceMetricRollupJob).toHaveBeenCalledWith(
         expect.objectContaining({ job: expect.objectContaining({ id: 'job-1' }) }),
       );
+    });
+
+    it('waits for the run and responds 200 with the rollup count when wait=true', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ id: 'job-1', status: 'completed', rollups: 5 });
+
+      const { res, next } = await handle(coreWriter, { start: '2026-08-23', end: '2026-08-24' }, { wait: 'true' });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(runServiceMetricRollupJob).toHaveBeenCalled();
+      expect(res.status).not.toHaveBeenCalled();
+      expect(res.location).not.toHaveBeenCalled();
+      expect(res.send).toHaveBeenCalledWith({ start: '2026-08-23', end: '2026-08-24', tenant: null, rollups: 5 });
+    });
+
+    it('fails the request with the job error when a wait=true run fails', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ id: 'job-1', status: 'failed', error: 'safe reason' });
+
+      const { res, next } = await handle(tenantWriter, { start: '2026-08-23' }, { wait: 'true' });
+
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'safe reason' }));
+    });
+
+    it('still rejects an overlapping wait=true run with 409', async () => {
+      jobRepositoryMock.findActiveOverlap.mockResolvedValueOnce({ id: 'job-0', tenant: tenantId.toString() });
+
+      const { next } = await handle(tenantWriter, { start: '2026-08-23' }, { wait: 'true' });
+
+      expect(next.mock.calls[0][0].extra.statusCode).toBe(409);
+      expect(runServiceMetricRollupJob).not.toHaveBeenCalled();
     });
 
     it('scopes a tenant writer to their own tenant, ignoring tenantId', async () => {

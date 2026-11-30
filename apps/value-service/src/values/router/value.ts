@@ -37,6 +37,7 @@ import { getTrailingCompletedDayRange } from '../jobs/serviceMetricRollup';
 import {
   failInterruptedServiceMetricRollupJobs,
   formatDay,
+  SERVICE_METRIC_ROLLUP_JOB_FAILED,
   runServiceMetricRollupJob,
 } from '../jobs/serviceMetricRollupRun';
 import { eventResourceRollupSources } from '../serviceMetricRollupMappings';
@@ -557,6 +558,24 @@ export function runServiceMetricRollup(
       }
 
       const job = await jobRepository.create({ tenant, createdBy: { id: user.id, name: user.name || user.id }, range });
+
+      // ?wait=true keeps the original synchronous contract for existing callers: the request waits for the run
+      // and responds 200 with the rollup count. The run is still tracked as a job, so overlap checks apply.
+      if (req.query.wait === 'true') {
+        await runServiceMetricRollupJob({ logger, repository, jobRepository, auditService, user, job });
+        const finished = await jobRepository.get(job.id);
+        if (finished?.status !== 'completed') {
+          throw new Error(finished?.error || SERVICE_METRIC_ROLLUP_JOB_FAILED);
+        }
+        res.send({
+          start: formatDay(range.start),
+          end: formatDay(range.end),
+          tenant: tenant || null,
+          rollups: finished.rollups ?? 0,
+        });
+        return;
+      }
+
       const { location, body } = toAcceptedJob(VALUE_SERVICE_ID, '/value/v1', ROLLUP_JOBS_PATH, job);
       res.status(HttpStatusCodes.ACCEPTED).location(location).send(body);
 
@@ -663,6 +682,7 @@ export const createValueRouter = ({
         },
         ['body'],
       ),
+      query('wait').optional().isIn(['true', 'false']),
     ),
     runServiceMetricRollup(
       logger,

@@ -278,7 +278,19 @@ components:
       Requires the value-writer role. Core users with the role can roll up a specific tenant by setting tenantId in
       the body, or all tenants by leaving it out; tenant users are always restricted to their own tenant and tenantId
       is ignored. The current partial day and future days cannot be rolled up. A run whose range overlaps one that is
-      still queued or running, for the same tenant or across all tenants, is rejected with 409.
+      still queued or running, for the same tenant or across all tenants, is rejected with 409. For backwards
+      compatibility, wait=true keeps the original synchronous behaviour: the request waits for the run to finish and
+      responds 200 with the rollup count, or 500 if the run fails.
+    parameters:
+      - name: wait
+        in: query
+        required: false
+        description: >
+          Set to true to wait for the run and respond 200 with the result instead of 202 with a job. Long runs, such as
+          all tenants over several days, can outlast gateway timeouts; prefer polling the job.
+        schema:
+          type: boolean
+          default: false
     requestBody:
       required: false
       content:
@@ -304,6 +316,29 @@ components:
                 type: string
                 description: Tenant ID to roll up. Only used for core users.
     responses:
+      200:
+        description: With wait=true, the rollup finished.
+        content:
+          application/json:
+            example:
+              start: '2026-09-01'
+              end: '2026-09-07'
+              tenant: null
+              rollups: 42
+            schema:
+              type: object
+              properties:
+                start:
+                  type: string
+                  format: date
+                end:
+                  type: string
+                  format: date
+                tenant:
+                  type: string
+                  nullable: true
+                rollups:
+                  type: integer
       202:
         description: Rollup job accepted. Poll the job for its outcome.
         headers:

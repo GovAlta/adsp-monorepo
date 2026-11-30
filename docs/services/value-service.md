@@ -153,6 +153,8 @@ A rollup can also be run on demand with `POST /value/v1/service-metric-rollups/r
 
 The run happens in the background. The request responds `202 Accepted` straight away with a job `id` and a `Location` header pointing at `GET /value/v1/service-metric-rollups/jobs/{jobId}`. Poll that until `status` moves from `queued` and `running` to `completed`, with `result.rollups` set to the number of rows written, or to `failed`, with `error` saying why. A run whose range overlaps one that is still queued or running, for the same tenant or across all tenants, responds `409`.
 
+For callers written against the original synchronous endpoint, `?wait=true` keeps that behaviour: the request waits for the run and responds `200` with `{ start, end, tenant, rollups }`, or `500` if it fails. The run is still recorded as a job, so the overlap check applies. Long runs can outlast gateway timeouts, so new callers should poll the job instead.
+
 Jobs are kept in the `service_metric_rollup_jobs` table. A job still queued or running after `SERVICE_METRIC_ROLLUP_RUN_TIMEOUT_MINUTES` (default 60), for example because the service restarted, is marked `failed`; the rollup writes nothing until it finishes and is safe to run again. Finished jobs are deleted after 30 days, when the service starts.
 
 ## Events
