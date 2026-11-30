@@ -8,6 +8,7 @@ import {
   FORM_SUBMITTED,
   FORM_UNLOCKED,
   FORM_SET_TO_DRAFT,
+  REGISTRATION_REVIEWED,
 } from './events';
 import { FormServiceRoles } from './roles';
 
@@ -223,6 +224,42 @@ export const FormMessageReviewerNotificationType: NotificationType = {
 <section>
   <p>You have received a message from a <b>{{ event.payload.form.definition.name }}</b> applicant. Please log in to the form admin application to read your message and respond.</p>
   {{#if event.payload.form.formAdminUrl}}<p>Click <a href="{{ event.payload.form.formAdminUrl }}">here</a> to go to the response.</p>{{/if}}
+</section>`,
+        },
+      },
+    },
+  ],
+};
+
+// Applicants are subscribed when they submit an access request, with the request ID as the criteria, so only they
+// are told the decision. Reviewer comments are not included: they are kept for reviewers.
+export const FormAccessRequestNotificationType: NotificationType = {
+  name: 'form-access-request-updates',
+  displayName: 'Form access request updates',
+  description: 'Provides notification to applicants of the decision on their request for access to a restricted form.',
+  publicSubscribe: false,
+  subscriberRoles: [],
+  channels: [Channel.email],
+  events: [
+    {
+      namespace: FORM_EVENT_NAMESPACE,
+      name: REGISTRATION_REVIEWED,
+      templates: {
+        email: {
+          subject:
+            '{{#if event.payload.approved}}Access to {{ event.payload.definition.name }} approved' +
+            '{{else}}Request for access to {{ event.payload.definition.name }} not approved{{/if}}',
+          title: '{{ event.payload.definition.name }}',
+          subtitle: '{{#if event.payload.approved}}Access request approved{{else}}Access request not approved{{/if}}',
+          body: `
+<section>
+  {{#if event.payload.approved}}
+  <p>Your request for access to the <b>{{ event.payload.definition.name }}</b> form was approved.</p>
+  <p>Sign in to the form app again to open the form. If you were already signed in, sign out first so your new access takes effect.</p>
+  {{else}}
+  <p>Your request for access to the <b>{{ event.payload.definition.name }}</b> form wasn't approved.</p>
+  <p>You can submit a new request from the form app.</p>
+  {{/if}}
 </section>`,
         },
       },

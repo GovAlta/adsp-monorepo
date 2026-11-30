@@ -5,6 +5,11 @@ on:
     branches:
       - main
 
+  # Monthly rebuild of every app, so images pick up base image security patches even when
+  # their code has not changed. Promotion to prod is still a manual Promote Apps run.
+  schedule:
+    - cron: '0 10 1 * *'
+
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
     inputs:
@@ -52,11 +57,23 @@ jobs:
       - name: Get last successful commit
         id: last_successful_commit
         uses: nrwl/nx-set-shas@v5
+      - name: Resolve affected base
+        id: affected_base
+        env:
+          INPUT_BASE: ${{ github.event.inputs.AFFECTED_BASE }}
+          LAST_SUCCESSFUL_BASE: ${{ steps.last_successful_commit.outputs.base }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            # Comparing against the root commit marks every project as affected.
+            echo "base=$(git rev-list --max-parents=0 HEAD | tail -n 1)" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=${INPUT_BASE:-$LAST_SUCCESSFUL_BASE}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build
         id: production-build
         uses: ./.github/actions/nx-production-build
         with:
-          affected-base: ${{ github.event.inputs.AFFECTED_BASE || steps.last_successful_commit.outputs.base }}
+          affected-base: ${{ steps.affected_base.outputs.base }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - run: npm prune --production
       - if: steps.production-build.outputs.affected-apps

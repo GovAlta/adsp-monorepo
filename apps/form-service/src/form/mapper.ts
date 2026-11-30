@@ -63,6 +63,7 @@ export function mapRegistration(entity: FormRegistrationEntity) {
     submittedAt: entity.submittedAt,
     reviewedAt: entity.reviewedAt ?? null,
     reviewedBy: entity.reviewedBy ?? null,
+    reviewComment: entity.reviewComment ?? null,
   };
 }
 

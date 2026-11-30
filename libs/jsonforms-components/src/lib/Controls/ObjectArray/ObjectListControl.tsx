@@ -51,6 +51,7 @@ import {
   TableRowsProp,
 } from './ObjectListControlTypes';
 import { createHumanizeError, extractNames, extractScopedProperties, renderCellColumn } from './ObjectListControlUtils';
+import { fileLabel, isFileProperty, useFileList } from './ListWithDetailControl';
 import {
   FixTableHeaderAlignment,
   ListWithDetailWarningIconDiv,
@@ -124,6 +125,28 @@ const GenerateRows = (
   }
 };
 
+// Swaps file references for file names, including in nested objects, which the review prints whole.
+const withFileNames = (
+  schema: JsonSchema,
+  key: string,
+  value: unknown,
+  fileList: ReturnType<typeof useFileList>,
+): unknown => {
+  if (isFileProperty(schema, key)) {
+    return fileLabel(value, fileList);
+  }
+  const propertySchema = schema.properties?.[key];
+  if (propertySchema?.properties && value && typeof value === 'object' && !Array.isArray(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([nestedKey, nestedValue]) => [
+        nestedKey,
+        withFileNames(propertySchema, nestedKey, nestedValue, fileList),
+      ]),
+    );
+  }
+  return value;
+};
+
 const getValidColumnProps = (scopedSchema: JsonSchema) => {
   if (scopedSchema.type === 'object' && typeof scopedSchema.properties === 'object') {
     return Object.keys(scopedSchema.properties);
@@ -178,6 +201,7 @@ export const NonEmptyCellComponent = React.memo(function NonEmptyCellComponent(
   }
 
   const { noAnswerMessage } = useStepperPageOptions();
+  const fileList = useFileList();
 
   const element =
     (schema?.items as SchemaElement) ||
@@ -276,6 +300,7 @@ export const NonEmptyCellComponent = React.memo(function NonEmptyCellComponent(
                         );
                       });
                       const isEmptyValue = value === undefined || value === null || (value as unknown) === '';
+                      const reviewValue = withFileNames(element as JsonSchema, key, value, fileList) as string;
 
                       let reviewError = '';
                       if (fieldError) {
@@ -301,7 +326,7 @@ export const NonEmptyCellComponent = React.memo(function NonEmptyCellComponent(
                           </ReviewRowLabel>
                           <ReviewRowValue data-testid={`#/properties/${key}-input-${i}-review`}>
                             {renderCellColumn({
-                              data: isEmptyValue ? undefined : (value as unknown as string),
+                              data: isEmptyValue ? undefined : reviewValue,
                               error: reviewError,
                               isRequired: isRequiredField,
                               errors: errors !== undefined ? errors : [],

@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { AccessRequestsTab } from './accessRequestsTab';
+import { ACCESS_REQUESTS_GUIDE_URL, AccessRequestsTab } from './accessRequestsTab';
 import { toRegistrationSchemas } from './accessRequestFields';
 
 jest.mock(
@@ -76,6 +76,14 @@ describe('AccessRequestsTab', () => {
 
     expect(container.querySelector('goa-checkbox[name="access-requests-enabled"]').getAttribute('checked')).toBeNull();
     expect(container.querySelector('goa-input[name="access-requests-notification-email"]')).toBeNull();
+  });
+
+  it.each([false, true])('links to the setup guide whether access requests are on (%s) or not', (enabled) => {
+    const { container } = renderTab({ registration: enabled ? settings : undefined });
+
+    const link = container.querySelector('a[data-testid="access-requests-guide"]');
+    expect(link.getAttribute('href')).toBe(ACCESS_REQUESTS_GUIDE_URL);
+    expect(link.getAttribute('target')).toBe('_blank');
   });
 
   it('turns access requests on', () => {
