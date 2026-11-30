@@ -25,11 +25,18 @@ export interface NewServiceMetricRollupJob {
 export interface ServiceMetricRollupJobRepository {
   create(job: NewServiceMetricRollupJob): Promise<ServiceMetricRollupJob>;
   get(jobId: string): Promise<ServiceMetricRollupJob | null>;
-  update(jobId: string, status: JobStatus, rollups?: number, error?: string): Promise<void>;
+  // Moves a job to status only if it is still in one of from, so a run that was already marked failed
+  // cannot later mark itself completed. Returns whether the job moved.
+  transition(
+    jobId: string,
+    from: JobStatus[],
+    status: JobStatus,
+    outcome?: { rollups?: number; error?: string },
+  ): Promise<boolean>;
   // A queued or running job whose range overlaps, for the same tenant or across all tenants.
   findActiveOverlap(range: RollupDateRange, tenant?: string): Promise<ServiceMetricRollupJob | null>;
-  // Marks queued or running jobs created before the cutoff as failed; returns how many.
-  failStale(createdBefore: Date, reason: string): Promise<number>;
+  // Marks queued or running jobs created before the cutoff as failed, or just jobId when given; returns how many.
+  failStale(createdBefore: Date, reason: string, jobId?: string): Promise<number>;
   // Deletes completed or failed jobs last updated before the cutoff; returns how many.
   deleteFinished(updatedBefore: Date): Promise<number>;
 }
@@ -74,15 +81,22 @@ export class TimescaleServiceMetricRollupJobRepository implements ServiceMetricR
     return row ? toJob(row) : null;
   }
 
-  async update(jobId: string, status: JobStatus, rollups?: number, error?: string): Promise<void> {
-    await this.knex<JobRow>(TABLE)
+  async transition(
+    jobId: string,
+    from: JobStatus[],
+    status: JobStatus,
+    { rollups, error }: { rollups?: number; error?: string } = {},
+  ): Promise<boolean> {
+    const updated = await this.knex<JobRow>(TABLE)
       .where({ id: jobId })
+      .whereIn('status', from)
       .update({
         status,
         ...(rollups !== undefined ? { rollups } : {}),
         ...(error !== undefined ? { error } : {}),
         updated_at: this.knex.fn.now() as unknown as Date,
       });
+    return updated > 0;
   }
 
   async findActiveOverlap(range: RollupDateRange, tenant?: string): Promise<ServiceMetricRollupJob | null> {
@@ -98,11 +112,12 @@ export class TimescaleServiceMetricRollupJobRepository implements ServiceMetricR
     return row ? toJob(row) : null;
   }
 
-  async failStale(createdBefore: Date, reason: string): Promise<number> {
-    return this.knex<JobRow>(TABLE)
-      .whereIn('status', ACTIVE)
-      .where('created_at', '<', createdBefore)
-      .update({ status: 'failed', error: reason, updated_at: this.knex.fn.now() as unknown as Date });
+  async failStale(createdBefore: Date, reason: string, jobId?: string): Promise<number> {
+    const query = this.knex<JobRow>(TABLE).whereIn('status', ACTIVE).where('created_at', '<', createdBefore);
+    if (jobId) {
+      query.where({ id: jobId });
+    }
+    return query.update({ status: 'failed', error: reason, updated_at: this.knex.fn.now() as unknown as Date });
   }
 
   async deleteFinished(updatedBefore: Date): Promise<number> {

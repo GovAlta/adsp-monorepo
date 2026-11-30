@@ -6,6 +6,7 @@ import {
   deleteOldServiceMetricRollupJobs,
   failInterruptedServiceMetricRollupJobs,
   runServiceMetricRollupJob,
+  SERVICE_METRIC_ROLLUP_JOB_FAILED,
   SERVICE_METRIC_ROLLUP_JOB_INTERRUPTED,
 } from './serviceMetricRollupRun';
 
@@ -25,7 +26,7 @@ describe('serviceMetricRollupRun', () => {
   const jobRepositoryMock = {
     create: jest.fn(),
     get: jest.fn(),
-    update: jest.fn(),
+    transition: jest.fn(),
     findActiveOverlap: jest.fn(),
     failStale: jest.fn(),
     deleteFinished: jest.fn(),
@@ -59,7 +60,8 @@ describe('serviceMetricRollupRun', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     auditServiceMock.record.mockResolvedValue({ status: 'recorded' });
-    jobRepositoryMock.update.mockResolvedValue(undefined);
+    jobRepositoryMock.transition.mockResolvedValue(true);
+    jobRepositoryMock.get.mockResolvedValue({ status: 'running' });
     repositoryMock.upsertRollups.mockResolvedValue(undefined);
   });
 
@@ -74,7 +76,9 @@ describe('serviceMetricRollupRun', () => {
     });
 
   it('moves the job to running, rolls up its tenant, then completes it with the count', async () => {
-    repositoryMock.getKnownTenantServices.mockResolvedValueOnce([{ tenant: tenantId.toString(), service: 'pdf-service' }]);
+    repositoryMock.getKnownTenantServices.mockResolvedValueOnce([
+      { tenant: tenantId.toString(), service: 'pdf-service' },
+    ]);
     repositoryMock.readRollup.mockResolvedValueOnce(rollup(tenantId.toString()));
 
     await run(tenantId.toString());
@@ -85,9 +89,9 @@ describe('serviceMetricRollupRun', () => {
     expect(repositoryMock.upsertRollups).toHaveBeenCalledWith([
       expect.objectContaining({ tenant: tenantId.toString(), service: 'pdf-service', day }),
     ]);
-    expect(jobRepositoryMock.update.mock.calls).toEqual([
-      ['job-1', 'running'],
-      ['job-1', 'completed', 1],
+    expect(jobRepositoryMock.transition.mock.calls).toEqual([
+      ['job-1', ['queued'], 'running'],
+      ['job-1', ['running'], 'completed', { rollups: 1 }],
     ]);
     expect(auditServiceMock.record).toHaveBeenCalledWith(
       ServiceMetricRollupTriggeredAuditAction,
@@ -112,25 +116,54 @@ describe('serviceMetricRollupRun', () => {
       tenantId.toString(),
       otherTenantId.toString(),
     ]);
-    expect(auditServiceMock.record.mock.calls[0][1].metadata).toMatchObject({ tenant: tenantId.toString(), rollups: 1 });
-    expect(jobRepositoryMock.update).toHaveBeenLastCalledWith('job-1', 'completed', 2);
+    expect(auditServiceMock.record.mock.calls[0][1].metadata).toMatchObject({
+      tenant: tenantId.toString(),
+      rollups: 1,
+    });
+    expect(jobRepositoryMock.transition).toHaveBeenLastCalledWith('job-1', ['running'], 'completed', { rollups: 2 });
   });
 
-  it('fails the job with the error and does not audit when the rollup throws', async () => {
-    repositoryMock.getKnownTenantServices.mockRejectedValueOnce(new Error('database went away'));
+  it('fails the job with a safe reason, logs the error, and does not audit when the rollup throws', async () => {
+    repositoryMock.getKnownTenantServices.mockRejectedValueOnce(new Error('insert into secret_table values (1)'));
 
     await expect(run(tenantId.toString())).resolves.toBeUndefined();
 
-    expect(jobRepositoryMock.update).toHaveBeenLastCalledWith('job-1', 'failed', undefined, 'database went away');
+    expect(jobRepositoryMock.transition).toHaveBeenLastCalledWith('job-1', ['running'], 'failed', {
+      error: SERVICE_METRIC_ROLLUP_JOB_FAILED,
+    });
+    expect(loggerMock.error).toHaveBeenCalledWith(expect.stringContaining('secret_table'), expect.anything());
     expect(auditServiceMock.record).not.toHaveBeenCalled();
   });
 
   it('still settles when recording the failure also fails', async () => {
     repositoryMock.getKnownTenantServices.mockRejectedValueOnce(new Error('database went away'));
-    jobRepositoryMock.update.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('still away'));
+    jobRepositoryMock.transition.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('still away'));
 
     await expect(run(tenantId.toString())).resolves.toBeUndefined();
     expect(loggerMock.error).toHaveBeenCalledWith(expect.stringContaining('still away'), expect.anything());
+  });
+
+  it('does not run a job that is no longer queued', async () => {
+    jobRepositoryMock.transition.mockResolvedValueOnce(false);
+
+    await run(tenantId.toString());
+
+    expect(repositoryMock.getKnownTenantServices).not.toHaveBeenCalled();
+    expect(jobRepositoryMock.transition).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores nothing, audits nothing and leaves the status alone when the job was failed while running', async () => {
+    repositoryMock.getKnownTenantServices.mockResolvedValueOnce([
+      { tenant: tenantId.toString(), service: 'pdf-service' },
+    ]);
+    repositoryMock.readRollup.mockResolvedValueOnce(rollup(tenantId.toString()));
+    jobRepositoryMock.get.mockResolvedValueOnce({ status: 'failed' });
+
+    await run(tenantId.toString());
+
+    expect(repositoryMock.upsertRollups).not.toHaveBeenCalled();
+    expect(auditServiceMock.record).not.toHaveBeenCalled();
+    expect(jobRepositoryMock.transition).toHaveBeenCalledTimes(1);
   });
 
   describe('failInterruptedServiceMetricRollupJobs', () => {
@@ -144,6 +177,7 @@ describe('serviceMetricRollupRun', () => {
       expect(jobRepositoryMock.failStale).toHaveBeenCalledWith(
         new Date('2026-11-30T11:00:00.000Z'),
         SERVICE_METRIC_ROLLUP_JOB_INTERRUPTED,
+        undefined,
       );
       expect(loggerMock.warn).toHaveBeenCalled();
     });

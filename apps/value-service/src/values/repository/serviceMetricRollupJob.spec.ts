@@ -94,18 +94,26 @@ describe('TimescaleServiceMetricRollupJobRepository', () => {
     await expect(new TimescaleServiceMetricRollupJobRepository(missing.knex).get('job-2')).resolves.toBeNull();
   });
 
-  it('updates the status and only the fields it is given', async () => {
+  it('moves a job only from the expected status, with only the fields it is given', async () => {
     const { knex, builder } = createKnex(1);
     const repository = new TimescaleServiceMetricRollupJobRepository(knex);
 
-    await repository.update('job-1', 'running');
+    await expect(repository.transition('job-1', ['queued'], 'running')).resolves.toBe(true);
+    expect(builder.whereIn).toHaveBeenLastCalledWith('status', ['queued']);
     expect(builder.update).toHaveBeenLastCalledWith({ status: 'running', updated_at: 'now' });
 
-    await repository.update('job-1', 'failed', undefined, 'boom');
+    await repository.transition('job-1', ['running'], 'failed', { error: 'boom' });
     expect(builder.update).toHaveBeenLastCalledWith({ status: 'failed', error: 'boom', updated_at: 'now' });
 
-    await repository.update('job-1', 'completed', 0);
+    await repository.transition('job-1', ['running'], 'completed', { rollups: 0 });
     expect(builder.update).toHaveBeenLastCalledWith({ status: 'completed', rollups: 0, updated_at: 'now' });
+  });
+
+  it('reports when a job was not in the expected status', async () => {
+    const { knex } = createKnex(0);
+    await expect(
+      new TimescaleServiceMetricRollupJobRepository(knex).transition('job-1', ['running'], 'completed'),
+    ).resolves.toBe(false);
   });
 
   it('finds an active overlapping job for a tenant, counting runs across all tenants', async () => {
@@ -138,6 +146,13 @@ describe('TimescaleServiceMetricRollupJobRepository', () => {
     expect(builder.whereIn).toHaveBeenCalledWith('status', ['queued', 'running']);
     expect(builder.where).toHaveBeenCalledWith('created_at', '<', day);
     expect(builder.update).toHaveBeenCalledWith({ status: 'failed', error: 'interrupted', updated_at: 'now' });
+    expect(builder.where).not.toHaveBeenCalledWith({ id: expect.anything() });
+  });
+
+  it('can fail just one stale job', async () => {
+    const { knex, builder } = createKnex(1);
+    await new TimescaleServiceMetricRollupJobRepository(knex).failStale(day, 'interrupted', 'job-1');
+    expect(builder.where).toHaveBeenCalledWith({ id: 'job-1' });
   });
 
   it('deletes finished jobs last updated before the cutoff', async () => {

@@ -332,7 +332,7 @@ describe('event router', () => {
     const jobRepositoryMock = {
       create: jest.fn(),
       get: jest.fn(),
-      update: jest.fn(),
+      transition: jest.fn(),
       findActiveOverlap: jest.fn(),
       failStale: jest.fn(),
       deleteFinished: jest.fn(),
@@ -405,10 +405,23 @@ describe('event router', () => {
 
     it('fails interrupted jobs before checking for an overlapping run', async () => {
       await handle(coreWriter, { start: '2026-08-23' });
-      expect(jobRepositoryMock.failStale).toHaveBeenCalledWith(expect.any(Date), expect.any(String));
+      expect(jobRepositoryMock.failStale).toHaveBeenCalledWith(expect.any(Date), expect.any(String), undefined);
       expect(jobRepositoryMock.failStale.mock.invocationCallOrder[0]).toBeLessThan(
         jobRepositoryMock.findActiveOverlap.mock.invocationCallOrder[0],
       );
+    });
+
+    it('names the overlapping job to a caller who can read it', async () => {
+      jobRepositoryMock.findActiveOverlap.mockResolvedValueOnce({ id: 'job-0', tenant: tenantId.toString() });
+      const { next } = await handle(tenantWriter, { start: '2026-08-23' });
+      expect(next.mock.calls[0][0].message).toContain('job-0');
+    });
+
+    it('does not name a core all-tenant job to a tenant writer', async () => {
+      jobRepositoryMock.findActiveOverlap.mockResolvedValueOnce({ id: 'job-0', tenant: undefined });
+      const { next } = await handle(tenantWriter, { start: '2026-08-23' });
+      expect(next.mock.calls[0][0].message).not.toContain('job-0');
+      expect(next.mock.calls[0][0].extra.statusCode).toBe(409);
     });
 
     it('rejects a run that overlaps one in progress with 409', async () => {
@@ -440,7 +453,7 @@ describe('event router', () => {
   });
 
   describe('getServiceMetricRollupJob', () => {
-    const jobRepositoryMock = { get: jest.fn() };
+    const jobRepositoryMock = { get: jest.fn(), failStale: jest.fn() };
     const day = new Date('2026-08-23T00:00:00.000Z');
     const otherTenant = 'urn:ads:platform:tenant-service:v2:/tenants/other';
     const job = {
@@ -457,7 +470,7 @@ describe('event router', () => {
     const handle = async (user: unknown) => {
       const res = { send: jest.fn() };
       const next = jest.fn();
-      await getServiceMetricRollupJob(jobRepositoryMock as never)(
+      await getServiceMetricRollupJob(loggerMock, jobRepositoryMock as never, 60)(
         { user, params: { jobId: 'job-1' } } as unknown as Request,
         res as unknown as Response,
         next,
@@ -465,7 +478,29 @@ describe('event router', () => {
       return { res, next };
     };
 
-    beforeEach(() => jobRepositoryMock.get.mockReset());
+    beforeEach(() => {
+      jobRepositoryMock.get.mockReset();
+      jobRepositoryMock.failStale.mockReset();
+      jobRepositoryMock.failStale.mockResolvedValue(0);
+    });
+
+    it('fails a running job that outlived the timeout before returning it', async () => {
+      jobRepositoryMock.get
+        .mockResolvedValueOnce({ ...job, status: 'running' })
+        .mockResolvedValueOnce({ ...job, status: 'failed', rollups: undefined, error: 'interrupted' });
+      jobRepositoryMock.failStale.mockResolvedValueOnce(1);
+
+      const { res } = await handle({ id: 'creator', isCore: false, tenantId, roles: [] });
+
+      expect(jobRepositoryMock.failStale).toHaveBeenCalledWith(expect.any(Date), expect.any(String), 'job-1');
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', error: 'interrupted' }));
+    });
+
+    it('does not sweep a finished job', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(job);
+      await handle({ id: 'creator', isCore: false, tenantId, roles: [] });
+      expect(jobRepositoryMock.failStale).not.toHaveBeenCalled();
+    });
 
     it('returns a completed job with its result to a writer in the tenant', async () => {
       jobRepositoryMock.get.mockResolvedValueOnce(job);

@@ -31,7 +31,8 @@ const initializeApp = async () => {
 
   app.use(compression());
   app.use(helmet());
-  app.use(cors());
+  // Location is exposed so a browser client can follow a 202 to the job it should poll.
+  app.use(cors({ exposedHeaders: ['Location'] }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ limit: '1mb', extended: true }));
 

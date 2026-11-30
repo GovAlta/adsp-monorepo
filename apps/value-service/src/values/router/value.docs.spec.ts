@@ -53,7 +53,7 @@ describe('value router documented behaviour', () => {
   const jobRepositoryMock = {
     create: jest.fn(),
     get: jest.fn(),
-    update: jest.fn(),
+    transition: jest.fn(),
     findActiveOverlap: jest.fn(),
     failStale: jest.fn(),
     deleteFinished: jest.fn(),

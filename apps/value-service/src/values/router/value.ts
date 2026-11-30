@@ -548,8 +548,10 @@ export function runServiceMetricRollup(
       await failInterruptedServiceMetricRollupJobs(jobRepository, logger, jobTimeoutMinutes);
       const inProgress = await jobRepository.findActiveOverlap(range, tenant);
       if (inProgress) {
+        // The job is only named to a caller who could read it: a tenant user cannot read a core all-tenant run.
+        const visible = user.isCore || inProgress.tenant === tenant;
         throw new InvalidOperationError(
-          `A service metric rollup over an overlapping range is already in progress (job ${inProgress.id}).`,
+          `A service metric rollup over an overlapping range is already in progress${visible ? ` (job ${inProgress.id})` : ''}.`,
           { statusCode: HttpStatusCodes.CONFLICT },
         );
       }
@@ -566,13 +568,26 @@ export function runServiceMetricRollup(
   };
 }
 
-export function getServiceMetricRollupJob(jobRepository: ServiceMetricRollupJobRepository): RequestHandler {
+export function getServiceMetricRollupJob(
+  logger: Logger,
+  jobRepository: ServiceMetricRollupJobRepository,
+  jobTimeoutMinutes: number,
+): RequestHandler {
   return async (req, res, next) => {
     try {
       const user = req.user as User;
       const { jobId } = req.params;
 
-      const job = await jobRepository.get(jobId);
+      let job = await jobRepository.get(jobId);
+      // A poller should learn that a job outlived the timeout without waiting for a restart or another run.
+      if (job && (job.status === 'queued' || job.status === 'running')) {
+        if (
+          (await failInterruptedServiceMetricRollupJobs(jobRepository, logger, jobTimeoutMinutes, new Date(), job.id)) >
+          0
+        ) {
+          job = await jobRepository.get(jobId);
+        }
+      }
       // A tenant user can only see their own tenant's jobs; anything else reads as not found.
       if (!job || (!user.isCore && (!job.tenant || job.tenant !== user.tenantId?.toString()))) {
         throw new NotFoundError('service metric rollup job', jobId);
@@ -661,7 +676,7 @@ export const createValueRouter = ({
   valueRouter.get(
     `${ROLLUP_JOBS_PATH}/:jobId`,
     createValidationHandler(param('jobId').isUUID()),
-    getServiceMetricRollupJob(serviceMetricRollupJobRepository),
+    getServiceMetricRollupJob(logger, serviceMetricRollupJobRepository, serviceMetricRollupJobTimeoutMinutes),
   );
 
   valueRouter.get(
