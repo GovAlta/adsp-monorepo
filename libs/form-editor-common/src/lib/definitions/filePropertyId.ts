@@ -1,5 +1,8 @@
 import { cloneDeep, set } from 'lodash';
 
+// Same file type the form app uses for form attachments; form-service registers it for every tenant.
+export const FORM_SUPPORTING_DOCS_FILE_TYPE = 'form-supporting-documents';
+
 type UploadResult = { uploadedFile?: { urn?: string } };
 
 /**

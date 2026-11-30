@@ -1,4 +1,9 @@
-import { addUploadedFileToData, toFilePropertyId, uploadPreviewFile } from './filePropertyId';
+import {
+  addUploadedFileToData,
+  FORM_SUPPORTING_DOCS_FILE_TYPE,
+  toFilePropertyId,
+  uploadPreviewFile,
+} from './filePropertyId';
 
 describe('toFilePropertyId', () => {
   it('keeps a single-file property id unchanged', () => {
@@ -65,5 +70,11 @@ describe('uploadPreviewFile', () => {
 
     await expect(uploadPreviewFile(upload, updateData, file, 'type-1', 'documents.0')).resolves.toBeUndefined();
     expect(updateData).not.toHaveBeenCalled();
+  });
+});
+
+describe('FORM_SUPPORTING_DOCS_FILE_TYPE', () => {
+  it('is the file type the form app uploads attachments with', () => {
+    expect(FORM_SUPPORTING_DOCS_FILE_TYPE).toBe('form-supporting-documents');
   });
 });
