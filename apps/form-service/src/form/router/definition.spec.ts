@@ -1155,7 +1155,7 @@ describe('definition router', () => {
     });
 
     it('can delete a definition', async () => {
-      axiosMock.delete.mockResolvedValue({});
+      axiosMock.delete.mockResolvedValue({ data: { deleted: true } });
 
       const req = {
         user: { tenantId, id: 'tester', roles: [FormServiceRoles.Admin], isCore: true },
@@ -1172,6 +1172,27 @@ describe('definition router', () => {
       expect(res.status).toHaveBeenCalledWith(204);
       expect(res.send).toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
+    });
+
+    it('calls next with not found when no definition was deleted', async () => {
+      // Arrange
+      axiosMock.delete.mockResolvedValue({ data: { deleted: false } });
+
+      const req = {
+        user: { tenantId, id: 'tester', roles: [FormServiceRoles.Admin], isCore: true },
+        params: { definitionId: 'test' },
+        tenant: { id: tenantId },
+      };
+      const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+      const next = jest.fn();
+
+      // Act
+      const handler = deleteFormDefinition(directoryMock, tokenProviderMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      // Assert
+      expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+      expect(res.status).not.toHaveBeenCalled();
     });
 
     it('calls next with 404 when configuration service reports the definition as gone', async () => {

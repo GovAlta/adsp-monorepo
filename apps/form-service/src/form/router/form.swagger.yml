@@ -1258,7 +1258,7 @@ components:
       - Form
     description: >
       Deletes a form definition. Requires the form-service admin role (`urn:ads:platform:form-service:form-admin`);
-      core users with the role must set `tenantId`. Deleting a definition that does not exist also responds 204.
+      core users with the role must set `tenantId`.
     parameters:
       - $ref: '#/components/parameters/FormDefinitionIdPath'
       - $ref: '#/components/parameters/FormTenantId'
@@ -1271,6 +1271,8 @@ components:
         $ref: '#/components/responses/FormUnauthorized'
       403:
         $ref: '#/components/responses/FormForbidden'
+      404:
+        $ref: '#/components/responses/FormNotFound'
       502:
         $ref: '#/components/responses/FormConfigurationUnavailable'
 
