@@ -367,7 +367,7 @@ components:
       role. Tenant users only see their own tenant's jobs; another tenant's job, or a core user's run across all
       tenants, responds 404. A job moves from queued to running to completed or failed. A job still queued or running
       when the service stopped is marked failed with a reason; the rollup is safe to run again. Finished jobs are
-      kept for 30 days.
+      deleted when the service starts, once they are more than 30 days old.
     parameters:
       - name: jobId
         in: path

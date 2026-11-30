@@ -398,6 +398,13 @@ describe('event router', () => {
       expect(jobRepositoryMock.findActiveOverlap).toHaveBeenCalledWith(expect.anything(), tenantId.toString());
     });
 
+    it('records the user id as the creator name when the token has no display name', async () => {
+      await handle({ ...tenantWriter, name: undefined }, { start: '2026-08-23' });
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ createdBy: { id: 'test-writer', name: 'test-writer' } }),
+      );
+    });
+
     it('lets a core writer target one tenant', async () => {
       await handle(coreWriter, { start: '2026-08-23', tenantId: tenantId.toString() });
       expect(jobRepositoryMock.create).toHaveBeenCalledWith(expect.objectContaining({ tenant: tenantId.toString() }));
@@ -545,6 +552,20 @@ describe('event router', () => {
       jobRepositoryMock.get.mockResolvedValueOnce({ ...job, tenant: otherTenant });
       const { next } = await handle({ id: 'creator', isCore: false, tenantId, roles: [ServiceUserRoles.Writer] });
       expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+    });
+
+    it('does not sweep a running job of another tenant', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, tenant: otherTenant, status: 'running' });
+      const { next } = await handle({ id: 'creator', isCore: false, tenantId, roles: [ServiceUserRoles.Writer] });
+      expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+      expect(jobRepositoryMock.failStale).not.toHaveBeenCalled();
+    });
+
+    it('does not sweep a running job for a caller who may not read it', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, status: 'running' });
+      const { next } = await handle({ id: 'other', isCore: false, tenantId, roles: [ServiceUserRoles.Reader] });
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(jobRepositoryMock.failStale).not.toHaveBeenCalled();
     });
 
     it('hides an all-tenant job from a tenant user as not found', async () => {

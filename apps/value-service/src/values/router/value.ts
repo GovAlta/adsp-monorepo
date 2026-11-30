@@ -556,7 +556,7 @@ export function runServiceMetricRollup(
         );
       }
 
-      const job = await jobRepository.create({ tenant, createdBy: { id: user.id, name: user.name }, range });
+      const job = await jobRepository.create({ tenant, createdBy: { id: user.id, name: user.name || user.id }, range });
       const { location, body } = toAcceptedJob(VALUE_SERVICE_ID, '/value/v1', ROLLUP_JOBS_PATH, job);
       res.status(HttpStatusCodes.ACCEPTED).location(location).send(body);
 
@@ -579,21 +579,22 @@ export function getServiceMetricRollupJob(
       const { jobId } = req.params;
 
       let job = await jobRepository.get(jobId);
-      // A poller should learn that a job outlived the timeout without waiting for a restart or another run.
-      if (job && (job.status === 'queued' || job.status === 'running')) {
-        if (
-          (await failInterruptedServiceMetricRollupJobs(jobRepository, logger, jobTimeoutMinutes, new Date(), job.id)) >
-          0
-        ) {
-          job = await jobRepository.get(jobId);
-        }
-      }
       // A tenant user can only see their own tenant's jobs; anything else reads as not found.
       if (!job || (!user.isCore && (!job.tenant || job.tenant !== user.tenantId?.toString()))) {
         throw new NotFoundError('service metric rollup job', jobId);
       }
       if (job.createdBy.id !== user.id && !isAllowedUser(user, null, ServiceUserRoles.Writer, true)) {
         throw new UnauthorizedUserError('read service metric rollup job', user);
+      }
+      // A poller should learn that a job outlived the timeout without waiting for a restart or another run.
+      // This runs only after the access checks, so a caller who can't read the job can't change it either.
+      if (job.status === 'queued' || job.status === 'running') {
+        if (
+          (await failInterruptedServiceMetricRollupJobs(jobRepository, logger, jobTimeoutMinutes, new Date(), job.id)) >
+          0
+        ) {
+          job = (await jobRepository.get(jobId)) ?? job;
+        }
       }
 
       res.send({

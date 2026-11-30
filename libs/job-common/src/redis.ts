@@ -35,7 +35,7 @@ export class RedisJobRepository<T> implements JobRepository<T> {
   async update(jobId: string, status: JobStatus, result?: T, error?: string): Promise<JobState<T> | null> {
     const job = await this.get(jobId);
 
-    return job ? this.set(jobId, { ...job, status, result, ...(error ? { error } : {}) }) : null;
+    return job ? this.set(jobId, { ...job, status, result, error }) : null;
   }
 
   private set(key: string, job: JobState<T>): Promise<JobState<T>> {
