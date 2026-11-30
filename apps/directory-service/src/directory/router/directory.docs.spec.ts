@@ -214,6 +214,9 @@ describe('directory router documented behaviour', () => {
       const res = await request(createApp(null)).get(path);
 
       expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        errorMessage: "directory API with ID 'test-tenant:form-service:v1' could not be found.",
+      });
     });
 
     it('returns 404 when the namespace has no tenant', async () => {
@@ -477,7 +480,7 @@ describe('directory router documented behaviour', () => {
 
       const res = await request(createApp(admin)).patch(path).send({ url: 'https://form2.test.co' });
 
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
       expect(repositoryMock.update).toHaveBeenCalled();
     });
 
@@ -563,7 +566,7 @@ describe('directory router documented behaviour', () => {
 
       const res = await request(createApp(admin)).patch(path).send({ url: 'https://form2.test.co/form/v1' });
 
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(200);
     });
 
     it('returns 400 when the API is not in the namespace', async () => {

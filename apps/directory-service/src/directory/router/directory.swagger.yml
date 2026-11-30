@@ -337,7 +337,7 @@ components:
       - Directory
     description: >
       Updates the URL of the service entry. Requires the directory-admin role in the tenant of the namespace; core
-      users and users of other tenants are not permitted. Responds 201 with no body on success.
+      users and users of other tenants are not permitted. Responds 200 with no body on success.
     parameters:
       - $ref: '#/components/parameters/DirectoryNamespace'
       - $ref: '#/components/parameters/DirectoryServiceName'
@@ -355,7 +355,7 @@ components:
           example:
             url: https://form-service.test.gov.ab.ca
     responses:
-      201:
+      200:
         description: Service entry updated.
       400:
         description: The service is not in the namespace.
@@ -522,9 +522,7 @@ components:
       400:
         $ref: '#/components/responses/DirectoryBadRequest'
       404:
-        description: >
-          No tenant has the name of the namespace, or the API is not in the namespace. The second case responds with
-          the plain text `Not Found`.
+        description: No tenant has the name of the namespace, or the API is not in the namespace.
         content:
           application/json:
             schema:
@@ -536,7 +534,7 @@ components:
       - Directory
     description: >
       Updates the URL of the service API entry. Requires the directory-admin role in the tenant of the namespace;
-      core users and users of other tenants are not permitted. Responds 201 with no body on success.
+      core users and users of other tenants are not permitted. Responds 200 with no body on success.
     parameters:
       - $ref: '#/components/parameters/DirectoryNamespace'
       - $ref: '#/components/parameters/DirectoryServiceName'
@@ -555,7 +553,7 @@ components:
           example:
             url: https://form-service.test.gov.ab.ca/form/v1
     responses:
-      201:
+      200:
         description: API entry updated.
       400:
         description: The API is not in the namespace.
