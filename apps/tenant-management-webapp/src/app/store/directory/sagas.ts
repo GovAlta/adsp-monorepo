@@ -154,7 +154,7 @@ export function* updateEntryDirectory(action: UpdateEntryAction): SagaIterator {
         headers: { Authorization: `Bearer ${token}` },
       },
     );
-    if (data === 'Created') {
+    if (data === 'Created' || data === 'OK') {
       yield put(updateEntrySuccess(action.data));
     }
   } catch (err) {

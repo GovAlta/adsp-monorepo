@@ -74,6 +74,8 @@ Additional services can be modified to use RabbitMQ for configuration cache inva
 
 References for configuration in the form of ConfigMaps and Secrets are included in the `/.openshift/configuration` directory. These resources need to be manually created within the environment with configuration values. Other deployment resources are contained in templates under the `/.openshift/managed` directory and are automatically applied by the Delivery CI workflow (`.github/workflows/delivery-ci.yml`).
 
+Delivery CI also runs on the first day of each month and rebuilds every app, so images pick up base image security patches even when their code has not changed. The rebuilt images are deployed to 'dev', and to 'uat' after the staging approval; promote them to 'prod' with the Promote Apps workflow (`.github/workflows/promote.yml`).
+
 1. Create projects for 'build', 'dev', 'uat', and 'prod' environments in OpenShift.
 2. Set appropriate values in the ConfigMaps and Secrets and apply to environments.
 3. Create a service account in 'build' with edit permission to other projects for the pipeline.

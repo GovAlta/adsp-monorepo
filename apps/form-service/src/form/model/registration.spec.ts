@@ -5,9 +5,10 @@ import { FormRegistrationEntity, normalizeEmail } from './registration';
 describe('FormRegistrationEntity', () => {
   const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
   const reviewer = { id: 'reviewer-1', name: 'Reviewer' } as User;
+  const applicant = { id: 'applicant-1', name: 'Test User' } as User;
 
   const createRegistration = () =>
-    FormRegistrationEntity.create(tenantId, 'medical-intake', {
+    FormRegistrationEntity.create(tenantId, 'medical-intake', applicant, {
       firstName: ' Test ',
       lastName: ' User ',
       email: ' Test.User@Gov.AB.ca ',
@@ -33,6 +34,10 @@ describe('FormRegistrationEntity', () => {
       expect(entity.reviewedBy).toBeUndefined();
     });
 
+    it("records the applicant's user ID", () => {
+      expect(createRegistration().userId).toBe('applicant-1');
+    });
+
     it('normalizes the names and email', () => {
       const entity = createRegistration();
 
@@ -42,7 +47,7 @@ describe('FormRegistrationEntity', () => {
     });
 
     it('defaults the additional data to an empty object', () => {
-      const entity = FormRegistrationEntity.create(tenantId, 'medical-intake', {
+      const entity = FormRegistrationEntity.create(tenantId, 'medical-intake', applicant, {
         firstName: 'Test',
         lastName: 'User',
         email: 'test.user@gov.ab.ca',
@@ -59,6 +64,17 @@ describe('FormRegistrationEntity', () => {
       expect(entity.status).toBe(RegistrationStatus.Approved);
       expect(entity.reviewedBy).toEqual({ id: 'reviewer-1', name: 'Reviewer' });
       expect(entity.reviewedAt).toBeInstanceOf(Date);
+      expect(entity.reviewComment).toBeUndefined();
+    });
+
+    it('records a trimmed review comment', () => {
+      const entity = createRegistration().review(reviewer, RegistrationStatus.Denied, '  Licence not found.  ');
+
+      expect(entity.reviewComment).toBe('Licence not found.');
+    });
+
+    it('does not record a blank review comment', () => {
+      expect(createRegistration().review(reviewer, RegistrationStatus.Denied, '   ').reviewComment).toBeUndefined();
     });
 
     it.each([RegistrationStatus.Approved, RegistrationStatus.Denied])(

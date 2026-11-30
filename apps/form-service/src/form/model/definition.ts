@@ -116,6 +116,10 @@ export class FormDefinitionEntity implements FormDefinition {
         FormServiceRoles.IntakeApp,
         ...this.applicantRoles,
         ...this.clerkRoles,
+        // Reviewers of access requests read the definition for its name and the questions applicants answered.
+        ...(this.isRegistrationEnabled()
+          ? [FormServiceRoles.RegistrationReader, FormServiceRoles.RegistrationWriter]
+          : []),
       ])
     );
   }

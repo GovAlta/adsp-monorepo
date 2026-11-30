@@ -22,6 +22,7 @@ export interface AccessRequest {
   id: string;
   status: AccessRequestStatus;
   submittedAt: string;
+  reviewedAt?: string | null;
 }
 
 export interface AccessRequestState {
