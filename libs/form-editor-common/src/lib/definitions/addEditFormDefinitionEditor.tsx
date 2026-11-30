@@ -98,7 +98,7 @@ import { hasErrors, validateAccessRequestSettings } from './accessRequestFields'
 import { areRolesUnavailable, ROLES_UNAVAILABLE_REASON } from './rolesAvailability';
 import { SharePointDestinationSelect } from './sharePointDestinationSelect';
 import { JSONFormPreviewer } from './JsonFormPreviewer';
-import { uploadPreviewFile } from './filePropertyId'; // clean-code-ignore: RULE-19 preview upload logic is tested in filePropertyId.spec.ts; this editor has no spec of its own.
+import { FORM_SUPPORTING_DOCS_FILE_TYPE, uploadPreviewFile } from './filePropertyId'; // clean-code-ignore: RULE-19 preview upload logic is tested in filePropertyId.spec.ts; this editor has no spec of its own.
 import { PreviewTop, PDFPreviewTemplateCore } from './PDFPreviewTemplateCore';
 import {
   RowFlex,
@@ -240,7 +240,13 @@ export function AddEditFormDefinitionEditor({
   }, [dispatch, sharepointEnabled]);
 
   const uploadFile = (file: File, propertyId: string) =>
-    uploadPreviewFile((fileInfo) => dispatch(UploadFileService(fileInfo)), setData, file, fileTypes[0]?.id, propertyId);
+    uploadPreviewFile(
+      (fileInfo) => dispatch(UploadFileService(fileInfo)),
+      setData,
+      file,
+      FORM_SUPPORTING_DOCS_FILE_TYPE,
+      propertyId,
+    );
   const downloadFile = (file) => {
     dispatch(DownloadFileService(file));
   };
