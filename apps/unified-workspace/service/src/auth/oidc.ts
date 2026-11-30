@@ -93,10 +93,27 @@ export function extractClaims(idToken: string, accessToken: string): UserClaims 
   };
 }
 
-export function logoutUrl() {
+// Browser-redirect logout — post_logout_redirect_uri is registered in Keycloak client.
+export function logoutUrl(idTokenHint?: string) {
   const { issuer, clientId, appBaseUrl } = cfg();
   const u = new URL(`${issuer}/protocol/openid-connect/logout`);
   u.searchParams.set('client_id', clientId);
-  u.searchParams.set('post_logout_redirect_uri', appBaseUrl);
+  if (idTokenHint) u.searchParams.set('id_token_hint', idTokenHint);
+  if (appBaseUrl) u.searchParams.set('post_logout_redirect_uri', appBaseUrl);
   return u.toString();
+}
+
+// Backchannel revocation — invalidates the refresh token server-side.
+export async function revokeRefreshToken(refreshToken: string): Promise<void> {
+  const { issuer, clientId, clientSecret } = cfg();
+  await fetch(`${issuer}/protocol/openid-connect/logout`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+    }),
+    signal: AbortSignal.timeout(5_000),
+  });
 }

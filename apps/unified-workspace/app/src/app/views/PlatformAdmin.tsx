@@ -1,4 +1,6 @@
+import { useState, useEffect } from 'react';
 import { MOCK_PLATFORM_SERVICES, MOCK_TENANTS } from '../mockData';
+import type { SessionResponse } from '../types';
 
 function MiniSparkline({ data, color = '#0070C4' }: { data: number[]; color?: string }) {
   const max = Math.max(...data, 1);
@@ -28,7 +30,30 @@ const TOP_TENANTS = [
   { name: 'Seniors and Care Facilities', events: 980, services: 2 },
 ];
 
-export function PlatformAdmin() {
+interface PlatformAdminProps {
+  session: SessionResponse;
+}
+
+interface PlatformUsers {
+  admins: string[];
+  operators: string[];
+}
+
+export function PlatformAdmin({ session }: PlatformAdminProps) {
+  const [platformUsers, setPlatformUsers] = useState<PlatformUsers | null>(null);
+  const [usersLoading, setUsersLoading] = useState(false);
+
+  useEffect(() => {
+    if (session.platformRole === 'admin' || session.platformRole === 'operator') {
+      setUsersLoading(true);
+      fetch('/api/admin/platform-users')
+        .then((r) => r.json())
+        .then((d) => setPlatformUsers(d as PlatformUsers))
+        .catch(() => setPlatformUsers({ admins: [], operators: [] }))
+        .finally(() => setUsersLoading(false));
+    }
+  }, [session.platformRole]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div>
@@ -290,6 +315,486 @@ export function PlatformAdmin() {
           ))}
         </div>
       </div>
+
+      {/* Platform Team — admins and operators from OpenShift RBAC */}
+      <div
+        style={{
+          background: '#fff',
+          borderRadius: '8px',
+          border: '1px solid #e5e7eb',
+          padding: '20px',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+          <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#111827' }}>Platform Team</h3>
+          <span style={{ fontSize: '12px', color: '#9CA3AF' }}>OpenShift RBAC · adsp-dev namespace</span>
+        </div>
+
+        {usersLoading ? (
+          <div style={{ color: '#9CA3AF', fontSize: '13px' }}>Loading platform users…</div>
+        ) : !platformUsers ? (
+          <div style={{ color: '#9CA3AF', fontSize: '13px' }}>
+            Unavailable — requires Platform Admin or Operator access
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            {/* Platform Admins */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                <span
+                  style={{
+                    padding: '2px 8px',
+                    borderRadius: '10px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    background: '#DBEAFE',
+                    color: '#1D4ED8',
+                  }}
+                >
+                  Platform Admin
+                </span>
+                <span style={{ fontSize: '12px', color: '#9CA3AF' }}>ClusterRole: admin</span>
+              </div>
+              {platformUsers.admins.length === 0 ? (
+                <div style={{ fontSize: '13px', color: '#9CA3AF' }}>None found</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {platformUsers.admins.map((email) => (
+                    <div
+                      key={email}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '8px 12px',
+                        background: '#F8FAFC',
+                        borderRadius: '6px',
+                        border: '1px solid #e5e7eb',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '28px',
+                          height: '28px',
+                          borderRadius: '50%',
+                          background: '#DBEAFE',
+                          color: '#1D4ED8',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {email[0].toUpperCase()}
+                      </span>
+                      <span style={{ fontSize: '13px', color: '#374151' }}>{email}</span>
+                      {email.toLowerCase() === session.user?.email?.toLowerCase() && (
+                        <span style={{ fontSize: '11px', color: '#6B7280', marginLeft: 'auto' }}>you</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Platform Operators */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                <span
+                  style={{
+                    padding: '2px 8px',
+                    borderRadius: '10px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    background: '#FEF3C7',
+                    color: '#92400E',
+                  }}
+                >
+                  Platform Operator
+                </span>
+                <span style={{ fontSize: '12px', color: '#9CA3AF' }}>ClusterRole: edit / view</span>
+              </div>
+              {platformUsers.operators.length === 0 ? (
+                <div style={{ fontSize: '13px', color: '#9CA3AF' }}>None found</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {platformUsers.operators.map((email) => (
+                    <div
+                      key={email}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '8px 12px',
+                        background: '#F8FAFC',
+                        borderRadius: '6px',
+                        border: '1px solid #e5e7eb',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '28px',
+                          height: '28px',
+                          borderRadius: '50%',
+                          background: '#FEF3C7',
+                          color: '#92400E',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {email[0].toUpperCase()}
+                      </span>
+                      <span style={{ fontSize: '13px', color: '#374151' }}>{email}</span>
+                      {email.toLowerCase() === session.user?.email?.toLowerCase() && (
+                        <span style={{ fontSize: '11px', color: '#6B7280', marginLeft: 'auto' }}>you</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Announcements Management — CRUD visible to Platform Admin / Operator */}
+      {(session.platformRole === 'admin' || session.platformRole === 'operator') && <AnnouncementsManager />}
+    </div>
+  );
+}
+
+interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  priority: 'info' | 'warning' | 'critical';
+  createdAt: string;
+  author: string;
+}
+
+const PRIORITY_STYLES: Record<string, { bg: string; border: string; badge: string; badgeText: string; label: string }> =
+  {
+    info: { bg: '#EFF6FF', border: '#3B82F6', badge: '#DBEAFE', badgeText: '#1D4ED8', label: 'Info' },
+    warning: { bg: '#FFFBEB', border: '#F59E0B', badge: '#FEF3C7', badgeText: '#92400E', label: 'Warning' },
+    critical: { bg: '#FFF5F5', border: '#EF4444', badge: '#FEE2E2', badgeText: '#991B1B', label: 'Critical' },
+  };
+
+function AnnouncementsManager() {
+  const [items, setItems] = useState<Announcement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<Announcement | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState({ title: '', body: '', priority: 'info' as Announcement['priority'] });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => {
+    setLoading(true);
+    fetch('/api/announcements')
+      .then((r) => r.json())
+      .then((d) => setItems(d.announcements ?? []))
+      .catch(() => setError('Failed to load announcements'))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(load, []);
+
+  const openCreate = () => {
+    setForm({ title: '', body: '', priority: 'info' });
+    setEditing(null);
+    setCreating(true);
+    setError(null);
+  };
+
+  const openEdit = (a: Announcement) => {
+    setForm({ title: a.title, body: a.body, priority: a.priority });
+    setEditing(a);
+    setCreating(true);
+    setError(null);
+  };
+
+  const cancel = () => {
+    setCreating(false);
+    setEditing(null);
+    setError(null);
+  };
+
+  const save = async () => {
+    if (!form.title.trim() || !form.body.trim()) {
+      setError('Title and body are required.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const url = editing ? `/api/announcements/${editing.id}` : '/api/announcements';
+      const method = editing ? 'PUT' : 'POST';
+      const payload = editing
+        ? { title: form.title, body: form.body, priority: form.priority }
+        : { title: form.title, body: form.body, priority: form.priority, passphrase: 'announce' };
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        throw new Error((e as { error?: string }).error ?? `HTTP ${res.status}`);
+      }
+      cancel();
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    if (!confirm('Delete this announcement?')) return;
+    await fetch(`/api/announcements/${id}`, { method: 'DELETE' });
+    load();
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '8px 10px',
+    border: '1px solid #d1d5db',
+    borderRadius: '6px',
+    fontSize: '13px',
+    fontFamily: 'inherit',
+    background: '#fff',
+    color: '#111827',
+    boxSizing: 'border-box',
+  };
+
+  return (
+    <div
+      style={{
+        background: '#fff',
+        borderRadius: '8px',
+        border: '1px solid #e5e7eb',
+        padding: '20px',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#111827' }}>Announcements</h3>
+          <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#9CA3AF' }}>
+            Shown to all users on the Overview page
+          </p>
+        </div>
+        {!creating && (
+          <button
+            onClick={openCreate}
+            style={{
+              padding: '7px 14px',
+              background: '#0070C4',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '6px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            + New Announcement
+          </button>
+        )}
+      </div>
+
+      {/* Create / Edit form */}
+      {creating && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '16px',
+            background: '#F9FAFB',
+            border: '1px solid #e5e7eb',
+            borderRadius: '8px',
+          }}
+        >
+          <div style={{ fontWeight: 600, fontSize: '13px', color: '#374151', marginBottom: '12px' }}>
+            {editing ? 'Edit Announcement' : 'New Announcement'}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div>
+              <label
+                style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}
+              >
+                Title
+              </label>
+              <input
+                style={inputStyle}
+                value={form.title}
+                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="Announcement title"
+              />
+            </div>
+            <div>
+              <label
+                style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}
+              >
+                Body
+              </label>
+              <textarea
+                style={{ ...inputStyle, minHeight: '90px', resize: 'vertical' }}
+                value={form.body}
+                onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
+                placeholder="Announcement details…"
+              />
+            </div>
+            <div>
+              <label
+                style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}
+              >
+                Priority
+              </label>
+              <select
+                style={{ ...inputStyle, width: 'auto' }}
+                value={form.priority}
+                onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value as Announcement['priority'] }))}
+              >
+                <option value="info">Info</option>
+                <option value="warning">Warning</option>
+                <option value="critical">Critical</option>
+              </select>
+            </div>
+            {error && <div style={{ color: '#991B1B', fontSize: '12px' }}>{error}</div>}
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                onClick={save}
+                disabled={saving}
+                style={{
+                  padding: '7px 16px',
+                  background: '#0070C4',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '6px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: saving ? 'default' : 'pointer',
+                  opacity: saving ? 0.7 : 1,
+                }}
+              >
+                {saving ? 'Saving…' : editing ? 'Save Changes' : 'Create'}
+              </button>
+              <button
+                onClick={cancel}
+                style={{
+                  padding: '7px 14px',
+                  background: 'transparent',
+                  color: '#374151',
+                  border: '1px solid #d1d5db',
+                  borderRadius: '6px',
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* List */}
+      {loading ? (
+        <div style={{ color: '#9CA3AF', fontSize: '13px' }}>Loading…</div>
+      ) : items.length === 0 ? (
+        <div style={{ color: '#9CA3AF', fontSize: '13px', textAlign: 'center', padding: '24px' }}>
+          No announcements. Create one above.
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {items.map((a) => {
+            const s = PRIORITY_STYLES[a.priority] ?? PRIORITY_STYLES['info'];
+            return (
+              <div
+                key={a.id}
+                style={{
+                  padding: '12px 14px',
+                  background: s.bg,
+                  borderLeft: `4px solid ${s.border}`,
+                  borderRadius: '6px',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '12px',
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}
+                  >
+                    <span style={{ fontWeight: 600, fontSize: '13px', color: '#111827' }}>{a.title}</span>
+                    <span
+                      style={{
+                        padding: '1px 7px',
+                        borderRadius: '8px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        background: s.badge,
+                        color: s.badgeText,
+                      }}
+                    >
+                      {s.label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#6B7280', whiteSpace: 'pre-wrap', marginBottom: '6px' }}>
+                    {a.body.length > 120 ? `${a.body.slice(0, 120)}…` : a.body}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#9CA3AF' }}>
+                    by {a.author} ·{' '}
+                    {new Date(a.createdAt).toLocaleDateString('en-CA', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                  <button
+                    onClick={() => openEdit(a)}
+                    style={{
+                      padding: '4px 10px',
+                      border: '1px solid #d1d5db',
+                      borderRadius: '5px',
+                      background: '#fff',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      color: '#374151',
+                    }}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => remove(a.id)}
+                    style={{
+                      padding: '4px 10px',
+                      border: '1px solid #FECACA',
+                      borderRadius: '5px',
+                      background: '#FEF2F2',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      color: '#991B1B',
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

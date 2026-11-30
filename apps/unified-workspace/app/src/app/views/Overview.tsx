@@ -59,7 +59,7 @@ function formatRelativeTime(isoString: string): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-export function Overview({ session }: OverviewProps) {
+export function Overview({ session: _session }: OverviewProps) {
   const [tenants, setTenants] = useState<RealTenant[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -92,96 +92,44 @@ export function Overview({ session }: OverviewProps) {
   }, []);
 
   const activeTenants = tenants.filter((t) => t.status === 'active').length;
-  const today = new Date().toLocaleDateString('en-CA', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Greeting */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #00305A 0%, #0070C4 100%)',
-          borderRadius: '12px',
-          padding: '24px 28px',
-          color: '#fff',
-        }}
-      >
-        <div style={{ fontSize: '22px', fontWeight: 700 }}>
-          Welcome back, {session.user?.name?.split(' ')[0] ?? 'User'} 👋
-        </div>
-        <div style={{ fontSize: '14px', opacity: 0.8, marginTop: '4px' }}>{today}</div>
-        <div style={{ marginTop: '12px', fontSize: '13px', opacity: 0.9 }}>
-          {loadingTenants ? (
-            'Loading tenant data…'
-          ) : (
-            <>
-              Monitoring{' '}
-              <strong>
-                {tenants.length} tenant{tenants.length !== 1 ? 's' : ''}
-              </strong>{' '}
-              across the platform.
-            </>
-          )}
-          {session.platformRoles?.includes('platform:operator') && (
-            <span
+      {/* Announcements banner — show all, style by priority */}
+      {announcements.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {announcements.slice(0, 3).map((a) => (
+            <div
+              key={a.id}
               style={{
-                marginLeft: '8px',
-                background: 'rgba(220,38,38,0.6)',
-                padding: '2px 8px',
-                borderRadius: '4px',
-                fontSize: '11px',
-                fontWeight: 700,
-                letterSpacing: '0.05em',
+                padding: '12px 16px',
+                background: ANN_BG[a.priority] ?? '#EFF6FF',
+                borderLeft: `4px solid ${ANN_BORDER[a.priority] ?? '#3B82F6'}`,
+                borderRadius: '8px',
+                fontSize: '13px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
               }}
             >
-              OPERATOR
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Announcements banner */}
-      {announcements.filter((a) => a.priority !== 'info').length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {announcements
-            .filter((a) => a.priority !== 'info')
-            .slice(0, 2)
-            .map((a) => (
-              <div
-                key={a.id}
-                style={{
-                  padding: '12px 16px',
-                  background: ANN_BG[a.priority] ?? '#EFF6FF',
-                  borderLeft: `4px solid ${ANN_BORDER[a.priority] ?? '#3B82F6'}`,
-                  borderRadius: '8px',
-                  fontSize: '13px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
+              <span style={{ fontWeight: 700, color: ANN_BORDER[a.priority] ?? '#3B82F6' }}>
+                {a.priority === 'critical' ? '🚨' : a.priority === 'warning' ? '⚠️' : 'ℹ️'}
+              </span>
+              <span style={{ color: '#374151' }}>
+                <strong>{a.title}</strong> · {formatRelativeTime(a.createdAt)}
+              </span>
+              <a
+                href="#announcements"
+                onClick={(e) => {
+                  e.preventDefault();
+                  window.location.hash = 'announcements';
                 }}
+                style={{ marginLeft: 'auto', color: '#0070C4', fontSize: '12px', textDecoration: 'none' }}
               >
-                <span style={{ fontWeight: 700, color: ANN_BORDER[a.priority] ?? '#3B82F6' }}>
-                  {a.priority === 'critical' ? '🚨' : '⚠️'}
-                </span>
-                <span style={{ color: '#374151' }}>
-                  <strong>{a.title}</strong> · {formatRelativeTime(a.createdAt)}
-                </span>
-                <a
-                  href="#announcements"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    window.location.hash = 'announcements';
-                  }}
-                  style={{ marginLeft: 'auto', color: '#0070C4', fontSize: '12px' }}
-                >
-                  View →
-                </a>
-              </div>
-            ))}
+                View all →
+              </a>
+            </div>
+          ))}
         </div>
       )}
 
@@ -437,6 +385,95 @@ export function Overview({ session }: OverviewProps) {
                 <span style={{ color: '#21A450', fontWeight: 600 }}>✓</span>
               </div>
             ))}
+          </div>
+
+          {/* Quick Links */}
+          <div
+            style={{
+              background: '#fff',
+              borderRadius: '8px',
+              border: '1px solid #e5e7eb',
+              padding: '20px',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+            }}
+          >
+            <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 600, color: '#111827' }}>Quick Links</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              {[
+                { label: 'Project Planner', href: 'https://project-planner-service.adsp-dev.gov.ab.ca', icon: '🗂' },
+                {
+                  label: 'MCP Server Registry',
+                  href: 'https://adsp-sdk-mcp-server-adsp-dev.apps.aro-01.int.gov.ab.ca',
+                  icon: '📡',
+                },
+                { label: 'Grafana Dashboards', href: 'https://grafana-adsp-dev.apps.aro-01.int.gov.ab.ca', icon: '📊' },
+                { label: 'Keycloak Admin', href: 'https://access.adsp-dev.gov.ab.ca/auth/admin', icon: '🔐' },
+              ].map((link) => (
+                <a
+                  key={link.label}
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '8px 10px',
+                    borderRadius: '6px',
+                    color: '#374151',
+                    textDecoration: 'none',
+                    fontSize: '13px',
+                  }}
+                  onMouseEnter={(e) => {
+                    (e.currentTarget as HTMLAnchorElement).style.background = '#F3F4F6';
+                  }}
+                  onMouseLeave={(e) => {
+                    (e.currentTarget as HTMLAnchorElement).style.background = 'transparent';
+                  }}
+                >
+                  <span style={{ fontSize: '14px' }}>{link.icon}</span>
+                  <span style={{ flex: 1 }}>{link.label}</span>
+                  <span style={{ color: '#9CA3AF', fontSize: '11px' }}>↗</span>
+                </a>
+              ))}
+              <div style={{ borderTop: '1px solid #F3F4F6', marginTop: '4px', paddingTop: '4px' }} />
+              <button
+                onClick={() => {
+                  fetch('/api/auth/logout', { method: 'POST' })
+                    .then((r) => r.json())
+                    .then((d) => {
+                      window.location.href = d.realmLogoutUrl ?? '/';
+                    })
+                    .catch(() => {
+                      window.location.href = '/';
+                    });
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  color: '#DC2626',
+                  background: 'transparent',
+                  border: 'none',
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                  width: '100%',
+                  textAlign: 'left',
+                  fontFamily: 'inherit',
+                }}
+                onMouseEnter={(e) => {
+                  (e.currentTarget as HTMLButtonElement).style.background = '#FEF2F2';
+                }}
+                onMouseLeave={(e) => {
+                  (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
+                }}
+              >
+                <span style={{ fontSize: '14px' }}>⏏</span>
+                <span style={{ flex: 1 }}>Sign out</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

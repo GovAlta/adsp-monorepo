@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { adspGet, getServiceToken, TENANT_SERVICE_URL } from '../adsp/client';
+import { getUserRolesInRealm } from '../keycloak/admin';
 
 interface TenantServiceResult {
   id: string;
@@ -111,7 +112,7 @@ export function createTenantsRouter(): Router {
           id: t.id,
           name: t.name,
           realm: t.realm,
-          status: t.status,
+          status: (t.status || 'active').toLowerCase().trim(),
           adminEmail: t.adminEmail,
           roles: userRoles,
           serviceCount: 0,
@@ -122,6 +123,7 @@ export function createTenantsRouter(): Router {
         if (search) tenants = tenants.filter((t) => t.name.toLowerCase().includes(String(search).toLowerCase()));
         if (status && status !== 'all') tenants = tenants.filter((t) => t.status === status);
         const start = (pageNum - 1) * size;
+        res.set('Cache-Control', 'no-store');
         return res.json({
           tenants: tenants.slice(start, start + size),
           total: tenants.length,
@@ -144,6 +146,15 @@ export function createTenantsRouter(): Router {
       page: pageNum,
       pageSize: size,
     });
+  });
+
+  router.get('/roles/:realm', async (req, res) => {
+    const { realm } = req.params;
+    const email = req.session?.user?.email;
+    if (!email) return res.status(401).json({ error: 'authentication required' });
+    const roles = await getUserRolesInRealm(realm, email);
+    if (!roles) return res.status(503).json({ error: 'roles unavailable' });
+    return res.json(roles);
   });
 
   router.get('/:id/services', (req, res) => {

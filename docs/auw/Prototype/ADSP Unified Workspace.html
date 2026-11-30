@@ -1,0 +1,980 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>ADSP Global View</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+
+<style>
+/* ====================================================
+   ADSP Global View — Alberta Design System 2.0
+   ==================================================== */
+:root {
+  --primary:        #0070C4;
+  --primary-dark:   #00305A;
+  --primary-light:  #EAF3FA;
+  --primary-hover:  #005EA3;
+  --bg:             #F4F6F9;
+  --surface:        #FFFFFF;
+  --border:         #CCCFD3;
+  --border-light:   #E5E8EC;
+  --text:           #1A1D23;
+  --text-secondary: #5A616C;
+  --text-muted:     #8B909A;
+  --success:        #2D7738;
+  --success-bg:     #EDF7EF;
+  --warning:        #B45309;
+  --warning-bg:     #FFF7ED;
+  --error:          #C1241A;
+  --error-bg:       #FEF2F2;
+  --info-bg:        #EAF3FA;
+  --shadow-sm:      0 1px 3px rgba(0,48,90,.07), 0 1px 2px rgba(0,48,90,.04);
+  --shadow-md:      0 4px 12px rgba(0,48,90,.08), 0 2px 4px rgba(0,48,90,.05);
+  --radius:         6px;
+  --radius-sm:      4px;
+  --nav-width:      228px;
+  --topbar-height:  56px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --primary:#4DA3E0; --primary-dark:#1A3A5C; --primary-light:#1A2D3F; --primary-hover:#3D95D6;
+    --bg:#0F1319; --surface:#1C2130; --border:#2D3447; --border-light:#252B3B;
+    --text:#E8EBF0; --text-secondary:#9EA6B4; --text-muted:#6B7484;
+    --success:#4ABA60; --success-bg:#0D2515; --warning:#F59E0B; --warning-bg:#1F1500;
+    --error:#F87171; --error-bg:#200A0A; --info-bg:#0D1F2D;
+    --shadow-sm:0 1px 3px rgba(0,0,0,.3); --shadow-md:0 4px 12px rgba(0,0,0,.4); color-scheme:dark;
+  }
+}
+:root[data-theme="dark"] {
+  --primary:#4DA3E0; --primary-dark:#1A3A5C; --primary-light:#1A2D3F; --primary-hover:#3D95D6;
+  --bg:#0F1319; --surface:#1C2130; --border:#2D3447; --border-light:#252B3B;
+  --text:#E8EBF0; --text-secondary:#9EA6B4; --text-muted:#6B7484;
+  --success:#4ABA60; --success-bg:#0D2515; --warning:#F59E0B; --warning-bg:#1F1500;
+  --error:#F87171; --error-bg:#200A0A; --info-bg:#0D1F2D;
+  --shadow-sm:0 1px 3px rgba(0,0,0,.3); --shadow-md:0 4px 12px rgba(0,0,0,.4); color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;font-family:'Inter',system-ui,sans-serif;font-size:14px;line-height:1.5;color:var(--text);background:var(--bg)}
+
+/* TOP BAR */
+.topbar{position:fixed;top:0;left:0;right:0;height:var(--topbar-height);background:var(--primary-dark);display:flex;align-items:center;padding:0 20px;z-index:100;gap:0}
+.topbar-brand{display:flex;align-items:center;gap:10px;flex:1}
+.logo-mark{width:32px;height:32px;background:var(--primary);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;letter-spacing:-.02em;flex-shrink:0}
+.brand-name{font-size:15px;font-weight:700;color:#fff;line-height:1.2}
+.brand-sub{font-size:10px;font-weight:400;color:rgba(255,255,255,.6);letter-spacing:.06em;text-transform:uppercase}
+.topbar-actions{display:flex;align-items:center;gap:8px}
+.topbar-btn{width:36px;height:36px;border-radius:var(--radius-sm);border:none;background:rgba(255,255,255,.1);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:16px;transition:background .15s}
+.topbar-btn:hover{background:rgba(255,255,255,.18)}
+.notif-dot{position:relative}
+.notif-dot::after{content:'';position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:#F59E0B;border:1.5px solid var(--primary-dark)}
+.user-chip{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;background:rgba(255,255,255,.1);border-radius:20px;cursor:pointer;transition:background .15s}
+.user-chip:hover{background:rgba(255,255,255,.18)}
+.user-avatar{width:28px;height:28px;border-radius:50%;background:var(--primary);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff}
+.user-name{font-size:13px;color:#fff;font-weight:500}
+.role-badge-top{font-size:9px;background:rgba(255,255,255,.15);color:rgba(255,255,255,.8);padding:1px 6px;border-radius:10px;letter-spacing:.04em;text-transform:uppercase}
+
+/* MAINTENANCE BANNER */
+.banner{position:fixed;top:var(--topbar-height);left:0;right:0;background:#7C3AED;color:#fff;font-size:12.5px;padding:7px 20px;display:none;align-items:center;justify-content:center;gap:10px;z-index:90}
+.banner.active{display:flex}
+.banner-close{margin-left:auto;background:none;border:none;color:#fff;cursor:pointer;font-size:16px;opacity:.7}
+.banner-close:hover{opacity:1}
+
+/* SIDEBAR */
+.sidebar{position:fixed;top:var(--topbar-height);left:0;bottom:0;width:var(--nav-width);background:var(--surface);border-right:1px solid var(--border);overflow-y:auto;z-index:80;display:flex;flex-direction:column}
+.nav-section{padding:16px 12px 8px}
+.nav-section-label{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);padding:0 8px;margin-bottom:4px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:var(--radius-sm);cursor:pointer;transition:all .12s;color:var(--text-secondary);font-weight:500;font-size:13.5px;border:none;background:none;width:100%;text-align:left}
+.nav-item:hover{background:var(--border-light);color:var(--text)}
+.nav-item.active{background:var(--primary-light);color:var(--primary);font-weight:600}
+.nav-item .icon{font-size:16px;width:20px;text-align:center;flex-shrink:0}
+.nav-item .badge{margin-left:auto;min-width:18px;height:18px;border-radius:9px;background:var(--primary);color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+.nav-item .badge.warn{background:var(--warning)}
+.nav-divider{height:1px;background:var(--border-light);margin:8px 12px}
+.sidebar-footer{margin-top:auto;padding:12px;border-top:1px solid var(--border-light);font-size:11px;color:var(--text-muted)}
+.env-pill{display:inline-flex;align-items:center;gap:5px;background:var(--success-bg);color:var(--success);padding:3px 8px;border-radius:10px;font-size:11px;font-weight:600;margin-bottom:6px}
+.env-pill::before{content:'●';font-size:8px}
+
+/* MAIN */
+.main{margin-left:var(--nav-width);margin-top:var(--topbar-height);min-height:calc(100vh - var(--topbar-height));padding:24px;padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
+.view{display:none}
+.view.active{display:block}
+
+/* PAGE HEADER */
+.page-header{margin-bottom:20px}
+.page-title{font-size:22px;font-weight:700;color:var(--text);letter-spacing:-.02em;text-wrap:balance}
+.page-subtitle{font-size:13.5px;color:var(--text-secondary);margin-top:3px}
+.page-header-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+/* STAT TILES */
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
+.stat-card{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow-sm);position:relative;overflow:hidden}
+.stat-accent{position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--primary);border-radius:var(--radius) 0 0 var(--radius)}
+.stat-label{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px}
+.stat-value{font-size:32px;font-weight:700;color:var(--text);letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.stat-delta{font-size:11.5px;color:var(--text-secondary);margin-top:5px}
+.stat-delta .up{color:var(--success)}
+
+/* BUTTONS */
+.btn-sm{font-size:12px;font-weight:600;color:var(--primary);background:var(--primary-light);border:none;border-radius:var(--radius-sm);padding:5px 12px;cursor:pointer;transition:background .12s;white-space:nowrap}
+.btn-sm:hover{background:rgba(0,112,196,.15)}
+.btn-primary{font-size:13px;font-weight:600;color:#fff;background:var(--primary);border:none;border-radius:var(--radius-sm);padding:8px 16px;cursor:pointer;transition:background .12s}
+.btn-primary:hover{background:var(--primary-hover)}
+.btn-ghost{font-size:12px;font-weight:500;color:var(--text-secondary);background:none;border:1px solid var(--border);border-radius:var(--radius-sm);padding:5px 10px;cursor:pointer;transition:all .12s}
+.btn-ghost:hover{border-color:var(--primary);color:var(--primary)}
+
+/* SECTION */
+.section{margin-bottom:28px}
+.section-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:8px}
+.section-title{font-size:15px;font-weight:700;color:var(--text)}
+.section-link{font-size:12.5px;color:var(--primary);font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.section-link:hover{text-decoration:underline}
+
+/* TWO COL */
+.two-col{display:grid;grid-template-columns:1fr 320px;gap:20px;align-items:start}
+
+/* TENANT CARDS */
+.tenant-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.tenant-card{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow-sm);cursor:pointer;transition:all .15s;display:flex;flex-direction:column;gap:10px}
+.tenant-card:hover{border-color:var(--primary);box-shadow:var(--shadow-md)}
+.tenant-card-header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.tenant-name{font-size:14px;font-weight:700;color:var(--text);line-height:1.3}
+.tenant-realm{font-size:11px;color:var(--text-muted);font-family:'Courier New',monospace;margin-top:1px}
+.status-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:10px;font-size:10.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap;flex-shrink:0}
+.status-pill.active{background:var(--success-bg);color:var(--success)}
+.status-pill.active::before{content:'●';font-size:7px}
+.status-pill.maintenance{background:var(--warning-bg);color:var(--warning)}
+.status-pill.maintenance::before{content:'●';font-size:7px}
+.status-pill.inactive{background:var(--border-light);color:var(--text-muted)}
+.status-pill.inactive::before{content:'●';font-size:7px}
+.tenant-services{display:flex;flex-wrap:wrap;gap:4px}
+.svc-chip{font-size:10.5px;padding:2px 7px;border-radius:4px;background:var(--info-bg);color:var(--primary);font-weight:500;border:1px solid var(--primary-light)}
+.tenant-card-footer{display:flex;align-items:center;justify-content:space-between}
+.tenant-role{font-size:11px;color:var(--text-secondary)}
+.tenant-role strong{color:var(--text);font-weight:600}
+
+/* ACTIVITY CARD */
+.activity-card{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden}
+.activity-item{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border-light)}
+.activity-item:last-child{border-bottom:none}
+.activity-dot{width:8px;height:8px;border-radius:50%;margin-top:4px;flex-shrink:0}
+.activity-dot.info{background:var(--primary)}.activity-dot.success{background:var(--success)}.activity-dot.warning{background:var(--warning)}.activity-dot.error{background:var(--error)}
+.activity-body{flex:1;min-width:0}
+.activity-desc{font-size:12.5px;color:var(--text);line-height:1.4}
+.activity-desc strong{font-weight:600}
+.tenant-tag{font-size:11px;background:var(--info-bg);color:var(--primary);padding:1px 6px;border-radius:3px;font-family:'Courier New',monospace;margin:0 2px}
+.activity-time{font-size:11px;color:var(--text-muted);margin-top:2px}
+
+/* STATUS CARD */
+.status-card{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden}
+.status-row{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border-light);font-size:13px}
+.status-row:last-child{border-bottom:none}
+.status-row .svc-name{color:var(--text);font-weight:500}
+.status-row .uptime{font-size:11px;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.operational{color:var(--success);font-weight:600;font-size:11.5px}
+.degraded{color:var(--warning);font-weight:600;font-size:11.5px}
+
+/* TABLE */
+.table-container{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius);box-shadow:var(--shadow-sm);overflow:hidden}
+.table-toolbar{padding:14px 16px;border-bottom:1px solid var(--border-light);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.search-wrap{position:relative;flex:1;min-width:180px}
+.search-wrap::before{content:'🔍';position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:13px;pointer-events:none}
+.search-input{width:100%;padding:7px 12px 7px 32px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font-size:13px;outline:none;transition:border-color .15s;font-family:inherit}
+.search-input:focus{border-color:var(--primary)}
+.filter-select{padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font-size:13px;outline:none;cursor:pointer;font-family:inherit}
+table{width:100%;border-collapse:collapse;min-width:600px}
+th{text-align:left;padding:11px 16px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted);background:var(--bg);border-bottom:1px solid var(--border)}
+td{padding:12px 16px;font-size:13px;border-bottom:1px solid var(--border-light);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--bg)}
+
+/* BADGES */
+.level-badge{padding:2px 8px;border-radius:3px;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.level-badge.info{background:var(--info-bg);color:var(--primary)}
+.level-badge.warning{background:var(--warning-bg);color:var(--warning)}
+.level-badge.error{background:var(--error-bg);color:var(--error)}
+.level-badge.success{background:var(--success-bg);color:var(--success)}
+
+/* MATRIX */
+.matrix-table th{text-align:center}
+.matrix-table td{text-align:center}
+.matrix-table td:first-child{text-align:left}
+.check{color:var(--success);font-size:15px}
+.dash{color:var(--border);font-size:13px}
+
+/* SUBS */
+.subs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.sub-card{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow-sm);display:flex;align-items:flex-start;gap:14px}
+.sub-icon{width:40px;height:40px;border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;background:var(--info-bg)}
+.sub-title{font-size:14px;font-weight:600;color:var(--text)}
+.sub-meta{font-size:12px;color:var(--text-secondary);margin-top:2px}
+.sub-tags{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.sub-tag{font-size:11px;padding:2px 8px;border-radius:3px;background:var(--border-light);color:var(--text-secondary)}
+
+/* ADMIN */
+.admin-banner{background:var(--warning-bg);border:1px solid #FDE68A;border-radius:var(--radius);padding:12px 16px;display:flex;align-items:center;gap:10px;margin-bottom:20px;font-size:13px;color:var(--warning)}
+.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}
+.adoption-bar{height:7px;border-radius:4px;background:var(--border-light);overflow:hidden;margin-top:4px}
+.adoption-fill{height:100%;border-radius:4px;background:var(--primary);transition:width .4s}
+
+/* REPORTS TABS */
+.report-tabs{display:flex;gap:0;border-bottom:2px solid var(--border-light);margin-bottom:20px}
+.report-tab{padding:10px 20px;font-size:13.5px;font-weight:500;color:var(--text-secondary);cursor:pointer;border:none;background:none;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .15s}
+.report-tab:hover{color:var(--text)}
+.report-tab.active{color:var(--primary);font-weight:600;border-bottom-color:var(--primary)}
+
+/* PLATFORM SUMMARY TILES */
+.platform-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px;padding:16px;background:var(--primary-dark);border-radius:var(--radius)}
+.ps-tile{text-align:center;padding:8px}
+.ps-label{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.6);margin-bottom:6px}
+.ps-value{font-size:28px;font-weight:700;color:#fff;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+.ps-sub{font-size:11px;color:rgba(255,255,255,.5);margin-top:3px}
+
+/* SERVICE REPORT TABLE */
+.svc-report-table td:nth-child(5) .activity-val{font-weight:600;color:var(--text)}
+.svc-report-table td:nth-child(5) .activity-label{font-size:11px;color:var(--text-muted)}
+.outcome-good{color:var(--success);font-weight:600}
+.outcome-warn{color:var(--warning);font-weight:600}
+.outcome-na{color:var(--text-muted);font-style:italic}
+.trend-sparkline{display:flex;align-items:flex-end;gap:2px;height:24px}
+.spark-bar{width:4px;background:var(--primary);border-radius:2px 2px 0 0;opacity:.7;transition:opacity .15s}
+.spark-bar:hover{opacity:1}
+.new-badge{font-size:10px;padding:1px 6px;background:#EDE9FE;color:#7C3AED;border-radius:3px;font-weight:700}
+
+/* DETAIL PANEL */
+.detail-panel{background:var(--surface);border:1px solid var(--border-light);border-radius:var(--radius);box-shadow:var(--shadow-md);padding:20px;display:none}
+.detail-panel.active{display:block}
+.detail-panel-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.detail-panel-title{font-size:16px;font-weight:700;color:var(--text)}
+.detail-metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:16px}
+.dm-card{background:var(--bg);border:1px solid var(--border-light);border-radius:var(--radius-sm);padding:12px}
+.dm-label{font-size:11px;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.dm-value{font-size:20px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.dm-sub{font-size:11px;color:var(--text-secondary);margin-top:2px}
+
+/* PERIOD PICKER */
+.period-picker{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.period-label{font-size:12px;color:var(--text-secondary);font-weight:500}
+.period-btn{padding:5px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12.5px;font-weight:500;cursor:pointer;background:var(--surface);color:var(--text-secondary);transition:all .12s;font-family:inherit}
+.period-btn.active,.period-btn:hover{border-color:var(--primary);color:var(--primary);background:var(--primary-light)}
+
+/* TREND CHART (simple CSS bars) */
+.trend-chart{display:flex;align-items:flex-end;gap:4px;height:60px;padding-top:8px}
+.trend-bar-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px}
+.trend-bar{width:100%;border-radius:3px 3px 0 0;background:var(--primary);opacity:.75;min-height:2px;transition:opacity .15s;cursor:pointer;position:relative}
+.trend-bar:hover{opacity:1}
+.trend-bar-label{font-size:9px;color:var(--text-muted);text-align:center;white-space:nowrap}
+
+/* ADMIN TABLE */
+.progress-cell{min-width:160px}
+
+/* RESPONSIVE */
+@media (max-width:1100px){.two-col{grid-template-columns:1fr}.platform-summary{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:900px){.stats-grid,.metric-grid{grid-template-columns:repeat(2,1fr)}.platform-summary{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:700px){:root{--nav-width:0px}.sidebar{transform:translateX(-228px)}.stats-grid,.metric-grid,.platform-summary{grid-template-columns:1fr}}
+</style>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-brand">
+    <div class="logo-mark">GV</div>
+    <div>
+      <div class="brand-name">ADSP Global View</div>
+      <div class="brand-sub">Alberta Digital Service Platform</div>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button class="topbar-btn" title="Announcements" onclick="toggleBanner()">📢</button>
+    <button class="topbar-btn notif-dot" title="Notifications" onclick="navTo('audit')">🔔</button>
+    <div class="user-chip">
+      <div class="user-avatar">SR</div>
+      <span class="user-name">Sanchit R.</span>
+      <span class="role-badge-top">Platform Admin</span>
+    </div>
+  </div>
+</div>
+
+<!-- MAINTENANCE BANNER -->
+<div class="banner" id="banner">
+  🔧&nbsp;<strong>Scheduled Maintenance:</strong>&nbsp;Event Service UAT will be unavailable 2026-11-28 02:00–04:00 MST
+  <button class="banner-close" onclick="document.getElementById('banner').classList.remove('active')">✕</button>
+</div>
+
+<!-- SIDEBAR -->
+<nav class="sidebar">
+  <div class="nav-section">
+    <div class="nav-section-label">Navigation</div>
+    <button class="nav-item active" onclick="navTo('overview')" id="nav-overview">
+      <span class="icon">🏠</span> Overview
+    </button>
+    <button class="nav-item" onclick="navTo('tenants')" id="nav-tenants">
+      <span class="icon">🏢</span> My Tenants
+      <span class="badge">7</span>
+    </button>
+    <button class="nav-item" onclick="navTo('services')" id="nav-services">
+      <span class="icon">⚙️</span> Services
+    </button>
+    <button class="nav-item" onclick="navTo('subscriptions')" id="nav-subscriptions">
+      <span class="icon">🔔</span> Subscriptions
+      <span class="badge">3</span>
+    </button>
+    <button class="nav-item" onclick="navTo('audit')" id="nav-audit">
+      <span class="icon">📋</span> Audit Log
+    </button>
+    <button class="nav-item" onclick="navTo('reports')" id="nav-reports">
+      <span class="icon">📊</span> Reports
+      <span class="badge">New</span>
+    </button>
+    <button class="nav-item" onclick="navTo('feedback')" id="nav-feedback">
+      <span class="icon">💬</span> Feedback
+      <span class="badge warn">12</span>
+    </button>
+  </div>
+  <div class="nav-divider"></div>
+  <div class="nav-section">
+    <div class="nav-section-label">Admin</div>
+    <button class="nav-item" onclick="navTo('admin')" id="nav-admin">
+      <span class="icon">🛡️</span> Platform Admin
+    </button>
+  </div>
+  <div class="sidebar-footer">
+    <div class="env-pill">Production</div>
+    <div>adsp.alberta.ca</div>
+    <div style="margin-top:3px">v2.14.0 · Build 2026-11-27</div>
+  </div>
+</nav>
+
+<!-- ===================== MAIN ===================== -->
+<main class="main">
+
+<!-- ===== OVERVIEW ===== -->
+<div class="view active" id="view-overview">
+  <div class="page-header">
+    <div class="page-header-row">
+      <div>
+        <h1 class="page-title">Good morning, Sanchit 👋</h1>
+        <p class="page-subtitle">ADSP platform snapshot — Thursday, November 27, 2026</p>
+      </div>
+      <button class="btn-primary">+ Provision Tenant</button>
+    </div>
+  </div>
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-accent" style="background:var(--primary)"></div>
+      <div class="stat-label">Total Tenants</div>
+      <div class="stat-value">7</div>
+      <div class="stat-delta"><span class="up">↑ 2</span> this quarter</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-accent" style="background:var(--success)"></div>
+      <div class="stat-label">Active Tenants</div>
+      <div class="stat-value">6</div>
+      <div class="stat-delta">1 in maintenance</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-accent" style="background:#7C3AED"></div>
+      <div class="stat-label">Service Instances</div>
+      <div class="stat-value">47</div>
+      <div class="stat-delta"><span class="up">↑ 5</span> this month</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-accent" style="background:var(--warning)"></div>
+      <div class="stat-label">Active Subscriptions</div>
+      <div class="stat-value">63</div>
+      <div class="stat-delta">across all tenants</div>
+    </div>
+  </div>
+  <div class="section">
+    <div class="section-header">
+      <span class="section-title">My Tenants</span>
+      <a class="section-link" onclick="navTo('tenants')">View all →</a>
+    </div>
+    <div class="tenant-cards">
+      <div class="tenant-card">
+        <div class="tenant-card-header">
+          <div><div class="tenant-name">Calibre</div><div class="tenant-realm">calibre</div></div>
+          <span class="status-pill active">Active</span>
+        </div>
+        <div class="tenant-services">
+          <span class="svc-chip">Form</span><span class="svc-chip">File</span><span class="svc-chip">Notification</span><span class="svc-chip">Event</span><span class="svc-chip">Config</span>
+        </div>
+        <div class="tenant-card-footer">
+          <div class="tenant-role">Role: <strong>Tenant Admin</strong></div>
+          <button class="btn-sm">Open →</button>
+        </div>
+      </div>
+      <div class="tenant-card">
+        <div class="tenant-card-header">
+          <div><div class="tenant-name">GOA Forms Portal</div><div class="tenant-realm">goa-forms</div></div>
+          <span class="status-pill active">Active</span>
+        </div>
+        <div class="tenant-services">
+          <span class="svc-chip">Form</span><span class="svc-chip">File</span><span class="svc-chip">Notification</span><span class="svc-chip">Event</span><span class="svc-chip">Config</span><span class="svc-chip">Value</span><span class="svc-chip">Status</span>
+        </div>
+        <div class="tenant-card-footer">
+          <div class="tenant-role">Role: <strong>Tenant Admin</strong></div>
+          <button class="btn-sm">Open →</button>
+        </div>
+      </div>
+      <div class="tenant-card">
+        <div class="tenant-card-header">
+          <div><div class="tenant-name">Court Portal</div><div class="tenant-realm">court-portal</div></div>
+          <span class="status-pill maintenance">Maintenance</span>
+        </div>
+        <div class="tenant-services">
+          <span class="svc-chip">Form</span><span class="svc-chip">File</span><span class="svc-chip">Event</span>
+        </div>
+        <div class="tenant-card-footer">
+          <div class="tenant-role">Role: <strong>Operator</strong></div>
+          <button class="btn-sm">Open →</button>
+        </div>
+      </div>
+      <div class="tenant-card">
+        <div class="tenant-card-header">
+          <div><div class="tenant-name">Grant Management</div><div class="tenant-realm">grant-mgmt</div></div>
+          <span class="status-pill active">Active</span>
+        </div>
+        <div class="tenant-services">
+          <span class="svc-chip">Form</span><span class="svc-chip">Notification</span><span class="svc-chip">Config</span><span class="svc-chip">Event</span>
+        </div>
+        <div class="tenant-card-footer">
+          <div class="tenant-role">Role: <strong>Tenant Admin</strong></div>
+          <button class="btn-sm">Open →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="two-col">
+    <div class="section">
+      <div class="section-header"><span class="section-title">Recent Activity</span><a class="section-link" onclick="navTo('audit')">View audit log →</a></div>
+      <div class="activity-card">
+        <div class="activity-item"><div class="activity-dot success"></div><div class="activity-body"><div class="activity-desc">New tenant <span class="tenant-tag">grant-mgmt</span> provisioned and realm created in Keycloak</div><div class="activity-time">Today, 10:14 AM — by Paul Li (Platform Admin)</div></div></div>
+        <div class="activity-item"><div class="activity-dot info"></div><div class="activity-body"><div class="activity-desc">Form service deployed to <span class="tenant-tag">lumen-gov</span> — PR #6392 merged</div><div class="activity-time">Today, 9:42 AM — by GitHub Actions</div></div></div>
+        <div class="activity-item"><div class="activity-dot warning"></div><div class="activity-body"><div class="activity-desc"><span class="tenant-tag">court-portal</span> scheduled for maintenance window — Event Service upgrade</div><div class="activity-time">Today, 8:30 AM — by Jason Dust (Operator)</div></div></div>
+        <div class="activity-item"><div class="activity-dot info"></div><div class="activity-body"><div class="activity-desc">Configuration change in <span class="tenant-tag">calibre</span> — PDF template agent token limits updated</div><div class="activity-time">Yesterday, 4:15 PM — by Sanchit R. (Platform Admin)</div></div></div>
+        <div class="activity-item"><div class="activity-dot error"></div><div class="activity-body"><div class="activity-desc">3× HTTP 500 errors from notification-service in <span class="tenant-tag">goa-forms</span> — resolved</div><div class="activity-time">Yesterday, 2:03 PM — Auto-detected via Loki alert</div></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="section">
+        <div class="section-header"><span class="section-title">Platform Status</span></div>
+        <div class="status-card">
+          <div class="status-row"><span class="svc-name">Form Service</span><div style="text-align:right"><span class="operational">● Operational</span><div class="uptime">99.97% uptime</div></div></div>
+          <div class="status-row"><span class="svc-name">Notification Service</span><div style="text-align:right"><span class="operational">● Operational</span><div class="uptime">99.91% uptime</div></div></div>
+          <div class="status-row"><span class="svc-name">File Service</span><div style="text-align:right"><span class="operational">● Operational</span><div class="uptime">100%</div></div></div>
+          <div class="status-row"><span class="svc-name">Event Service</span><div style="text-align:right"><span class="degraded">⚠ Degraded (court-portal)</span><div class="uptime">98.4% uptime</div></div></div>
+          <div class="status-row"><span class="svc-name">Configuration Service</span><div style="text-align:right"><span class="operational">● Operational</span><div class="uptime">100%</div></div></div>
+          <div class="status-row"><span class="svc-name">Access Service (Keycloak)</span><div style="text-align:right"><span class="operational">● Operational</span><div class="uptime">99.99% uptime</div></div></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-header"><span class="section-title">Quick Links</span></div>
+        <div class="status-card">
+          <div class="status-row" style="cursor:pointer"><span class="svc-name">🗂 Project Planner</span><span style="color:var(--primary);font-size:12px">Open ↗</span></div>
+          <div class="status-row" style="cursor:pointer"><span class="svc-name">📡 MCP Server Registry</span><span style="color:var(--primary);font-size:12px">Open ↗</span></div>
+          <div class="status-row" style="cursor:pointer"><span class="svc-name">📊 Grafana Dashboards</span><span style="color:var(--primary);font-size:12px">Open ↗</span></div>
+          <div class="status-row" style="cursor:pointer"><span class="svc-name">🔐 Keycloak Admin</span><span style="color:var(--primary);font-size:12px">Open ↗</span></div>
+          <div class="status-row" style="cursor:pointer" onclick="navTo('reports')"><span class="svc-name">📈 Service Reports</span><span style="color:var(--primary);font-size:12px">Open →</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MY TENANTS ===== -->
+<div class="view" id="view-tenants">
+  <div class="page-header">
+    <div class="page-header-row">
+      <div><h1 class="page-title">My Tenants</h1><p class="page-subtitle">All ADSP tenants you have access to — your role and services per tenant</p></div>
+      <button class="btn-primary">+ Provision Tenant</button>
+    </div>
+  </div>
+  <div class="table-container">
+    <div class="table-toolbar">
+      <div class="search-wrap"><input type="text" class="search-input" placeholder="Search tenants…" oninput="filterTable('tenants-table',this.value)"></div>
+      <select class="filter-select"><option value="">All statuses</option><option>Active</option><option>Maintenance</option><option>Inactive</option></select>
+    </div>
+    <div style="overflow-x:auto">
+    <table id="tenants-table">
+      <thead><tr><th>Tenant</th><th>Realm ID</th><th>Your Role</th><th>Services</th><th>Status</th><th>Last Accessed</th><th>Actions</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Calibre</strong></td><td><code style="font-size:11.5px;color:var(--text-secondary)">calibre</code></td><td><span class="level-badge info">Tenant Admin</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="svc-chip">Form</span><span class="svc-chip">File</span><span class="svc-chip">Notification</span><span class="svc-chip">Event</span><span class="svc-chip">Config</span></div></td><td><span class="status-pill active">Active</span></td><td style="color:var(--text-secondary);font-size:12px">Today, 10:14 AM</td><td><button class="btn-sm">Open Tenant →</button></td></tr>
+        <tr><td><strong>Lumen</strong></td><td><code style="font-size:11.5px;color:var(--text-secondary)">lumen-gov</code></td><td><span class="level-badge info">Tenant Admin</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="svc-chip">Form</span><span class="svc-chip">Notification</span><span class="svc-chip">Config</span></div></td><td><span class="status-pill active">Active</span></td><td style="color:var(--text-secondary);font-size:12px">Today, 9:42 AM</td><td><button class="btn-sm">Open Tenant →</button></td></tr>
+        <tr><td><strong>GOA Forms Portal</strong></td><td><code style="font-size:11.5px;color:var(--text-secondary)">goa-forms</code></td><td><span class="level-badge info">Tenant Admin</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="svc-chip">Form</span><span class="svc-chip">File</span><span class="svc-chip">Notification</span><span class="svc-chip">Event</span><span class="svc-chip">Config</span><span class="svc-chip">Value</span><span class="svc-chip">Status</span></div></td><td><span class="status-pill active">Active</span></td><td style="color:var(--text-secondary);font-size:12px">Nov 26, 3:10 PM</td><td><button class="btn-sm">Open Tenant →</button></td></tr>
+        <tr><td><strong>Court Portal</strong></td><td><code style="font-size:11.5px;color:var(--text-secondary)">court-portal</code></td><td><span class="level-badge warning">Operator</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="svc-chip">Form</span><span class="svc-chip">File</span><span class="svc-chip">Event</span></div></td><td><span class="status-pill maintenance">Maintenance</span></td><td style="color:var(--text-secondary);font-size:12px">Today, 8:30 AM</td><td><button class="btn-sm">Open Tenant →</button></td></tr>
+        <tr><td><strong>Grant Management</strong></td><td><code style="font-size:11.5px;color:var(--text-secondary)">grant-mgmt</code></td><td><span class="level-badge info">Tenant Admin</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="svc-chip">Form</span><span class="svc-chip">Notification</span><span class="svc-chip">Config</span><span class="svc-chip">Event</span></div></td><td><span class="status-pill active">Active</span></td><td style="color:var(--text-secondary);font-size:12px">Today, 10:14 AM</td><td><button class="btn-sm">Open Tenant →</button></td></tr>
+        <tr><td><strong>AB Connect</strong></td><td><code style="font-size:11.5px;color:var(--text-secondary)">ab-connect</code></td><td><span class="level-badge" style="background:var(--border-light);color:var(--text-muted)">Member</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="svc-chip">Form</span><span class="svc-chip">Feedback</span></div></td><td><span class="status-pill active">Active</span></td><td style="color:var(--text-secondary);font-size:12px">Nov 20, 1:00 PM</td><td><button class="btn-sm">Open Tenant →</button></td></tr>
+        <tr><td><strong>Tax Filing Portal</strong></td><td><code style="font-size:11.5px;color:var(--text-secondary)">tax-filing</code></td><td><span class="level-badge" style="background:var(--border-light);color:var(--text-muted)">Member</span></td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="svc-chip">Form</span><span class="svc-chip">File</span><span class="svc-chip">Notification</span></div></td><td><span class="status-pill active">Active</span></td><td style="color:var(--text-secondary);font-size:12px">Nov 19, 11:00 AM</td><td><button class="btn-sm">Open Tenant →</button></td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+
+<!-- ===== SERVICES ===== -->
+<div class="view" id="view-services">
+  <div class="page-header"><h1 class="page-title">Service Adoption</h1><p class="page-subtitle">Cross-tenant service adoption matrix — which tenants use which ADSP services</p></div>
+  <div class="table-container">
+    <div class="table-toolbar" style="font-size:12.5px;color:var(--text-secondary)">✅ = Active&nbsp;·&nbsp;— = Not provisioned&nbsp;·&nbsp;<strong style="color:var(--text)">7 tenants across 9 services</strong></div>
+    <div style="overflow-x:auto">
+    <table class="matrix-table">
+      <thead><tr><th style="text-align:left;min-width:160px">Tenant</th><th>Form</th><th>File</th><th>Notif.</th><th>Config</th><th>Event</th><th>Value</th><th>Access</th><th>Status</th><th>Feedback</th><th style="text-align:right">Total</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Calibre</strong></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td style="text-align:right"><strong>6</strong></td></tr>
+        <tr><td><strong>Lumen</strong></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td style="text-align:right"><strong>4</strong></td></tr>
+        <tr><td><strong>GOA Forms Portal</strong></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td style="text-align:right"><strong>8</strong></td></tr>
+        <tr><td><strong>Court Portal</strong></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td style="text-align:right"><strong>4</strong></td></tr>
+        <tr><td><strong>Grant Management</strong></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td style="text-align:right"><strong>5</strong></td></tr>
+        <tr><td><strong>AB Connect</strong></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td style="text-align:right"><strong>3</strong></td></tr>
+        <tr><td><strong>Tax Filing Portal</strong></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td><span class="check">✅</span></td><td><span class="dash">—</span></td><td><span class="dash">—</span></td><td style="text-align:right"><strong>4</strong></td></tr>
+        <tr style="background:var(--bg);font-weight:600"><td style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text-muted)">Adoption</td><td style="color:var(--success)">7/7</td><td style="color:var(--primary)">4/7</td><td style="color:var(--primary)">5/7</td><td style="color:var(--primary)">4/7</td><td style="color:var(--primary)">4/7</td><td style="color:var(--warning)">1/7</td><td style="color:var(--success)">7/7</td><td style="color:var(--warning)">1/7</td><td style="color:var(--warning)">1/7</td><td style="text-align:right"><strong>34</strong></td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+
+<!-- ===== SUBSCRIPTIONS ===== -->
+<div class="view" id="view-subscriptions">
+  <div class="page-header">
+    <div class="page-header-row">
+      <div><h1 class="page-title">Subscriptions</h1><p class="page-subtitle">Your active notification subscriptions across all tenants</p></div>
+      <button class="btn-primary">+ New Subscription</button>
+    </div>
+  </div>
+  <div class="subs-grid">
+    <div class="sub-card"><div class="sub-icon">📋</div><div style="flex:1;min-width:0"><div class="sub-title">Form Submissions — Calibre</div><div class="sub-meta">Triggers on: form-service:form-submitted · Channel: Email</div><div class="sub-tags"><span class="sub-tag">calibre</span><span class="status-pill active" style="font-size:10px;padding:2px 7px">Active</span></div></div></div>
+    <div class="sub-card"><div class="sub-icon">🔒</div><div style="flex:1;min-width:0"><div class="sub-title">Tenant Deletion Alerts</div><div class="sub-meta">Triggers on: tenant-service:tenant-deleted · Channel: Email + Slack</div><div class="sub-tags"><span class="sub-tag">platform-wide</span><span class="status-pill active" style="font-size:10px;padding:2px 7px">Active</span></div></div></div>
+    <div class="sub-card"><div class="sub-icon">⚠️</div><div style="flex:1;min-width:0"><div class="sub-title">Service Error Alerts</div><div class="sub-meta">Triggers on: event-service:service-error · Channel: Email</div><div class="sub-tags"><span class="sub-tag">goa-forms</span><span class="sub-tag">calibre</span><span class="status-pill active" style="font-size:10px;padding:2px 7px">Active</span></div></div></div>
+    <div class="sub-card"><div class="sub-icon">📧</div><div style="flex:1;min-width:0"><div class="sub-title">New Tenant Welcome Email</div><div class="sub-meta">Triggers on: tenant-service:tenant-created · Channel: Email</div><div class="sub-tags"><span class="sub-tag">platform-wide</span><span class="status-pill active" style="font-size:10px;padding:2px 7px">Active</span></div></div></div>
+    <div class="sub-card"><div class="sub-icon">📁</div><div style="flex:1;min-width:0"><div class="sub-title">File Upload Notifications — GOA Forms</div><div class="sub-meta">Triggers on: file-service:file-uploaded · Channel: Push</div><div class="sub-tags"><span class="sub-tag">goa-forms</span><span class="status-pill maintenance" style="font-size:10px;padding:2px 7px">Paused</span></div></div></div>
+    <div class="sub-card"><div class="sub-icon">🔑</div><div style="flex:1;min-width:0"><div class="sub-title">Access Service — Realm Events</div><div class="sub-meta">Triggers on: access-service:client-delete · Channel: Email</div><div class="sub-tags"><span class="sub-tag">platform-wide</span><span class="status-pill active" style="font-size:10px;padding:2px 7px">Active</span></div></div></div>
+  </div>
+</div>
+
+<!-- ===== AUDIT LOG ===== -->
+<div class="view" id="view-audit">
+  <div class="page-header"><h1 class="page-title">Audit Log</h1><p class="page-subtitle">Cross-tenant audit events you have permission to view — read-only</p></div>
+  <div class="table-container">
+    <div class="table-toolbar">
+      <div class="search-wrap" style="max-width:300px"><input type="text" class="search-input" placeholder="Search events…" oninput="filterTable('audit-table',this.value)"></div>
+      <select class="filter-select"><option value="">All tenants</option><option>calibre</option><option>lumen-gov</option><option>goa-forms</option><option>court-portal</option><option>grant-mgmt</option></select>
+      <select class="filter-select"><option value="">All services</option><option>form-service</option><option>tenant-service</option><option>configuration-service</option><option>event-service</option></select>
+    </div>
+    <div style="overflow-x:auto">
+    <table id="audit-table">
+      <thead><tr><th style="width:140px">Timestamp</th><th style="width:80px">Level</th><th>Event</th><th>Tenant</th><th>Actor</th><th>Service</th></tr></thead>
+      <tbody>
+        <tr><td style="font-size:11.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums">2026-11-27 10:14</td><td><span class="level-badge success">Create</span></td><td>Tenant <strong>grant-mgmt</strong> provisioned — realm created in Keycloak</td><td><code style="font-size:11px">grant-mgmt</code></td><td style="font-size:12px">Paul Li</td><td style="font-size:12px">tenant-service</td></tr>
+        <tr><td style="font-size:11.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums">2026-11-27 09:42</td><td><span class="level-badge info">Deploy</span></td><td>Form service v2.14.0 deployed to <strong>lumen-gov</strong></td><td><code style="font-size:11px">lumen-gov</code></td><td style="font-size:12px">GitHub Actions</td><td style="font-size:12px">form-service</td></tr>
+        <tr><td style="font-size:11.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums">2026-11-27 08:30</td><td><span class="level-badge warning">Warning</span></td><td>Maintenance window scheduled — Event Service upgrade in <strong>court-portal</strong></td><td><code style="font-size:11px">court-portal</code></td><td style="font-size:12px">Jason Dust</td><td style="font-size:12px">event-service</td></tr>
+        <tr><td style="font-size:11.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums">2026-11-26 16:15</td><td><span class="level-badge info">Update</span></td><td>Configuration change — PDF template agent token limits updated</td><td><code style="font-size:11px">calibre</code></td><td style="font-size:12px">Sanchit R.</td><td style="font-size:12px">configuration-service</td></tr>
+        <tr><td style="font-size:11.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums">2026-11-26 14:03</td><td><span class="level-badge error">Error</span></td><td>3× HTTP 500 errors — notification-service delivery failure</td><td><code style="font-size:11px">goa-forms</code></td><td style="font-size:12px">System</td><td style="font-size:12px">notification-service</td></tr>
+        <tr><td style="font-size:11.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums">2026-11-26 11:48</td><td><span class="level-badge success">Approved</span></td><td>STRA review completed and signed off — Form Service</td><td><code style="font-size:11px">platform</code></td><td style="font-size:12px">Jim Wen</td><td style="font-size:12px">form-service</td></tr>
+        <tr><td style="font-size:11.5px;color:var(--text-secondary);font-variant-numeric:tabular-nums">2026-11-25 10:00</td><td><span class="level-badge info">Update</span></td><td>Velero backup completed — adsp-prod namespace</td><td><code style="font-size:11px">platform</code></td><td style="font-size:12px">System</td><td style="font-size:12px">infrastructure</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+
+<!-- ===== REPORTS ===== -->
+<div class="view" id="view-reports">
+  <div class="page-header">
+    <div class="page-header-row">
+      <div><h1 class="page-title">Reports</h1><p class="page-subtitle">Service metrics and adoption reporting — Epic CS-5212</p></div>
+      <div class="period-picker">
+        <span class="period-label">Period:</span>
+        <button class="period-btn" onclick="setPeriod(this,'7d')">7 days</button>
+        <button class="period-btn active" onclick="setPeriod(this,'30d')">30 days</button>
+        <button class="period-btn" onclick="setPeriod(this,'90d')">90 days</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report Tabs -->
+  <div class="report-tabs">
+    <button class="report-tab active" onclick="switchReportTab(this,'tab-platform')">Platform Analytics</button>
+    <button class="report-tab" onclick="switchReportTab(this,'tab-tenant')">Tenant Analytics</button>
+  </div>
+
+  <!-- PLATFORM ANALYTICS TAB -->
+  <div id="tab-platform">
+    <!-- Platform Summary -->
+    <div class="platform-summary">
+      <div class="ps-tile"><div class="ps-label">Active Tenants</div><div class="ps-value">31</div><div class="ps-sub">↑ 4 this month</div></div>
+      <div class="ps-tile"><div class="ps-label">New Tenants</div><div class="ps-value">4</div><div class="ps-sub">first active 30 days</div></div>
+      <div class="ps-tile"><div class="ps-label">People Signing In</div><div class="ps-value">1,284</div><div class="ps-sub">unique users this month</div></div>
+      <div class="ps-tile"><div class="ps-label">Typical Tenant</div><div class="ps-value">4</div><div class="ps-sub">services used</div></div>
+    </div>
+
+    <!-- Service Report Table -->
+    <div class="section">
+      <div class="section-header"><span class="section-title">Service Usage — October 2026</span><span style="font-size:11.5px;color:var(--text-muted)">Data updated daily · Last rollup: 2026-11-27 02:00 AM</span></div>
+      <div class="table-container">
+        <div style="overflow-x:auto">
+        <table class="svc-report-table">
+          <thead>
+            <tr>
+              <th>Service</th>
+              <th>Active Tenants</th>
+              <th>% of ADSP tenants</th>
+              <th>New this month</th>
+              <th>Activity</th>
+              <th>Outcome</th>
+              <th>Trend (30d)</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>PDF</strong></td>
+              <td>12</td>
+              <td>39%</td>
+              <td><span class="new-badge">+3</span></td>
+              <td><div class="activity-val">40,218</div><div class="activity-label">PDFs generated</div></td>
+              <td><span class="outcome-good">99.7% success</span></td>
+              <td><div class="trend-sparkline" id="sparkline-pdf"></div></td>
+              <td><button class="btn-ghost" onclick="showDetail('pdf')">Details</button></td>
+            </tr>
+            <tr>
+              <td><strong>Form</strong></td>
+              <td>18</td>
+              <td>58%</td>
+              <td><span class="new-badge">+2</span></td>
+              <td><div class="activity-val">9,421</div><div class="activity-label">forms submitted</div></td>
+              <td><span class="outcome-warn">76% completion</span></td>
+              <td><div class="trend-sparkline" id="sparkline-form"></div></td>
+              <td><button class="btn-ghost" onclick="showDetail('form')">Details</button></td>
+            </tr>
+            <tr>
+              <td><strong>Notification</strong></td>
+              <td>21</td>
+              <td>68%</td>
+              <td><span class="new-badge">+4</span></td>
+              <td><div class="activity-val">83,190</div><div class="activity-label">notifications sent</div></td>
+              <td><span class="outcome-good">99.8% delivered</span></td>
+              <td><div class="trend-sparkline" id="sparkline-notif"></div></td>
+              <td><button class="btn-ghost" onclick="showDetail('notification')">Details</button></td>
+            </tr>
+            <tr>
+              <td><strong>File</strong></td>
+              <td>17</td>
+              <td>55%</td>
+              <td><span class="new-badge">+1</span></td>
+              <td><div class="activity-val">31,291</div><div class="activity-label">uploads</div></td>
+              <td><span class="outcome-na">— (n/a)</span></td>
+              <td><div class="trend-sparkline" id="sparkline-file"></div></td>
+              <td><button class="btn-ghost" onclick="showDetail('file')">Details</button></td>
+            </tr>
+            <tr>
+              <td><strong>Calendar</strong></td>
+              <td>6</td>
+              <td>19%</td>
+              <td>—</td>
+              <td><div class="activity-val">3,112</div><div class="activity-label">events created</div></td>
+              <td><span class="outcome-na">— (n/a)</span></td>
+              <td><div class="trend-sparkline" id="sparkline-cal"></div></td>
+              <td><button class="btn-ghost" onclick="showDetail('calendar')">Details</button></td>
+            </tr>
+            <tr>
+              <td><strong>Configuration</strong></td>
+              <td>24</td>
+              <td>77%</td>
+              <td>—</td>
+              <td><div class="activity-val">1,842</div><div class="activity-label">config reads/writes</div></td>
+              <td><span class="outcome-na">— (n/a)</span></td>
+              <td><div class="trend-sparkline" id="sparkline-cfg"></div></td>
+              <td><button class="btn-ghost">Details</button></td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Detail Panel -->
+    <div class="detail-panel" id="detail-panel">
+      <div class="detail-panel-header">
+        <div class="detail-panel-title" id="detail-title">PDF Service — October 2026</div>
+        <button class="btn-ghost" onclick="closeDetail()">✕ Close</button>
+      </div>
+      <div class="detail-metrics" id="detail-metrics"></div>
+      <div style="margin-bottom:12px">
+        <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">Daily Trend — PDFs Generated</div>
+        <div class="trend-chart" id="detail-chart"></div>
+      </div>
+      <div style="font-size:12.5px;color:var(--text-secondary);background:var(--bg);border-radius:var(--radius-sm);padding:10px 14px;border:1px solid var(--border-light)">
+        💡 <strong>Drill-down:</strong> To inspect underlying API metrics (endpoint request counts, response times), navigate to <span style="font-family:'Courier New',monospace;font-size:11px;background:var(--border-light);padding:1px 5px;border-radius:3px">/value/v1/{namespace}/values/{name}/metrics</span> or open the Grafana dashboard.
+      </div>
+    </div>
+  </div>
+
+  <!-- TENANT ANALYTICS TAB -->
+  <div id="tab-tenant" style="display:none">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap">
+      <span style="font-size:13px;font-weight:600;color:var(--text-secondary)">Service:</span>
+      <select class="filter-select" id="tenant-svc-select" onchange="showTenantMetrics(this.value)">
+        <option value="pdf">PDF</option>
+        <option value="form">Form</option>
+        <option value="notification">Notification</option>
+        <option value="file">File</option>
+        <option value="calendar">Calendar</option>
+      </select>
+      <span style="font-size:13px;font-weight:600;color:var(--text-secondary)">Period:</span>
+      <input type="text" class="search-input" style="max-width:120px;padding-left:10px" value="Aug 1, 2026" readonly>
+      <span style="font-size:13px;color:var(--text-muted)">to</span>
+      <input type="text" class="search-input" style="max-width:120px;padding-left:10px" value="Aug 31, 2026" readonly>
+    </div>
+    <div class="detail-metrics" id="tenant-metrics"></div>
+    <div style="margin-top:16px">
+      <div style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">Daily Trend — PDFs Generated (August 2026)</div>
+      <div class="trend-chart" id="tenant-chart"></div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:4px"><span>Aug 1</span><span>Aug 10</span><span>Aug 20</span><span>Aug 31</span></div>
+    </div>
+    <div style="margin-top:16px;font-size:12.5px;color:var(--text-secondary);background:var(--bg);border-radius:var(--radius-sm);padding:10px 14px;border:1px solid var(--border-light)">
+      📌 Tenant Analytics shows <strong>your tenant's</strong> usage. Cross-tenant/platform analytics are shown in the Platform Analytics tab (requires <code style="font-size:11px;background:var(--border-light);padding:1px 4px;border-radius:2px">platform:metrics-reader</code> role).
+    </div>
+  </div>
+</div>
+
+<!-- ===== FEEDBACK ===== -->
+<div class="view" id="view-feedback">
+  <div class="page-header"><h1 class="page-title">Feedback</h1><p class="page-subtitle">Feedback submissions across your tenants — from business analysts and end users</p></div>
+  <div class="table-container">
+    <div class="table-toolbar">
+      <div class="search-wrap" style="max-width:300px"><input type="text" class="search-input" placeholder="Search feedback…"></div>
+      <select class="filter-select"><option>All tenants</option><option>calibre</option><option>lumen-gov</option><option>goa-forms</option></select>
+      <select class="filter-select"><option>All ratings</option><option>⭐⭐⭐⭐⭐</option><option>⭐⭐⭐⭐</option><option>⭐⭐⭐</option><option>⭐⭐</option></select>
+    </div>
+    <div style="overflow-x:auto">
+    <table>
+      <thead><tr><th>Date</th><th>Tenant</th><th>Rating</th><th>Comment</th><th>Service</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td style="font-size:12px;color:var(--text-secondary)">Nov 27</td><td><code style="font-size:11px">goa-forms</code></td><td>⭐⭐⭐⭐⭐</td><td style="max-width:300px;font-size:13px">"The form builder is excellent, saves our team hours every week."</td><td style="font-size:12px">form-service</td><td><span class="level-badge success">Reviewed</span></td></tr>
+        <tr><td style="font-size:12px;color:var(--text-secondary)">Nov 26</td><td><code style="font-size:11px">calibre</code></td><td>⭐⭐⭐</td><td style="max-width:300px;font-size:13px">"Notification templates are hard to test without a real SMTP inbox."</td><td style="font-size:12px">notification-service</td><td><span class="level-badge warning">Pending</span></td></tr>
+        <tr><td style="font-size:12px;color:var(--text-secondary)">Nov 25</td><td><code style="font-size:11px">lumen-gov</code></td><td>⭐⭐⭐⭐</td><td style="max-width:300px;font-size:13px">"File upload works great. Would love drag-and-drop support."</td><td style="font-size:12px">file-service</td><td><span class="level-badge info">Triaged</span></td></tr>
+        <tr><td style="font-size:12px;color:var(--text-secondary)">Nov 24</td><td><code style="font-size:11px">court-portal</code></td><td>⭐⭐⭐⭐</td><td style="max-width:300px;font-size:13px">"Subscriptions work well. Would be nice to see all subscriptions in one place across tenants."</td><td style="font-size:12px">notification-service</td><td><span class="level-badge warning">Pending</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+
+<!-- ===== PLATFORM ADMIN ===== -->
+<div class="view" id="view-admin">
+  <div class="admin-banner">🛡️ <strong>Platform Administrator View</strong> — This view contains cross-tenant data visible only to users with the <code>platform:admin</code> role. All access is audited.</div>
+  <div class="page-header"><h1 class="page-title">Platform Admin</h1><p class="page-subtitle">Cross-tenant platform metrics, service adoption, and operator actions</p></div>
+  <div class="metric-grid">
+    <div class="stat-card"><div class="stat-accent"></div><div class="stat-label">Total Tenants</div><div class="stat-value">7</div><div class="stat-delta"><span class="up">↑ 2</span> this quarter · 1 pending deletion</div></div>
+    <div class="stat-card"><div class="stat-accent" style="background:var(--success)"></div><div class="stat-label">Platform Uptime (30d)</div><div class="stat-value">99.7<span style="font-size:18px">%</span></div><div class="stat-delta">SLA target: 99.5%</div></div>
+    <div class="stat-card"><div class="stat-accent" style="background:#7C3AED"></div><div class="stat-label">API Requests Today</div><div class="stat-value">42k</div><div class="stat-delta">Peak: 1,840 req/min</div></div>
+  </div>
+  <div class="section">
+    <div class="section-header"><span class="section-title">Service Adoption by Tenant Count</span></div>
+    <div class="table-container">
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Service</th><th>Tenants Using</th><th class="progress-cell">Adoption Rate</th><th>Requests Today</th><th>Error Rate</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Form Service</strong></td><td>7/7</td><td><div style="display:flex;align-items:center;gap:8px"><div class="adoption-bar" style="width:120px"><div class="adoption-fill" style="width:100%"></div></div><span style="font-size:12px;font-variant-numeric:tabular-nums">100%</span></div></td><td style="font-variant-numeric:tabular-nums">18,420</td><td style="color:var(--success)">0.02%</td></tr>
+          <tr><td><strong>Access Service</strong></td><td>7/7</td><td><div style="display:flex;align-items:center;gap:8px"><div class="adoption-bar" style="width:120px"><div class="adoption-fill" style="width:100%"></div></div><span style="font-size:12px;font-variant-numeric:tabular-nums">100%</span></div></td><td style="font-variant-numeric:tabular-nums">62,100</td><td style="color:var(--success)">0.01%</td></tr>
+          <tr><td><strong>Notification Service</strong></td><td>5/7</td><td><div style="display:flex;align-items:center;gap:8px"><div class="adoption-bar" style="width:120px"><div class="adoption-fill" style="width:71.4%"></div></div><span style="font-size:12px;font-variant-numeric:tabular-nums">71%</span></div></td><td style="font-variant-numeric:tabular-nums">8,744</td><td style="color:var(--warning)">1.2%</td></tr>
+          <tr><td><strong>File Service</strong></td><td>4/7</td><td><div style="display:flex;align-items:center;gap:8px"><div class="adoption-bar" style="width:120px"><div class="adoption-fill" style="width:57%"></div></div><span style="font-size:12px;font-variant-numeric:tabular-nums">57%</span></div></td><td style="font-variant-numeric:tabular-nums">3,210</td><td style="color:var(--success)">0.05%</td></tr>
+          <tr><td><strong>Configuration Service</strong></td><td>4/7</td><td><div style="display:flex;align-items:center;gap:8px"><div class="adoption-bar" style="width:120px"><div class="adoption-fill" style="width:57%"></div></div><span style="font-size:12px;font-variant-numeric:tabular-nums">57%</span></div></td><td style="font-variant-numeric:tabular-nums">1,890</td><td style="color:var(--success)">0.00%</td></tr>
+          <tr><td><strong>Value/Reporting Service</strong></td><td>1/7</td><td><div style="display:flex;align-items:center;gap:8px"><div class="adoption-bar" style="width:120px"><div class="adoption-fill" style="width:14%;background:var(--warning)"></div></div><span style="font-size:12px;font-variant-numeric:tabular-nums">14%</span></div></td><td style="font-variant-numeric:tabular-nums">410</td><td style="color:var(--success)">0.00%</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<script>
+// ---- Navigation ----
+function navTo(view) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  var v = document.getElementById('view-' + view);
+  var n = document.getElementById('nav-' + view);
+  if (v) v.classList.add('active');
+  if (n) n.classList.add('active');
+  try { history.replaceState(null, '', '#' + view); } catch(e) {}
+}
+function toggleBanner() { document.getElementById('banner').classList.toggle('active'); }
+
+// ---- Report Tabs ----
+function switchReportTab(btn, tabId) {
+  document.querySelectorAll('.report-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-platform').style.display = tabId === 'tab-platform' ? '' : 'none';
+  document.getElementById('tab-tenant').style.display = tabId === 'tab-tenant' ? '' : 'none';
+  if (tabId === 'tab-tenant') { showTenantMetrics(document.getElementById('tenant-svc-select').value); }
+}
+
+// ---- Period picker ----
+function setPeriod(btn, period) {
+  document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+// ---- Sparklines ----
+var sparkData = {
+  pdf:   [210,198,241,255,230,247,261,235,228,246,253,240,238,251,261,244,238,255,268,241,230,247,258,241,235,249,261,244,240,253],
+  form:  [280,310,295,320,315,340,360,345,330,350,370,355,340,365,375,355,345,360,380,365,345,370,385,365,350,375,390,370,355,380],
+  notif: [2600,2750,2690,2820,2780,2900,2950,2880,2820,2900,2980,2920,2860,2940,3010,2950,2880,2960,3030,2960,2890,2970,3040,2970,2900,2980,3050,2980,2910,2990],
+  file:  [900,950,920,980,960,1010,1040,1010,990,1020,1060,1030,1000,1040,1070,1040,1010,1050,1080,1050,1020,1060,1090,1060,1030,1070,1100,1070,1040,1080],
+  cal:   [90,105,98,112,105,118,122,115,108,120,128,120,112,122,130,122,114,124,132,124,116,126,134,126,118,128,136,128,120,130],
+  cfg:   [55,60,58,63,61,67,70,66,63,67,72,68,64,69,74,69,65,70,75,70,66,71,76,71,67,72,77,72,68,73]
+};
+function buildSparkline(id, data) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = '';
+  var max = Math.max.apply(null, data);
+  data.forEach(function(v) {
+    var bar = document.createElement('div');
+    bar.className = 'spark-bar';
+    bar.style.height = Math.round((v / max) * 24) + 'px';
+    el.appendChild(bar);
+  });
+}
+Object.keys(sparkData).forEach(function(k) { buildSparkline('sparkline-' + k, sparkData[k]); });
+
+// ---- Service Detail Panel ----
+var detailConfig = {
+  pdf: {
+    title: 'PDF Service — October 2026',
+    metrics: [
+      {label:'PDFs Requested', value:'40,827', sub:'initiated'},
+      {label:'PDFs Generated', value:'40,218', sub:'succeeded'},
+      {label:'Failure Attempts', value:'621', sub:'failure events'},
+      {label:'Unreconciled', value:'609', sub:'initiated but not completed'},
+      {label:'Avg Generation Time', value:'1.9s', sub:'avg duration'},
+      {label:'Max Generation Time', value:'11.4s', sub:'max duration'},
+      {label:'Templates Used', value:'26 / 41', sub:'configured resources used'}
+    ],
+    trend: [1210,1150,1340,1420,1310,1380,1450,1340,1300,1410,1480,1390,1330,1420,1500,1410,1360,1440,1510,1420,1370,1450,1520,1430,1380,1460,1530,1440,1390,1470]
+  },
+  form: {
+    title: 'Form Service — October 2026',
+    metrics: [
+      {label:'Forms Started', value:'12,398', sub:'initiated'},
+      {label:'Forms Submitted', value:'9,421', sub:'succeeded'},
+      {label:'Completion Rate', value:'76%', sub:'submitted / started'},
+      {label:'Avg Entry Duration', value:'4m 12s', sub:'avg duration'},
+      {label:'Distinct Forms Used', value:'18 / 24', sub:'of configured forms'}
+    ],
+    trend: [280,310,295,320,315,340,360,345,330,350,370,355,340,365,375,355,345,360,380,365,345,370,385,365,350,375,390,370,355,380]
+  },
+  notification: {
+    title: 'Notification Service — October 2026',
+    metrics: [
+      {label:'Notifications Generated', value:'83,422', sub:'initiated'},
+      {label:'Notifications Sent', value:'83,190', sub:'delivered'},
+      {label:'Send Failures', value:'241', sub:'failure events'},
+      {label:'Delivery Rate', value:'99.8%', sub:'sent / generated'},
+      {label:'Channels Used', value:'Email, SMS, Push', sub:'active channels'}
+    ],
+    trend: [2600,2750,2690,2820,2780,2900,2950,2880,2820,2900,2980,2920,2860,2940,3010,2950,2880,2960,3030,2960,2890,2970,3040,2970,2900,2980,3050,2980,2910,2990]
+  },
+  file: {
+    title: 'File Service — October 2026',
+    metrics: [
+      {label:'Files Uploaded', value:'31,291', sub:'activity'},
+      {label:'Total Storage Used', value:'2.4 TB', sub:'across all tenants'},
+      {label:'Avg File Size', value:'1.8 MB', sub:''},
+      {label:'Storage Types Used', value:'4 / 6', sub:'configured storage types'}
+    ],
+    trend: [900,950,920,980,960,1010,1040,1010,990,1020,1060,1030,1000,1040,1070,1040,1010,1050,1080,1050,1020,1060,1090,1060,1030,1070,1100,1070,1040,1080]
+  },
+  calendar: {
+    title: 'Calendar Service — October 2026',
+    metrics: [
+      {label:'Events Created/Updated', value:'3,112', sub:'activity'},
+      {label:'Calendars Active', value:'6 / 9', sub:'configured calendars used'},
+      {label:'Note', value:'N/A', sub:'no meaningful success/failure lifecycle'}
+    ],
+    trend: [90,105,98,112,105,118,122,115,108,120,128,120,112,122,130,122,114,124,132,124,116,126,134,126,118,128,136,128,120,130]
+  }
+};
+function showDetail(svc) {
+  var cfg = detailConfig[svc];
+  if (!cfg) return;
+  document.getElementById('detail-title').textContent = cfg.title;
+  var dm = document.getElementById('detail-metrics');
+  dm.innerHTML = '';
+  cfg.metrics.forEach(function(m) {
+    dm.innerHTML += '<div class="dm-card"><div class="dm-label">' + m.label + '</div><div class="dm-value">' + m.value + '</div>' + (m.sub ? '<div class="dm-sub">' + m.sub + '</div>' : '') + '</div>';
+  });
+  var chart = document.getElementById('detail-chart');
+  chart.innerHTML = '';
+  var max = Math.max.apply(null, cfg.trend);
+  cfg.trend.forEach(function(v) {
+    var wrap = document.createElement('div');
+    wrap.className = 'trend-bar-wrap';
+    var bar = document.createElement('div');
+    bar.className = 'trend-bar';
+    bar.style.height = Math.round((v/max)*52) + 'px';
+    bar.title = v.toLocaleString();
+    wrap.appendChild(bar);
+    chart.appendChild(wrap);
+  });
+  document.getElementById('detail-panel').classList.add('active');
+  document.getElementById('detail-panel').scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+function closeDetail() { document.getElementById('detail-panel').classList.remove('active'); }
+
+// ---- Tenant Metrics ----
+var tenantConfigs = {
+  pdf: { metrics:[{label:'PDFs Requested',value:'242',sub:'Aug 2026'},{label:'PDFs Generated',value:'235',sub:'succeeded'},{label:'Failure Attempts',value:'8',sub:'failure events'},{label:'Unreconciled',value:'7',sub:'not completed'},{label:'Avg Generation Time',value:'1.9s',sub:'avg duration'},{label:'Max Generation Time',value:'11.4s',sub:'max'},{label:'Templates Used',value:'6',sub:'of configured'}], trend:[7,8,9,6,8,9,7,8,9,6,7,10,9,8,7,9,8,7,9,8,6,7,9,8,7,9,8,7,9,8,6] },
+  form: { metrics:[{label:'Forms Started',value:'410',sub:'Aug 2026'},{label:'Forms Submitted',value:'312',sub:'succeeded'},{label:'Completion Rate',value:'76%',sub:'submitted/started'},{label:'Avg Entry Duration',value:'4m 20s',sub:''}], trend:[12,14,13,15,14,16,17,16,15,17,18,17,16,18,19,18,16,17,19,18,16,18,19,18,16,18,19,18,16,17,18] },
+  notification: { metrics:[{label:'Notifications Generated',value:'1,840',sub:'Aug 2026'},{label:'Notifications Sent',value:'1,834',sub:'delivered'},{label:'Delivery Rate',value:'99.7%',sub:''}], trend:[58,62,59,65,63,68,71,68,65,69,74,70,66,71,76,71,66,72,77,72,67,73,78,73,68,74,79,74,69,74,75] },
+  file: { metrics:[{label:'Files Uploaded',value:'523',sub:'Aug 2026'},{label:'Storage Used',value:'41 GB',sub:'tenant bucket'}], trend:[15,18,16,19,18,21,22,21,19,21,23,21,20,22,24,22,20,22,24,22,20,22,24,22,21,22,25,22,21,22,23] },
+  calendar: { metrics:[{label:'Calendar Events',value:'87',sub:'Aug 2026'},{label:'Calendars Used',value:'2 / 3',sub:''}], trend:[2,3,2,3,3,4,3,3,2,3,4,3,3,3,4,3,3,3,4,3,3,3,4,3,2,3,4,3,2,3,3] }
+};
+function showTenantMetrics(svc) {
+  var cfg = tenantConfigs[svc] || tenantConfigs['pdf'];
+  var tm = document.getElementById('tenant-metrics');
+  tm.innerHTML = '';
+  cfg.metrics.forEach(function(m) {
+    tm.innerHTML += '<div class="dm-card"><div class="dm-label">' + m.label + '</div><div class="dm-value">' + m.value + '</div>' + (m.sub ? '<div class="dm-sub">' + m.sub + '</div>' : '') + '</div>';
+  });
+  var chart = document.getElementById('tenant-chart');
+  chart.innerHTML = '';
+  var max = Math.max.apply(null, cfg.trend);
+  cfg.trend.forEach(function(v) {
+    var wrap = document.createElement('div');
+    wrap.className = 'trend-bar-wrap';
+    var bar = document.createElement('div');
+    bar.className = 'trend-bar';
+    bar.style.height = Math.round((v/max)*52) + 'px';
+    bar.title = v;
+    wrap.appendChild(bar);
+    chart.appendChild(wrap);
+  });
+}
+showTenantMetrics('pdf');
+
+// ---- Table Filter ----
+function filterTable(id, val) {
+  var rows = document.querySelectorAll('#' + id + ' tbody tr');
+  rows.forEach(function(r) {
+    r.style.display = r.textContent.toLowerCase().includes(val.toLowerCase()) ? '' : 'none';
+  });
+}
+
+// ---- Hash routing ----
+(function() {
+  var h = location.hash.replace('#','');
+  var valid = ['overview','tenants','services','subscriptions','audit','reports','feedback','admin'];
+  if (h && valid.includes(h)) navTo(h);
+})();
+window.addEventListener('hashchange', function() {
+  var h = location.hash.replace('#','');
+  var valid = ['overview','tenants','services','subscriptions','audit','reports','feedback','admin'];
+  if (h && valid.includes(h)) navTo(h);
+});
+</script>
+
+</body></html>

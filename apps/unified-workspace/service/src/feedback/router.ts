@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, FEEDBACK_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken, FEEDBACK_SERVICE_URL, TENANT_SERVICE_URL } from '../adsp/client';
 
 interface RealFeedbackItem {
   timestamp: string;
@@ -9,6 +9,14 @@ interface RealFeedbackItem {
 }
 interface FeedbackResponse {
   feedback: RealFeedbackItem[];
+}
+interface TenantResult {
+  id: string;
+  name: string;
+  realm: string;
+}
+interface TenantsResponse {
+  results: TenantResult[];
 }
 
 const MOCK_FEEDBACK = [
@@ -61,20 +69,41 @@ const MOCK_FEEDBACK = [
 export function createFeedbackRouter(): Router {
   const router = Router();
 
+  // GET /api/tenants/list — lightweight tenant list for feedback filter dropdowns
+  router.get('/tenants', async (_req, res) => {
+    try {
+      const token = await getServiceToken();
+      const data = await adspGet<TenantsResponse>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const tenants = data.results.map((t) => ({ id: t.id, name: t.name, realm: t.realm }));
+      return res.json({ tenants });
+    } catch (err) {
+      return res.status(502).json({ error: 'Failed to load tenants', detail: (err as Error).message });
+    }
+  });
+
   router.get('/', async (req, res) => {
-    const { status, minRating, source, top = '50' } = req.query;
+    // tenantRealm = realm UUID of the selected tenant; site = registered site filter
+    const { status, minRating, tenantRealm, site, source, top = '200' } = req.query;
 
     if (source === 'real') {
       try {
         const token = await getServiceToken();
-        const params = new URLSearchParams({ top: String(Math.min(parseInt(String(top), 10), 100)) });
+
+        // Build feedback query params — scope to tenant when one is selected
+        const params = new URLSearchParams({ top: String(Math.min(parseInt(String(top), 10), 500)) });
+        if (tenantRealm && tenantRealm !== 'all') {
+          // Look up the tenant's full URN so feedback service can scope the response
+          const tenantsData = await adspGet<TenantsResponse>(`${TENANT_SERVICE_URL}/tenants`, token);
+          const t = tenantsData.results.find((r) => r.realm === String(tenantRealm));
+          if (t) params.set('tenantId', t.id);
+        }
+
         const data = await adspGet<FeedbackResponse>(`${FEEDBACK_SERVICE_URL}/feedback?${params}`, token);
 
         const items = (data.feedback ?? []).map((f, i) => ({
           id: `real-${i}`,
-          tenant: f.context.site ?? '',
-          tenantId: '',
-          service: f.context.view ?? '',
+          site: f.context.site ?? '',
+          view: f.context.view ?? '',
           rating: f.value.ratingValue ?? 0,
           ratingLabel: f.value.rating ?? '',
           comment: f.value.comment ?? '',
@@ -82,17 +111,26 @@ export function createFeedbackRouter(): Router {
           status: 'new',
           submittedBy: '',
           submittedAt: f.timestamp,
-          view: f.context.view ?? '',
           includesComment: f.context.includesComment,
           includesTechnicalIssue: f.context.includesTechnicalIssue,
         }));
 
+        // Sites available within the current tenant scope (for secondary filter)
+        const availableSites = [...new Set(items.map((f) => f.site).filter(Boolean))].sort();
+
         let filtered = items;
+        if (site && site !== 'all') filtered = filtered.filter((f) => f.site === String(site));
         if (minRating) filtered = filtered.filter((f) => f.rating >= parseInt(String(minRating), 10));
 
         const avg = filtered.length ? (filtered.reduce((s, f) => s + f.rating, 0) / filtered.length).toFixed(1) : '0';
 
-        return res.json({ feedback: filtered, total: filtered.length, averageRating: parseFloat(avg), source: 'real' });
+        return res.json({
+          feedback: filtered,
+          total: filtered.length,
+          averageRating: parseFloat(avg),
+          availableSites,
+          source: 'real',
+        });
       } catch (err) {
         return res.status(502).json({ error: 'Failed to fetch real feedback', detail: (err as Error).message });
       }
@@ -102,7 +140,7 @@ export function createFeedbackRouter(): Router {
     if (status) items = items.filter((f) => f.status === status);
     if (minRating) items = items.filter((f) => f.rating >= parseInt(String(minRating), 10));
     const avgRating = items.length ? (items.reduce((s, f) => s + f.rating, 0) / items.length).toFixed(1) : '0';
-    return res.json({ feedback: items, total: items.length, averageRating: parseFloat(avgRating) });
+    return res.json({ feedback: items, total: items.length, averageRating: parseFloat(avgRating), availableSites: [] });
   });
 
   return router;

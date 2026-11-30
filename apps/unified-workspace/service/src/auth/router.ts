@@ -1,6 +1,15 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { pkce, randomToken, authUrl, exchangeCode, extractClaims, logoutUrl, CALLBACK_PATH } from './oidc';
+import {
+  pkce,
+  randomToken,
+  authUrl,
+  exchangeCode,
+  extractClaims,
+  logoutUrl,
+  revokeRefreshToken,
+  CALLBACK_PATH,
+} from './oidc';
 import { createHmac } from 'crypto';
 
 const LOGIN_COOKIE = 'oidc_login';
@@ -15,6 +24,7 @@ declare module 'express-session' {
       roles: string[];
     };
     accessToken?: string;
+    idToken?: string;
     refreshToken?: string;
   }
 }
@@ -113,6 +123,7 @@ export function createAuthRouter(): Router {
 
     req.session.user = user;
     req.session.accessToken = tokens.accessToken;
+    req.session.idToken = tokens.idToken;
     req.session.refreshToken = tokens.refreshToken;
     req.session.save((err) => {
       if (err) {
@@ -123,9 +134,14 @@ export function createAuthRouter(): Router {
     });
   });
 
-  // POST /api/auth/logout — destroy session, return realm logout URL.
-  router.post('/logout', (req: Request, res: Response) => {
-    const url = logoutUrl();
+  // POST /api/auth/logout — revoke token server-side, destroy session, return Keycloak logout URL.
+  router.post('/logout', async (req: Request, res: Response) => {
+    const refreshToken = req.session?.refreshToken;
+    const idToken = req.session?.idToken;
+    if (refreshToken) {
+      await revokeRefreshToken(refreshToken).catch(() => {});
+    }
+    const url = logoutUrl(idToken);
     req.session.destroy(() => {
       res.clearCookie('connect.sid');
       res.json({ ok: true, realmLogoutUrl: url });

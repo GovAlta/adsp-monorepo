@@ -4,6 +4,7 @@ export interface SessionResponse {
   platformRoles: string[];
   tenants: TenantSummary[];
   shell: 'public' | 'authenticated' | 'operator';
+  platformRole?: 'admin' | 'operator' | 'none';
 }
 
 export interface TenantSummary {

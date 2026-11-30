@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { adspGet, getServiceToken, AUDIT_SERVICE_URL, TENANT_SERVICE_URL } from '../adsp/client';
+// adspGet is used for the tenant list; audit events use raw fetch to capture 403 responses
 
 interface AuditEvent {
   id: string;
@@ -90,7 +91,7 @@ export function createAuditRouter(): Router {
   const router = Router();
 
   router.get('/', async (req, res) => {
-    const { search, level, tenant, source, namespace, top = '50' } = req.query;
+    const { search, level, tenant, source, namespace, top = '50', from, to } = req.query;
 
     if (source === 'real') {
       try {
@@ -104,15 +105,27 @@ export function createAuditRouter(): Router {
             : allTenants.slice(0, 5);
 
         const rows: object[] = [];
+        let permissionDenied = false;
         await Promise.allSettled(
           targetTenants.map(async (t) => {
             const params = new URLSearchParams({
               tenantId: t.id,
-              top: String(Math.min(parseInt(String(top), 10), 20)),
+              top: String(parseInt(String(top), 10)),
             });
             if (namespace) params.set('namespace', String(namespace));
+            if (from) params.set('after', new Date(String(from)).toISOString());
+            if (to) params.set('before', new Date(String(to)).toISOString());
             try {
-              const data = await adspGet<AuditResponse>(`${AUDIT_SERVICE_URL}/events?${params}`, token);
+              const fetchRes = await fetch(`${AUDIT_SERVICE_URL}/events?${params}`, {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(10_000),
+              });
+              if (fetchRes.status === 403) {
+                permissionDenied = true;
+                return;
+              }
+              if (!fetchRes.ok) return;
+              const data = (await fetchRes.json()) as AuditResponse;
               for (const e of data.results ?? []) {
                 const lvl =
                   e.severity === 'critical' || e.status === 'failure'
@@ -139,6 +152,12 @@ export function createAuditRouter(): Router {
             }
           }),
         );
+
+        if (permissionDenied && rows.length === 0) {
+          return res.status(403).json({
+            error: 'Access denied: your account does not have the audit-reader role for this tenant.',
+          });
+        }
 
         rows.sort(
           (a, b) =>

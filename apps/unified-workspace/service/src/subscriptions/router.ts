@@ -72,6 +72,62 @@ const MOCK_SUBSCRIPTIONS = [
 export function createSubscriptionsRouter(): Router {
   const router = Router();
 
+  // GET /api/subscriptions/types — aggregate notification types across tenants with tenant + category info
+  router.get('/types', async (_req, res) => {
+    try {
+      const token = await getServiceToken();
+      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const tenants = tenantsData.results.slice(0, 12);
+
+      // Collect all types per tenant (not deduplicated)
+      const rawRows: Array<NotificationType & { tenantName: string; tenantRealm: string }> = [];
+      await Promise.allSettled(
+        tenants.map(async (t) => {
+          try {
+            const data = await adspGet<NotificationType[] | { results?: NotificationType[] }>(
+              `${NOTIFICATION_SERVICE_URL}/types?tenantId=${encodeURIComponent(t.id)}&top=50`,
+              token,
+            );
+            const list = Array.isArray(data) ? data : (data.results ?? []);
+            for (const nt of list) {
+              rawRows.push({ ...nt, tenantName: t.name, tenantRealm: t.realm });
+            }
+          } catch {}
+        }),
+      );
+
+      // Count how many distinct tenants each base type ID appears in
+      const typeIdTenantCount = new Map<string, number>();
+      for (const row of rawRows) {
+        typeIdTenantCount.set(row.id, (typeIdTenantCount.get(row.id) ?? 0) + 1);
+      }
+
+      // Deduplicate per tenant+type pair, adding category
+      const seen = new Set<string>();
+      const types = rawRows
+        .filter((row) => {
+          const key = `${row.tenantRealm}:${row.id}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .map((row) => ({
+          id: `${row.tenantRealm}:${row.id}`,
+          name: row.name,
+          description: row.description,
+          channels: row.channels,
+          tenantName: row.tenantName,
+          tenantRealm: row.tenantRealm,
+          // Core = same base type ID appears in 2+ tenants (platform-registered)
+          typeCategory: (typeIdTenantCount.get(row.id) ?? 1) >= 2 ? 'core' : 'custom',
+        }));
+
+      return res.json({ types });
+    } catch (err) {
+      return res.status(502).json({ error: 'Failed to fetch notification types', detail: (err as Error).message });
+    }
+  });
+
   router.get('/', async (req, res) => {
     const { channel, active, source } = req.query;
 

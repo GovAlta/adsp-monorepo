@@ -14,6 +14,12 @@ import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
 import { createAuthRouter } from './auth/router';
 import { createAnnouncementsRouter } from './announcements/router';
+import { createNotificationsRouter } from './notifications/router';
+import { createFormsRouter } from './forms/router';
+import { createEventsRouter } from './events/router';
+import { createServicesRouter } from './services/router';
+import { createAdminRouter } from './admin/router';
+import { createReportsRouter } from './reports/router';
 
 const app = express();
 
@@ -46,6 +52,12 @@ app.use('/api/subscriptions', createSubscriptionsRouter());
 app.use('/api/feedback', createFeedbackRouter());
 app.use('/api/discovery', createDiscoveryRouter());
 app.use('/api/announcements', createAnnouncementsRouter());
+app.use('/api/notifications', createNotificationsRouter());
+app.use('/api/forms', createFormsRouter());
+app.use('/api/events', createEventsRouter());
+app.use('/api/services', createServicesRouter());
+app.use('/api/admin', createAdminRouter());
+app.use('/api/reports', createReportsRouter());
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'healthy', service: 'unified-workspace-service', timestamp: new Date().toISOString() });

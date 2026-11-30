@@ -1,10 +1,30 @@
 const TENANT_SERVICE_URL = 'https://tenant-service.adsp-dev.gov.ab.ca/api/tenant/v2';
+const TENANT_SERVICE_BASE = 'https://tenant-service.adsp-dev.gov.ab.ca';
 const DIRECTORY_SERVICE_URL = 'https://directory-service.adsp-dev.gov.ab.ca';
 const NOTIFICATION_SERVICE_URL = 'https://notification-service.adsp-dev.gov.ab.ca/subscription/v1';
 const AUDIT_SERVICE_URL = 'https://audit-service-adsp-dev.apps.aro-01.int.gov.ab.ca/audit/v1';
 const FEEDBACK_SERVICE_URL = 'https://feedback-service.adsp-dev.gov.ab.ca/feedback/v1';
+const FORM_SERVICE_URL = 'https://form-service.adsp-dev.gov.ab.ca/form/v1';
+const VALUE_SERVICE_URL = 'https://value-service.adsp-dev.gov.ab.ca';
+const EVENT_SERVICE_URL = 'https://event-service.adsp-dev.gov.ab.ca';
+const FILE_SERVICE_URL = 'https://file-service.adsp-dev.gov.ab.ca';
+const CONFIGURATION_SERVICE_URL = 'https://configuration-service.adsp-dev.gov.ab.ca';
+const STATUS_SERVICE_URL = 'https://status-service.adsp-dev.gov.ab.ca';
 
-export { TENANT_SERVICE_URL, DIRECTORY_SERVICE_URL, NOTIFICATION_SERVICE_URL, AUDIT_SERVICE_URL, FEEDBACK_SERVICE_URL };
+export {
+  TENANT_SERVICE_URL,
+  TENANT_SERVICE_BASE,
+  DIRECTORY_SERVICE_URL,
+  NOTIFICATION_SERVICE_URL,
+  AUDIT_SERVICE_URL,
+  FEEDBACK_SERVICE_URL,
+  FORM_SERVICE_URL,
+  VALUE_SERVICE_URL,
+  EVENT_SERVICE_URL,
+  FILE_SERVICE_URL,
+  CONFIGURATION_SERVICE_URL,
+  STATUS_SERVICE_URL,
+};
 
 // Cache service account token to avoid a token request on every API call
 let cachedToken: string | null = null;
