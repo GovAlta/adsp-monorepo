@@ -10,13 +10,14 @@ describe('MongoFormRegistrationRepository', () => {
   const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
   const definitionId = 'medical-intake';
   const reviewer = { id: 'reviewer-1', name: 'Reviewer' } as User;
+  const applicant = { id: 'applicant-1', name: 'Test User' } as User;
 
   let repo: MongoFormRegistrationRepository;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let registrationModel: Model<any>;
 
   const createEntity = (email = 'test.user@gov.ab.ca', tenant = tenantId) =>
-    FormRegistrationEntity.create(tenant, definitionId, {
+    FormRegistrationEntity.create(tenant, definitionId, applicant, {
       firstName: 'Test',
       lastName: 'User',
       email,
@@ -182,11 +183,15 @@ describe('MongoFormRegistrationRepository', () => {
   describe('updateIfPending', () => {
     it('stores the review of a pending request', async () => {
       const created = await repo.create(createEntity());
-      const updated = await repo.updateIfPending(created.review(reviewer, RegistrationStatus.Approved));
+      const updated = await repo.updateIfPending(
+        created.review(reviewer, RegistrationStatus.Approved, 'Licence checked.'),
+      );
 
       expect(updated).toMatchObject({
         status: RegistrationStatus.Approved,
+        userId: 'applicant-1',
         reviewedBy: { id: 'reviewer-1', name: 'Reviewer' },
+        reviewComment: 'Licence checked.',
       });
       expect(updated.reviewedAt).toBeInstanceOf(Date);
     });
@@ -200,6 +205,47 @@ describe('MongoFormRegistrationRepository', () => {
     });
   });
 
+  describe('lockForReview', () => {
+    const inAMinute = () => new Date(Date.now() + 60000);
+
+    it("keeps another review from applying until the lock's own review does", async () => {
+      const created = await repo.create(createEntity());
+      const lockId = await repo.lockForReview(created, inAMinute());
+      const other = await repo.get(tenantId, definitionId, created.id);
+
+      expect(lockId).toEqual(expect.any(String));
+      await expect(repo.lockForReview(other, inAMinute())).resolves.toBeNull();
+      await expect(repo.updateIfPending(other.review(reviewer, RegistrationStatus.Denied))).resolves.toBeNull();
+      await expect(
+        repo.updateIfPending(created.review(reviewer, RegistrationStatus.Approved), lockId),
+      ).resolves.toMatchObject({ status: RegistrationStatus.Approved });
+    });
+
+    it('frees the request when the lock is released', async () => {
+      const created = await repo.create(createEntity());
+      const lockId = await repo.lockForReview(created, inAMinute());
+      await repo.releaseReviewLock(created, lockId);
+
+      await expect(repo.updateIfPending(created.review(reviewer, RegistrationStatus.Denied))).resolves.toMatchObject({
+        status: RegistrationStatus.Denied,
+      });
+    });
+
+    it('ignores an expired lock', async () => {
+      const created = await repo.create(createEntity());
+      await repo.lockForReview(created, new Date(Date.now() - 1000));
+
+      await expect(repo.lockForReview(created, inAMinute())).resolves.toEqual(expect.any(String));
+    });
+
+    it('does not lock a request that is no longer pending', async () => {
+      const created = await repo.create(createEntity());
+      await repo.updateIfPending(created.review(reviewer, RegistrationStatus.Denied));
+
+      await expect(repo.lockForReview(created, inAMinute())).resolves.toBeNull();
+    });
+  });
+
   describe('deleteAll', () => {
     it('deletes the requests of the definition and tenant only', async () => {
       const reviewed = await repo.create(createEntity());
@@ -207,7 +253,7 @@ describe('MongoFormRegistrationRepository', () => {
       await repo.create(createEntity('other.user@gov.ab.ca'));
       const otherTenant = await repo.create(createEntity('test.user@gov.ab.ca', otherTenantId));
       const otherForm = await repo.create(
-        FormRegistrationEntity.create(tenantId, 'other-form', {
+        FormRegistrationEntity.create(tenantId, 'other-form', applicant, {
           firstName: 'Test',
           lastName: 'User',
           email: 'test.user@gov.ab.ca',
@@ -217,7 +263,10 @@ describe('MongoFormRegistrationRepository', () => {
 
       await expect(repo.deleteAll(tenantId, definitionId)).resolves.toBe(2);
 
-      const { results } = await repo.find(10, undefined, { tenantIdEquals: tenantId, definitionIdEquals: definitionId });
+      const { results } = await repo.find(10, undefined, {
+        tenantIdEquals: tenantId,
+        definitionIdEquals: definitionId,
+      });
       expect(results).toHaveLength(0);
       await expect(repo.get(otherTenantId, definitionId, otherTenant.id)).resolves.toBeTruthy();
       await expect(repo.get(tenantId, 'other-form', otherForm.id)).resolves.toBeTruthy();

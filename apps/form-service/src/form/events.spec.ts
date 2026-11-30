@@ -1,5 +1,5 @@
 import { AjvValidationService } from '@core-services/core-common';
-import { adspId } from '@abgov/adsp-service-sdk';
+import { adspId, User } from '@abgov/adsp-service-sdk';
 import { Logger } from 'winston';
 import {
   FormCreatedDefinition,
@@ -15,7 +15,11 @@ import {
   SharePointPushFailedDefinition,
   sharePointPushFailed,
   SHAREPOINT_PUSH_FAILED,
+  RegistrationReviewedDefinition,
+  registrationReviewed,
 } from './events';
+import { FormRegistrationEntity } from './model';
+import { RegistrationStatus } from './types';
 
 describe('events', () => {
   const logger = {
@@ -118,6 +122,43 @@ describe('events', () => {
         errorCode: 'entra:AADSTS7000222',
         attempts: 5,
       },
+    });
+  });
+
+  it('registration-reviewed is valid json schema', () => {
+    const service = new AjvValidationService(logger as unknown as Logger);
+    service.setSchema('payload', { $ref: 'http://json-schema.org/draft-07/schema#' });
+    service.validate('test', 'payload', RegistrationReviewedDefinition.payloadSchema);
+  });
+
+  describe('registrationReviewed', () => {
+    const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+    const definition = { id: 'medical-intake', name: 'Medical intake' };
+    const createReviewed = (status: RegistrationStatus) =>
+      FormRegistrationEntity.create(tenantId, definition.id, { id: 'applicant-1' } as User, {
+        firstName: 'Test',
+        lastName: 'User',
+        email: 'test.user@gov.ab.ca',
+        data: { licence: '123' },
+      }).review({ id: 'reviewer-1', name: 'Reviewer' } as User, status, 'Licence checked.');
+
+    it.each([
+      [RegistrationStatus.Approved, true],
+      [RegistrationStatus.Denied, false],
+    ])('flags whether a %s request was approved, with the form name', (status, approved) => {
+      const event = registrationReviewed(createReviewed(status), definition);
+
+      expect(event.correlationId).toBe((event.payload.registration as { id: string }).id);
+      expect(event.payload).toMatchObject({ definition, approved, registration: { status } });
+    });
+
+    it('leaves out the applicant details, answers and review comment', () => {
+      const payload = JSON.stringify(registrationReviewed(createReviewed(RegistrationStatus.Denied), definition));
+
+      expect(payload).not.toContain('test.user@gov.ab.ca');
+      expect(payload).not.toContain('123');
+      expect(payload).not.toContain('Licence checked.');
+      expect(payload).not.toContain('applicant-1');
     });
   });
 });

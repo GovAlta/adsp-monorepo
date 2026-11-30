@@ -215,6 +215,7 @@ export const formRegistrationSchema = new Schema(
     tenantId: { type: String, required: true },
     formDefinitionId: { type: String, required: true },
     status: { type: String, required: true, enum: ['pending', 'approved', 'denied'] },
+    userId: { type: String, required: false },
     firstName: { type: String, required: true },
     lastName: { type: String, required: true },
     // Stored lower-cased so duplicate and lookup checks are case-insensitive.
@@ -223,6 +224,8 @@ export const formRegistrationSchema = new Schema(
     submittedAt: { type: Date, required: true, index: true },
     reviewedAt: { type: Date, required: false },
     reviewedBy: { type: createdBy, required: false },
+    reviewComment: { type: String, required: false },
+    reviewLock: { type: new Schema({ id: String, until: Date }, { _id: false }), required: false },
   },
   { _id: false, minimize: false },
 );

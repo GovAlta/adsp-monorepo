@@ -48,6 +48,27 @@ objects:
       name: file-av-scanner
       namespace: ${INFRA_NAMESPACE}
 
+  # ClamAV publishes its images only on Docker Hub, so the base image is mirrored to ghcr.io/govalta/mirror
+  # (.openshift/mirror/images.json) and imported from there. The tag is dedicated to the build, so this
+  # ImageStream can be applied.
+  - apiVersion: v1
+    kind: ImageStream
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: av
+        apply-infra: "true"
+      name: clamav
+      namespace: ${INFRA_NAMESPACE}
+    spec:
+      tags:
+        - name: 1.5.5_base
+          from:
+            kind: DockerImage
+            name: ghcr.io/govalta/mirror/clamav:1.5.5_base
+          referencePolicy:
+            type: Local
+
   - apiVersion: v1
     kind: BuildConfig
     labels:
@@ -73,10 +94,15 @@ objects:
       failedBuildsHistoryLimit: 5
       strategy:
         type: Docker
+        # Replaces the FROM image, so the build pulls the base from the internal registry.
+        dockerStrategy:
+          from:
+            kind: ImageStreamTag
+            name: clamav:1.5.5_base
       source:
         type: Dockerfile
         dockerfile: |
-          FROM clamav/clamav:stable_base
+          FROM ghcr.io/govalta/mirror/clamav:1.5.5_base
 
           USER 0
 

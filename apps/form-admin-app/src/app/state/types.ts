@@ -70,6 +70,30 @@ export interface FormDefinition {
   supportTopic: boolean;
   intake?: Intake;
   reviewConfiguration?: ReviewConfiguration;
+  registration?: RegistrationConfiguration;
+}
+
+// Settings of a form that accepts access requests; the questions are shown read-only with each request's answers.
+export interface RegistrationConfiguration {
+  enabled: boolean;
+  dataSchema?: JsonSchema;
+  uiSchema?: UISchemaElement;
+}
+
+export type AccessRequestStatus = 'pending' | 'approved' | 'denied';
+
+export interface AccessRequest {
+  id: string;
+  formDefinitionId: string;
+  status: AccessRequestStatus;
+  firstName: string;
+  lastName: string;
+  email: string;
+  data: Record<string, unknown>;
+  submittedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: { id: string; name: string } | null;
+  reviewComment: string | null;
 }
 
 export enum FormStatus {

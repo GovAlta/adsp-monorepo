@@ -190,6 +190,20 @@ describe('FormDefinitionEntity', () => {
       expect(result).toBe(false);
     });
 
+    it.each([FormServiceRoles.RegistrationReader, FormServiceRoles.RegistrationWriter])(
+      'returns true for a user with %s when the form accepts access requests, and false otherwise',
+      (role) => {
+        const restricted = new FormDefinitionEntity(validationService, calendarService, tenantId, {
+          ...entity,
+          registration: { enabled: true },
+        });
+        const reviewer = { tenantId, id: 'reviewer', roles: [role] } as User;
+
+        expect(restricted.canAccessDefinition(reviewer)).toBe(true);
+        expect(entity.canAccessDefinition(reviewer)).toBe(false);
+      },
+    );
+
     it('can return false for user of different tenant', () => {
       const result = entity.canAccessDefinition({
         tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/test2`,
@@ -451,6 +465,7 @@ describe('FormDefinitionEntity', () => {
       unsubscribe: jest.fn(),
       sendCode: jest.fn(),
       verifyCode: jest.fn(),
+      subscribeToAccessRequest: jest.fn(),
       hasSubscribers: jest.fn(),
     };
 

@@ -45,8 +45,16 @@ jobs:
       - name: Render the stack for every environment
         run: |
           for target in dev uat prod; do
-            .openshift/observability/render-stack.sh "$target" > /dev/null
+            .openshift/observability/render-stack.sh "$target" > "$RUNNER_TEMP/stack.$target.json"
             echo "$target rendered"
+          done
+      - name: Check mirrored images are listed
+        run: |
+          set -euo pipefail
+          jq -r '.items[] | select(.kind == "ImageStream") | .spec.tags[0].from.name
+            | select(startswith("ghcr.io/govalta/mirror/"))' "$RUNNER_TEMP"/stack.*.json | sort -u | while read -r image; do
+            jq -e --arg image "$image" 'any(.[]; .target == $image)' .openshift/mirror/images.json > /dev/null ||
+              { echo "::error::$image is not listed in .openshift/mirror/images.json"; exit 1; }
           done
       - name: Select environments
         id: select
@@ -84,8 +92,16 @@ jobs:
           fi
           printf 'dev=%s\nuat=%s\nprod=%s\n' "$dev" "$uat" "$prod" >> "$GITHUB_OUTPUT"
 
-  dev:
+  # Copies Grafana and Tempo to ghcr.io/govalta/mirror before they are imported. Only checks on pull requests.
+  mirror:
     needs: validate
+    uses: ./.github/workflows/mirror-images.yml
+    permissions:
+      contents: read
+      packages: write
+
+  dev:
+    needs: [validate, mirror]
     if: needs.validate.outputs.dev == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -211,10 +227,10 @@ jobs:
           done
 
   uat-approval:
-    needs: [validate, dev]
+    needs: [validate, mirror, dev]
     if: >-
       !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.uat == 'true' &&
-      (needs.dev.result == 'success' || needs.dev.result == 'skipped')
+      needs.mirror.result == 'success' && (needs.dev.result == 'success' || needs.dev.result == 'skipped')
     runs-on: ubuntu-22.04
     environment:
       name: Staging-gate
@@ -234,7 +250,7 @@ jobs:
     steps: *deploy-observability
 
   prod:
-    needs: validate
+    needs: [validate, mirror]
     if: github.event_name == 'workflow_dispatch' && needs.validate.outputs.prod == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45

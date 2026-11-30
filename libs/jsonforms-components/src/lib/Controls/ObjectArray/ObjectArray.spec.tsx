@@ -2,7 +2,7 @@ import { ComponentProps } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ObjectArrayControl, NonEmptyCellComponent } from './ObjectListControl';
-import { ControlElement, ArrayTranslations } from '@jsonforms/core';
+import { ControlElement, ArrayTranslations, JsonSchema7 } from '@jsonforms/core';
 import { JsonFormContext } from '../../Context';
 import { JsonFormsDispatch, useJsonForms } from '@jsonforms/react';
 import { ReviewRenderProvider } from '../../Context/ReviewRenderContext';
@@ -279,6 +279,79 @@ describe('Object List component', () => {
 
     expect(queryByTestId('#/properties/firstName-input-0-row')).toBeTruthy();
     expect(queryByTestId('#/properties/confirmPrimaryContact-input-0-row')).toBeNull();
+  });
+
+  describe('with a file field in review', () => {
+    const renderFileReview = (
+      file: JsonSchema7,
+      value: unknown,
+      fileList: Record<string, { urn: string; filename?: string }[]>,
+    ) =>
+      render(
+        <JsonFormContext.Provider value={{ data: new Map([['file-list', () => fileList]]) }}>
+          <NonEmptyCellComponent
+            openDeleteDialog={() => {}}
+            handleChange={() => {}}
+            schema={{ type: 'object', properties: { name: { type: 'string' }, file } }}
+            rowPath="dependents"
+            enabled={true}
+            isInReview={true}
+            isValid={true}
+            count={1}
+            data={[{ name: 'Bob', file: value }] as unknown as ComponentProps<typeof NonEmptyCellComponent>['data']}
+            errors={[]}
+            uischema={{ type: 'Control', scope: '#/properties/dependents' }}
+          />
+        </JsonFormContext.Provider>,
+      );
+
+    it("shows the file's name, not its file reference", () => {
+      const { getByTestId } = renderFileReview({ type: 'string', format: 'file-urn' }, 'urn:file-1', {
+        'dependents.0.file': [{ urn: 'urn:file-1', filename: 'birth-certificate.pdf' }],
+      });
+
+      const value = getByTestId('#/properties/file-input-0-review');
+      expect(value).toHaveTextContent('birth-certificate.pdf');
+      expect(value).not.toHaveTextContent('urn:file-1');
+    });
+
+    it('says a file was uploaded when its name is not loaded', () => {
+      const { getByTestId } = renderFileReview({ type: 'string', format: 'file-urn' }, 'urn:file-1', {});
+
+      const value = getByTestId('#/properties/file-input-0-review');
+      expect(value).toHaveTextContent('File uploaded');
+      expect(value).not.toHaveTextContent('urn:file-1');
+    });
+
+    it('shows every file name in a multi-file field', () => {
+      const { getByTestId } = renderFileReview(
+        { type: 'array', items: { type: 'string', format: 'file-urn' } },
+        ['urn:file-1', 'urn:file-2'],
+        {
+          'dependents.0.file': [
+            { urn: 'urn:file-1', filename: 'report-card.pdf' },
+            { urn: 'urn:file-2', filename: 'passport.pdf' },
+          ],
+        },
+      );
+
+      const value = getByTestId('#/properties/file-input-0-review');
+      expect(value).toHaveTextContent('report-card.pdf, passport.pdf');
+      expect(value).not.toHaveTextContent('urn:file');
+    });
+
+    it('shows the name of a file nested in an object', () => {
+      const { getByTestId } = renderFileReview(
+        { type: 'object', properties: { phone: { type: 'string' }, photoId: { type: 'string', format: 'file-urn' } } },
+        { phone: '7801111111', photoId: 'urn:file-1' },
+        { 'dependents.0.file.photoId': [{ urn: 'urn:file-1', filename: 'photo-id.png' }] },
+      );
+
+      const value = getByTestId('#/properties/file-input-0-review');
+      expect(value).toHaveTextContent('photo-id.png');
+      expect(value).toHaveTextContent('7801111111');
+      expect(value).not.toHaveTextContent('urn:file-1');
+    });
   });
 });
 
