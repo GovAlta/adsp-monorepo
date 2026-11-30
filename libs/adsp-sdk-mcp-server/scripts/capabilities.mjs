@@ -120,12 +120,14 @@ export function generateCapabilities() {
     signals: pattern.strongSignals.flatMap(({ keywords }) => keywords),
     commonFeatures: pattern.commonFeatures,
     services: pattern.serviceMappings.map(({ service }) => service),
-    unsupported: (pattern.unsupportedCapabilities ?? []).map(({ requirement, reason, suggestedApproach, keywords }) => ({
-      requirement,
-      reason,
-      suggestedApproach,
-      keywords: keywords ?? [],
-    })),
+    unsupported: (pattern.unsupportedCapabilities ?? []).map(
+      ({ requirement, reason, suggestedApproach, keywords }) => ({
+        requirement,
+        reason,
+        suggestedApproach,
+        keywords: keywords ?? [],
+      }),
+    ),
   }));
 
   return {
@@ -141,7 +143,8 @@ function main(mode) {
     return;
   }
 
-  const committed = existsSync(OUTPUT_FILE) ? readFileSync(OUTPUT_FILE, 'utf8') : undefined;
+  // A Windows checkout with core.autocrlf has CRLF line endings.
+  const committed = existsSync(OUTPUT_FILE) ? readFileSync(OUTPUT_FILE, 'utf8').replace(/\r\n/g, '\n') : undefined;
   if (committed !== content) {
     console.error(
       `The planner's specialists or patterns, ${SERVICE_INDEX} or the SDK's registration changed, but ` +
