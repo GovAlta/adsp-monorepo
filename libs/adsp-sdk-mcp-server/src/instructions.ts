@@ -30,9 +30,8 @@ export const STDIO_INSTRUCTIONS = [
 /** Over HTTP, where the user signs in through their AI client and the server signs them in to ADSP itself. */
 export const HTTP_INSTRUCTIONS = [
   ...TOOL_CHOICE,
-  '- Which ADSP tenants the user administers: list_my_tenants. Call it first when the work is for a tenant. The',
-  '  first call asks the user to sign in to ADSP in the browser, usually one click; when a sign-in expires, they',
-  '  sign in again through their AI client. list_service_roles and get_service_configuration_schema need a tenant',
-  "  sign-in, which this hosted server doesn't offer yet. Every other tool answers offline from bundled content.",
+  '- Which ADSP tenants the user administers: list_my_tenants. Call it first for tenant work; the first call asks the',
+  '  user to sign in to ADSP in the browser, and when that expires they sign in again through their AI client.',
+  '  Not yet available here: list_service_roles, get_service_configuration_schema. Other tools answer offline.',
   ...CONTENT_FRESHNESS,
 ].join('\n');

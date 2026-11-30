@@ -256,7 +256,7 @@ describe('stateless HTTP', () => {
     const response = await postMcp(running.endpoint, TOOLS_LIST_REQUEST);
     const body = await response.json();
 
-    expect({ status: response.status, toolCount: body.result?.tools.length }).toEqual({ status: 200, toolCount: 14 });
+    expect({ status: response.status, toolCount: body.result?.tools.length }).toEqual({ status: 200, toolCount: 15 });
   });
 
   it('ignores an Mcp-Session-Id header from an earlier stateful session', async () => {

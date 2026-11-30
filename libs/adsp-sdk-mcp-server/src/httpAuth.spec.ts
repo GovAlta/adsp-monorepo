@@ -80,7 +80,7 @@ describe('HTTP sign-in', () => {
     const response = await postMcp(endpoint, TOOLS_LIST_REQUEST);
 
     expect(response.status).toBe(200);
-    expect((await response.json()).result.tools).toHaveLength(14);
+    expect((await response.json()).result.tools).toHaveLength(15);
   });
 
   it('serves the offline tools only to signed-in requests', async () => {

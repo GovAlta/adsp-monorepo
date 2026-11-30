@@ -99,11 +99,9 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
     ...createQuickstartTool(),
     ...(transport === 'http' ? createListMyTenantsTools() : []),
     ...createAppQuickstartTool(),
+    ...createDiagnoseTool(apis),
     ...createServiceRolesTools(transport),
     ...createConfigurationSchemaTools(transport),
-    ...createDiagnoseTool(apis),
-    ...createServiceRolesTools(),
-    ...createConfigurationSchemaTools(),
     ...createServerInfoTool(docs),
     ...createApiTools(apis, links),
   ];
