@@ -213,8 +213,8 @@ objects:
         apply-init: 'true'
       annotations:
         # The Alpine variant steps down from root with su-exec; the Ubuntu variant ships gosu, a Go binary
-        # that ACS flags for Go standard library CVEs. adsp-build/rabbitmq:4.1-management-alpine is imported
-        # from docker.io/library/rabbitmq:4.1-management-alpine.
+        # that ACS flags for Go standard library CVEs. The init container uses the same image, so the
+        # StatefulSet needs no other image. See the rabbitmq ImageStream below for where it is imported from.
         image.openshift.io/triggers: |-
           [
             {
@@ -229,7 +229,7 @@ objects:
             {
               "from": {
                 "kind": "ImageStreamTag",
-                "name": "busybox:1.37",
+                "name": "rabbitmq:4.1-management-alpine",
                 "namespace": "adsp-build"
               },
               "fieldPath": "spec.template.spec.initContainers[0].image",
@@ -392,6 +392,33 @@ objects:
         name: ${APP_NAME}-rabbitmq-balancer
         weight: 100
       wildcardPolicy: None
+
+  # ImageStream is here for reference; it is shared by every environment in the infra project. Applying
+  # it would remove its other tags, so set the tag with:
+  #   oc tag -n adsp-build --source=docker \
+  #     public.ecr.aws/docker/library/rabbitmq@sha256:2920a65d4aa025a6ef41f265026636eac7f73fa70fe25ce25cc91a975a335e7b \
+  #     rabbitmq:4.1-management-alpine --reference-policy=local
+  # public.ecr.aws/docker/library is the AWS ECR Public copy of the Docker Official Images, with the same
+  # digests, so the image is not pulled from Docker Hub. The tag is pinned to a digest because the
+  # StatefulSet in every environment follows it: importing a newer image would restart RabbitMQ in all of
+  # them at once.
+  - apiVersion: v1
+    kind: ImageStream
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: queue
+        apply-infra: 'true'
+      name: rabbitmq
+      namespace: ${INFRA_NAMESPACE}
+    spec:
+      tags:
+        - name: 4.1-management-alpine
+          from:
+            kind: DockerImage
+            name: public.ecr.aws/docker/library/rabbitmq@sha256:2920a65d4aa025a6ef41f265026636eac7f73fa70fe25ce25cc91a975a335e7b
+          referencePolicy:
+            type: Local
 
   # Event Service Objects
 
