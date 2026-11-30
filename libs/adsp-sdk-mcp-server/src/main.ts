@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readConfig, readHostedConfig } from './config';
+import { runtimeEnv } from './env';
 import { startMcpHttpServer } from './hosted';
 import { createAdspMcpServer } from './server';
 import { configureLiveToolLimit } from './tools/liveToolLimit';
@@ -8,7 +9,7 @@ import { configureLiveToolLimit } from './tools/liveToolLimit';
 type Transport = 'stdio' | 'http';
 
 function resolveTransport(): Transport {
-  const raw = process.env['MCP_TRANSPORT'] ?? 'stdio';
+  const raw = runtimeEnv()['MCP_TRANSPORT'] ?? 'stdio';
   if (raw === 'stdio' || raw === 'http') return raw;
   console.error(
     `[adsp-sdk-mcp-server] Unknown MCP_TRANSPORT="${raw}". Valid values: stdio, http. Defaulting to stdio.`,

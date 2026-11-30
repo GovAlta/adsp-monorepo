@@ -1,6 +1,7 @@
 import type { BatchObservableCallback, MeterProvider } from '@opentelemetry/api';
 import { hostname } from 'os';
 import { monitorEventLoopDelay } from 'perf_hooks';
+import { runtimeEnv } from './env';
 import { readPackageVersion } from './version';
 
 export type RejectionReason = 'in_flight_cap' | 'rate_limit' | 'origin' | 'live_tool_cap' | 'auth' | 'auth_unavailable';
@@ -140,7 +141,7 @@ function readExportIntervalMs(env: NodeJS.ProcessEnv): number {
   return interval > 0 ? interval : DEFAULT_EXPORT_INTERVAL_MS;
 }
 
-export async function startMetricsFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<StartedMetrics | undefined> {
+export async function startMetricsFromEnv(env: NodeJS.ProcessEnv = runtimeEnv()): Promise<StartedMetrics | undefined> {
   const endpoint = env['OTEL_EXPORTER_OTLP_ENDPOINT']?.trim().replace(/\/+$/, '');
   if (!endpoint) {
     return undefined;

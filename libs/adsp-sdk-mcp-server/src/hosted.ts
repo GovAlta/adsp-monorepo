@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from 'http';
 import type { AddressInfo } from 'net';
 import { HostedMcpServerConfig, readHostedConfig } from './config';
+import { runtimeEnv } from './env';
 import { createMcpHttpApp, createMcpHttpServer, McpHttpAppOptions } from './http';
 import { createGracefulShutdown, createLifecycle } from './lifecycle';
 import { startMetricsFromEnv } from './metrics';
@@ -26,7 +27,7 @@ export interface StartedMcpHttpServer {
 export async function startMcpHttpServer({
   port,
   host,
-  env = process.env,
+  env = runtimeEnv(),
   config = readHostedConfig(env),
   signals = process,
   exit = (code) => process.exit(code),

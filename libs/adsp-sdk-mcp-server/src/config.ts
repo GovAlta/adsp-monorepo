@@ -1,3 +1,5 @@
+import { runtimeEnv } from './env';
+
 export interface McpServerConfig {
   maxInFlight: number;
   inFlightWaitMs: number;
@@ -117,7 +119,7 @@ function readHostedAuth(env: NodeJS.ProcessEnv): HostedAuthConfig {
   };
 }
 
-export function readConfig(env: NodeJS.ProcessEnv = process.env): McpServerConfig {
+export function readConfig(env: NodeJS.ProcessEnv = runtimeEnv()): McpServerConfig {
   const shutdownDelayMs = readInteger(env, 'MCP_SHUTDOWN_DELAY_MS', 5000, 0);
   const shutdownTimeoutMs = readInteger(env, 'MCP_SHUTDOWN_TIMEOUT_MS', 30000, 1);
   if (shutdownDelayMs >= shutdownTimeoutMs) {
@@ -153,7 +155,7 @@ function readOfflineMode(env: NodeJS.ProcessEnv, publicUrl: string): boolean {
 }
 
 /** HTTP mode only: stdio users may set ADSP_ACCESS_SERVICE_URL or ADSP_DIRECTORY_SERVICE_URL as adsp-cli overrides. */
-export function readHostedConfig(env: NodeJS.ProcessEnv = process.env): HostedMcpServerConfig {
+export function readHostedConfig(env: NodeJS.ProcessEnv = runtimeEnv()): HostedMcpServerConfig {
   const auth = readHostedAuth(env);
   return { ...readConfig(env), auth, offlineMode: readOfflineMode(env, auth.publicUrl) };
 }

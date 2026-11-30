@@ -22,7 +22,7 @@ import { configureLiveToolLimit } from './tools/liveToolLimit';
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 export interface McpHttpAppOptions extends Omit<CreateAdspMcpServerOptions, 'hostedAuth'> {
-  /** Defaults to `readHostedConfig()` over `process.env`. */
+  /** Defaults to `readHostedConfig()` over the .env file, then `process.env`. */
   config?: HostedMcpServerConfig;
   /** Drives `/ready`; shutdown flips it. */
   lifecycle?: ServerLifecycle;
