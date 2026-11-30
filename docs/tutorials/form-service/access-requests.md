@@ -39,7 +39,7 @@ Approved people are added to this group, so it holds everything they need to fil
 2. Under **Role mapping** for the group, assign:
    - the role from step 1 (`medical-intake-applicant`),
    - the form service role `form-applicant` (client `urn:ads:platform:form-service`), so they get updates in the Form App. You can skip it if the Form App client already gives it to everyone (see step 3),
-   - the form service roles `form-file-reader` and `form-file-uploader` if the form has file uploads.
+   - the form service role `form-file-uploader` if the form has file uploads. You can skip it if it's already a default role of the realm. Don't add `form-file-reader`: it lets a user read every supporting document in the tenant, and applicants can read their own files without it. See [file uploads in the Form App](/adsp-monorepo/tutorials/form-service/form-app.html#file-uploads).
 
 You don't need to add anyone to this group yourself: when a reviewer selects **Approve** in the Form Admin app, form service adds the person to this group automatically. You can still add someone by hand to give them access without a request.
 
@@ -112,7 +112,7 @@ To take access away, remove the person from the user group in Keycloak. Their ap
 | Who                                        | Roles                                                                        | What they can do                                                        |
 | :----------------------------------------- | :--------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
 | Anyone signed in to the Form App           | `form-applicant`, `form-access-requester` (from the Form App client, step 3) | Ask for access and see the status of their own request.                 |
-| An approved person (user group)            | The form's applicant role, and the file roles if needed                      | Open, fill in and submit the form, after signing in again or reloading. |
+| An approved person (user group)            | The form's applicant role, and `form-file-uploader` if needed                | Open, fill in and submit the form, after signing in again or reloading. |
 | A reviewer who only looks (approver group) | `form-access-reader`, `view-users`                                           | See the form's requests.                                                |
 | A reviewer who decides (approver group)    | `form-access-writer`, `view-users`, `manage-users`                           | See, approve and reject the form's requests.                            |
 
