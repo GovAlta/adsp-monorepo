@@ -1,0 +1,68 @@
+name: Mirror third-party images
+
+# Copies the third-party images listed in .openshift/mirror/images.json from Docker Hub to
+# ghcr.io/govalta/mirror, keeping their digests, so adsp-build imports them from GHCR rather than from
+# Docker Hub. Pull requests and other branches only check that each pinned digest exists. The
+# observability stack workflow calls this before importing, so a new Grafana or Tempo version is
+# mirrored first. See .openshift/mirror/README.md.
+
+on:
+  pull_request:
+    paths:
+      - '.openshift/mirror/images.json'
+      - '.github/workflows/mirror-images.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.openshift/mirror/images.json'
+      - '.github/workflows/mirror-images.yml'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+      - name: Mirror images
+        run: |
+          set -euo pipefail
+          # The digest of a manifest is the SHA-256 of its raw bytes.
+          digest_of() { skopeo inspect --raw "docker://$1" | sha256sum | awk '{print "sha256:" $1}'; }
+          jq -c '.[]' .openshift/mirror/images.json | while read -r entry; do
+            source=$(jq -r .source <<< "$entry")
+            digest=$(jq -r .digest <<< "$entry")
+            target=$(jq -r .target <<< "$entry")
+            [[ "$target" == ghcr.io/govalta/mirror/* ]] || { echo "::error::$target is not under ghcr.io/govalta/mirror"; exit 1; }
+            pinned="${source%:*}@$digest"
+            [[ "$(digest_of "$pinned")" == "$digest" ]] || { echo "::error::$pinned could not be read"; exit 1; }
+            if [[ "$PUBLISH" != true ]]; then
+              echo "$pinned exists"
+              continue
+            fi
+            if [[ "$(digest_of "$target" 2> /dev/null || true)" == "$digest" ]]; then
+              echo "$target is already $digest"
+              continue
+            fi
+            # --all copies every platform; --preserve-digests fails rather than change the digest, so
+            # the image imported from GHCR is the same image as on Docker Hub.
+            skopeo copy --all --preserve-digests --retry-times 3 "docker://$pinned" "docker://$target"
+            [[ "$(digest_of "$target")" == "$digest" ]] || { echo "::error::$target is not $digest after copying"; exit 1; }
+            echo "$target <- $pinned"
+          done

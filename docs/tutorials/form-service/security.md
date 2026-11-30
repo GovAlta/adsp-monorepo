@@ -28,9 +28,8 @@ There are several roles that may be required for users to access the form servic
 
 ![](/adsp-monorepo/assets/form-service/form-service-roles.png){: width="600" }
 
-Applicants create and fill out forms with the applicant roles of the _Form Definition_, and need the _form-applicant_ role to receive updates in the form app. The _form-admin_ role is for form administrators, and the _intake-application_ role is for service accounts that create and submit forms on behalf of anonymous applicants. If the form requires files to be uploaded applicants will also need:
+Applicants create and fill out forms with the applicant roles of the _Form Definition_, and need the _form-applicant_ role to receive updates in the form app. The _form-admin_ role is for form administrators, and the _intake-application_ role is for service accounts that create and submit forms on behalf of anonymous applicants. If the form requires files to be uploaded, applicants also need the _form-file-uploader_ role and the file service audience in their access token. See [file uploads in the Form App](/adsp-monorepo/tutorials/form-service/form-app.html#file-uploads).
 
-- _form-file-reader_
-- _form-file-uploader_
+Applicants don't need _form-file-reader_ to read the files they uploaded. Only give it to clerks and assessors, because it lets a user read every supporting document in the tenant.
 
 Additional roles are available for form administrators. Clerks and assessors should have the _form-support_ and _form-file-reader_ roles.

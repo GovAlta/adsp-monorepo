@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import configureStore from 'redux-mock-store';
@@ -16,6 +16,14 @@ jest.mock('../state', () => {
 jest.mock('./Responses', () => ({ Responses: () => <div data-testid="responses" /> }));
 jest.mock('./ResponseDetails', () => ({ ResponseDetails: () => <div data-testid="response-details" /> }));
 jest.mock('./FormDefinitionOverview', () => ({ FormDefinitionOverview: () => <div data-testid="configuration" /> }));
+jest.mock('./AccessRequests', () => ({ AccessRequests: () => <div data-testid="access-requests" /> }));
+jest.mock('./AccessRequestDetails', () => ({ AccessRequestDetails: () => <div data-testid="access-request" /> }));
+
+const mockNavigate = jest.fn();
+jest.mock('react-router-dom', () => ({
+  ...jest.requireActual('react-router-dom'),
+  useNavigate: () => mockNavigate,
+}));
 
 const mockStore = configureStore();
 const definitionId = 'affordability';
@@ -112,5 +120,73 @@ describe('FormDefinition', () => {
     const { getByTestId } = renderDefinition('/submissions');
 
     expect(getByTestId('responses')).toBeTruthy();
+  });
+
+  describe('access requests', () => {
+    const accessRequestState = {
+      form: {
+        ...state.form,
+        definitions: {
+          [definitionId]: { ...state.form.definitions[definitionId], registration: { enabled: true } },
+        },
+      },
+    };
+    const tabs = (baseElement: HTMLElement) => baseElement.querySelector("goa-tabs[testId='definition-tabs']");
+
+    beforeEach(() => mockNavigate.mockReset());
+
+    it('should show the responses and access requests tabs, with responses selected by default', () => {
+      const { baseElement, getByTestId } = renderDefinition('', mockStore(accessRequestState));
+
+      expect(tabs(baseElement).getAttribute('initialtab')).toBe('1');
+      expect(Array.from(baseElement.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
+        'Responses',
+        'Access requests',
+      ]);
+      expect(getByTestId('responses')).toBeTruthy();
+    });
+
+    it('should show the access requests and the selected request', () => {
+      const store = mockStore(accessRequestState);
+
+      expect(renderDefinition('/access-requests', store).getByTestId('access-requests')).toBeTruthy();
+      expect(renderDefinition('/access-requests/request-1', store).getByTestId('access-request')).toBeTruthy();
+    });
+
+    it('should select the access requests tab on its page and switch pages from the tabs', () => {
+      const { baseElement } = renderDefinition('/access-requests', mockStore(accessRequestState));
+
+      expect(tabs(baseElement).getAttribute('initialtab')).toBe('2');
+      fireEvent(tabs(baseElement), new CustomEvent('_change', { detail: { tab: 1 } }));
+
+      expect(mockNavigate).toHaveBeenCalledWith(`/definitions/${definitionId}/responses`);
+    });
+
+    it('should not show tabs on the configuration page', () => {
+      const { baseElement } = renderDefinition('/configuration', mockStore(accessRequestState));
+
+      expect(tabs(baseElement)).toBeNull();
+    });
+
+    it('should not redirect while the previous definition is still selected', () => {
+      const store = mockStore({
+        form: {
+          ...accessRequestState.form,
+          definitions: { other: { id: 'other', name: 'Other' } },
+          selectedDefinition: 'other',
+        },
+      });
+      const { queryByTestId } = renderDefinition('/access-requests', store);
+
+      expect(queryByTestId('definition-heading')).toBeNull();
+      expect(queryByTestId('responses')).toBeNull();
+    });
+
+    it('should keep the layout without tabs or access requests for a form that does not accept them', () => {
+      const { baseElement, getByTestId } = renderDefinition('/access-requests');
+
+      expect(tabs(baseElement)).toBeNull();
+      expect(getByTestId('responses')).toBeTruthy();
+    });
   });
 });

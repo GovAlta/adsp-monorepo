@@ -42,10 +42,10 @@ parameters:
     required: true
     value: tempo
   - name: TEMPO_IMAGE
-    description: Source Docker image for Tempo import.
+    description: Source Docker image for Tempo import, mirrored from Docker Hub (.openshift/mirror/images.json).
     displayName: Tempo Image
     required: true
-    value: docker.io/grafana/tempo:2.10.10
+    value: ghcr.io/govalta/mirror/tempo:2.10.10
   - name: TEMPO_STORAGE_CLASS_NAME
     description: Storage class for Tempo data.
     displayName: Tempo Storage Class
@@ -110,10 +110,10 @@ parameters:
     required: true
     value: grafana
   - name: GRAFANA_IMAGE
-    description: Source Docker image for Grafana import.
+    description: Source Docker image for Grafana import, mirrored from Docker Hub (.openshift/mirror/images.json).
     displayName: Grafana Image
     required: true
-    value: docker.io/grafana/grafana:12.4.16
+    value: ghcr.io/govalta/mirror/grafana:12.4.16
   - name: GRAFANA_SECRET_NAME
     description: Name of an existing secret containing Grafana credentials.
     displayName: Grafana Secret Name

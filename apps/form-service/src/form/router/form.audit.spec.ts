@@ -89,6 +89,7 @@ describe('form router audit', () => {
     unsubscribe: jest.fn(),
     sendCode: jest.fn(),
     verifyCode: jest.fn(),
+    subscribeToAccessRequest: jest.fn(),
     hasSubscribers: jest.fn(),
   };
   const fileService = { delete: jest.fn() };
