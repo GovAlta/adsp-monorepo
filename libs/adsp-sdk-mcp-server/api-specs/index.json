@@ -180,7 +180,7 @@
     "urn": "urn:ads:platform:value-service",
     "name": "Value service",
     "title": "Value service",
-    "operations": 14,
+    "operations": 15,
     "file": "value-service.json"
   },
   {

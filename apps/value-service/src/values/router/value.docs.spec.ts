@@ -10,9 +10,9 @@ import { NamespaceEntity } from '../model';
 import { ExportServiceRoles, ServiceUserRoles } from '../types';
 import { createValueRouter } from './value';
 
-jest.mock('../jobs/serviceMetricRollup', () => ({
-  ...jest.requireActual('../jobs/serviceMetricRollup'),
-  createServiceMetricRollupJob: jest.fn(() => jest.fn().mockResolvedValue(42)),
+jest.mock('../jobs/serviceMetricRollupRun', () => ({
+  ...jest.requireActual('../jobs/serviceMetricRollupRun'),
+  runServiceMetricRollupJob: jest.fn().mockResolvedValue(undefined),
 }));
 
 // Verifies the request validation, roles, and error responses documented in value.swagger.yml by sending
@@ -48,6 +48,16 @@ describe('value router documented behaviour', () => {
   const eventServiceMock = { send: jest.fn() };
 
   const eventResourceRollupRepositoryMock = { countDistinct: jest.fn() };
+
+  const jobId = '1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70';
+  const jobRepositoryMock = {
+    create: jest.fn(),
+    get: jest.fn(),
+    update: jest.fn(),
+    findActiveOverlap: jest.fn(),
+    failStale: jest.fn(),
+    deleteFinished: jest.fn(),
+  };
 
   const namespace = new NamespaceEntity(
     validationServiceMock,
@@ -85,6 +95,8 @@ describe('value router documented behaviour', () => {
         repository: repositoryMock as never,
         serviceMetricRollupRepository: {} as never,
         serviceMetricRollupTrailingDays: 7,
+        serviceMetricRollupJobRepository: jobRepositoryMock as never,
+        serviceMetricRollupJobTimeoutMinutes: 60,
         eventResourceRollupRepository: eventResourceRollupRepositoryMock as never,
         eventService: eventServiceMock,
         auditService: { record: jest.fn().mockResolvedValue({}), flush: jest.fn() } as never,
@@ -107,6 +119,9 @@ describe('value router documented behaviour', () => {
     repositoryMock.readMetric.mockResolvedValue({ name: 'test', values: [], page: {} });
     repositoryMock.readPlatformMetrics.mockResolvedValue({});
     eventResourceRollupRepositoryMock.countDistinct.mockResolvedValue(0);
+    jobRepositoryMock.failStale.mockResolvedValue(0);
+    jobRepositoryMock.findActiveOverlap.mockResolvedValue(null);
+    jobRepositoryMock.create.mockImplementation(async (job) => ({ ...job, id: jobId, status: 'queued' }));
     repositoryMock.writeValues.mockImplementation((_ns, _name, tenantId, values) =>
       Promise.resolve(values.map((value) => ({ ...value, tenantId }))),
     );
@@ -698,20 +713,31 @@ describe('value router documented behaviour', () => {
     const yesterday = () => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const today = () => new Date().toISOString().slice(0, 10);
 
-    it('rolls up the requested range for a value-writer', async () => {
+    it('accepts the requested range as a job for a value-writer', async () => {
       const res = await request(createApp(writer))
         .post('/value/v1/service-metric-rollups/run')
         .send({ start: '2026-09-01', end: '2026-09-07' });
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({ start: '2026-09-01', end: '2026-09-07', tenant: tenantId.toString(), rollups: 42 });
+      expect(res.status).toBe(202);
+      expect(res.headers.location).toBe(`/value/v1/service-metric-rollups/jobs/${jobId}`);
+      expect(res.body).toEqual({
+        urn: `urn:ads:platform:value-service:v1:/service-metric-rollups/jobs/${jobId}`,
+        id: jobId,
+        status: 'queued',
+        result: null,
+      });
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ tenant: tenantId.toString() }),
+      );
     });
 
     it('restricts a tenant user to their own tenant, ignoring tenantId', async () => {
       const res = await request(createApp(writer))
         .post('/value/v1/service-metric-rollups/run')
         .send({ start: yesterday(), tenantId: otherTenantId.toString() });
-      expect(res.status).toBe(200);
-      expect(res.body.tenant).toBe(tenantId.toString());
+      expect(res.status).toBe(202);
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ tenant: tenantId.toString() }),
+      );
     });
 
     it('allows a core user to roll up a specific tenant', async () => {
@@ -719,8 +745,10 @@ describe('value router documented behaviour', () => {
       const res = await request(createApp(coreWriter, false))
         .post('/value/v1/service-metric-rollups/run')
         .send({ start: yesterday(), tenantId: otherTenantId.toString() });
-      expect(res.status).toBe(200);
-      expect(res.body.tenant).toBe(otherTenantId.toString());
+      expect(res.status).toBe(202);
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ tenant: otherTenantId.toString() }),
+      );
     });
 
     it('rolls up all tenants for a core user without tenantId', async () => {
@@ -728,8 +756,15 @@ describe('value router documented behaviour', () => {
       const res = await request(createApp(coreWriter, false))
         .post('/value/v1/service-metric-rollups/run')
         .send({ start: yesterday() });
-      expect(res.status).toBe(200);
-      expect(res.body.tenant).toBeNull();
+      expect(res.status).toBe(202);
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(expect.objectContaining({ tenant: undefined }));
+    });
+
+    it('responds 409 while an overlapping run is in progress', async () => {
+      jobRepositoryMock.findActiveOverlap.mockResolvedValueOnce({ id: jobId });
+      const res = await request(createApp(writer)).post('/value/v1/service-metric-rollups/run').send({});
+      expect(res.status).toBe(409);
+      expect(jobRepositoryMock.create).not.toHaveBeenCalled();
     });
 
     it('responds 400 for the current partial day', async () => {
@@ -754,6 +789,51 @@ describe('value router documented behaviour', () => {
     it('responds 403 without the value-writer role', async () => {
       const res = await request(createApp(reader)).post('/value/v1/service-metric-rollups/run').send({});
       expect(res.status).toBe(403);
+    });
+  });
+
+  describe('GET /service-metric-rollups/jobs/:jobId', () => {
+    const day = new Date('2026-09-01T00:00:00.000Z');
+    const job = {
+      id: jobId,
+      tenant: tenantId.toString(),
+      createdBy: { id: 'tester', name: 'Tester' },
+      range: { start: day, end: day },
+      status: 'completed',
+      rollups: 42,
+      createdAt: day,
+      updatedAt: day,
+    };
+
+    it('returns the job to a value-writer in the tenant', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(job);
+      const res = await request(createApp(writer)).get(`/value/v1/service-metric-rollups/jobs/${jobId}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ id: jobId, status: 'completed', result: { rollups: 42 }, error: null });
+    });
+
+    it('responds 400 for a jobId that is not a UUID', async () => {
+      const res = await request(createApp(writer)).get('/value/v1/service-metric-rollups/jobs/not-a-uuid');
+      expect(res.status).toBe(400);
+      expect(jobRepositoryMock.get).not.toHaveBeenCalled();
+    });
+
+    it('responds 403 for a tenant user who is neither the creator nor a value-writer', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, createdBy: { id: 'someone-else', name: 'Someone' } });
+      const res = await request(createApp(reader)).get(`/value/v1/service-metric-rollups/jobs/${jobId}`);
+      expect(res.status).toBe(403);
+    });
+
+    it("responds 404 for another tenant's job", async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, tenant: otherTenantId.toString() });
+      const res = await request(createApp(writer)).get(`/value/v1/service-metric-rollups/jobs/${jobId}`);
+      expect(res.status).toBe(404);
+    });
+
+    it('responds 404 for an unknown job', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(null);
+      const res = await request(createApp(writer)).get(`/value/v1/service-metric-rollups/jobs/${jobId}`);
+      expect(res.status).toBe(404);
     });
   });
 });

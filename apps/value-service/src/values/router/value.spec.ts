@@ -1,5 +1,5 @@
 import { adspId, AuditService, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
-import { ServiceMetricRollupTriggeredAuditAction } from '../audit';
+import { runServiceMetricRollupJob } from '../jobs/serviceMetricRollupRun';
 import { InvalidOperationError, NotFoundError } from '@core-services/core-common';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
@@ -15,9 +15,15 @@ import {
   readPlatformMetrics,
   readValue,
   readValues,
+  getServiceMetricRollupJob,
   runServiceMetricRollup,
   writeValue,
 } from './value';
+
+jest.mock('../jobs/serviceMetricRollupRun', () => ({
+  ...jest.requireActual('../jobs/serviceMetricRollupRun'),
+  runServiceMetricRollupJob: jest.fn().mockResolvedValue(undefined),
+}));
 
 describe('event router', () => {
   const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
@@ -224,6 +230,8 @@ describe('event router', () => {
       repository: repositoryMock,
       serviceMetricRollupRepository: serviceMetricRollupRepositoryMock,
       serviceMetricRollupTrailingDays: 3,
+      serviceMetricRollupJobRepository: {} as never,
+      serviceMetricRollupJobTimeoutMinutes: 60,
       eventResourceRollupRepository: { countDistinct: jest.fn() } as never,
       eventService: eventServiceMock,
       auditService: auditServiceMock,
@@ -321,258 +329,205 @@ describe('event router', () => {
   });
 
   describe('runServiceMetricRollup', () => {
-    it('can run rollup for core writer', async () => {
-      const req = {
-        user: {
-          id: 'test-writer',
-          name: 'Test Writer',
-          isCore: true,
-          roles: [ServiceUserRoles.Writer],
-        },
-        body: {
-          start: '2026-08-23',
-          end: '2026-08-23',
-        },
-      };
-      const res = {
-        send: jest.fn(),
-      };
+    const jobRepositoryMock = {
+      create: jest.fn(),
+      get: jest.fn(),
+      update: jest.fn(),
+      findActiveOverlap: jest.fn(),
+      failStale: jest.fn(),
+      deleteFinished: jest.fn(),
+    };
+    const coreWriter = { id: 'test-writer', name: 'Test Writer', isCore: true, roles: [ServiceUserRoles.Writer] };
+    const tenantWriter = { ...coreWriter, isCore: false, tenantId };
+
+    const createRes = () => {
+      const res = { status: jest.fn(), location: jest.fn(), send: jest.fn() };
+      res.status.mockReturnValue(res);
+      res.location.mockReturnValue(res);
+      return res;
+    };
+    const handle = async (user: unknown, body: unknown) => {
+      const res = createRes();
       const next = jest.fn();
+      const handler = runServiceMetricRollup(
+        loggerMock,
+        serviceMetricRollupRepositoryMock,
+        jobRepositoryMock,
+        3,
+        auditServiceMock,
+        60,
+      );
+      await handler({ user, body } as unknown as Request, res as unknown as Response, next);
+      return { res, next };
+    };
 
-      serviceMetricRollupRepositoryMock.getKnownTenantServices.mockResolvedValueOnce([
-        { tenant: 'autotest', service: 'pdf-service' },
-      ]);
-      serviceMetricRollupRepositoryMock.readRollup.mockResolvedValueOnce({
-        day: new Date('2026-08-23T00:00:00.000Z'),
-        tenant: 'autotest',
-        service: 'pdf-service',
-        initiated: 2,
-        succeeded: 1,
-        failure_events: 0,
-        unreconciled: 1,
-        duration_sum: 10,
-        duration_count: 1,
-        duration_max: 10,
-        distinct_resources: 1,
-      });
-
-      const handler = runServiceMetricRollup(loggerMock, serviceMetricRollupRepositoryMock, 3, auditServiceMock);
-      await handler(req as unknown as Request, res as unknown as Response, next);
-
-      expect(serviceMetricRollupRepositoryMock.upsertRollups).toHaveBeenCalledWith([
-        expect.objectContaining({
-          tenant: 'autotest',
-          service: 'pdf-service',
-          day: new Date('2026-08-23T00:00:00.000Z'),
-        }),
-      ]);
-      expect(res.send).toHaveBeenCalledWith({
-        start: '2026-08-23',
-        end: '2026-08-23',
-        tenant: null,
-        rollups: 1,
-      });
+    beforeEach(() => {
+      jest.mocked(runServiceMetricRollupJob).mockClear();
+      Object.values(jobRepositoryMock).forEach((mock) => mock.mockReset());
+      jobRepositoryMock.failStale.mockResolvedValue(0);
+      jobRepositoryMock.findActiveOverlap.mockResolvedValue(null);
+      jobRepositoryMock.create.mockImplementation(async (job) => ({ ...job, id: 'job-1', status: 'queued' }));
     });
 
-    it('audits a core rollup across all tenants once per tenant', async () => {
-      const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
-      const req = {
-        user: { id: 'test-writer', name: 'Test Writer', isCore: true, roles: [ServiceUserRoles.Writer] },
-        body: { start: '2026-08-23', end: '2026-08-23' },
-      };
+    it('accepts a core writer run across all tenants and starts it in the background', async () => {
+      const { res, next } = await handle(coreWriter, { start: '2026-08-23', end: '2026-08-23' });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith({
+        tenant: undefined,
+        createdBy: { id: 'test-writer', name: 'Test Writer' },
+        range: { start: new Date('2026-08-23T00:00:00.000Z'), end: new Date('2026-08-23T00:00:00.000Z') },
+      });
+      expect(res.status).toHaveBeenCalledWith(202);
+      expect(res.location).toHaveBeenCalledWith('/value/v1/service-metric-rollups/jobs/job-1');
+      expect(res.send).toHaveBeenCalledWith({
+        urn: 'urn:ads:platform:value-service:v1:/service-metric-rollups/jobs/job-1',
+        id: 'job-1',
+        status: 'queued',
+        result: null,
+      });
+      expect(runServiceMetricRollupJob).toHaveBeenCalledWith(
+        expect.objectContaining({ job: expect.objectContaining({ id: 'job-1' }) }),
+      );
+    });
+
+    it('scopes a tenant writer to their own tenant, ignoring tenantId', async () => {
+      await handle(tenantWriter, { start: '2026-08-23', tenantId: 'urn:ads:platform:tenant-service:v2:/tenants/other' });
+
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(expect.objectContaining({ tenant: tenantId.toString() }));
+      expect(jobRepositoryMock.findActiveOverlap).toHaveBeenCalledWith(expect.anything(), tenantId.toString());
+    });
+
+    it('lets a core writer target one tenant', async () => {
+      await handle(coreWriter, { start: '2026-08-23', tenantId: tenantId.toString() });
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(expect.objectContaining({ tenant: tenantId.toString() }));
+    });
+
+    it('fails interrupted jobs before checking for an overlapping run', async () => {
+      await handle(coreWriter, { start: '2026-08-23' });
+      expect(jobRepositoryMock.failStale).toHaveBeenCalledWith(expect.any(Date), expect.any(String));
+      expect(jobRepositoryMock.failStale.mock.invocationCallOrder[0]).toBeLessThan(
+        jobRepositoryMock.findActiveOverlap.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('rejects a run that overlaps one in progress with 409', async () => {
+      jobRepositoryMock.findActiveOverlap.mockResolvedValueOnce({ id: 'job-0' });
+
+      const { res, next } = await handle(coreWriter, { start: '2026-08-23' });
+
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ extra: expect.objectContaining({ statusCode: 409 }) }));
+      expect(jobRepositoryMock.create).not.toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(runServiceMetricRollupJob).not.toHaveBeenCalled();
+    });
+
+    it('rejects a user without the value writer role', async () => {
+      const { res, next } = await handle({ ...tenantWriter, roles: [ServiceUserRoles.Reader] }, { start: '2026-08-23' });
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(res.send).not.toHaveBeenCalled();
+      expect(jobRepositoryMock.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects the current or a future day', async () => {
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const { next } = await handle(coreWriter, { start: tomorrow, end: tomorrow });
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(jobRepositoryMock.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getServiceMetricRollupJob', () => {
+    const jobRepositoryMock = { get: jest.fn() };
+    const day = new Date('2026-08-23T00:00:00.000Z');
+    const otherTenant = 'urn:ads:platform:tenant-service:v2:/tenants/other';
+    const job = {
+      id: 'job-1',
+      tenant: tenantId.toString(),
+      createdBy: { id: 'creator', name: 'Creator' },
+      range: { start: day, end: day },
+      status: 'completed',
+      rollups: 4,
+      createdAt: day,
+      updatedAt: day,
+    };
+
+    const handle = async (user: unknown) => {
       const res = { send: jest.fn() };
       const next = jest.fn();
-      const rollup = {
-        day: new Date('2026-08-23T00:00:00.000Z'),
-        service: 'pdf-service',
-        initiated: 0,
-        succeeded: 0,
-        failure_events: 0,
-        unreconciled: 0,
-        duration_sum: 0,
-        duration_count: 0,
-        duration_max: 0,
-        distinct_resources: 0,
-      };
-
-      serviceMetricRollupRepositoryMock.getKnownTenantServices.mockResolvedValueOnce([
-        { tenant: tenantId.toString(), service: 'pdf-service' },
-        { tenant: otherTenantId.toString(), service: 'pdf-service' },
-      ]);
-      serviceMetricRollupRepositoryMock.readRollup
-        .mockResolvedValueOnce({ ...rollup, tenant: tenantId.toString() })
-        .mockResolvedValueOnce({ ...rollup, tenant: otherTenantId.toString() });
-      auditServiceMock.record.mockClear();
-
-      const handler = runServiceMetricRollup(loggerMock, serviceMetricRollupRepositoryMock, 3, auditServiceMock);
-      await handler(req as unknown as Request, res as unknown as Response, next);
-
-      expect(auditServiceMock.record).toHaveBeenCalledTimes(2);
-      expect(auditServiceMock.record.mock.calls.map(([, details]) => details.tenantId.toString())).toEqual([
-        tenantId.toString(),
-        otherTenantId.toString(),
-      ]);
-      expect(auditServiceMock.record.mock.calls[0][1].metadata).toMatchObject({
-        tenant: tenantId.toString(),
-        rollups: 1,
-      });
-    });
-
-    it('can run rollup for tenant writer in their own tenant only', async () => {
-      const req = {
-        user: {
-          id: 'test-writer',
-          name: 'Test Writer',
-          isCore: false,
-          tenantId,
-          roles: [ServiceUserRoles.Writer],
-        },
-        body: {
-          start: '2026-08-23',
-          end: '2026-08-23',
-        },
-      };
-      const res = {
-        send: jest.fn(),
-      };
-      const next = jest.fn();
-
-      serviceMetricRollupRepositoryMock.getKnownTenantServices.mockResolvedValueOnce([
-        { tenant: 'autotest', service: 'pdf-service' },
-      ]);
-      serviceMetricRollupRepositoryMock.readRollup.mockResolvedValueOnce({
-        day: new Date('2026-08-23T00:00:00.000Z'),
-        tenant: 'autotest',
-        service: 'pdf-service',
-        initiated: 2,
-        succeeded: 1,
-        failure_events: 0,
-        unreconciled: 1,
-        duration_sum: 10,
-        duration_count: 1,
-        duration_max: 10,
-        distinct_resources: 1,
-      });
-
-      const handler = runServiceMetricRollup(loggerMock, serviceMetricRollupRepositoryMock, 3, auditServiceMock);
-      await handler(req as unknown as Request, res as unknown as Response, next);
-
-      expect(serviceMetricRollupRepositoryMock.getKnownTenantServices).toHaveBeenCalledWith(expect.any(Array), {
-        tenant: tenantId.toString(),
-      });
-      expect(res.send).toHaveBeenCalledWith({
-        start: '2026-08-23',
-        end: '2026-08-23',
-        tenant: tenantId.toString(),
-        rollups: 1,
-      });
-      expect(auditServiceMock.record).toHaveBeenCalledWith(
-        ServiceMetricRollupTriggeredAuditAction,
-        expect.objectContaining({ actor: expect.objectContaining({ id: 'test-writer' }) }),
+      await getServiceMetricRollupJob(jobRepositoryMock as never)(
+        { user, params: { jobId: 'job-1' } } as unknown as Request,
+        res as unknown as Response,
+        next,
       );
-      expect(auditServiceMock.record.mock.calls[0][1].tenantId.toString()).toBe(tenantId.toString());
-    });
+      return { res, next };
+    };
 
-    it('can run rollup for a specified tenant as core writer', async () => {
-      const req = {
-        user: {
-          id: 'test-writer',
-          name: 'Test Writer',
-          isCore: true,
-          roles: [ServiceUserRoles.Writer],
-        },
-        body: {
-          start: '2026-08-23',
-          end: '2026-08-23',
-          tenantId: tenantId.toString(),
-        },
-      };
-      const res = {
-        send: jest.fn(),
-      };
-      const next = jest.fn();
+    beforeEach(() => jobRepositoryMock.get.mockReset());
 
-      serviceMetricRollupRepositoryMock.getKnownTenantServices.mockResolvedValueOnce([
-        { tenant: tenantId.toString(), service: 'pdf-service' },
-      ]);
-      serviceMetricRollupRepositoryMock.readRollup.mockResolvedValueOnce({
-        day: new Date('2026-08-23T00:00:00.000Z'),
-        tenant: tenantId.toString(),
-        service: 'pdf-service',
-        initiated: 2,
-        succeeded: 1,
-        failure_events: 0,
-        unreconciled: 1,
-        duration_sum: 10,
-        duration_count: 1,
-        duration_max: 10,
-        distinct_resources: 1,
-      });
+    it('returns a completed job with its result to a writer in the tenant', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(job);
+      const { res } = await handle({ id: 'other', isCore: false, tenantId, roles: [ServiceUserRoles.Writer] });
 
-      const handler = runServiceMetricRollup(loggerMock, serviceMetricRollupRepositoryMock, 3, auditServiceMock);
-      await handler(req as unknown as Request, res as unknown as Response, next);
-
-      expect(serviceMetricRollupRepositoryMock.getKnownTenantServices).toHaveBeenCalledWith(expect.any(Array), {
-        tenant: tenantId.toString(),
-      });
       expect(res.send).toHaveBeenCalledWith({
+        urn: 'urn:ads:platform:value-service:v1:/service-metric-rollups/jobs/job-1',
+        id: 'job-1',
+        status: 'completed',
         start: '2026-08-23',
         end: '2026-08-23',
         tenant: tenantId.toString(),
-        rollups: 1,
+        createdBy: { id: 'creator', name: 'Creator' },
+        createdAt: day.toISOString(),
+        updatedAt: day.toISOString(),
+        result: { rollups: 4 },
+        error: null,
       });
     });
 
-    it('can reject user without value writer role', async () => {
-      const req = {
-        user: {
-          id: 'test-reader',
-          name: 'Test Reader',
-          isCore: false,
-          tenantId,
-          roles: [ServiceUserRoles.Reader],
-        },
-        body: {
-          start: '2026-08-23',
-          end: '2026-08-23',
-        },
-      };
-      const res = {
-        send: jest.fn(),
-      };
-      const next = jest.fn();
+    it('returns the error and no result for a failed job', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, status: 'failed', rollups: undefined, error: 'boom' });
+      const { res } = await handle({ id: 'creator', isCore: false, tenantId, roles: [] });
 
-      const handler = runServiceMetricRollup(loggerMock, serviceMetricRollupRepositoryMock, 3, auditServiceMock);
-      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', result: null, error: 'boom' }));
+    });
 
-      expect(res.send).not.toHaveBeenCalled();
+    it('lets the creator read their job without the writer role', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(job);
+      const { res, next } = await handle({ id: 'creator', isCore: false, tenantId, roles: [] });
+      expect(next).not.toHaveBeenCalled();
+      expect(res.send).toHaveBeenCalled();
+    });
+
+    it('rejects someone in the tenant who is neither the creator nor a writer', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(job);
+      const { next } = await handle({ id: 'other', isCore: false, tenantId, roles: [ServiceUserRoles.Reader] });
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
 
-    it('can reject current or future day', async () => {
-      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-      const req = {
-        user: {
-          id: 'test-writer',
-          name: 'Test Writer',
-          isCore: true,
-          roles: [ServiceUserRoles.Writer],
-        },
-        body: {
-          start: tomorrow,
-          end: tomorrow,
-        },
-      };
-      const res = {
-        send: jest.fn(),
-      };
-      const next = jest.fn();
+    it('hides a job of another tenant as not found', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, tenant: otherTenant });
+      const { next } = await handle({ id: 'creator', isCore: false, tenantId, roles: [ServiceUserRoles.Writer] });
+      expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+    });
 
-      const handler = runServiceMetricRollup(loggerMock, serviceMetricRollupRepositoryMock, 3, auditServiceMock);
-      await handler(req as unknown as Request, res as unknown as Response, next);
+    it('hides an all-tenant job from a tenant user as not found', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, tenant: undefined });
+      const { next } = await handle({ id: 'creator', isCore: false, tenantId, roles: [ServiceUserRoles.Writer] });
+      expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+    });
 
-      expect(res.send).not.toHaveBeenCalled();
-      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+    it('lets a core writer read any job', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce({ ...job, tenant: undefined });
+      const { res } = await handle({ id: 'other', isCore: true, roles: [ServiceUserRoles.Writer] });
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ tenant: null }));
+    });
+
+    it('responds not found for an unknown job', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(null);
+      const { next } = await handle({ id: 'creator', isCore: true, roles: [ServiceUserRoles.Writer] });
+      expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
     });
   });
 

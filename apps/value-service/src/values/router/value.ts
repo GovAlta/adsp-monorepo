@@ -1,5 +1,6 @@
 import {
   AdspId,
+  adspId,
   AuditService,
   DomainEvent,
   EventService,
@@ -9,13 +10,19 @@ import {
   User,
 } from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError, decodeAfter } from '@core-services/core-common';
+import { toAcceptedJob } from '@core-services/job-common';
 import { RequestHandler, Router } from 'express';
+import * as HttpStatusCodes from 'http-status-codes';
 import { checkSchema, param, query } from 'express-validator';
 import { Logger } from 'winston';
-import { auditValue, ServiceMetricRollupTriggeredAuditAction, toRollupAuditDetails } from '../audit';
 import { valueWritten } from '../events';
 import { NamespaceEntity } from '../model';
-import { EventResourceRollupRepository, ServiceMetricRollupRepository, ValuesRepository } from '../repository';
+import {
+  EventResourceRollupRepository,
+  ServiceMetricRollupJobRepository,
+  ServiceMetricRollupRepository,
+  ValuesRepository,
+} from '../repository';
 import {
   ExportServiceRoles,
   MetricCriteria,
@@ -26,7 +33,12 @@ import {
   ValueCriteria,
   ValueOrder,
 } from '../types';
-import { createServiceMetricRollupJob, getTrailingCompletedDayRange } from '../jobs/serviceMetricRollup';
+import { getTrailingCompletedDayRange } from '../jobs/serviceMetricRollup';
+import {
+  failInterruptedServiceMetricRollupJobs,
+  formatDay,
+  runServiceMetricRollupJob,
+} from '../jobs/serviceMetricRollupRun';
 import { eventResourceRollupSources } from '../serviceMetricRollupMappings';
 import { parseMetricCriteria } from './metricCriteria';
 import { parsePayloadSearchQuery, validatePayloadSearchQuery } from './payloadSearch';
@@ -36,6 +48,8 @@ interface ValueRouterProps {
   repository: ValuesRepository;
   serviceMetricRollupRepository: ServiceMetricRollupRepository;
   serviceMetricRollupTrailingDays: number;
+  serviceMetricRollupJobRepository: ServiceMetricRollupJobRepository;
+  serviceMetricRollupJobTimeoutMinutes: number;
   eventResourceRollupRepository: EventResourceRollupRepository;
   eventService: EventService;
   auditService: AuditService;
@@ -492,11 +506,16 @@ export function writeValue(logger: Logger, eventService: EventService, repositor
   };
 }
 
+const VALUE_SERVICE_ID = adspId`urn:ads:platform:value-service`;
+const ROLLUP_JOBS_PATH = '/service-metric-rollups/jobs';
+
 export function runServiceMetricRollup(
   logger: Logger,
   repository: ServiceMetricRollupRepository,
+  jobRepository: ServiceMetricRollupJobRepository,
   trailingDays: number,
   auditService: AuditService,
+  jobTimeoutMinutes: number,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -523,32 +542,57 @@ export function runServiceMetricRollup(
         throw new InvalidOperationError('Cannot roll up the current partial day or a future day.');
       }
 
-      const tenant = user.isCore ? tenantIdValue : user.tenantId?.toString();
-      const rollupsByTenant: Record<string, number> = {};
-      const rollupCount = await createServiceMetricRollupJob(repository, logger)(
-        range,
-        { tenant },
-        (counts) => Object.assign(rollupsByTenant, counts)
-      );
+      const tenant: string | undefined = (user.isCore ? tenantIdValue : user.tenantId?.toString()) || undefined;
 
-      // A rollup across all tenants is audited once per tenant it rolled up, since an event is recorded to a tenant.
-      const auditedTenants = tenant ? { [tenant]: rollupsByTenant[tenant] ?? rollupCount } : rollupsByTenant;
-      for (const [auditedTenant, count] of Object.entries(auditedTenants)) {
-        auditValue(
-          auditService,
-          logger,
-          ServiceMetricRollupTriggeredAuditAction,
-          user,
-          toAuditTenantId(auditedTenant),
-          toRollupAuditDetails({ start: formatDay(range.start), end: formatDay(range.end) }, count, auditedTenant)
+      // A job left behind by a stopped replica would otherwise block every overlapping run until the next restart.
+      await failInterruptedServiceMetricRollupJobs(jobRepository, logger, jobTimeoutMinutes);
+      const inProgress = await jobRepository.findActiveOverlap(range, tenant);
+      if (inProgress) {
+        throw new InvalidOperationError(
+          `A service metric rollup over an overlapping range is already in progress (job ${inProgress.id}).`,
+          { statusCode: HttpStatusCodes.CONFLICT },
         );
       }
 
+      const job = await jobRepository.create({ tenant, createdBy: { id: user.id, name: user.name }, range });
+      const { location, body } = toAcceptedJob(VALUE_SERVICE_ID, '/value/v1', ROLLUP_JOBS_PATH, job);
+      res.status(HttpStatusCodes.ACCEPTED).location(location).send(body);
+
+      // Not awaited: the run outlives the request, and the job record carries its outcome.
+      void runServiceMetricRollupJob({ logger, repository, jobRepository, auditService, user, job });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+export function getServiceMetricRollupJob(jobRepository: ServiceMetricRollupJobRepository): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      const user = req.user as User;
+      const { jobId } = req.params;
+
+      const job = await jobRepository.get(jobId);
+      // A tenant user can only see their own tenant's jobs; anything else reads as not found.
+      if (!job || (!user.isCore && (!job.tenant || job.tenant !== user.tenantId?.toString()))) {
+        throw new NotFoundError('service metric rollup job', jobId);
+      }
+      if (job.createdBy.id !== user.id && !isAllowedUser(user, null, ServiceUserRoles.Writer, true)) {
+        throw new UnauthorizedUserError('read service metric rollup job', user);
+      }
+
       res.send({
-        start: formatDay(range.start),
-        end: formatDay(range.end),
-        tenant: tenant || null,
-        rollups: rollupCount,
+        urn: `${VALUE_SERVICE_ID}:v1:${ROLLUP_JOBS_PATH}/${job.id}`,
+        id: job.id,
+        status: job.status,
+        start: formatDay(job.range.start),
+        end: formatDay(job.range.end),
+        tenant: job.tenant ?? null,
+        createdBy: job.createdBy,
+        createdAt: job.createdAt.toISOString(),
+        updatedAt: job.updatedAt.toISOString(),
+        result: job.status === 'completed' ? { rollups: job.rollups ?? 0 } : null,
+        error: job.error ?? null,
       });
     } catch (err) {
       next(err);
@@ -560,23 +604,13 @@ function toStartOfUtcDay(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
-function formatDay(day: Date): string {
-  return day.toISOString().slice(0, 10);
-}
-
-function toAuditTenantId(tenant?: string): AdspId | undefined {
-  try {
-    return tenant ? AdspId.parse(tenant) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export const createValueRouter = ({
   logger,
   repository,
   serviceMetricRollupRepository,
   serviceMetricRollupTrailingDays,
+  serviceMetricRollupJobRepository,
+  serviceMetricRollupJobTimeoutMinutes,
   eventResourceRollupRepository,
   eventService,
   auditService,
@@ -614,7 +648,20 @@ export const createValueRouter = ({
         ['body'],
       ),
     ),
-    runServiceMetricRollup(logger, serviceMetricRollupRepository, serviceMetricRollupTrailingDays, auditService),
+    runServiceMetricRollup(
+      logger,
+      serviceMetricRollupRepository,
+      serviceMetricRollupJobRepository,
+      serviceMetricRollupTrailingDays,
+      auditService,
+      serviceMetricRollupJobTimeoutMinutes,
+    ),
+  );
+
+  valueRouter.get(
+    `${ROLLUP_JOBS_PATH}/:jobId`,
+    createValidationHandler(param('jobId').isUUID()),
+    getServiceMetricRollupJob(serviceMetricRollupJobRepository),
   );
 
   valueRouter.get(
