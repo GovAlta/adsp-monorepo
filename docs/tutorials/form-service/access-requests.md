@@ -29,7 +29,7 @@ The form only accepts people who have one of its _applicant roles_ (see [Securin
 1. In Keycloak, create a role for this form, for example the realm role `medical-intake-applicant`.
 2. In the tenant management webapp, open the form definition, go to the **Roles** tab, and make that role an **Applicant** role of the form.
 
-Don't use a role that everyone already has, such as a default role of the realm. If everyone has it, the form isn't restricted.
+Don't use a role that everyone already has, such as a default role of the realm or `form-applicant` (the Form App gives it to everyone who signs in). If everyone has it, the form isn't restricted.
 
 ### Step 2: Create the user group (for approved people)
 
@@ -38,16 +38,27 @@ Approved people are added to this group, so it holds everything they need to fil
 1. In Keycloak, create the group, for example `medical-intake-users`.
 2. Under **Role mapping** for the group, assign:
    - the role from step 1 (`medical-intake-applicant`),
-   - the form service role `form-applicant` (client `urn:ads:platform:form-service`), so they get updates in the Form App,
+   - the form service role `form-applicant` (client `urn:ads:platform:form-service`), so they get updates in the Form App. You can skip it if the Form App client already gives it to everyone (see step 3),
    - the form service roles `form-file-reader` and `form-file-uploader` if the form has file uploads.
 
-Don't add anyone to this group yourself. Approving a request adds the person.
+You don't need to add anyone to this group yourself: when a reviewer selects **Approve** in the Form Admin app, form service adds the person to this group automatically. You can still add someone by hand to give them access without a request.
 
 ### Step 3: Let people ask for access
 
-Everyone who might ask for access needs the form service role `form-access-requester`. Without it, they see "Form not found" instead of the Access request page.
+Everyone who might ask for access needs the form service role `form-access-requester`. Without it, they see "Form not found" instead of the Access request page. It only lets people read the access request questions, send a request, and see the status of their own request.
 
-The simplest way is to add `form-access-requester` (client `urn:ads:platform:form-service`) to the realm's default roles (**Realm settings** > **User registration** > **Default roles**). It only lets people read the access request questions, send a request, and see the status of their own request.
+Give it through the Form App's Keycloak client, the same way the client gives everyone `form-applicant`. You do this once per realm, not per form:
+
+1. In the Keycloak admin console of your realm, select **Clients**, search for `form-app`, and open `urn:ads:platform:form-app`.
+2. Open the **Client scopes** tab and select `urn:ads:platform:form-app-dedicated`. The mapper that gives `form-applicant` (usually named `form-applicant-role`) is listed there.
+3. Select **Add mapper** > **By configuration** > **Hardcoded role**.
+4. For **Name**, enter `form-access-requester-role`.
+5. For **Role**, select **Select role**, switch the filter to **Filter by clients**, search for `form-access-requester`, tick the one for `urn:ads:platform:form-service`, and select **Assign**.
+6. Select **Save**.
+
+The role is then in every token the Form App gets, for everyone who signs in to it, but not in tokens for other apps. People get it on their next sign-in or page reload. Don't add it to the realm's default roles: that would give it to every user of every app in the realm.
+
+To check it worked, sign in to the Form App as someone without the form's applicant role, and open a form that accepts access requests. They should see the **Access request** page, not "Form not found".
 
 ### Step 4: Create the approver group (for reviewers)
 
@@ -92,18 +103,18 @@ In the Form Admin app, open the form. Forms with access requests turned on have 
 - Select **Approve** or **Reject**. You can add a comment (up to 1,000 characters). It's kept with the request for other reviewers and isn't sent to the person.
 - Approved and rejected requests stay in the list for reference, without the buttons.
 
-When you approve, form service adds the person to the user group first and only then marks the request approved. If Keycloak refuses (for example, you don't have `manage-users`), the request stays pending and you can try again. Approving the same person twice changes nothing.
+When you approve, form service adds the person to the form's **user group** (the one picked on the form's Access requests tab in step 5) first, and only then marks the request approved. If Keycloak refuses (for example, you don't have `manage-users`), the request stays pending and you can try again. Approving the same person twice changes nothing.
 
 To take access away, remove the person from the user group in Keycloak. Their approved request stays in the list. If they open the form again, the Form App tells them they can't open it right now and lets them send a new request, which you review like any other.
 
 ### Who gets which roles
 
-| Who                                        | Roles                                                                     | What they can do                                           |
-| :----------------------------------------- | :------------------------------------------------------------------------ | :--------------------------------------------------------- |
-| Anyone signed in (default roles)           | `form-access-requester`                                                   | Ask for access and see the status of their own request.    |
-| An approved person (user group)            | The form's applicant role, `form-applicant`, and the file roles if needed | Open, fill in and submit the form, after signing in again. |
-| A reviewer who only looks (approver group) | `form-access-reader`, `view-users`                                        | See the form's requests.                                   |
-| A reviewer who decides (approver group)    | `form-access-writer`, `view-users`, `manage-users`                        | See, approve and reject the form's requests.               |
+| Who                                        | Roles                                                                        | What they can do                                                        |
+| :----------------------------------------- | :--------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
+| Anyone signed in to the Form App           | `form-applicant`, `form-access-requester` (from the Form App client, step 3) | Ask for access and see the status of their own request.                 |
+| An approved person (user group)            | The form's applicant role, and the file roles if needed                      | Open, fill in and submit the form, after signing in again or reloading. |
+| A reviewer who only looks (approver group) | `form-access-reader`, `view-users`                                           | See the form's requests.                                                |
+| A reviewer who decides (approver group)    | `form-access-writer`, `view-users`, `manage-users`                           | See, approve and reject the form's requests.                            |
 
 A person whose request was rejected keeps only the default roles. They can send a new request.
 
