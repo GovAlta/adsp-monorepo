@@ -1141,6 +1141,16 @@ export const canSetToDraftSelector = createSelector(
     !!user.roles?.find((role) => definition?.assessorRoles?.includes(role)),
 );
 
+// Form admins find every response of a definition, and its assessors the submitted ones; form service refuses other
+// users, such as reviewers of access requests.
+export const canReadResponsesSelector = createSelector(
+  definitionSelector,
+  (state: AppState) => state.user.user,
+  (definition, user) =>
+    !!user?.roles?.includes('urn:ads:platform:form-service:form-admin') ||
+    !!user?.roles?.find((role) => definition?.assessorRoles?.includes(role)),
+);
+
 export const formsExportSelector = createSelector(
   (state: AppState) => state.form.export.forms,
   (state: AppState) => state.file.files,

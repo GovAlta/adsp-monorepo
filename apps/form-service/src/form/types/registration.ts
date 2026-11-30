@@ -17,6 +17,9 @@ export interface FormRegistration {
   tenantId: AdspId;
   formDefinitionId: string;
   status: RegistrationStatus;
+  // Keycloak user ID of the applicant who submitted the request; the account added to the user group on approval.
+  // Requests submitted before it was recorded don't have one.
+  userId?: string;
   firstName: string;
   lastName: string;
   email: string;
@@ -24,6 +27,7 @@ export interface FormRegistration {
   submittedAt: Date;
   reviewedAt?: Date;
   reviewedBy?: RegistrationReviewer;
+  reviewComment?: string;
 }
 
 export interface FormRegistrationCriteria {
