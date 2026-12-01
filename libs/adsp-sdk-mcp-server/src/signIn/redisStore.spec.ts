@@ -72,6 +72,39 @@ describe('createRedisSignInStore', () => {
     expect([...redis.held.keys()]).toEqual(['mcp:signin:pending:state-1']);
   });
 
+  it('grants the lock to one caller and refuses the next, so one replica refreshes at a time', async () => {
+    const store = createRedisSignInStore({ client: redis });
+
+    const first = await store.acquire('lock:refresh:token:core:user-1', 15_000);
+    const second = await store.acquire('lock:refresh:token:core:user-1', 15_000);
+
+    expect([first === undefined, second === undefined]).toEqual([false, true]);
+  });
+
+  it('frees the lock on release, so the next refresh is not blocked until the ttl runs out', async () => {
+    const store = createRedisSignInStore({ client: redis });
+    const held = await store.acquire('lock:refresh:token:core:user-1', 15_000);
+
+    await held?.release();
+
+    await expect(store.acquire('lock:refresh:token:core:user-1', 15_000)).resolves.toBeDefined();
+  });
+
+  it('releases only its own lock, so a replica that expired does not unlock the one that took over', async () => {
+    const store = createRedisSignInStore({ client: redis });
+    const expired = await store.acquire('lock:refresh:token:core:user-1', 1000);
+    now += 1000;
+    const takenOver = await store.acquire('lock:refresh:token:core:user-1', 15_000);
+
+    await expired?.release();
+
+    // The late release must not have freed the key: the new holder still has it.
+    expect([takenOver === undefined, await store.acquire('lock:refresh:token:core:user-1', 15_000)]).toEqual([
+      false,
+      undefined,
+    ]);
+  });
+
   it('reports a failed command as the store being unavailable, not as a missing entry', async () => {
     const failing = createFakeRedis({ now: clock, failWith: new Error('SocketClosedUnexpectedlyError') });
     const store = createRedisSignInStore({ client: failing });

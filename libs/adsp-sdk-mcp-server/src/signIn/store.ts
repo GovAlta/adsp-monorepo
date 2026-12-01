@@ -12,12 +12,22 @@ export class StoreUnavailableError extends Error {
   }
 }
 
+/** Sole right to a key, held until released or until its ttl runs out. */
+export interface SignInLock {
+  release(): Promise<void>;
+}
+
 export interface SignInStore {
   get<T>(key: string): Promise<T | undefined>;
   set<T>(key: string, value: T, ttlMs: number): Promise<void>;
   delete(key: string): Promise<void>;
   /** Reads and removes in one step, so a key meant to be used once cannot be used twice. */
   take<T>(key: string): Promise<T | undefined>;
+  /**
+   * Grants sole right to `key` for `ttlMs`, or undefined when another holder has it. The ttl is what stops a
+   * holder that dies mid-work from blocking the key forever.
+   */
+  acquire(key: string, ttlMs: number): Promise<SignInLock | undefined>;
 }
 
 export interface MemorySignInStoreOptions {
@@ -39,6 +49,8 @@ export function createMemorySignInStore({
 }: MemorySignInStoreOptions = {}): SignInStore {
   // Insertion-ordered, and set() re-inserts, so the first key is always the one written longest ago.
   const entries = new Map<string, Entry>();
+  // Separate from entries: a lock is not sign-in state and must not count towards maxEntries.
+  const locks = new Map<string, number>();
   let lastSweep = now();
 
   // Swept on write rather than on a timer, so the store schedules nothing and holds nothing open.
@@ -82,6 +94,14 @@ export function createMemorySignInStore({
       const entry = entries.get(key);
       entries.delete(key);
       return !entry || entry.expiresAt <= now() ? undefined : (entry.value as T);
+    },
+    async acquire(key, ttlMs) {
+      const heldUntil = locks.get(key);
+      if (heldUntil !== undefined && heldUntil > now()) {
+        return undefined;
+      }
+      locks.set(key, now() + ttlMs);
+      return { release: async () => void locks.delete(key) };
     },
   };
 }

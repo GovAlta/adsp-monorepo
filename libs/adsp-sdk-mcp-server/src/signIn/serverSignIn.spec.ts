@@ -73,6 +73,7 @@ function deferred(inner: SignInStore): SignInStore {
     set: (key, value, ttlMs) => later(() => inner.set(key, value, ttlMs)),
     delete: (key) => later(() => inner.delete(key)),
     take: (key) => later(() => inner.take(key)),
+    acquire: (key, ttlMs) => later(() => inner.acquire(key, ttlMs)),
   };
 }
 
@@ -210,6 +211,20 @@ describe('createServerSignIn', () => {
 
     expect(new Set(tokens.map(({ accessToken }) => accessToken)).size).toBe(1);
     expect(lastGrantTypes(before)).toEqual(['refresh_token']);
+  });
+
+  it('refreshes once across replicas, so a rotated refresh token cannot sign the caller out', async () => {
+    // One store, two ServerSignIn instances: the shape of two pods behind the router.
+    const store = deferred(createMemorySignInStore());
+    const podA = createSignIn({ store });
+    const podB = createSignIn({ store });
+    await signInAs(podA, USER_X, { accessExpiresIn: 10 });
+    const before = kit.tokenRequests().length;
+
+    const tokens = await Promise.all([podA.getToken(USER_X), podB.getToken(USER_X)]);
+
+    expect(lastGrantTypes(before)).toEqual(['refresh_token']);
+    expect(tokens.map(({ accessToken }) => typeof accessToken)).toEqual(['string', 'string']);
   });
 
   it('asks the caller to sign in again when the refresh is refused', async () => {

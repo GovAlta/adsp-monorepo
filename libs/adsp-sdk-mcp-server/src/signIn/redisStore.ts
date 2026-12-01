@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { createClient } from 'redis5';
 import { SignInStore, StoreUnavailableError } from './store';
 
@@ -7,10 +8,22 @@ import { SignInStore, StoreUnavailableError } from './store';
  */
 export interface RedisSignInClient {
   get(key: string): Promise<string | Buffer | null>;
-  set(key: string, value: string, options: { expiration: { type: 'PX'; value: number } }): Promise<unknown>;
+  set(
+    key: string,
+    value: string,
+    options: { expiration: { type: 'PX'; value: number }; condition?: 'NX' },
+  ): Promise<string | Buffer | null>;
+  eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>;
   del(key: string): Promise<unknown>;
   getDel(key: string): Promise<string | Buffer | null>;
 }
+
+/** Verbatim from Redis's "Distributed Locks" page; DEL alone would delete a lock another holder now owns. */
+const RELEASE_LOCK = `if redis.call("get",KEYS[1]) == ARGV[1] then
+    return redis.call("del",KEYS[1])
+else
+    return 0
+end`;
 
 export interface RedisSignInStoreOptions {
   client: RedisSignInClient;
@@ -48,6 +61,22 @@ export function createRedisSignInStore({ client, keyPrefix = '' }: RedisSignInSt
     async take<T>(key: string): Promise<T | undefined> {
       // GETDEL rather than GET then DEL, so two replicas racing on one state cannot both consume it.
       return decode<T>(await reachable(() => client.getDel(scoped(key))));
+    },
+    async acquire(key, ttlMs) {
+      // The single-instance lock Redis documents: SET NX PX, released by comparing the token first.
+      const token = randomBytes(16).toString('base64url');
+      const won = await reachable(() =>
+        client.set(scoped(key), token, { expiration: { type: 'PX', value: ttlMs }, condition: 'NX' }),
+      );
+      if (won === null) {
+        return undefined;
+      }
+      return {
+        release: async () => {
+          // Compare-and-delete, so a lock already expired and retaken by someone else is not deleted from under them.
+          await reachable(() => client.eval(RELEASE_LOCK, { keys: [scoped(key)], arguments: [token] }));
+        },
+      };
     },
   };
 }
