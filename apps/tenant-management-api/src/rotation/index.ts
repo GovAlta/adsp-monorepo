@@ -5,6 +5,7 @@ import { createRotationRouter, RotationRouterProps } from './router';
 import { createSubscriptionSync } from './subscriptions';
 import { createRealmSettingsStore } from './settings';
 
+export * from './audit';
 export * from './constants';
 export * from './jobs';
 export * from './keycloak';

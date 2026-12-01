@@ -1,4 +1,12 @@
-import { AdspId, AssertRole, AuditAction, AuditEventStatus, AuditService, User } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  AssertRole,
+  AuditAction,
+  AuditEventStatus,
+  AuditService,
+  User,
+  formatUserForLog,
+} from '@abgov/adsp-service-sdk';
 import * as random from 'crypto-random-string';
 import { Logger } from 'winston';
 import {
@@ -44,7 +52,7 @@ class VerifyServiceImpl implements VerifyService {
 
   @AssertRole('generate code', VerifyUserRoles.Generator, null, true)
   async generate(user: User, key: string, expireIn = 10, tenantId = user?.tenantId) {
-    this.logger.debug(`Generating new verify code at key '${key}' for user ${user.name} (ID: ${user.id})...`, {
+    this.logger.debug(`Generating new verify code at key '${key}' for ${formatUserForLog(user)}...`, {
       ...this.LOG_CONTEXT,
       tenant: `${user.tenantId}`,
     });
@@ -55,7 +63,7 @@ class VerifyServiceImpl implements VerifyService {
     await this.repository.set({ key: cacheKey, code }, expiresAt);
     this.record(CodeGeneratedAuditAction, user, tenantId, key, { expiresAt: expiresAt.toISOString() });
 
-    this.logger.info(`Generated new verify code at key '${key}' for user ${user.name} (ID: ${user.id}).`, {
+    this.logger.info(`Generated new verify code at key '${key}' for ${formatUserForLog(user)}.`, {
       ...this.LOG_CONTEXT,
       tenant: `${user.tenantId}`,
     });
@@ -64,7 +72,7 @@ class VerifyServiceImpl implements VerifyService {
 
   @AssertRole('verify code', VerifyUserRoles.Verifier, null, true)
   async verify(user: User, key: string, code: string, tenantId = user?.tenantId) {
-    this.logger.debug(`Verifying code at key '${key}' for user ${user.name} (ID: ${user.id})...`, {
+    this.logger.debug(`Verifying code at key '${key}' for ${formatUserForLog(user)}...`, {
       ...this.LOG_CONTEXT,
       tenant: `${user.tenantId}`,
     });
@@ -81,7 +89,7 @@ class VerifyServiceImpl implements VerifyService {
         if (cleared) {
           this.logger.warn(
             `Cleared code at key ${key} because verification has failed too many times. ` +
-              `Last failure by user ${user.name} (ID: ${user.id}).`,
+              `Last failure by ${formatUserForLog(user)}.`,
             {
               ...this.LOG_CONTEXT,
               tenant: `${user.tenantId}`,
@@ -103,7 +111,7 @@ class VerifyServiceImpl implements VerifyService {
       });
     }
 
-    this.logger.info(`Verified code at key ${key} for user ${user.name} (ID: ${user.id}) with result '${valid}'.`, {
+    this.logger.info(`Verified code at key ${key} for ${formatUserForLog(user)} with result '${valid}'.`, {
       ...this.LOG_CONTEXT,
       tenant: `${user.tenantId}`,
     });

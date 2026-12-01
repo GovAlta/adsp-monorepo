@@ -1,4 +1,4 @@
-import { addTraceFormat } from '@abgov/adsp-service-sdk';
+import { addTraceFormat, safeErrorFormat } from '@abgov/adsp-service-sdk';
 import * as winston from 'winston';
 
 const levels = {
@@ -26,10 +26,11 @@ export const createLogger = (service: string, level: string): winston.Logger =>
     level: level || 'info',
     levels: levels,
     format: winston.format.combine(
+      safeErrorFormat(),
       addTraceFormat(),
       winston.format.timestamp(),
       winston.format.colorize(),
-      winston.format.simple()
+      winston.format.simple(),
     ),
     defaultMeta: { service: service },
     transports: [new winston.transports.Console()],

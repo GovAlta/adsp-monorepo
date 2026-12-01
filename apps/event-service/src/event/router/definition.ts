@@ -7,6 +7,7 @@ import {
   NotFoundError,
   ValidationService,
 } from '@core-services/core-common';
+import axios from 'axios';
 import { RequestHandler, Router } from 'express';
 import * as HttpStatusCodes from 'http-status-codes';
 import { body, param } from 'express-validator';
@@ -22,6 +23,7 @@ import { EventServiceConfigurationRoles, EventServiceRoles } from '../role';
 import type { EventDefinition, Namespace } from '../types';
 
 const NAME_PATTERN = /^[a-zA-Z0-9-_ ]{1,50}$/;
+const DEFINITION_REQUEST_PROPERTIES = ['namespace', 'name', 'description', 'payloadSchema'];
 // A single key is reused because the schema is only checked for validity, not kept for validating events.
 const SCHEMA_CHECK_KEY = 'event-definition-schema-check';
 
@@ -51,6 +53,24 @@ const getRequiredTenantId = (req: Parameters<RequestHandler>[0]): AdspId => {
     throw new InvalidOperationError('Tenant context is required for operation.');
   }
   return req.tenant.id;
+};
+
+const updateNamespace = async (
+  client: ConfigurationClient<EventConfiguration>,
+  tenantId: AdspId,
+  namespace: string,
+  value: Namespace,
+): Promise<EventConfiguration> => {
+  try {
+    return await client.updateEntry(tenantId, namespace, value);
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response?.status === HttpStatusCodes.BAD_REQUEST) {
+      throw new InvalidOperationError(
+        err.response.data?.errorMessage || `Event definition '${namespace}:${value.name}' was rejected.`,
+      );
+    }
+    throw err;
+  }
 };
 
 const assertUserCanAdminister = (user: User, tenantId: AdspId, operation: string) => {
@@ -167,7 +187,12 @@ export function createDefinition(
         });
       }
 
-      const updated = await client.updateEntry(tenantId, namespace, mergeDefinition(tenant, namespace, definition));
+      const updated = await updateNamespace(
+        client,
+        tenantId,
+        namespace,
+        mergeDefinition(tenant, namespace, definition),
+      );
       recordAudit(EventDefinitionCreatedAuditAction, req.user, tenantId, namespace, definition.name, {
         metadata: { namespaceCreated: !tenant?.[namespace] },
       });
@@ -196,10 +221,16 @@ export function updateDefinition(
         throw new NotFoundError('event definition', `${namespace}:${name}`);
       }
 
-      const definition: EventDefinition = { ...(req.body as Omit<EventDefinition, 'name'>), name };
+      const { description, payloadSchema } = req.body as Omit<EventDefinition, 'name'>;
+      const definition: EventDefinition = { name, description, payloadSchema };
       assertValidJsonSchema(validationService, namespace, definition);
 
-      const updated = await client.updateEntry(tenantId, namespace, mergeDefinition(tenant, namespace, definition));
+      const updated = await updateNamespace(
+        client,
+        tenantId,
+        namespace,
+        mergeDefinition(tenant, namespace, definition),
+      );
       const changedFields = getChangedFields(existing, definition);
       recordAudit(EventDefinitionUpdatedAuditAction, req.user, tenantId, namespace, name, {
         metadata: { changedFields },
@@ -254,7 +285,16 @@ interface DefinitionRouterProps {
 }
 
 const validateDefinitionBody = () => [
-  body('description').optional({ nullable: true }).isString(),
+  body().custom((value) => {
+    const unsupported = Object.keys(value || {}).filter((key) => !DEFINITION_REQUEST_PROPERTIES.includes(key));
+    if (unsupported.length > 0) {
+      throw new Error(`Unsupported properties: ${unsupported.join(', ')}`);
+    }
+    return true;
+  }),
+  body('description')
+    .custom((value) => value === null || typeof value === 'string')
+    .withMessage('description must be a string or null'),
   body('payloadSchema').isObject(),
 
   //log and interval objects should not be allowed to be part of tenant event definition

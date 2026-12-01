@@ -17,7 +17,7 @@ export const createSendNotificationJob =
   ({ logger, eventService, auditor, providers }: SendNotificationJobProps) =>
   async (notification: NotificationWorkItem, retryOnError: boolean, done: (err?: unknown) => void): Promise<void> => {
     logger.debug(
-      `Processing notification of type '${notification.type.id}' to ${notification.to} via ${notification.channel} provider.`,
+      `Processing notification of type '${notification.type.id}' via ${notification.channel} provider.`,
       { ...LOG_CONTEXT, tenant: notification.tenantId?.toString() }
     );
     const provider = providers[notification.channel];
@@ -30,7 +30,7 @@ export const createSendNotificationJob =
         eventService.send(notificationSent(notification));
         auditor(getNotificationAuditActions(notification).sent, toNotificationAuditDetails(notification));
         logger.debug(
-          `Sent notification of type '${notification.type.id}' to ${notification.to} via ${notification.channel} provider.`,
+          `Sent notification of type '${notification.type.id}' via ${notification.channel} provider.`,
           { ...LOG_CONTEXT, tenant: notification.tenantId?.toString() }
         );
         done();

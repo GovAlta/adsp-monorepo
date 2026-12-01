@@ -79,7 +79,7 @@ describe('TaskEntity', () => {
           tenantId,
           name: 'test',
         })
-      ).toThrow(/User test \(ID: test\) not permitted to create task./);
+      ).toThrow(/User \(ID: test\) not permitted to create task./);
     });
 
     it('can throw for no name', () => {
@@ -136,7 +136,7 @@ describe('TaskEntity', () => {
       });
 
       expect(() => entity.update({ ...user, roles: [] }, { name: 'test-2', description: 'testing 123' })).toThrow(
-        /User test \(ID: test\) not permitted to update task./
+        /User \(ID: test\) not permitted to update task./
       );
     });
   });
@@ -183,7 +183,7 @@ describe('TaskEntity', () => {
       });
 
       expect(() => entity.setPriority({ ...user, roles: [] }, TaskPriority.High)).toThrow(
-        /User test \(ID: test\) not permitted to set task priority./
+        /User \(ID: test\) not permitted to set task priority./
       );
     });
 
@@ -254,7 +254,7 @@ describe('TaskEntity', () => {
       });
 
       entity = await entity.assign(user, { id: 'test', name: 'test', email: 'test@test.co' });
-      expect(() => entity.assign(user, null)).toThrow(/User test \(ID: test\) not permitted to assign task./);
+      expect(() => entity.assign(user, null)).toThrow(/User \(ID: test\) not permitted to assign task./);
     });
 
     it('can self assign for worker replacing other', async () => {
@@ -281,7 +281,7 @@ describe('TaskEntity', () => {
       });
 
       expect(() => entity.assign(user, { id: 'test-2', name: 'test-2', email: 'test-2@test.co' })).toThrow(
-        /User test \(ID: test\) not permitted to assign task./
+        /User \(ID: test\) not permitted to assign task./
       );
     });
 
@@ -296,7 +296,7 @@ describe('TaskEntity', () => {
         { id: 'test-2', name: 'test-2', email: 'test-2@test.co' }
       );
 
-      expect(() => entity.assign(user, null)).toThrow(/User test \(ID: test\) not permitted to assign task./);
+      expect(() => entity.assign(user, null)).toThrow(/User \(ID: test\) not permitted to assign task./);
     });
 
     it('can throw for unauthorized', async () => {
@@ -307,7 +307,7 @@ describe('TaskEntity', () => {
       });
 
       expect(() => entity.assign(user, { id: 'test', name: 'test', email: 'test@test.co' })).toThrow(
-        /User test \(ID: test\) not permitted to assign task./
+        /User \(ID: test\) not permitted to assign task./
       );
     });
 
@@ -427,7 +427,7 @@ describe('TaskEntity', () => {
         { ...user, roles: [TaskServiceRoles.Admin] },
         { id: 'test-2', name: 'test-2', email: 'test-2@test.co' }
       );
-      expect(() => entity.start(user)).toThrow(/User test \(ID: test\) not permitted to start task./);
+      expect(() => entity.start(user)).toThrow(/User \(ID: test\) not permitted to start task./);
     });
 
     it('can throw for start of task not in pending', async () => {
@@ -479,7 +479,7 @@ describe('TaskEntity', () => {
 
       await entity.start({ ...user, roles: ['test-worker'] });
       expect(() => entity.updateData(user, { a: 'a' })).toThrow(
-        /User test-user \(ID: test\) not permitted to update task data./
+        /User \(ID: test\) not permitted to update task data./
       );
     });
 
@@ -505,7 +505,7 @@ describe('TaskEntity', () => {
         { id: 'test-2', name: 'test-2', email: 'test-2@test.co' }
       );
       expect(() => entity.updateData(user, { a: 'a' })).toThrow(
-        /User test \(ID: test\) not permitted to update task data./
+        /User \(ID: test\) not permitted to update task data./
       );
     });
   });
@@ -547,7 +547,7 @@ describe('TaskEntity', () => {
       });
 
       await entity.start({ ...user, roles: ['test-worker'] });
-      expect(() => entity.complete(user)).toThrow(/User test-user \(ID: test\) not permitted to complete task./);
+      expect(() => entity.complete(user)).toThrow(/User \(ID: test\) not permitted to complete task./);
     });
 
     it('can throw for complete of task not in progress', async () => {
@@ -610,7 +610,7 @@ describe('TaskEntity', () => {
         name: 'test',
       });
 
-      expect(() => entity.cancel(user)).toThrow(/User test-user \(ID: test\) not permitted to cancel task./);
+      expect(() => entity.cancel(user)).toThrow(/User \(ID: test\) not permitted to cancel task./);
     });
 
     it('can throw for cancel of ended task', async () => {

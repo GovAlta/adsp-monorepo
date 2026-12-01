@@ -136,6 +136,14 @@
     "file": "push-service.json"
   },
   {
+    "app": "script-service",
+    "urn": "urn:ads:platform:script-service",
+    "name": "Script service",
+    "title": "Script service",
+    "operations": 4,
+    "file": "script-service.json"
+  },
+  {
     "app": "sharepoint-service",
     "urn": "urn:ads:platform:sharepoint-service",
     "name": "SharePoint service",

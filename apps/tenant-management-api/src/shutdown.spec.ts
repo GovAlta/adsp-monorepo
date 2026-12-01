@@ -10,9 +10,14 @@ describe('createShutdownHandler', () => {
     steps.push('disconnect');
   });
   const exit = jest.fn((code: number) => steps.push(`exit ${code}`));
+  const auditService = {
+    flush: jest.fn(async () => {
+      steps.push('flush');
+    }),
+  };
 
   const createHandler = (provisioning: ProvisioningTracker, timeoutMs = 1000) =>
-    createShutdownHandler({ logger, server, provisioning, timeoutMs, disconnect, exit });
+    createShutdownHandler({ logger, server, provisioning, auditService, timeoutMs, disconnect, exit });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -39,7 +44,7 @@ describe('createShutdownHandler', () => {
     finishRealm();
     await shutdown;
 
-    expect(steps).toEqual(['close', 'provisioned', 'disconnect', 'exit 1']);
+    expect(steps).toEqual(['close', 'provisioned', 'flush', 'disconnect', 'exit 1']);
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
@@ -52,7 +57,7 @@ describe('createShutdownHandler', () => {
     await jest.advanceTimersByTimeAsync(20000);
     await shutdown;
 
-    expect(steps).toEqual(['close', 'disconnect', 'exit 1']);
+    expect(steps).toEqual(['close', 'flush', 'disconnect', 'exit 1']);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('1 tenant realm'));
   });
 

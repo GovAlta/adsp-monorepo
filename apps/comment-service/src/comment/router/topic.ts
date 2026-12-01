@@ -10,6 +10,7 @@ import {
   User,
   adspId,
   isAllowedUser,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   ConfigurationClient,
@@ -234,10 +235,10 @@ export function createTopicType(
         }),
       );
 
-      logger.info(`Topic type ${name} (ID: ${id}) created by user ${user.name} (ID: ${user.id}).`, {
+      logger.info(`Topic type ${name} (ID: ${id}) created by ${formatUserForLog(user)}.`, {
         context: 'comment-router',
         tenantId: tenantId?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -303,10 +304,10 @@ export function updateTopicType(
         toTopicTypeUpdatedAuditDetails(tenantId, user, type, topicType),
       );
 
-      logger.info(`Topic type ${topicTypeId} updated by user ${user.name} (ID: ${user.id}).`, {
+      logger.info(`Topic type ${topicTypeId} updated by ${formatUserForLog(user)}.`, {
         context: 'comment-router',
         tenantId: tenantId?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -375,10 +376,10 @@ export function deleteTopicType(
         toTopicTypeAuditDetails(tenantId, user, { id: topicTypeId, name: type.name }),
       );
 
-      logger.info(`Topic type ${topicTypeId} deleted by user ${user.name} (ID: ${user.id}).`, {
+      logger.info(`Topic type ${topicTypeId} deleted by ${formatUserForLog(user)}.`, {
         context: 'comment-router',
         tenantId: tenantId?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -450,11 +451,11 @@ export function createTopic(
       );
 
       logger.info(
-        `Topic ${result.name} (ID: ${result.id}) of type ${typeId} created by user ${user.name} (ID: ${user.id}).`,
+        `Topic ${result.name} (ID: ${result.id}) of type ${typeId} created by ${formatUserForLog(user)}.`,
         {
           context: 'comment-router',
           tenantId: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {
@@ -514,10 +515,10 @@ export function updateTopic(
         toTopicUpdatedAuditDetails(user, result, previous),
       );
 
-      logger.info(`Topic ${result.name} (ID: ${result.id}) updated by user ${user.name} (ID: ${user.id}).`, {
+      logger.info(`Topic ${result.name} (ID: ${result.id}) updated by ${formatUserForLog(user)}.`, {
         context: 'comment-router',
         tenantId: topic.tenantId?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -544,10 +545,10 @@ export function deleteTopic(
         eventService.send(topicDeleted(apiId, topic, user));
         recordCommentAudit(auditService, logger, TopicDeletedAuditAction, () => toTopicAuditDetails(user, topic));
 
-        logger.info(`Topic ${topic.name} (ID: ${topic.id}) deleted by user ${user.name} (ID: ${user.id}).`, {
+        logger.info(`Topic ${topic.name} (ID: ${topic.id}) deleted by ${formatUserForLog(user)}.`, {
           context: 'comment-router',
           tenantId: topic.tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
       }
     } catch (err) {
@@ -596,11 +597,11 @@ export function createTopicComment(
       );
 
       logger.info(
-        `Topic ${topic.name} (ID: ${topic.id}) comment (ID: ${result.id}) created by user ${user.name} (ID: ${user.id}).`,
+        `Topic ${topic.name} (ID: ${topic.id}) comment (ID: ${result.id}) created by ${formatUserForLog(user)}.`,
         {
           context: 'comment-router',
           tenantId: topic.tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {
@@ -662,11 +663,11 @@ export function updateTopicComment(
       );
 
       logger.info(
-        `Topic ${topic.name} (ID: ${topic.id}) comment (ID: ${result.id}) updated by user ${user.name} (ID: ${user.id}).`,
+        `Topic ${topic.name} (ID: ${topic.id}) comment (ID: ${result.id}) updated by ${formatUserForLog(user)}.`,
         {
           context: 'comment-router',
           tenantId: topic.tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {
@@ -701,11 +702,11 @@ export function deleteTopicComment(
           toCommentAuditDetails(user, topic, comment, 'deleted', { authorId: comment.createdBy?.id ?? null }),
         );
         logger.info(
-          `Topic ${topic.name} (ID: ${topic.id}) comment (ID: ${comment.id}) deleted by user ${user.name} (ID: ${user.id}).`,
+          `Topic ${topic.name} (ID: ${topic.id}) comment (ID: ${comment.id}) deleted by ${formatUserForLog(user)}.`,
           {
             context: 'comment-router',
             tenantId: topic.tenantId?.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           },
         );
       }

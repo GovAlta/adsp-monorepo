@@ -115,7 +115,7 @@ class NotificationServiceImpl implements NotificationService {
       return data.subscriber;
     } catch (err) {
       this.logger.error(
-        `Error encountered subscribing for form (ID: ${formId}) applicant ${subscriber.addressAs} (User ID: ${subscriber.userId}). ${err}`,
+        `Error encountered subscribing for form (ID: ${formId}) applicant (User ID: ${subscriber.userId}). ${err}`,
         {
           ...LOG_CONTEXT,
           tenant: tenantId?.toString(),
@@ -250,7 +250,7 @@ class NotificationServiceImpl implements NotificationService {
 
       if (data.sent) {
         this.logger.info(
-          `Sent code to subscriber ${subscriber.addressAs} (User ID: ${subscriber.userId}) at ${channel.address}`,
+          `Sent code to subscriber (User ID: ${subscriber.userId}) via ${channel.channel}.`,
           {
             ...LOG_CONTEXT,
             tenant: tenantId?.toString(),
@@ -259,7 +259,7 @@ class NotificationServiceImpl implements NotificationService {
       }
     } catch (err) {
       this.logger.error(
-        `Error encountered sending code to applicant ${subscriber.addressAs} (User ID: ${subscriber.userId}). ${err}`,
+        `Error encountered sending code to applicant (User ID: ${subscriber.userId}). ${err}`,
         {
           ...LOG_CONTEXT,
           tenant: tenantId?.toString(),
@@ -292,7 +292,7 @@ class NotificationServiceImpl implements NotificationService {
       return data.verified;
     } catch (err) {
       this.logger.error(
-        `Error encountered verifying code for applicant ${subscriber.addressAs} (User ID: ${subscriber.userId}). ${err}`,
+        `Error encountered verifying code for applicant (User ID: ${subscriber.userId}). ${err}`,
         {
           ...LOG_CONTEXT,
           tenant: tenantId?.toString(),

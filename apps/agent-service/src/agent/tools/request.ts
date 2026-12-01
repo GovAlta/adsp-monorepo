@@ -1,4 +1,4 @@
-import { adspId, AdspId, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
+import { adspId, AdspId, ServiceDirectory, TokenProvider, formatUserForLog } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError } from '@core-services/core-common';
 import { createTool } from '@mastra/core/tools';
 import type { ToolExecutionContext } from '@mastra/core/tools';
@@ -40,7 +40,7 @@ export function createApiRequestTool(
       logger.debug(`Tool '${id}' ${method} request to ${apiId}:${path}...`, {
         context: 'ApiRequestTool',
         tenant: tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       try {
@@ -71,7 +71,7 @@ export function createApiRequestTool(
         logger.info(`Tool '${id}' executed ${method} request to ${resourceUrl}.`, {
           context: 'ApiRequestTool',
           tenant: tenantId.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
 
         return data;
@@ -82,7 +82,7 @@ export function createApiRequestTool(
           {
             context: 'ApiRequestTool',
             tenant: tenantId.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           }
         );
         throw err;

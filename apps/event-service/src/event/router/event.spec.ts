@@ -182,6 +182,68 @@ describe('event router', () => {
 
       expect(req.tenant.id).toBe(tenantId);
     });
+
+    it('can fail for tenant user specifying other tenantId when tenant already set', async () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const next = jest.fn();
+
+      await assertUserCanSend(
+        {
+          user: { roles: [EventServiceRoles.sender], isCore: false, tenantId },
+          tenant: { id: tenantId },
+          body: { tenantId: 'urn:ads:platform:tenant-service:v2:/tenants/test2' },
+        } as unknown as Request,
+        {} as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('can pass for tenant user specifying same tenantId when tenant already set', async () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const next = jest.fn();
+
+      await assertUserCanSend(
+        {
+          user: { roles: [EventServiceRoles.sender], isCore: false, tenantId },
+          tenant: { id: tenantId },
+          body: { tenantId: tenantId.toString() },
+        } as unknown as Request,
+        {} as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith();
+    });
+
+    it('can pass for core user with tenant already set and other body tenantId', async () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const next = jest.fn();
+
+      await assertUserCanSend(
+        {
+          user: { roles: [EventServiceRoles.sender], isCore: true },
+          tenant: { id: tenantId },
+          body: { tenantId: 'urn:ads:platform:tenant-service:v2:/tenants/test2' },
+        } as unknown as Request,
+        {} as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith();
+    });
+
+    it.each([
+      ['core user', { roles: [EventServiceRoles.sender], isCore: true }],
+      ['tenant user', { roles: [EventServiceRoles.sender], isCore: false }],
+    ])('can fail for %s specifying tenantId that is not a string', async (_case, user) => {
+      const next = jest.fn();
+
+      await assertUserCanSend({ user, body: { tenantId: 123 } } as unknown as Request, {} as Response, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+    });
   });
 
   describe('sendEvent', () => {

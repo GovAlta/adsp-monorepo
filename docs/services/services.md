@@ -36,6 +36,7 @@ Requests to a service are scoped to the tenant of the caller's access token. Pla
 | [PDF service](pdf-service.md)                                       | Generate PDFs from templates.                                                   |
 | [Export service](export-service.md)                                 | Export another service's API resources to a file.                               |
 | [SharePoint service](sharepoint-service.md)                         | Push data and files to SharePoint lists and libraries owned by your team.       |
+| [Script service](script-service.md)                                 | Run Lua scripts kept in configuration, on request or when events happen.        |
 | [Verify service](verify-service.md)                                 | Generate and check time-limited verification codes.                             |
 | [Client secret rotation service](client-secret-rotation-service.md) | Rotate Keycloak client secrets before they expire.                              |
 | [Feedback service](feedback-service.md)                             | Collect user feedback with an embeddable widget.                                |

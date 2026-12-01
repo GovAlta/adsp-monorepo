@@ -26,7 +26,7 @@ components:
           schema:
             $ref: '#/components/schemas/VerifyError'
           example:
-            errorMessage: 'User Test Service Account (ID: 3f2b8c1e-5d4a-4f6b-9c7e-1a2b3c4d5e6f) not permitted to verify code.'
+            errorMessage: 'User (ID: 3f2b8c1e-5d4a-4f6b-9c7e-1a2b3c4d5e6f) not permitted to verify code.'
   schemas:
     VerifyError:
       type: object

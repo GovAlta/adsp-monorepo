@@ -257,7 +257,7 @@ describe('register router', () => {
       await createRegister(client, loggerMock as never, auditServiceMock)(req, res, jest.fn());
 
       expect(loggerMock.info).toHaveBeenCalledWith(
-        expect.stringContaining('created by Admin'),
+        expect.stringContaining('created by user (ID: admin)'),
         expect.objectContaining({ context: 'register-router', tenant: tenantId.toString() }),
       );
     });

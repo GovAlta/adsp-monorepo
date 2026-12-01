@@ -31,6 +31,12 @@
       "name": "Project planner service"
     },
     { "app": "push-service", "urn": "urn:ads:platform:push-service", "name": "Push service" },
+    {
+      "app": "script-service",
+      "urn": "urn:ads:platform:script-service",
+      "name": "Script service",
+      "spec": "apps/script-service/swagger.yml"
+    },
     { "app": "sharepoint-service", "urn": "urn:ads:platform:sharepoint-service", "name": "SharePoint service" },
     { "app": "status-service", "urn": "urn:ads:platform:status-service", "name": "Status service" },
     { "app": "task-service", "urn": "urn:ads:platform:task-service", "name": "Task service" },

@@ -110,7 +110,7 @@ components:
           schema:
             $ref: '#/components/schemas/CalendarError'
           example:
-            errorMessage: 'User Test User (ID: 9f1c2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b) not permitted to create calendar event.'
+            errorMessage: 'User (ID: 9f1c2a3b-4c5d-4e6f-8a9b-0c1d2e3f4a5b) not permitted to create calendar event.'
     CalendarNotFound:
       description: Calendar, event, occurrence, attendee, or date not found in the tenant.
       content:

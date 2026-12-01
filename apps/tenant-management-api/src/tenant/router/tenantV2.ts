@@ -423,10 +423,7 @@ export function createTenant(
         if (testRealm) {
           throw new InvalidOperationError(`Realm '${existingRealm}' associated to existing tenant: ${testRealm.name}`);
         }
-        logger.info(
-          `Creating tenant '${name}' with existing realm '${existingRealm}' for admin ${email}...`,
-          LOG_CONTEXT,
-        );
+        logger.info(`Creating tenant '${name}' with existing realm '${existingRealm}'...`, LOG_CONTEXT);
 
         const entity = await TenantEntity.create(tenantRepository, name, existingRealm, email);
         const tenant = mapTenant(entity);
@@ -437,10 +434,10 @@ export function createTenant(
             metadata: { realmProvisioning: 'existing' },
           }),
         );
-        logger.info(`Created tenant '${name}' with existing realm '${existingRealm}' for admin ${email}.`, LOG_CONTEXT);
+        logger.info(`Created tenant '${name}' with existing realm '${existingRealm}'.`, LOG_CONTEXT);
         res.send(tenant);
       } else {
-        logger.info(`Creating tenant '${name}' with new realm for admin ${email}...`, LOG_CONTEXT);
+        logger.info(`Creating tenant '${name}' with new realm...`, LOG_CONTEXT);
 
         const realm = uuidv4();
         const [_, clients] = await req.getConfiguration<ServiceClient[]>();
