@@ -17,7 +17,7 @@ export default [
       '@nx/dependency-checks': [
         'error',
         {
-          ignoredDependencies: ['@abgov/react-components', '@abgov/react-components-new'],
+          ignoredDependencies: ['@abgov/react-components'],
           ignoredFiles: ['libs/jsonforms-components/rollup.config.js'],
         },
       ],

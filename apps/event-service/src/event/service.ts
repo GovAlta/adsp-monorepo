@@ -3,5 +3,5 @@ import type { DomainEventSubscriberService } from '@core-services/core-common';
 
 export interface DomainEventService extends DomainEventSubscriberService {
   isConnected(): boolean;
-  send(event: DomainEvent): void;
+  send(event: DomainEvent): Promise<void>;
 }

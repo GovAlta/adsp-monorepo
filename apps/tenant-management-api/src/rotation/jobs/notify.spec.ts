@@ -64,6 +64,7 @@ describe('client secret rotation notify job', () => {
     expect(due.tenantId.toString()).toBe(adspId`urn:ads:platform:tenant-service:v2:/tenants/abc`.toString());
     expect(digest).toMatchObject({ name: 'client-secret-rotation-digest', context: { realm: 'tenant-a' } });
     expect(digest.context).not.toHaveProperty('clientId');
+    expect(digest.payload.keycloakRealmUrl).toBe('https://kc.test/auth/admin/tenant-a/console/');
     expect(digest.payload.due).toHaveLength(1);
     expect(digest.payload.due[0].keycloakUrl).toBe(
       'https://kc.test/auth/admin/tenant-a/console/#/tenant-a/clients/id-app-1/credentials',

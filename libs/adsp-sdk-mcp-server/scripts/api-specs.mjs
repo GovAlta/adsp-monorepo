@@ -105,7 +105,11 @@ export function generateApiSpecs() {
 function readCommitted() {
   if (!existsSync(OUTPUT_DIR)) return {};
   return Object.fromEntries(
-    readdirSync(OUTPUT_DIR).map((file) => [file, readFileSync(join(OUTPUT_DIR, file), 'utf8')]),
+    readdirSync(OUTPUT_DIR).map((file) => [
+      file,
+      // A Windows checkout with core.autocrlf has CRLF line endings.
+      readFileSync(join(OUTPUT_DIR, file), 'utf8').replace(/\r\n/g, '\n'),
+    ]),
   );
 }
 
