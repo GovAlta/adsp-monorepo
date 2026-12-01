@@ -85,9 +85,9 @@ export function validateScheduleFields(schedule: RotationSchedule): ScheduleErro
     errors.expirationPeriod = 'Secret expiration must be a whole number of seconds greater than zero.';
   }
   if (!(Number.isInteger(rotatedExpirationPeriod) && rotatedExpirationPeriod >= 0)) {
-    errors.rotatedExpirationPeriod = 'Rotated Secret expiration must be a whole number of seconds, 0 or more.';
+    errors.rotatedExpirationPeriod = 'Previous secret expiration must be a whole number of seconds, 0 or more.';
   } else if (expirationValid && rotatedExpirationPeriod >= expirationPeriod) {
-    errors.rotatedExpirationPeriod = 'Rotated Secret expiration must be smaller than Secret expiration.';
+    errors.rotatedExpirationPeriod = 'Previous secret expiration must be smaller than Secret expiration.';
   }
   if (!(Number.isInteger(noticePeriod) && noticePeriod > 0)) {
     errors.noticePeriod = 'Notice period must be a whole number of seconds greater than zero.';
@@ -381,7 +381,7 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
       ),
       confirmLabel: 'Rotate',
       failure: `Failed to rotate ${clientLabel(client)}.`,
-      success: `The secret of ${clientLabel(client)} was rotated and subscribers were notified. The previous secret keeps working for ${graceDays}.`,
+      success: `The secret of ${clientLabel(client)} was rotated, and its contacts and the realm admins were notified. The previous secret keeps working for ${graceDays}.`,
       run: () => api.rotate(client.id),
     });
 
@@ -398,7 +398,7 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
       confirmLabel: 'Invalidate',
       destructive: true,
       failure: `Failed to invalidate the previous secret of ${clientLabel(client)}.`,
-      success: `The previous secret of ${clientLabel(client)} was invalidated and subscribers were notified.`,
+      success: `The previous secret of ${clientLabel(client)} was invalidated, and its contacts and the realm admins were notified.`,
       run: () => api.invalidateRotated(client.id),
     });
 
@@ -611,8 +611,8 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
                 )}
                 {scheduleField(
                   'rotatedExpirationPeriod',
-                  'Rotated Secret expiration',
-                  'After you rotate a secret, this is how long the old secret keeps working. This value should always be smaller than Secret expiration. When this is set to 0, the old secret is removed immediately when you rotate the client. (In seconds)',
+                  'Previous secret expiration',
+                  'After you rotate a secret, this is how long the previous secret keeps working. It must be smaller than Secret expiration. At 0, the previous secret stops working as soon as you rotate. (In seconds)',
                   'seconds',
                 )}
                 {scheduleField(

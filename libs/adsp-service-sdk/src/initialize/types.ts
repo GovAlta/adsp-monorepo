@@ -8,7 +8,7 @@ import { TokenProvider } from '../access';
 import type { AuditClientOptions, AuditService } from '../audit';
 import { CombineConfiguration, ConfigurationConverter, ConfigurationService } from '../configuration';
 import { ServiceDirectory } from '../directory';
-import { EventService } from '../event';
+import { ConfirmedEventService } from '../event';
 import { PlatformHealthCheck } from '../healthCheck';
 import { ServiceRegistration } from '../registration';
 import { TenantService } from '../tenant';
@@ -218,10 +218,12 @@ export interface PlatformServices {
   /**
    * Event service: Service for emitting domain events.
    *
-   * @type {EventService}
+   * `send` logs a send failure; `sendOrThrow` raises it to the caller.
+   *
+   * @type {ConfirmedEventService}
    * @memberof PlatformServices
    */
-  eventService: EventService;
+  eventService: ConfirmedEventService;
   /**
    * Audit service: Service for recording and querying audit events.
    *

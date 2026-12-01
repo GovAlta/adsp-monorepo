@@ -63,6 +63,16 @@ components:
             $ref: '#/components/schemas/EventError'
           example:
             errorMessage: "event definition with ID 'application-events:user-registration' could not be found."
+    EventSendUnavailable:
+      description: >
+        The event could not be published to the message broker, for example because the broker connection is down or
+        the broker rejected the publish. The event was not sent; the caller should retry.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/EventError'
+          example:
+            errorMessage: 'Service must be connected before events can be sent.'
     EventDefinitionConflict:
       description: An event definition with the same namespace and name already exists in the tenant.
       content:
@@ -194,6 +204,10 @@ components:
       Sent events are written to the event log in the value service, routed to subscribers such as the notification
       service, and streamed by the push service; see the
       [event service guide](https://govalta.github.io/adsp-monorepo/services/event-service.html).
+
+
+      The response is sent only after the event is published to the message broker. If publishing fails, the request
+      responds 503 and the event is not sent, so the caller can retry.
     parameters:
       - $ref: '#/components/parameters/EventTenantId'
     requestBody:
@@ -297,6 +311,8 @@ components:
               $ref: '#/components/schemas/EventError'
             example:
               errorMessage: 'User Test User (ID: 1234) not permitted to send event.'
+      503:
+        $ref: '#/components/responses/EventSendUnavailable'
 
 /event/v1/events/count:
   get:

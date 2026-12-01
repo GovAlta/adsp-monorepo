@@ -96,6 +96,13 @@ export function* fetchAccess() {
   }
 }
 
+// tenant-service configuration also holds non-role entries, such as the realm's client secret rotation settings.
+const pickServiceRoleEntries = (configuration: Record<string, unknown>) =>
+  configuration &&
+  Object.fromEntries(
+    Object.entries(configuration).filter(([, value]) => Array.isArray((value as { roles?: unknown })?.roles)),
+  );
+
 export function* fetchServiceRoles(_action: FetchServiceRolesAction): SagaIterator {
   yield put(
     UpdateIndicator({
@@ -121,8 +128,8 @@ export function* fetchServiceRoles(_action: FetchServiceRolesAction): SagaIterat
 
       yield put(
         fetchServiceRolesSuccess({
-          tenant: tenantResponse?.data?.latest?.configuration,
-          core: coreResponse?.data?.latest?.configuration,
+          tenant: pickServiceRoleEntries(tenantResponse?.data?.latest?.configuration),
+          core: pickServiceRoleEntries(coreResponse?.data?.latest?.configuration),
         })
       );
       yield put(

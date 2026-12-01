@@ -1,0 +1,51 @@
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: availability-alerts
+  annotations:
+    description: >-
+      P1 availability alerts for the services in the ADSP SLO. Alerts labelled page=true are sent
+      to PagerDuty where the environment enables it; see .openshift/monitoring/README.md.
+parameters:
+  - name: NAMESPACE
+    description: Target namespace, e.g. adsp-dev.
+    required: true
+  - name: AVAILABILITY_RUNBOOK_URL
+    value: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5232985269
+objects:
+  # Evaluated by Thanos Ruler, which can read kube-state-metrics for this namespace.
+  - apiVersion: monitoring.coreos.com/v1
+    kind: PrometheusRule
+    metadata:
+      name: availability-alerts
+      namespace: ${NAMESPACE}
+    spec:
+      groups:
+        - name: availability-alerts
+          rules:
+            - alert: ADSPServiceUnavailable
+              # Deployments deliberately scaled to zero are excluded.
+              expr: |
+                kube_deployment_status_replicas_available{namespace="${NAMESPACE}", deployment=~"tenant-management-api|form-service|file-service"} < 1
+                  and on (namespace, deployment)
+                kube_deployment_spec_replicas{namespace="${NAMESPACE}"} > 0
+              for: 5m
+              labels:
+                service: '{{ $labels.deployment }}'
+                namespace: ${NAMESPACE}
+                severity: critical
+                page: 'true'
+              annotations:
+                summary: '{{ $labels.deployment }} has no available pods'
+                description: >-
+                  Deployment {{ $labels.deployment }} has had {{ $value }} available pods for at
+                  least 5 minutes, so the service is down.
+                impact: >-
+                  The service is unavailable for every tenant. tenant-management-api being down
+                  stops most ADSP services and apps; form-service stops form submissions;
+                  file-service stops uploads, downloads and generated PDFs.
+                first_steps: |
+                  1. Open the deployment's pods and look for CrashLoopBackOff, ImagePullBackOff, Pending or failing readiness probes.
+                  2. Check whether it was deployed in the last hour; if so, follow Mitigate in the runbook to roll back.
+                  3. If pods are Pending or several services are down, contact CloudOps about the cluster.
+                runbook_url: ${AVAILABILITY_RUNBOOK_URL}

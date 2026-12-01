@@ -209,9 +209,15 @@ const response = await fetch('https://event-service.adsp.alberta.ca/event/v1/eve
   body: JSON.stringify(event),
 });
 
-// 200 when sent; 400 with an errorMessage when the payload does not match the event definition.
+// 200 when sent; 400 with an errorMessage when the payload does not match the event definition;
+// 503 when the event could not be published to the broker, in which case it was not sent and the
+// request can be retried.
 const sent = response.ok;
 ```
+
+The response is sent only after the event is published to the message broker, so a 200 means the event
+was accepted for routing. A publish failure responds 503 rather than 200, so a dropped event is never
+reported as a success.
 
 ### Send an event on behalf of a tenant
 

@@ -1,8 +1,14 @@
 import { AdspId, adspId, User } from '@abgov/adsp-service-sdk';
-import { AjvValidationService, ConfigurationClient, createErrorHandler } from '@core-services/core-common';
+import {
+  AjvValidationService,
+  ConfigurationClient,
+  createErrorHandler,
+  InvalidOperationError,
+} from '@core-services/core-common';
 import { createDocumentedResponseRecorder } from '@core-services/core-common/testing';
 import * as express from 'express';
 import { Express } from 'express';
+import * as HttpStatusCodes from 'http-status-codes';
 import { join } from 'path';
 import * as request from 'supertest';
 import { Logger } from 'winston';
@@ -182,6 +188,18 @@ describe('event router documented behaviour', () => {
     const coreSender = user([EventServiceRoles.sender], { isCore: true, tenantId: undefined });
     const res = await request(createApp(coreSender)).post('/event/v1/events').send(validEvent());
     expect(res.status).toBe(400);
+  });
+
+  it('responds 503 when the event cannot be published to the broker', async () => {
+    eventServiceMock.send.mockRejectedValueOnce(
+      new InvalidOperationError('Service must be connected before events can be sent.', {
+        statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE,
+      }),
+    );
+
+    const res = await request(createApp(sender)).post('/event/v1/events').send(validEvent());
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ errorMessage: 'Service must be connected before events can be sent.' });
   });
 
   it('responds 401 when there is no authenticated user', async () => {

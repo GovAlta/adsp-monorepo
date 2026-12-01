@@ -18,7 +18,8 @@ const CONTENT_FRESHNESS = [
   'mention that when a detail may be out of date.',
 ];
 
-export const SERVER_INSTRUCTIONS = [
+/** Over stdio, where the live tools use the local `adsp-cli` login. */
+export const STDIO_INSTRUCTIONS = [
   ...TOOL_CHOICE,
   '- Roles a service account needs, or the configuration a platform service accepts from yours: list_service_roles,',
   '  get_service_configuration_schema. Only these two reach the live platform; the user must run',
@@ -26,10 +27,11 @@ export const SERVER_INSTRUCTIONS = [
   ...CONTENT_FRESHNESS,
 ].join('\n');
 
-/** For the hosted /mcp endpoint, which serves only the offline tools and never asks for a sign-in. */
-export const OFFLINE_ENDPOINT_INSTRUCTIONS = [
+/** Over HTTP, where the user signs in through their AI client and the server signs them in to ADSP itself. */
+export const HTTP_INSTRUCTIONS = [
   ...TOOL_CHOICE,
-  '- Roles a service account needs, or the configuration a platform service accepts from yours, are read live and',
-  '  need a sign-in: connect to /mcp/<tenant realm> on this server instead. Every tool here answers offline.',
+  '- Which ADSP tenants the user administers: list_my_tenants. Call it first for tenant work; the first call asks the',
+  '  user to sign in to ADSP in the browser, and when that expires they sign in again through their AI client.',
+  '  Not yet available here: list_service_roles, get_service_configuration_schema. Other tools answer offline.',
   ...CONTENT_FRESHNESS,
 ].join('\n');
