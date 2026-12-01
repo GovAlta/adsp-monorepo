@@ -28,7 +28,12 @@ describe('ApiSpecsRepository', () => {
       summary: 'Upload a file.',
       deprecated: false,
       access: ['Requires the demo-admin role, held in the tenant or as a Core role.'],
+      roles: { anyOf: ['urn:ads:platform:demo-service:demo-admin'], core: true },
     });
+  });
+
+  it('leaves roles out for operations without x-adsp-roles', () => {
+    expect(repo.read(demo!, 'GET', '/demo/v1/files')).not.toHaveProperty('roles');
   });
 
   it('limits search to one service and to the requested count', () => {
@@ -79,6 +84,17 @@ describe('ApiSpecsRepository over the bundled specs', () => {
     expect(repo.search('upload a file', { limit: 1 })).toEqual([
       expect.objectContaining({ service: 'file-service', method: 'POST', path: '/file/v1/files' }),
     ]);
+  });
+
+  it('reads file download access without the code examples in its description (CS-5731)', () => {
+    const download = repo.read(repo.findService('file-service')!, 'GET', '/file/v1/files/{fileId}/download');
+
+    expect(download?.access.join(' ')).not.toContain('<img');
+    expect(download?.roles).toMatchObject({
+      anyOf: ['urn:ads:platform:file-service:file-service-admin'],
+      configured: ['fileType.readRoles', 'fileType.anonymousRead'],
+      owner: true,
+    });
   });
 
   it('reads every bundled endpoint', () => {

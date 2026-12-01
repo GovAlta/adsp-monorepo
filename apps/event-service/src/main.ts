@@ -56,6 +56,7 @@ const initializeApp = async (): Promise<express.Application> => {
     amqpPassword: environment.AMQP_PASSWORD,
     amqpUrl: environment.AMQP_URL,
     amqpConsumerPriority: environment.AMQP_CONSUMER_PRIORITY,
+    amqpPublishTimeoutMs: environment.AMQP_PUBLISH_TIMEOUT_MS,
     logger,
   });
 
