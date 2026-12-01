@@ -27,9 +27,11 @@ This page explains the Keycloak groups and roles to set up so that this works. Y
 The form only accepts people who have one of its _applicant roles_ (see [Securing access](/adsp-monorepo/tutorials/form-service/security.html)).
 
 1. In Keycloak, create a role for this form, for example the realm role `medical-intake-applicant`.
-2. In the tenant management webapp, open the form definition, go to the **Roles** tab, and make that role an **Applicant** role of the form.
+2. In the tenant management webapp, open the form definition and go to the **Roles** tab. Tick that role under **Applicant roles**.
+3. Untick `form-applicant` under **Applicant roles**, in the `urn:ads:platform:form-service` table. New form definitions have it ticked, and the Form App gives it to everyone who signs in, so while it's ticked anyone can open the form.
+4. Save the form definition.
 
-Don't use a role that everyone already has, such as a default role of the realm or `form-applicant` (the Form App gives it to everyone who signs in). If everyone has it, the form isn't restricted.
+The role from step 1 should be the form's only applicant role. Don't use a role that everyone already has, such as a default role of the realm. If everyone has it, the form isn't restricted.
 
 ### Step 2: Create the user group (for approved people)
 
@@ -122,6 +124,7 @@ A person whose request was rejected keeps only the default roles. They can send 
 
 | What you see                                                              | What to check                                                                                                                                                                                                                             |
 | :------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anyone can open the form without asking for access                        | The form has an applicant role that everyone has, usually `form-applicant`. Untick it on the **Roles** tab (step 1).                                                                                                                      |
 | The person sees "Form not found" instead of the Access request page       | They need `form-access-requester` (step 3), and the form needs access requests turned on (step 5).                                                                                                                                        |
 | An approved person sees "You can't open this form right now"              | If they were approved in the last few minutes, they sign out and sign in again. If they were removed from the user group, they can send a new request. Otherwise check that the user group has the form's applicant role (steps 1 and 2). |
 | "Only members of the form's approver group can..."                        | Add the reviewer to the approver group (step 4).                                                                                                                                                                                          |
