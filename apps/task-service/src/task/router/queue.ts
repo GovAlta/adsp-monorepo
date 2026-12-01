@@ -6,6 +6,7 @@ import {
   TokenProvider,
   UnauthorizedUserError,
   adspId,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError, decodeAfter } from '@core-services/core-common';
 import axios from 'axios';
@@ -324,7 +325,7 @@ export function createTask(
       logger.debug(`Creating task in queue ${queue.namespace}:${queue.name}...`, {
         context: 'TaskRouter',
         tenantId: tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       const entity = await TaskEntity.create(user, repository, queue, {
@@ -348,7 +349,7 @@ export function createTask(
       logger.info(`Created task (ID: ${entity.id}) in queue ${queue.namespace}:${queue.name}.`, {
         context: 'TaskRouter',
         tenantId: tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -429,7 +430,7 @@ export const getRoleUsers =
               logger.warn(`Role '${role}' not found.`, {
                 context: 'TaskRouter',
                 tenantId: tenant.id.toString(),
-                user: `${user.name} (ID: ${user.id})`,
+                user: formatUserForLog(user),
               });
             } else if (err.response?.status === HttpStatusCodes.FORBIDDEN) {
               throw new UnauthorizedUserError('get role users', user);
@@ -437,7 +438,7 @@ export const getRoleUsers =
               logger.error(`Failed to retrieve users of role '${role}' from Keycloak: ${err}`, {
                 context: 'TaskRouter',
                 tenantId: tenant.id.toString(),
-                user: `${user.name} (ID: ${user.id})`,
+                user: formatUserForLog(user),
               });
               throw new InvalidOperationError(`Failed to retrieve users of role '${role}'.`, {
                 statusCode: HttpStatusCodes.BAD_GATEWAY,

@@ -46,7 +46,7 @@ components:
           schema:
             $ref: '#/components/schemas/SubscriptionError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to get subscribers.'
+            errorMessage: 'User (ID: 1234) not permitted to get subscribers.'
     SubscriptionConflict:
       description: A notification type with the ID already exists.
       content:

@@ -1,4 +1,11 @@
-import { AdspId, DomainEvent, hasRequiredRole, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  DomainEvent,
+  formatUserForLog,
+  hasRequiredRole,
+  UnauthorizedUserError,
+  User,
+} from '@abgov/adsp-service-sdk';
 import {
   ATTRIBUTES,
   ClientSecretRotationConfiguration,
@@ -477,7 +484,7 @@ export function createRotationRouter({
         newExpiry: expiry?.toISOString(),
         overlapEndsAt: overlapEndsAt?.toISOString(),
       });
-      logger.info(`Secret rotated for ${context.realm}/${client.clientId} by ${(req.user as User)?.name}.`);
+      logger.info(`Secret rotated for ${context.realm}/${client.clientId} by ${formatUserForLog(req.user as User)}.`);
       // The new secret is never returned; the client's owner reads it in Keycloak.
       res.json(toClientResponse(await getClient(context, client.clientId), settings.mode, now()));
     }),
@@ -494,7 +501,7 @@ export function createRotationRouter({
       await revokePreviousSecret(context.keycloak, context.realm, client, at);
       await raiseAfterChange(context, EventNames.revoked, client, { revokedAt: at.toISOString() });
       logger.info(
-        `Previous secret invalidated for ${context.realm}/${client.clientId} by ${(req.user as User)?.name}.`,
+        `Previous secret invalidated for ${context.realm}/${client.clientId} by ${formatUserForLog(req.user as User)}.`,
       );
       const { settings } = await getSettings(context);
       res.json(toClientResponse(await getClient(context, client.clientId), settings.mode, now()));

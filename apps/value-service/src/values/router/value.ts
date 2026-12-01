@@ -7,6 +7,7 @@ import {
   isAllowedUser,
   UnauthorizedUserError,
   User,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError, decodeAfter } from '@core-services/core-common';
 import { RequestHandler, Router } from 'express';
@@ -403,7 +404,7 @@ export function writeValue(logger: Logger, eventService: EventService, repositor
       logger.debug(`Processing write value ${namespace}:${name}...`, {
         context: 'value-router',
         tenantId: tenantId?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       let namespaces: Record<string, NamespaceEntity>;
@@ -417,7 +418,7 @@ export function writeValue(logger: Logger, eventService: EventService, repositor
           {
             context: 'value-router',
             tenantId: tenantId?.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           },
         );
       }
@@ -458,7 +459,7 @@ export function writeValue(logger: Logger, eventService: EventService, repositor
             logger.warn(`Error encountered writing value ${namespace}:${name}: ${err}`, {
               context: 'value-router',
               tenantId: tenantId?.toString(),
-              user: `${user.name} (ID: ${user.id})`,
+              user: formatUserForLog(user),
             });
 
             return;
@@ -472,11 +473,11 @@ export function writeValue(logger: Logger, eventService: EventService, repositor
       }
 
       logger.info(
-        `${results.length} of ${valuesToWrite.length} requested values for ${namespace}:${name} written by user ${user.name} (ID: ${user.id}).`,
+        `${results.length} of ${valuesToWrite.length} requested values for ${namespace}:${name} written by ${formatUserForLog(user)}.`,
         {
           context: 'value-router',
           tenantId: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
 

@@ -86,7 +86,7 @@ components:
           schema:
             $ref: '#/components/schemas/SharePointErrorMessage'
           example:
-            errorMessage: 'User Test User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to test SharePoint destination.'
+            errorMessage: 'User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to test SharePoint destination.'
     SharePointWriterForbidden:
       description: User does not have the sharepoint-writer role in the tenant, or as a core service account.
       content:
@@ -94,7 +94,7 @@ components:
           schema:
             $ref: '#/components/schemas/SharePointErrorMessage'
           example:
-            errorMessage: 'User Test User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to push SharePoint data.'
+            errorMessage: 'User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to push SharePoint data.'
     SharePointDestinationNotFound:
       description: >-
         The tenant has no destination with the ID, or the destination's connection is not configured. IDs of another

@@ -253,7 +253,7 @@ describe('file router', () => {
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(next).toHaveBeenCalledWith(
-        new UnauthorizedError('User undefined (ID: test) not permitted to Access file type.'),
+        new UnauthorizedError('User (ID: test) not permitted to Access file type.'),
       );
     });
 

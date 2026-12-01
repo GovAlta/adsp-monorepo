@@ -37,7 +37,7 @@ components:
           schema:
             $ref: '#/components/schemas/FileError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to read file.'
+            errorMessage: 'User (ID: 1234) not permitted to read file.'
     FileNotFound:
       description: File or file type not found.
       content:

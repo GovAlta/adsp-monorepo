@@ -269,7 +269,7 @@ export class NotificationTypeEntity implements NotificationType {
 
     if (!address) {
       logger.warn(
-        `No matching channel for subscriber '${subscription.subscriber?.addressAs}' (ID: ${subscription.subscriber?.id}) on type ${this.id} for event ${event.namespace}:${event.name}.`,
+        `No matching channel for subscriber (ID: ${subscription.subscriber?.id}) on type ${this.id} for event ${event.namespace}:${event.name}.`,
         {
           context: 'NotificationType',
           tenant: event.tenantId?.toString(),
@@ -473,7 +473,7 @@ export class DirectNotificationTypeEntity extends NotificationTypeEntity impleme
       // Not resolving a notification type can be due to event criteria and isn't unexpected.
       // However, unresolved channel or address suggests broken configuration.
       logger.warn(
-        `Direct notification type ${this.id} failed to resolve channel (${channel}), address (${address}), and/or channel template.`,
+        `Direct notification type ${this.id} failed to resolve channel (${channel}), address (${address ? 'resolved' : 'missing'}), and/or channel template.`,
         {
           context: 'NotificationType',
           tenant: event.tenantId?.toString(),
