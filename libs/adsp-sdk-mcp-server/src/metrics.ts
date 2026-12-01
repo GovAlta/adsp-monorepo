@@ -1,10 +1,11 @@
 import type { BatchObservableCallback, MeterProvider } from '@opentelemetry/api';
 import { hostname } from 'os';
 import { monitorEventLoopDelay } from 'perf_hooks';
+import { runtimeEnv } from './env';
 import { readPackageVersion } from './version';
 
 export type RejectionReason = 'in_flight_cap' | 'rate_limit' | 'origin' | 'live_tool_cap' | 'auth' | 'auth_unavailable';
-export type ToolErrorType = 'tool_error' | 'exception' | 'unknown_tool' | 'busy';
+export type ToolErrorType = 'tool_error' | 'exception' | 'unknown_tool' | 'busy' | 'sign_in_required';
 export type UpstreamErrorType =
   | 'http_4xx'
   | 'http_5xx'
@@ -107,12 +108,12 @@ export function installMetrics(meterProvider: MeterProvider): { uninstall(): voi
         durationSeconds,
         outcome === 'aborted'
           ? { 'mcp.method.name': method, 'error.type': 'aborted' }
-          : { 'mcp.method.name': method, 'http.response.status_code': outcome }
+          : { 'mcp.method.name': method, 'http.response.status_code': outcome },
       ),
     recordToolCall: (toolName, durationSeconds, errorType) =>
       toolDuration.record(
         durationSeconds,
-        errorType ? { 'mcp.tool.name': toolName, 'error.type': errorType } : { 'mcp.tool.name': toolName }
+        errorType ? { 'mcp.tool.name': toolName, 'error.type': errorType } : { 'mcp.tool.name': toolName },
       ),
     recordUpstreamError: (toolName, errorType) =>
       upstreamErrors.add(1, { 'mcp.tool.name': toolName, 'error.type': errorType }),
@@ -140,7 +141,7 @@ function readExportIntervalMs(env: NodeJS.ProcessEnv): number {
   return interval > 0 ? interval : DEFAULT_EXPORT_INTERVAL_MS;
 }
 
-export async function startMetricsFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<StartedMetrics | undefined> {
+export async function startMetricsFromEnv(env: NodeJS.ProcessEnv = runtimeEnv()): Promise<StartedMetrics | undefined> {
   const endpoint = env['OTEL_EXPORTER_OTLP_ENDPOINT']?.trim().replace(/\/+$/, '');
   if (!endpoint) {
     return undefined;
@@ -160,7 +161,7 @@ export async function startMetricsFromEnv(env: NodeJS.ProcessEnv = process.env):
           'service.version': readPackageVersion(),
           // Without it, replicas send identical label sets and their series overwrite each other; in a pod this is the pod name.
           'service.instance.id': hostname(),
-        })
+        }),
       ),
       readers: [
         new PeriodicExportingMetricReader({

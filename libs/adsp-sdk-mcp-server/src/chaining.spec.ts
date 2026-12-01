@@ -210,12 +210,12 @@ describe.each(CONTENT_SETS)('suggested calls and related references over $label'
     expect(unresolved).toEqual([]);
   });
 
-  it('no suggestion names a tool missing from the offline /mcp endpoint', () => {
-    const { offlineToolsByName } = loadAdspMcpTools(options);
+  it('no suggestion names an unknown tool', () => {
+    const { toolsByName } = loadAdspMcpTools(options);
     const suggested = steps.flatMap(suggestionsOf).map(({ tool }) => tool);
 
     expect(suggested.length).toBeGreaterThan(0);
-    expect([...new Set(suggested)].filter((tool) => !offlineToolsByName.has(tool))).toEqual([]);
+    expect([...new Set(suggested)].filter((tool) => !toolsByName.has(tool))).toEqual([]);
   });
 });
 

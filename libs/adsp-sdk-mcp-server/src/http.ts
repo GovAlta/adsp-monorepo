@@ -2,20 +2,28 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import * as express from 'express';
 import { createServer, Server as HttpServer } from 'http';
 import { performance } from 'perf_hooks';
-import { createAuthMiddleware, createProtectedResourceMetadataHandler, createTokenVerifier } from './auth';
-import { McpServerConfig, readHostedConfig } from './config';
+import {
+  createAuthMiddleware,
+  createOfflineAuthMiddleware,
+  createProtectedResourceMetadataHandler,
+  createTokenVerifier,
+  issuerFor,
+} from './auth';
+import { HostedMcpServerConfig, readHostedConfig } from './config';
 import { createCorsAndOriginGuard, createInFlightGate, createRateLimit } from './guards';
 import { createLifecycle, ServerLifecycle } from './lifecycle';
 import { bucketMcpMethod, getMetrics } from './metrics';
 import { Semaphore } from './semaphore';
-import { createAdspMcpServer, CreateAdspMcpServerOptions, loadAdspMcpTools } from './server';
+import { createAdspMcpServer, CreateAdspMcpServerOptions, HostedAuthOptions, loadAdspMcpTools } from './server';
+import { createOAuthRouter } from './signIn/oauthRoutes';
+import { createServerSignIn } from './signIn/serverSignIn';
 import { configureLiveToolLimit } from './tools/liveToolLimit';
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
-export interface McpHttpAppOptions extends CreateAdspMcpServerOptions {
-  /** Defaults to `readHostedConfig()` over `process.env`. */
-  config?: McpServerConfig;
+export interface McpHttpAppOptions extends Omit<CreateAdspMcpServerOptions, 'hostedAuth'> {
+  /** Defaults to `readHostedConfig()` over the .env file, then `process.env`. */
+  config?: HostedMcpServerConfig;
   /** Drives `/ready`; shutdown flips it. */
   lifecycle?: ServerLifecycle;
 }
@@ -79,7 +87,12 @@ export function createMcpHttpApp({
   lifecycle = createLifecycle(),
   ...serverOptions
 }: McpHttpAppOptions = {}): express.Express {
-  loadAdspMcpTools(serverOptions);
+  const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId } = config.auth;
+  const verifier = createTokenVerifier({ accessServiceUrl });
+  // One per process, and in memory: sign-ins don't survive a restart and aren't shared between replicas.
+  const signIn = createServerSignIn({ accessServiceUrl, publicUrl, verifier });
+  const hostedAuth: HostedAuthOptions = { directoryServiceUrl, coreRealm, serverClientId, signIn };
+  loadAdspMcpTools({ ...serverOptions, hostedAuth });
   configureLiveToolLimit({ maxConcurrent: config.liveToolMaxConcurrent, waitMs: config.inFlightWaitMs });
 
   // No express.json(): the transport reads the body so parse and size errors come back as JSON-RPC.
@@ -113,47 +126,43 @@ export function createMcpHttpApp({
   });
 
   const corsAndOrigin = createCorsAndOriginGuard(config.corsOrigins);
-  // Shared by both endpoints, so a client can't double its budget by spreading requests across them.
+  // Shared by /mcp and the browser sign-in routes.
   const rateLimit = createRateLimit(config.rateLimitPerMinute);
-  // One cap per endpoint, so requests without a token can never take the slots signed-in callers need.
-  const createEndpointInFlightGate = () =>
-    createInFlightGate(new Semaphore(config.maxInFlight, { maxWaiters: config.maxInFlight }), config.inFlightWaitMs);
+  const resource = `${publicUrl}/mcp`;
+  const metadataPath = '/.well-known/oauth-protected-resource/mcp';
+
+  if (config.offlineMode) {
+    console.error('[adsp-sdk-mcp-server] MCP_OFFLINE_MODE=true: POST /mcp skips sign-in. Local development only.');
+  }
+  const authenticate = config.offlineMode
+    ? createOfflineAuthMiddleware({ realm: coreRealm, clientId: mcpClientId })
+    : createAuthMiddleware({
+        verifier,
+        realm: coreRealm,
+        resourceMetadataUrl: `${publicUrl}${metadataPath}`,
+        verifyOptions: { audience: resource, clientId: mcpClientId },
+      });
 
   app.use('/mcp', corsAndOrigin);
-  // Never asks for a token, so clients that can't sign in still get the bundled content; live tools aren't listed.
   app.post(
     '/mcp',
     rateLimit,
-    createEndpointInFlightGate(),
-    createStatelessPostHandler({ ...serverOptions, offlineToolsOnly: true })
+    // Before the gate, so requests without a valid token never hold an in-flight slot.
+    authenticate,
+    createInFlightGate(new Semaphore(config.maxInFlight, { maxWaiters: config.maxInFlight }), config.inFlightWaitMs),
+    createStatelessPostHandler({ ...serverOptions, hostedAuth }),
   );
   app.get('/mcp', methodNotAllowed);
   app.delete('/mcp', methodNotAllowed);
 
-  if (!config.auth) {
-    console.error(
-      '[adsp-sdk-mcp-server] MCP_PUBLIC_URL, ADSP_ACCESS_SERVICE_URL and ADSP_DIRECTORY_SERVICE_URL are not set, so only /mcp is served.'
-    );
-    return app;
-  }
-
-  const { publicUrl, accessServiceUrl, directoryServiceUrl } = config.auth;
-  const verifier = createTokenVerifier({ accessServiceUrl });
-  const metadataPath = '/.well-known/oauth-protected-resource/mcp/:tenantRealm';
   app.use(metadataPath, corsAndOrigin);
-  app.get(metadataPath, createProtectedResourceMetadataHandler({ publicUrl, accessServiceUrl }));
-
-  // Each tenant realm is its own issuer, so the signed-in endpoint names the realm.
-  app.post(
-    '/mcp/:tenantRealm',
-    rateLimit,
-    // Before the gate, so requests without a valid token never hold an in-flight slot.
-    createAuthMiddleware({ verifier, publicUrl }),
-    createEndpointInFlightGate(),
-    createStatelessPostHandler({ ...serverOptions, hostedAuth: { directoryServiceUrl } })
+  app.get(
+    metadataPath,
+    createProtectedResourceMetadataHandler({ resource, authorizationServer: issuerFor(accessServiceUrl, coreRealm) }),
   );
-  app.get('/mcp/:tenantRealm', methodNotAllowed);
-  app.delete('/mcp/:tenantRealm', methodNotAllowed);
+
+  // Top-level browser navigations, so neither CORS nor a bearer token applies.
+  app.use('/oauth', rateLimit, createOAuthRouter(signIn));
 
   return app;
 }
@@ -175,6 +184,6 @@ export function createMcpHttpServer(app: express.Express, options: McpHttpServer
       headersTimeout: options.headersTimeoutMs ?? 20_000,
       connectionsCheckingInterval: options.connectionsCheckingIntervalMs ?? 5_000,
     },
-    app
+    app,
   );
 }
