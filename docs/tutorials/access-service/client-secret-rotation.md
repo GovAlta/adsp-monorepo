@@ -71,8 +71,8 @@ Do this in the realm that holds the clients.
 ### Option 1: ADSP portal
 
 1. Open **Access > Client secrets**.
-2. Under **Automatic rotation**, select **On**, click **Save** and confirm. The first time, this creates the rotation policy and profile in the realm.
-3. In **Rotation schedule**, set **Secret expiration**, **Rotated secret expiration** and **Notice period** in seconds (see [Choose the periods](#choose-the-periods)) and save. The rotated secret expiration must be smaller than the secret expiration, and the notice period shorter than the secret lifetime.
+2. Under **Secret expiry**, select **On**, click **Save** and confirm. The first time, this creates the rotation policy and profile in the realm. Secrets are not rotated automatically: you rotate them before they expire.
+3. In **Expiry schedule**, set **Secret expiration**, **Rotated secret expiration** and **Notice period** in seconds (see [Choose the periods](#choose-the-periods)) and save. The rotated secret expiration must be smaller than the secret expiration, and the notice period shorter than the secret lifetime.
 
 To turn rotation off, select **Off** and save.
 
@@ -114,10 +114,10 @@ Do this for each client the policy should cover.
 ### Option 1: ADSP portal
 
 1. Open **Access > Client secrets** and expand the client.
-2. Tick **Automatic rotation**. It is disabled while realm rotation is Off.
+2. Tick **Secret expiry** (**Enabled**). It is disabled while realm secret expiry is Off.
 3. Under contacts, click **Add contact** and enter the emails to notify. Realm admins are always notified as well.
 
-Unticking **Automatic rotation** stops rotating the client and removes its expiry date.
+Unticking **Secret expiry** stops the client's secret from expiring and removes its expiry date.
 
 ### Option 2: Keycloak admin console
 

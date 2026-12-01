@@ -121,7 +121,9 @@ export const ClientSecretRotationNotificationType: NotificationType = {
   </ul>
   <p>Any application still using the previous secret can no longer sign in. Update it with the current secret.</p>
   {{/if}}
-  {{#if event.payload.runbookUrl}}<p><a href="{{ event.payload.runbookUrl }}">Rotation runbook</a></p>{{/if}}
+  <p>
+    {{#if event.payload.keycloakRealmUrl}}<a href="{{ event.payload.keycloakRealmUrl }}">Open Keycloak</a>{{#if event.payload.runbookUrl}} | {{/if}}{{/if}}{{#if event.payload.runbookUrl}}<a href="{{ event.payload.runbookUrl }}">Rotation runbook</a>{{/if}}
+  </p>
 </div>`,
         },
       },

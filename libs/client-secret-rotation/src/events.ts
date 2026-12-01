@@ -94,6 +94,7 @@ export const ClientSecretRotationDigestDefinition: DomainEventDefinition = {
     properties: {
       realm: { type: 'string' },
       runbookUrl: { type: 'string' },
+      keycloakRealmUrl: { type: 'string' },
       due: {
         type: 'array',
         items: {

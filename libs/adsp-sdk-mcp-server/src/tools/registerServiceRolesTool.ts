@@ -6,29 +6,20 @@ import {
   ServiceNotInDirectoryError,
 } from '@abgov/adsp-cli';
 import { getMetrics } from '../metrics';
-import { LIVE_TOOL_ANNOTATIONS, LiveToolDefinition } from './types';
+import { LIVE_TOOL_ANNOTATIONS, LiveToolDefinition, McpTransportKind } from './types';
 import { withLiveToolPermit } from './liveToolLimit';
-import { CALLER_SIGN_IN_REJECTED, classifyUpstreamError } from './upstreamErrors';
+import { classifyUpstreamError, LIVE_TOOL_SIGN_IN, tenantSignInUnavailable } from './upstreamErrors';
 
-function describeError(err: unknown, signedInCaller: boolean): string {
+function describeError(err: unknown): string {
   if (err instanceof ServiceNotInDirectoryError) {
     return err.message;
   }
 
   if (err instanceof HttpRequestError) {
     if (err.status === 401) {
-      if (signedInCaller) {
-        return CALLER_SIGN_IN_REJECTED;
-      }
       return 'Access token was rejected (401). Run `npx @abgov/adsp-cli login` again to refresh it.';
     }
     if (err.status === 403) {
-      if (signedInCaller) {
-        return (
-          'Access denied (403) reading tenant-service configuration. This is more likely the wrong tenant realm ' +
-          'than a missing role — check the realm in your MCP server URL.'
-        );
-      }
       return (
         'Access denied (403) reading tenant-service configuration. This is more likely the wrong tenant realm ' +
         'or environment than a missing role — check ADSP_TENANT_REALM and ADSP_ENV.'
@@ -69,25 +60,26 @@ always need explicit assignment regardless of that flag.
 
 `;
 
-export function createServiceRolesTools(): LiveToolDefinition[] {
+export function createServiceRolesTools(transport: McpTransportKind = 'stdio'): LiveToolDefinition[] {
   return [
     {
       kind: 'live',
       name: 'list_service_roles',
       annotations: LIVE_TOOL_ANNOTATIONS,
       description:
-        'List every ADSP platform service\'s registered RBAC role (role name, description, whether it is ' +
+        "List every ADSP platform service's registered RBAC role (role name, description, whether it is " +
         'part of the tenant-admin composite role), read live from tenant-service configuration. Use this to ' +
         'identify the least-privileged role when your service needs to call another ADSP service. After ' +
-        'identifying the role, two Keycloak steps are required: (1) add an audience mapper for the service\'s ' +
-        'URN on your client, and (2) assign the role to your service account — both are needed. Requires ' +
-        'authentication: run `npx @abgov/adsp-cli login` once in a terminal (interactive), or set ' +
-        'ADSP_CLIENT_ID and ADSP_CLIENT_SECRET environment variables for non-interactive/CI use.',
+        "identifying the role, two Keycloak steps are required: (1) add an audience mapper for the service's " +
+        'URN on your client, and (2) assign the role to your service account — both are needed. ' +
+        LIVE_TOOL_SIGN_IN[transport],
       inputSchema: { type: 'object', properties: {} },
-      handler: (_args, context) =>
-        withLiveToolPermit(async () => {
-          const caller = context?.caller;
-          const tokenResult = caller ? { status: 'ok' as const, token: caller.accessToken } : await getAccessToken();
+      handler: (_args, context) => {
+        if (context?.caller) {
+          return tenantSignInUnavailable('list_service_roles');
+        }
+        return withLiveToolPermit(async () => {
+          const tokenResult = await getAccessToken();
 
           if (tokenResult.status === 'not-authenticated') {
             getMetrics().recordUpstreamError('list_service_roles', 'not_authenticated');
@@ -100,16 +92,16 @@ export function createServiceRolesTools(): LiveToolDefinition[] {
           }
 
           try {
-            const directoryServiceUrl = caller ? caller.directoryServiceUrl : getDirectoryServiceUrl();
-            const roles = await getServiceRoles(tokenResult.token, directoryServiceUrl);
+            const roles = await getServiceRoles(tokenResult.token, getDirectoryServiceUrl());
             return {
               content: [{ type: 'text', text: SERVICE_ROLES_PREAMBLE + JSON.stringify(roles, null, 2) }],
             };
           } catch (err) {
             getMetrics().recordUpstreamError('list_service_roles', classifyUpstreamError(err));
-            return { isError: true, content: [{ type: 'text', text: describeError(err, caller !== undefined) }] };
+            return { isError: true, content: [{ type: 'text', text: describeError(err) }] };
           }
-        }, context?.signal),
+        }, context?.signal);
+      },
     },
   ];
 }

@@ -749,10 +749,32 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
     details:
       'interface EventService { send(event: DomainEvent): void; }\n\n' +
       "Sends use the service's name as event namespace, POSTing to event-service v1 /v1/events. Failures are logged, " +
-      'not thrown, so a failed send does not interrupt the caller.',
+      'not thrown, so a failed send does not interrupt the caller. Use ConfirmedEventService.sendOrThrow where the ' +
+      'caller needs to know whether the event was accepted.',
     example:
       "eventService.send({\n  name: 'my-event-started',\n  timestamp: new Date(),\n  payload: {},\n});",
-    seeAlso: ['DomainEvent', 'DomainEventDefinition'],
+    seeAlso: ['ConfirmedEventService', 'DomainEvent', 'DomainEventDefinition'],
+  },
+  {
+    name: 'ConfirmedEventService',
+    kind: 'interface',
+    module: 'event',
+    summary: 'Event service that also raises send failures to the caller; the type of PlatformServices.eventService.',
+    details:
+      'interface ConfirmedEventService extends EventService { sendOrThrow(event: DomainEvent): Promise<void>; }\n\n' +
+      'sendOrThrow rejects with the error from the underlying request, so err.response.status tells an event the ' +
+      'service rejected (400) from an event service that could not publish it (503). Both methods log a failure the ' +
+      'same way. Use send where the event reports work that already succeeded and a failure needs no action; use ' +
+      'sendOrThrow to retry, record the failure, or fail the triggering request.\n\n' +
+      'Await sendOrThrow and handle the rejection: an unhandled rejection terminates the process on current Node ' +
+      'versions. That is why send still swallows failures rather than becoming the throwing version.',
+    example:
+      "try {\n" +
+      "  await eventService.sendOrThrow({ name: 'my-event-started', timestamp: new Date(), payload: {} });\n" +
+      '} catch (err) {\n' +
+      '  // 503 means the event was not published and can be retried.\n' +
+      '}',
+    seeAlso: ['EventService', 'DomainEvent', 'DomainEventDefinition'],
   },
   {
     name: 'DomainEvent',

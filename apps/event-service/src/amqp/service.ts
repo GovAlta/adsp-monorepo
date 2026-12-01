@@ -6,6 +6,7 @@ import { AmqpEventSubscriberService, InvalidOperationError } from '@core-service
 import { AmqpConnectionManager } from 'amqp-connection-manager';
 import { Options } from 'amqplib';
 import * as dashify from 'dashify';
+import * as HttpStatusCodes from 'http-status-codes';
 import type { Logger } from 'winston';
 import type { DomainEventService } from '../event';
 
@@ -14,13 +15,17 @@ export class AmqpDomainEventService extends AmqpEventSubscriberService implement
     super('event-log', logger, connection, consumerOptions);
   }
 
+  // A failed publish loses the event, and the sender is the only party that can retry it, so a
+  // rejected or unconfirmed publish is raised rather than only logged.
   async send(event: DomainEvent): Promise<void> {
     if (!this.connected) {
-      throw new InvalidOperationError('Service must be connected before events can be sent.');
+      throw new InvalidOperationError('Service must be connected before events can be sent.', {
+        statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE,
+      });
     }
 
     const routingKey = this.getRoutingKey(event);
-    const { namespace, name, timestamp, tenantId, correlationId, context, payload } = event;
+    const { namespace, name } = event;
 
     // This is the platform's domain event publish path and it overrides the base class enqueue, so
     // it needs its own producer span. Named for the exchange rather than the routing key, since the
@@ -51,32 +56,39 @@ export class AmqpDomainEventService extends AmqpEventSubscriberService implement
     const trace = getContextTrace();
 
     try {
-      const sent = await this.channel.publish('domain-events', routingKey, Buffer.from(JSON.stringify(payload)), {
-        contentType: 'application/json',
-        headers: {
-          namespace,
-          name,
-          tenantId: `${tenantId}`,
+      let sent: boolean;
+      try {
+        sent = await this.channel.publish('domain-events', routingKey, Buffer.from(JSON.stringify(payload)), {
+          contentType: 'application/json',
+          headers: {
+            namespace,
+            name,
+            tenantId: `${tenantId}`,
+            correlationId,
+            context,
+            timestamp: timestamp.toISOString(),
+            traceparent: trace?.toString(),
+          },
           correlationId,
-          context,
-          timestamp: timestamp.toISOString(),
-          traceparent: trace?.toString(),
-        },
-        correlationId,
-      });
+        });
+      } catch (err) {
+        this.logger.error(`Error encountered on sending domain event: ${err}`);
+        span.recordException(err instanceof Error ? err : String(err));
+        span.setStatus({ code: SpanStatusCode.ERROR, message: err instanceof Error ? err.message : String(err) });
+        throw err;
+      }
 
-      if (sent) {
-        this.logger.debug(`Sent domain event with routing key: ${routingKey}`);
-      } else {
+      if (!sent) {
         this.logger.error(
           `Failed to publish domain event with routing key '${routingKey}' due to server reject or close of connection.`
         );
         span.setStatus({ code: SpanStatusCode.ERROR, message: 'broker rejected the publish' });
+        throw new InvalidOperationError('Broker rejected the domain event publish.', {
+          statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE,
+        });
       }
-    } catch (err) {
-      this.logger.error(`Error encountered on sending domain event: ${err}`);
-      span.recordException(err instanceof Error ? err : String(err));
-      span.setStatus({ code: SpanStatusCode.ERROR, message: err instanceof Error ? err.message : String(err) });
+
+      this.logger.debug(`Sent domain event with routing key: ${routingKey}`);
     } finally {
       span.end();
     }

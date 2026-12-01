@@ -105,7 +105,7 @@ only). Optional: `configurationConverter`, `combineConfiguration`, `enableConfig
 | `configurationHandler`, `configurationService` | Middleware that adds `req.getConfiguration()`, and the configuration client. |
 | `clearCached`                                  | Clears cached configuration.                                                 |
 | `directory`                                    | Service directory for looking up service and API URLs.                       |
-| `eventService`                                 | Sends domain events.                                                         |
+| `eventService`                                 | Sends domain events (`send` logs failures, `sendOrThrow` raises them).       |
 | `auditService`                                 | Records and queries audit events.                                            |
 | `tokenProvider`                                | Provides the service account access token.                                   |
 | `healthCheck`                                  | Checks the health of platform dependencies.                                  |
@@ -113,6 +113,36 @@ only). Optional: `configurationConverter`, `combineConfiguration`, `enableConfig
 | `tracerProvider`, `meterProvider`              | OpenTelemetry providers, set when `tracing` or `metrics` is configured.      |
 | `shutdownTelemetry`                            | Flushes and shuts down telemetry; registered on SIGTERM and SIGINT.          |
 | `logger`                                       | Logger used by SDK components.                                               |
+
+## Domain events
+
+`eventService` offers two ways to send a domain event, which differ only in how a send failure reaches the
+caller:
+
+```typescript
+const { eventService } = await initializeService({ ...serviceOptions, events: [CASE_UPDATED] }, { logger });
+
+// Logs a send failure and resolves. The caller is not told.
+eventService.send({ name: 'case-updated', timestamp: new Date(), payload: { id } });
+
+// Rejects on a send failure, so the caller can react to it.
+await eventService.sendOrThrow({ name: 'case-updated', timestamp: new Date(), payload: { id } });
+```
+
+Use `send` where the event reports work that has already succeeded and the caller has nothing useful to do
+about a failure — most events are of this kind. Use `sendOrThrow` where the caller needs to know the event
+was accepted, for example to retry it, record the failure against its own resource, or fail the request that
+triggered it.
+
+`sendOrThrow` rejects with the error from the underlying request, so `err.response.status` distinguishes an
+event the service rejected (400) from an event service that could not publish it (503). Both methods log a
+failure identically, so switching between them does not change what operators see.
+
+Await `sendOrThrow` and handle its rejection. An unhandled rejection terminates the process on current Node
+versions, which is why `send` keeps swallowing failures rather than becoming the throwing version.
+
+Only events registered through the `events` service option can be sent; both methods reject an unregistered
+event name.
 
 ## Audit
 

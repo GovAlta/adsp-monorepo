@@ -5,11 +5,6 @@ import { JwksClient } from 'jwks-rsa';
 import { sendJsonRpcError } from './guards';
 import { getMetrics } from './metrics';
 
-export const MCP_AUDIENCE = 'urn:ads:platform:adsp-sdk-mcp-server';
-
-/** New realms are UUIDs; older ones are simple names. Anything else never reaches a URL. */
-export const REALM_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
 const FETCH_WINDOW_MS = 60_000;
 const KEY_CACHE_MS = 10 * 60_000;
 const CLOCK_TOLERANCE_SECONDS = 30;
@@ -46,8 +41,20 @@ export interface TokenVerifierOptions {
   refetchMinMs?: number;
 }
 
+export interface VerifyOptions {
+  /** The only `azp` accepted. */
+  clientId: string;
+  /** Required in `aud`. Omitted only for tokens this server got from Keycloak itself. */
+  audience?: string;
+}
+
 export interface TokenVerifier {
-  verify(realm: string, token: string): Promise<AuthInfo>;
+  /** `extra` carries the token's `realm`, `sub` and, when present, `email` with `emailVerified`. */
+  verify(realm: string, token: string, options: VerifyOptions): Promise<AuthInfo>;
+}
+
+export function issuerFor(accessServiceUrl: string, realm: string): string {
+  return `${accessServiceUrl}/auth/realms/${realm}`;
 }
 
 function retryAfter(untilMs: number): number {
@@ -70,7 +77,7 @@ export function createTokenVerifier({
   const pendingFetches = new Map<string, Promise<RealmKeys>>();
   const fetchTimes: number[] = [];
 
-  const issuerFor = (realm: string) => `${accessServiceUrl}/auth/realms/${realm}`;
+  const issuer = (realm: string) => issuerFor(accessServiceUrl, realm);
 
   function remember<V>(map: Map<string, V>, key: string, value: V): void {
     map.delete(key);
@@ -103,7 +110,7 @@ export function createTokenVerifier({
     if (pending) {
       return pending;
     }
-    const client = new JwksClient({ jwksUri: `${issuerFor(realm)}/protocol/openid-connect/certs`, fetcher: fetchJwks });
+    const client = new JwksClient({ jwksUri: `${issuer(realm)}/protocol/openid-connect/certs`, fetcher: fetchJwks });
     const fetching = client
       .getSigningKeys()
       .then((signingKeys) => {
@@ -166,14 +173,14 @@ export function createTokenVerifier({
   }
 
   return {
-    async verify(realm, token) {
+    async verify(realm, token, { clientId, audience }) {
       const decoded = decode(token, { complete: true });
       if (!decoded || typeof decoded.payload === 'string') {
         throw new InvalidTokenError('Malformed token');
       }
-      const issuer = issuerFor(realm);
+      const realmIssuer = issuer(realm);
       // Checked before any key fetch, so a token for another realm or issuer costs no outbound request.
-      if (decoded.payload.iss !== issuer || decoded.header.alg !== 'RS256') {
+      if (decoded.payload.iss !== realmIssuer || decoded.header.alg !== 'RS256') {
         throw new InvalidTokenError('Token is not for this realm');
       }
 
@@ -182,46 +189,58 @@ export function createTokenVerifier({
       try {
         payload = verify(token, key, {
           algorithms: ['RS256'],
-          issuer,
-          audience: MCP_AUDIENCE,
+          issuer: realmIssuer,
+          ...(audience !== undefined && { audience }),
           clockTolerance: CLOCK_TOLERANCE_SECONDS,
         }) as JwtPayload;
       } catch {
         throw new InvalidTokenError('Token verification failed');
       }
+      if (payload['azp'] !== clientId) {
+        throw new InvalidTokenError('Token is for another client');
+      }
+      if (typeof payload.sub !== 'string' || !payload.sub) {
+        throw new InvalidTokenError('Token has no subject');
+      }
 
       return {
         token,
-        clientId: typeof payload['azp'] === 'string' ? payload['azp'] : '',
+        clientId,
         scopes: typeof payload['scope'] === 'string' ? payload['scope'].split(' ').filter(Boolean) : [],
         expiresAt: payload.exp,
-        extra: { realm, sub: payload.sub },
+        extra: {
+          realm,
+          sub: payload.sub,
+          ...(typeof payload['email'] === 'string' && {
+            email: payload['email'],
+            emailVerified: payload['email_verified'] === true,
+          }),
+        },
       };
     },
   };
 }
 
-function metadataUrl(publicUrl: string, realm: string): string {
-  return `${publicUrl}/.well-known/oauth-protected-resource/mcp/${realm}`;
+export interface AuthMiddlewareOptions {
+  verifier: TokenVerifier;
+  /** The realm every caller signs in to. */
+  realm: string;
+  resourceMetadataUrl: string;
+  verifyOptions: VerifyOptions;
 }
 
-/** Expects the realm in `req.params.tenantRealm`; sets `req.auth` for the MCP transport. */
+/** Sets `req.auth` for the MCP transport. */
 export function createAuthMiddleware({
   verifier,
-  publicUrl,
-}: {
-  verifier: TokenVerifier;
-  publicUrl: string;
-}): express.RequestHandler {
-  return async (req, res, next) => {
-    const realm = req.params['tenantRealm'];
-    if (!REALM_PATTERN.test(realm)) {
-      sendJsonRpcError(res, 404, 'Unknown tenant realm');
-      return;
-    }
+  realm,
+  resourceMetadataUrl,
+  verifyOptions,
+}: AuthMiddlewareOptions): express.RequestHandler {
+  const resourceMetadata = `resource_metadata="${resourceMetadataUrl}"`;
 
-    const resourceMetadata = `resource_metadata="${metadataUrl(publicUrl, realm)}"`;
+  return async (req, res, next) => {
     const token = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '')?.[1] ?? '';
+
     if (!token) {
       res.setHeader('WWW-Authenticate', `Bearer ${resourceMetadata}`);
       sendJsonRpcError(res, 401, 'Sign-in required');
@@ -229,7 +248,7 @@ export function createAuthMiddleware({
     }
 
     try {
-      (req as express.Request & { auth?: AuthInfo }).auth = await verifier.verify(realm, token);
+      (req as express.Request & { auth?: AuthInfo }).auth = await verifier.verify(realm, token, verifyOptions);
       next();
     } catch (err) {
       if (err instanceof AuthUnavailableError) {
@@ -245,25 +264,40 @@ export function createAuthMiddleware({
   };
 }
 
+export const OFFLINE_CALLER_SUB = 'offline-local-caller';
+
+/** Offline mode: no token is read or verified; every request runs as the same local caller. */
+export function createOfflineAuthMiddleware({
+  realm,
+  clientId,
+}: {
+  realm: string;
+  clientId: string;
+}): express.RequestHandler {
+  const auth: AuthInfo = { token: '', clientId, scopes: [], extra: { realm, sub: OFFLINE_CALLER_SUB } };
+  return (req, _res, next) => {
+    (req as express.Request & { auth?: AuthInfo }).auth = auth;
+    next();
+  };
+}
+
 /** RFC 9728 protected-resource metadata, built only from configuration, never from request headers. */
 export function createProtectedResourceMetadataHandler({
-  publicUrl,
-  accessServiceUrl,
+  resource,
+  authorizationServer,
 }: {
-  publicUrl: string;
-  accessServiceUrl: string;
+  resource: string;
+  authorizationServer: string;
 }): express.RequestHandler {
-  return (req, res) => {
-    const realm = req.params['tenantRealm'];
-    if (!REALM_PATTERN.test(realm)) {
-      sendJsonRpcError(res, 404, 'Unknown tenant realm');
-      return;
-    }
-    res.json({
-      resource: `${publicUrl}/mcp/${realm}`,
-      authorization_servers: [`${accessServiceUrl}/auth/realms/${realm}`],
-      bearer_methods_supported: ['header'],
-      resource_name: 'ADSP SDK MCP server',
-    });
+  const metadata = {
+    resource,
+    authorization_servers: [authorizationServer],
+    // Without this, clients fall back to Keycloak's realm-wide scopes_supported, which the client isn't allowed.
+    scopes_supported: ['openid'],
+    bearer_methods_supported: ['header'],
+    resource_name: 'ADSP SDK MCP server',
+  };
+  return (_req, res) => {
+    res.json(metadata);
   };
 }
