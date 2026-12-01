@@ -117,10 +117,56 @@ describe('AmqpDomainEventService', () => {
 
     const service = new AmqpDomainEventService(logger, connection as unknown as AmqpConnectionManager);
     await service.connect();
-    await expect(service.send(event)).rejects.toThrow(publishError);
+    await expect(service.send(event)).rejects.toMatchObject({
+      message: expect.stringContaining('AMQP connection lost'),
+      extra: { statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE },
+    });
 
     expect(channel.publish).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Error encountered on sending domain event'));
+  });
+
+  it('bounds the publish so a send does not hang while the broker is unreachable', async () => {
+    const channel = {
+      assertExchange: jest.fn(),
+      assertQueue: jest.fn(),
+      bindQueue: jest.fn(),
+      publish: jest.fn((..._args: unknown[]) => Promise.resolve(true)),
+    };
+
+    const connection = {
+      on: jest.fn(),
+      createChannel: jest.fn(() => channel),
+    };
+
+    const service = new AmqpDomainEventService(logger, connection as unknown as AmqpConnectionManager);
+    await service.connect();
+    await service.send(event);
+
+    // Without a timeout the channel wrapper queues the publish until the broker returns, so the
+    // awaited send never settles and the request hangs instead of answering 503.
+    expect(channel.publish.mock.calls[0][3]).toEqual(expect.objectContaining({ timeout: expect.any(Number) }));
+  });
+
+  it('raises service unavailable when the publish times out', async () => {
+    const channel = {
+      assertExchange: jest.fn(),
+      assertQueue: jest.fn(),
+      bindQueue: jest.fn(),
+      // What amqp-connection-manager rejects with once publishTimeout elapses.
+      publish: jest.fn(() => Promise.reject(new Error('timeout'))),
+    };
+
+    const connection = {
+      on: jest.fn(),
+      createChannel: jest.fn(() => channel),
+    };
+
+    const service = new AmqpDomainEventService(logger, connection as unknown as AmqpConnectionManager);
+    await service.connect();
+    await expect(service.send(event)).rejects.toMatchObject({
+      extra: { statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE },
+    });
   });
 
   it('can raise error on send if not connected', async () => {

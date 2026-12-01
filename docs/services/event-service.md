@@ -217,7 +217,8 @@ const sent = response.ok;
 
 The response is sent only after the event is published to the message broker, so a 200 means the event
 was accepted for routing. A publish failure responds 503 rather than 200, so a dropped event is never
-reported as a success.
+reported as a success. The publish is bounded at 10 seconds: if the broker is unreachable the request
+responds 503 rather than waiting for it to return, so allow more than that in the client timeout.
 
 ### Send an event on behalf of a tenant
 
