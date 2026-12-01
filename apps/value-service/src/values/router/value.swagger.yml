@@ -84,7 +84,7 @@ components:
           schema:
             $ref: '#/components/schemas/ValueError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to read values.'
+            errorMessage: 'User (ID: 1234) not permitted to read values.'
     ValueNotFound:
       description: Namespace or value definition not found.
       content:
@@ -273,10 +273,24 @@ components:
     tags:
       - Value
     description: >
-      Manually triggers service metric rollup processing for completed days. Requires the value-writer role. Core
-      users with the role can roll up a specific tenant by setting tenantId in the body, or all tenants by leaving it
-      out; tenant users are always restricted to their own tenant and tenantId is ignored. The current partial day and
-      future days cannot be rolled up.
+      Starts a service metric rollup for completed days as a background job and responds 202 Accepted straight away,
+      with the job to poll at GET /value/v1/service-metric-rollups/jobs/{jobId} (also given in the Location header).
+      Requires the value-writer role. Core users with the role can roll up a specific tenant by setting tenantId in
+      the body, or all tenants by leaving it out; tenant users are always restricted to their own tenant and tenantId
+      is ignored. The current partial day and future days cannot be rolled up. A run whose range overlaps one that is
+      still queued or running, for the same tenant or across all tenants, is rejected with 409. For backwards
+      compatibility, wait=true keeps the original synchronous behaviour: the request waits for the run to finish and
+      responds 200 with the rollup count, or 500 if the run fails.
+    parameters:
+      - name: wait
+        in: query
+        required: false
+        description: >
+          Set to true to wait for the run and respond 200 with the result instead of 202 with a job. Long runs, such as
+          all tenants over several days, can outlast gateway timeouts; prefer polling the job.
+        schema:
+          type: boolean
+          default: false
     requestBody:
       required: false
       content:
@@ -303,13 +317,13 @@ components:
                 description: Tenant ID to roll up. Only used for core users.
     responses:
       200:
-        description: Service metric rollup completed.
+        description: With wait=true, the rollup finished.
         content:
           application/json:
             example:
               start: '2026-09-01'
               end: '2026-09-07'
-              tenant: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+              tenant: null
               rollups: 42
             schema:
               type: object
@@ -323,10 +337,37 @@ components:
                 tenant:
                   type: string
                   nullable: true
-                  description: Tenant ID that was rolled up, or null when all tenants were rolled up.
                 rollups:
                   type: integer
-                  description: Number of rollup rows written.
+      202:
+        description: Rollup job accepted. Poll the job for its outcome.
+        headers:
+          Location:
+            description: Path of the job to poll.
+            schema:
+              type: string
+            example: /value/v1/service-metric-rollups/jobs/1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70
+        content:
+          application/json:
+            example:
+              urn: urn:ads:platform:value-service:v1:/service-metric-rollups/jobs/1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70
+              id: 1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70
+              status: queued
+              result: null
+            schema:
+              type: object
+              properties:
+                urn:
+                  type: string
+                id:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum: [queued]
+                result:
+                  type: object
+                  nullable: true
       400:
         description: >
           start or end is not an ISO 8601 date, start is after end, or the range includes the current partial day or a
@@ -341,6 +382,122 @@ components:
         $ref: '#/components/responses/ValueUnauthorized'
       403:
         $ref: '#/components/responses/ValueForbidden'
+      409:
+        description: A rollup over an overlapping range is already queued or running.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValueError'
+            example:
+              errorMessage: >-
+                A service metric rollup over an overlapping range is already in progress (job
+                1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70).
+
+/value/v1/service-metric-rollups/jobs/{jobId}:
+  get:
+    tags:
+      - Value
+    description: >
+      Reads an on-demand service metric rollup job. The job's creator can read it, as can anyone with the value-writer
+      role. Tenant users only see their own tenant's jobs; another tenant's job, or a core user's run across all
+      tenants, responds 404. A job moves from queued to running to completed or failed. A job still queued or running
+      when the service stopped is marked failed with a reason; the rollup is safe to run again. Finished jobs are
+      deleted when the service starts, once they are more than 30 days old.
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        description: ID of the job, from the response to POST /value/v1/service-metric-rollups/run.
+        schema:
+          type: string
+          format: uuid
+        example: 1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70
+    responses:
+      200:
+        description: The job.
+        content:
+          application/json:
+            example:
+              urn: urn:ads:platform:value-service:v1:/service-metric-rollups/jobs/1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70
+              id: 1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70
+              status: completed
+              start: '2026-09-01'
+              end: '2026-09-07'
+              tenant: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+              createdBy:
+                id: 5b1c2d3e-4f5a-6b7c-8d9e-0f1a2b3c4d5e
+                name: Tenant Admin
+              createdAt: '2026-09-08T15:00:00.000Z'
+              updatedAt: '2026-09-08T15:03:12.000Z'
+              result:
+                rollups: 42
+              error: null
+            schema:
+              type: object
+              properties:
+                urn:
+                  type: string
+                id:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum: [queued, running, completed, failed]
+                start:
+                  type: string
+                  format: date
+                end:
+                  type: string
+                  format: date
+                tenant:
+                  type: string
+                  nullable: true
+                  description: Tenant ID being rolled up, or null for a run across all tenants.
+                createdBy:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                createdAt:
+                  type: string
+                  format: date-time
+                updatedAt:
+                  type: string
+                  format: date-time
+                result:
+                  type: object
+                  nullable: true
+                  description: Set once the job has completed.
+                  properties:
+                    rollups:
+                      type: integer
+                      description: Number of rollup rows written.
+                error:
+                  type: string
+                  nullable: true
+                  description: Why the job failed.
+      400:
+        description: jobId is not a UUID.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValueError'
+            example:
+              errorMessage: Invalid value
+      401:
+        $ref: '#/components/responses/ValueUnauthorized'
+      403:
+        $ref: '#/components/responses/ValueForbidden'
+      404:
+        description: No such job, or it belongs to another tenant.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValueError'
+            example:
+              errorMessage: service metric rollup job with ID '1f0e8a3c-5b2d-4c6e-9a7f-2d3b4c5e6f70' not found.
 
 /value/v1/event-resources/distinct-count:
   get:
@@ -959,7 +1116,7 @@ components:
             schema:
               $ref: '#/components/schemas/ValueError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to read platform metrics.'
+              errorMessage: 'User (ID: 1234) not permitted to read platform metrics.'
 
 /value/v1/{namespace}/values/{name}/metrics/{metric}:
   get:

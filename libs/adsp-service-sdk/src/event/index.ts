@@ -6,7 +6,7 @@ import { DomainEventDefinition } from './event';
 import { EventServiceImpl } from './eventService';
 
 export type { DomainEvent, DomainEventDefinition, EventLogConfiguration, IntervalDefinition } from './event';
-export type { EventService } from './eventService';
+export type { ConfirmedEventService, EventService } from './eventService';
 
 interface EventServiceOptions {
   isCore: boolean;

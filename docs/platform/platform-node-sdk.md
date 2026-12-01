@@ -202,8 +202,6 @@ Defining the configuration json schema:
       },
       ...parameters,
   });
-
-  const serviceUrl = await directory.getServiceUrl(adspId`urn:ads:platform:event-service`);
 ```
 
 Each service can have core configuration that applies across tenants and configuration specific to each tenant. The SDK provides a configuration request handler that will retrieve configuration in the request tenant context.

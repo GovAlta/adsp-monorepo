@@ -38,7 +38,7 @@ components:
           schema:
             $ref: '#/components/schemas/CacheError'
           example:
-            errorMessage: 'User Test User (ID: 0f6c3b2e-5a1d-4f7e-9b8c-2d4e6f8a1b3c) not permitted to read through cache.'
+            errorMessage: 'User (ID: 0f6c3b2e-5a1d-4f7e-9b8c-2d4e6f8a1b3c) not permitted to read through cache.'
     CacheNotFound:
       description: The target isn't configured for the tenant.
       content:

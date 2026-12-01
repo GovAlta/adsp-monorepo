@@ -4,6 +4,7 @@ import { Logger } from 'winston';
 import {
   EventResourceRollupRepository,
   MetricIntervalRollupRepository,
+  ServiceMetricRollupJobRepository,
   ServiceMetricRollupRepository,
   ValuesRepository,
 } from '../values';
@@ -11,6 +12,7 @@ import { TimescaleValuesRepository } from './value';
 import {
   TimescaleEventResourceRollupRepository,
   TimescaleMetricIntervalRollupRepository,
+  TimescaleServiceMetricRollupJobRepository,
   TimescaleServiceMetricRollupRepository,
 } from '../values/repository';
 
@@ -31,6 +33,7 @@ interface Repositories {
   isConnected: () => Promise<boolean>;
   valueRepository: ValuesRepository;
   serviceMetricRollupRepository: ServiceMetricRollupRepository;
+  serviceMetricRollupJobRepository: ServiceMetricRollupJobRepository;
   metricIntervalRollupRepository: MetricIntervalRollupRepository;
   eventResourceRollupRepository: EventResourceRollupRepository;
 }
@@ -73,16 +76,23 @@ export const createRepositories = async ({
     },
   });
 
-  await retry.execute(async ({ attempt }) => {
-    logger.debug(`Try ${attempt}: connecting to timescale and running migration...`);
-    try {
-      await knex.migrate.latest();
-      logger.info('Completed running knex migrations on timescale.');
-    } catch (err) {
-      logger.debug(`Try ${attempt} failed with error. ${err}`, { context: 'createRepositories' });
-      throw err;
-    }
-  });
+  try {
+    await retry.execute(async ({ attempt }) => {
+      logger.debug(`Try ${attempt}: connecting to timescale and running migration...`);
+      try {
+        await knex.migrate.latest();
+        logger.info('Completed running knex migrations on timescale.');
+      } catch (err) {
+        logger.debug(`Try ${attempt} failed with error. ${err}`, { context: 'createRepositories' });
+        throw err;
+      }
+    });
+  } catch (err) {
+    logger.error(`Failed to connect to timescale and run migrations after retries. ${err}`, {
+      context: 'createRepositories',
+    });
+    throw err;
+  }
 
   return {
     isConnected: async () => {
@@ -95,6 +105,7 @@ export const createRepositories = async ({
     },
     valueRepository: new TimescaleValuesRepository(knex, logger),
     serviceMetricRollupRepository: new TimescaleServiceMetricRollupRepository(knex),
+    serviceMetricRollupJobRepository: new TimescaleServiceMetricRollupJobRepository(knex),
     metricIntervalRollupRepository: new TimescaleMetricIntervalRollupRepository(
       knex,
       METRIC_INTERVAL_ROLLUP_STATEMENT_TIMEOUT_MS,

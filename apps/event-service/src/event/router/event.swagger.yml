@@ -53,7 +53,7 @@ components:
           schema:
             $ref: '#/components/schemas/EventError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to send event.'
+            errorMessage: 'User (ID: 1234) not permitted to send event.'
     EventDefinitionNotFound:
       description: >
         Event definition not found. Definitions of other tenants are never visible, so their IDs also respond 404.
@@ -63,6 +63,19 @@ components:
             $ref: '#/components/schemas/EventError'
           example:
             errorMessage: "event definition with ID 'application-events:user-registration' could not be found."
+    EventSendUnavailable:
+      description: >
+        The event could not be published to the message broker, for example because the broker connection is down,
+        the broker rejected the publish, or the publish did not complete within the service's publish timeout
+        (10 seconds by default, set per environment). The event was not sent; the caller should retry. Allow a
+        client timeout longer than that, so an unreachable broker returns this response rather than timing out
+        the client.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/EventError'
+          example:
+            errorMessage: 'Service must be connected before events can be sent.'
     EventDefinitionConflict:
       description: An event definition with the same namespace and name already exists in the tenant.
       content:
@@ -155,7 +168,7 @@ components:
         - payloadSchema
       description: >
         Description and payload schema of an event definition. Other properties, such as `interval` and `log`, are not
-        supported for tenant definitions.
+        supported for tenant definitions and are rejected with a 400 response.
     EventDefinitionDeleted:
       type: object
       properties:
@@ -180,9 +193,10 @@ components:
       Send an event. Requires the event-sender role.
 
 
-      Tenant users and tenant service accounts always send the event in the tenant of their token; a `tenantId` in
-      the body is ignored. Core (platform) service accounts send an event on behalf of a tenant by setting the
-      `tenantId` query parameter or the `tenantId` body property. A core user without either responds 400.
+      Tenant users and tenant service accounts always send the event in the tenant of their token. A `tenantId` in
+      the body is optional for them, but it must be their own tenant, otherwise the request responds 403. Core
+      (platform) service accounts send an event on behalf of a tenant by setting the `tenantId` query parameter or
+      the `tenantId` body property. A core user without either responds 400.
 
 
       If there is an event definition (tenant or core) for the namespace and name, the payload is validated against
@@ -193,6 +207,10 @@ components:
       Sent events are written to the event log in the value service, routed to subscribers such as the notification
       service, and streamed by the push service; see the
       [event service guide](https://govalta.github.io/adsp-monorepo/services/event-service.html).
+
+
+      The response is sent only after the event is published to the message broker. If publishing fails, the request
+      responds 503 and the event is not sent, so the caller can retry.
     parameters:
       - $ref: '#/components/parameters/EventTenantId'
     requestBody:
@@ -235,8 +253,8 @@ components:
               tenantId:
                 type: string
                 description: >
-                  Tenant URN to send the event for. Only used for core (platform) users, when the `tenantId` query
-                  parameter is not set.
+                  Tenant URN to send the event for. Core (platform) users use it when the `tenantId` query parameter
+                  is not set. Tenant users may omit it; if set, it must be the tenant of their token.
             required:
               - namespace
               - name
@@ -277,8 +295,8 @@ components:
       400:
         description: >
           Event is invalid, for example namespace or name is missing or too long, the timestamp is not in ISO 8601
-          format, the payload does not match the event definition schema, the body `tenantId` is not a valid URN, or
-          there is no tenant context.
+          format, the payload does not match the event definition schema, the body `tenantId` is not a string or a
+          valid URN, or there is no tenant context.
         content:
           application/json:
             schema:
@@ -288,13 +306,16 @@ components:
       401:
         $ref: '#/components/responses/EventUnauthorized'
       403:
-        description: User does not have the event-sender role.
+        description: >
+          User does not have the event-sender role, or a tenant user sent the `tenantId` of another tenant.
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to send event.'
+              errorMessage: 'User (ID: 1234) not permitted to send event.'
+      503:
+        $ref: '#/components/responses/EventSendUnavailable'
 
 /event/v1/events/count:
   get:
@@ -391,7 +412,7 @@ components:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to count events.'
+              errorMessage: 'User (ID: 1234) not permitted to count events.'
 
 /event/v1/definitions:
   get:
@@ -425,7 +446,7 @@ components:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to find event definitions.'
+              errorMessage: 'User (ID: 1234) not permitted to find event definitions.'
   post:
     tags:
       - Event Definition
@@ -479,8 +500,9 @@ components:
               $ref: '#/components/schemas/EventDefinition'
       400:
         description: >
-          Request is invalid, for example namespace or name does not match the pattern, the payload schema is not a
-          valid JSON schema, or there is no tenant context.
+          Request is invalid, for example namespace or name does not match the pattern, the description is missing,
+          the request includes an unsupported property, the payload schema is not a valid JSON schema, or there is no
+          tenant context.
         content:
           application/json:
             schema:
@@ -534,7 +556,7 @@ components:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to find event definition.'
+              errorMessage: 'User (ID: 1234) not permitted to find event definition.'
       404:
         $ref: '#/components/responses/EventDefinitionNotFound'
   patch:
@@ -575,8 +597,9 @@ components:
               $ref: '#/components/schemas/EventDefinition'
       400:
         description: >
-          Request is invalid, for example namespace or name does not match the pattern, the payload schema is not a
-          valid JSON schema, or there is no tenant context.
+          Request is invalid, for example namespace or name does not match the pattern, the description is missing,
+          the request includes an unsupported property, the payload schema is not a valid JSON schema, or there is no
+          tenant context.
         content:
           application/json:
             schema:

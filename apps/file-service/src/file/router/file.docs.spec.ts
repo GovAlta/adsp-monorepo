@@ -1,6 +1,6 @@
 import { adspId, AdspId, User } from '@abgov/adsp-service-sdk';
 import { createErrorHandler } from '@core-services/core-common';
-import { createDocumentedResponseRecorder } from '@core-services/core-common/testing';
+import { assertRolesDocumented, createDocumentedResponseRecorder } from '@core-services/core-common/testing';
 import * as express from 'express';
 import { Express } from 'express';
 import { join } from 'path';
@@ -510,6 +510,14 @@ describe('file router documented behaviour', () => {
       expect(res.status).toBe(400);
     });
 
+    it('responds 400 for a byte range outside the file', async () => {
+      const res = await request(createApp(reader))
+        .get(`/file/v1/files/${fileIds.private}/download`)
+        .set('Range', 'bytes=20-30');
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ errorMessage: 'Specified range value is not supported.' });
+    });
+
     it('allows an anonymous download of a file of an anonymousRead type', async () => {
       const res = await request(createApp(null)).get(`/file/v1/files/${fileIds.public}/download`);
       expect(res.status).toBe(200);
@@ -663,5 +671,9 @@ describe('file router documented behaviour', () => {
       const res = await request(createApp(admin)).post(`/file/v1/files/${fileIds.private}`).send({ operation: 'move' });
       expect(res.status).toBe(400);
     });
+  });
+
+  it('documents x-adsp-roles in the agreed format', () => {
+    expect(() => assertRolesDocumented(join(__dirname, 'file.swagger.yml'))).not.toThrow();
   });
 });

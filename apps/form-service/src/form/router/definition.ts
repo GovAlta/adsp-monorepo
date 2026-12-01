@@ -11,6 +11,7 @@ import {
   User,
   adspId,
   toKebabCase,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   assertAuthenticatedHandler,
@@ -23,8 +24,11 @@ import axios from 'axios';
 import * as HttpStatusCodes from 'http-status-codes';
 import { Request, RequestHandler, Router } from 'express';
 import { body, param, query } from 'express-validator';
+import validator from 'validator';
 import { Logger } from 'winston';
 import { getRequiredTenantId } from './tenant';
+import { AccessGroupService } from '../../access';
+import { NotificationService } from '../../notification';
 import {
   RegistrationReviewedAuditAction,
   RegistrationSubmittedAuditAction,
@@ -170,8 +174,18 @@ export function getFormDefinitions(directory: ServiceDirectory, tokenProvider: T
         ...data,
         results: data.results.map(({ latest, active }) =>
           active
-            ? mapAdminFormDefinition(active.configuration, active.revision, undefined, latest.created as unknown as Date)
-            : mapAdminFormDefinition(latest.configuration, latest.revision, undefined, latest.created as unknown as Date),
+            ? mapAdminFormDefinition(
+                active.configuration,
+                active.revision,
+                undefined,
+                latest.created as unknown as Date,
+              )
+            : mapAdminFormDefinition(
+                latest.configuration,
+                latest.revision,
+                undefined,
+                latest.created as unknown as Date,
+              ),
         ),
       });
     } catch (err) {
@@ -440,16 +454,22 @@ export function deleteFormDefinition(directory: ServiceDirectory, tokenProvider:
 
       const configurationApiUrl = await directory.getServiceUrl(configurationApiId);
       const token = await tokenProvider.getAccessToken();
+      let deleted: boolean;
       try {
-        await axios.delete(
+        const { data } = await axios.delete<{ deleted: boolean }>(
           new URL(`v2/configuration/form-service/${encodeURIComponent(definitionId)}`, configurationApiUrl).href,
           {
             headers: { Authorization: `Bearer ${token}` },
             params: { tenantId: tenantId?.toString() },
           },
         );
+        deleted = data?.deleted;
       } catch (err) {
         throw mapConfigurationError(err, { type: 'form definition', id: definitionId });
+      }
+
+      if (!deleted) {
+        throw new NotFoundError('form definition', definitionId);
       }
 
       res.status(HttpStatusCodes.NO_CONTENT).send();
@@ -758,6 +778,8 @@ const registrationReaderRoles = [
   FormServiceRoles.Admin,
 ];
 const registrationWriterRoles = [FormServiceRoles.RegistrationWriter, FormServiceRoles.Admin];
+// Longer than the Keycloak calls of an approval can take, so a lock only outlives its review if the service stops.
+const REVIEW_LOCK_MS = 60000;
 
 const hasOnlyProperties = (allowed: string[]) => (value: unknown) => {
   const extra = Object.keys((value as Record<string, unknown>) ?? {}).filter((key) => !allowed.includes(key));
@@ -782,6 +804,21 @@ const getRequiredDefinition = async (req: Request, tenantId: AdspId): Promise<Fo
   return definition;
 };
 
+// When the form has an approver group, only its members may read or review the form's access requests, whatever
+// their form service roles. The group's name isn't in the error: it is write-only in the form definition.
+const assertApprover = async (
+  accessGroups: AccessGroupService,
+  user: User,
+  tenantId: AdspId,
+  definition: FormDefinitionEntity,
+  operation: string,
+): Promise<void> => {
+  const approverGroup = definition.registration?.approverGroup;
+  if (approverGroup && !(await accessGroups.isMember(tenantId, user, approverGroup))) {
+    throw new UnauthorizedUserError(`${operation}; only members of the form's approver group can`, user);
+  }
+};
+
 export function submitRegistration(
   repository: FormRegistrationRepository,
   eventService: EventService,
@@ -797,9 +834,13 @@ export function submitRegistration(
       const user = req.user;
       assertAllowed(user, tenantId, registrationRequesterRoles, 'submit registration');
 
-      const definition = await getRequiredDefinition(req, tenantId);
-
       const request = req.body as FormRegistrationCreate;
+      // Approval adds the signed-in account to the user group, so the email reviewers see must be that account's.
+      if (!user.email || normalizeEmail(user.email) !== normalizeEmail(request.email)) {
+        throw new InvalidOperationError('The email address of an access request must be the email of your sign-in.');
+      }
+
+      const definition = await getRequiredDefinition(req, tenantId);
       definition.validateRegistrationData(request.data || {});
 
       if (!definition.isRegistrationEnabled()) {
@@ -814,11 +855,13 @@ export function submitRegistration(
         logger.info(`Registration enabled for form definition '${definition.id}' by first access request.`, {
           context: 'definition-router',
           tenant: tenantId.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
       }
 
-      const registration = await repository.create(FormRegistrationEntity.create(tenantId, definition.id, request));
+      const registration = await repository.create(
+        FormRegistrationEntity.create(tenantId, definition.id, user, request),
+      );
       res.status(HttpStatusCodes.CREATED).send({
         id: registration.id,
         formDefinitionId: registration.formDefinitionId,
@@ -826,7 +869,7 @@ export function submitRegistration(
         submittedAt: registration.submittedAt,
       });
 
-      eventService.send(registrationSubmitted(registration));
+      eventService.send(registrationSubmitted(registration, definition));
       recordFormAudit(auditService, logger, RegistrationSubmittedAuditAction, () =>
         toRegistrationAuditDetails(user, registration),
       );
@@ -889,7 +932,7 @@ export function deleteAccessRequests(
           {
             context: 'definition-router',
             tenant: tenantId.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           },
         );
       }
@@ -900,13 +943,17 @@ export function deleteAccessRequests(
   };
 }
 
-export function getRegistrations(repository: FormRegistrationRepository): RequestHandler {
+export function getRegistrations(
+  repository: FormRegistrationRepository,
+  accessGroups: AccessGroupService,
+): RequestHandler {
   return async (req, res, next) => {
     try {
       const tenantId = getRequiredTenantId(req);
       assertAllowed(req.user, tenantId, registrationReaderRoles, 'get registrations');
 
       const definition = await getRequiredDefinition(req, tenantId);
+      await assertApprover(accessGroups, req.user, tenantId, definition, 'get registrations');
       const { top: topValue, after, status } = req.query;
       const top = topValue ? parseInt(topValue as string) : 10;
 
@@ -922,23 +969,37 @@ export function getRegistrations(repository: FormRegistrationRepository): Reques
   };
 }
 
-export function getRegistrationByEmail(repository: FormRegistrationRepository): RequestHandler {
+// The ID is either a request ID, for reviewers, or an email address, for the latest request of that address. Users
+// can read their own latest request, without the review comment, which is kept for reviewers.
+export function getRegistration(
+  repository: FormRegistrationRepository,
+  accessGroups: AccessGroupService,
+): RequestHandler {
   return async (req, res, next) => {
     try {
       const tenantId = getRequiredTenantId(req);
       const user = req.user;
-      const email = normalizeEmail(req.params.email);
-      const isOwnRegistration = !!user?.email && normalizeEmail(user.email) === email;
+      const { id } = req.params;
+      const email = validator.isUUID(id) ? null : normalizeEmail(id);
+      const isOwnRegistration = !!email && !!user?.email && normalizeEmail(user.email) === email;
       if (!isOwnRegistration) {
         assertAllowed(user, tenantId, registrationReaderRoles, 'get registration');
       }
 
       const definition = await getRequiredDefinition(req, tenantId);
-      const registration = await repository.getLatestByEmail(tenantId, definition.id, email);
-      if (!registration) {
-        throw new NotFoundError('registration', email);
+      if (!isOwnRegistration) {
+        await assertApprover(accessGroups, user, tenantId, definition, 'get registration');
       }
-      res.send(mapRegistration(registration));
+
+      const registration = email
+        ? await repository.getLatestByEmail(tenantId, definition.id, email)
+        : await repository.get(tenantId, definition.id, id);
+      if (!registration) {
+        throw new NotFoundError('registration', id);
+      }
+
+      const { reviewComment, ...mapped } = mapRegistration(registration);
+      res.send(isOwnRegistration ? mapped : { ...mapped, reviewComment });
     } catch (err) {
       next(err);
     }
@@ -950,6 +1011,8 @@ export function updateRegistration(
   eventService: EventService,
   auditService: AuditService,
   logger: Logger,
+  accessGroups: AccessGroupService,
+  notificationService: NotificationService,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -958,22 +1021,70 @@ export function updateRegistration(
       assertAllowed(user, tenantId, registrationWriterRoles, 'update registration');
 
       const definition = await getRequiredDefinition(req, tenantId);
+      await assertApprover(accessGroups, user, tenantId, definition, 'update registration');
+
       const { requestId } = req.params;
       const registration = await repository.get(tenantId, definition.id, requestId);
       if (!registration) {
         throw new NotFoundError('registration', requestId);
       }
 
-      registration.review(user, req.body.status as RegistrationStatus);
-      const updated = await repository.updateIfPending(registration);
+      const { status, comment } = req.body as { status: RegistrationStatus; comment?: string };
+      registration.review(user, status, comment);
+
+      // The applicant is added to the user group before the request is marked approved, so a failure leaves it
+      // pending. Adding an existing member changes nothing, so retrying an approval is safe. The request is locked
+      // meanwhile, so a review at the same time can't record another decision for an applicant who was given access.
+      let lockId: string;
+      if (status === RegistrationStatus.Approved) {
+        const accessGroup = definition.registration?.accessGroup;
+        if (!accessGroup) {
+          throw new InvalidOperationError(
+            "The form has no user group to add the applicant to. Set the user group in the form's access request " +
+              'settings first.',
+          );
+        }
+        if (!registration.userId) {
+          throw new InvalidOperationError(
+            "The request doesn't record the applicant's account, so access can't be granted. Reject it and ask the " +
+              'applicant to submit a new request.',
+          );
+        }
+        lockId = await repository.lockForReview(registration, new Date(Date.now() + REVIEW_LOCK_MS));
+        if (!lockId) {
+          throw new InvalidOperationError('Registration has already been reviewed, or is being reviewed.', {
+            statusCode: HttpStatusCodes.CONFLICT,
+          });
+        }
+        try {
+          await accessGroups.addMember(tenantId, user, registration.userId, accessGroup);
+        } catch (err) {
+          await repository.releaseReviewLock(registration, lockId);
+          throw err;
+        }
+        logger.info(
+          `Added applicant (User ID: ${registration.userId}) of access request ${registration.id} to the user ` +
+            `group of form definition '${definition.id}'.`,
+          {
+            context: 'definition-router',
+            tenant: tenantId.toString(),
+            user: formatUserForLog(user),
+          },
+        );
+      }
+
+      const updated = await repository.updateIfPending(registration, lockId);
       if (!updated) {
-        throw new InvalidOperationError('Registration has already been reviewed.', {
+        throw new InvalidOperationError('Registration has already been reviewed, or is being reviewed.', {
           statusCode: HttpStatusCodes.CONFLICT,
         });
       }
       res.send(mapRegistration(updated));
 
-      eventService.send(registrationReviewed(updated));
+      // The applicant is subscribed when the decision is made, not when they submit, so that requests submitted before
+      // notification service knew the notification type are also notified. The decision stands if this fails.
+      await notificationService.subscribeToAccessRequest(tenantId, updated, definition.name).catch(() => undefined);
+      eventService.send(registrationReviewed(updated, definition));
       recordFormAudit(auditService, logger, RegistrationReviewedAuditAction, () =>
         toRegistrationAuditDetails(user, updated),
       );
@@ -993,6 +1104,8 @@ interface FormDefinitionRouterProps {
   registrationRepository: FormRegistrationRepository;
   eventService: EventService;
   auditService: AuditService;
+  notificationService: NotificationService;
+  accessGroupService: AccessGroupService;
 }
 
 export function createFormDefinitionRouter({
@@ -1005,6 +1118,8 @@ export function createFormDefinitionRouter({
   registrationRepository,
   eventService,
   auditService,
+  notificationService,
+  accessGroupService,
 }: FormDefinitionRouterProps): Router {
   const router = Router();
 
@@ -1215,17 +1330,17 @@ export function createFormDefinitionRouter({
       query('after').optional().isString(),
       query('status').optional().isIn(registrationStatuses),
     ),
-    getRegistrations(registrationRepository),
+    getRegistrations(registrationRepository, accessGroupService),
   );
 
   router.get(
-    '/definitions/:definitionId/access-requests/:email',
+    '/definitions/:definitionId/access-requests/:id',
     assertAuthenticatedHandler,
     createValidationHandler(
       param('definitionId').isString().isLength({ min: 1, max: 50 }).matches(DEFINITION_ID_REGEX),
-      param('email').isEmail(),
+      param('id').custom((value: string) => validator.isUUID(value) || validator.isEmail(value)),
     ),
-    getRegistrationByEmail(registrationRepository),
+    getRegistration(registrationRepository, accessGroupService),
   );
 
   router.patch(
@@ -1234,10 +1349,18 @@ export function createFormDefinitionRouter({
     createValidationHandler(
       param('definitionId').isString().isLength({ min: 1, max: 50 }).matches(DEFINITION_ID_REGEX),
       param('requestId').isUUID(),
-      body().custom(hasOnlyProperties(['status'])),
-      body('status').isIn(registrationStatuses),
+      body().custom(hasOnlyProperties(['status', 'comment'])),
+      body('status').isIn([RegistrationStatus.Approved, RegistrationStatus.Denied]),
+      body('comment').optional({ nullable: true }).isString().isLength({ max: 1000 }),
     ),
-    updateRegistration(registrationRepository, eventService, auditService, logger),
+    updateRegistration(
+      registrationRepository,
+      eventService,
+      auditService,
+      logger,
+      accessGroupService,
+      notificationService,
+    ),
   );
   return router;
 }

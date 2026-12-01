@@ -1,4 +1,4 @@
-import { adspId, AdspId, ServiceDirectory, User } from '@abgov/adsp-service-sdk';
+import { adspId, AdspId, ServiceDirectory, User, formatUserForLog } from '@abgov/adsp-service-sdk';
 import { createTool } from '@mastra/core/tools';
 import type { ToolExecutionContext } from '@mastra/core/tools';
 import axios, { isAxiosError } from 'axios';
@@ -148,7 +148,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.info(`Listed ${registers.length} data registers.`, {
           context: 'dataRegisterListTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
 
         return { registers };
@@ -156,7 +156,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.error('Failed to list data registers.', {
           context: 'dataRegisterListTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           error: getErrorDetails(err),
         });
 
@@ -203,7 +203,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.info(`Data register '${name}' created successfully.`, {
           context: 'dataRegisterCreateTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           registerName: name,
         });
 
@@ -217,7 +217,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.error(`Failed to create data register '${name}'.`, {
           context: 'dataRegisterCreateTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           registerName: name,
           error: getErrorDetails(err),
         });
@@ -256,7 +256,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.info(`Retrieved data register '${name}'.`, {
           context: 'dataRegisterGetTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           registerName: name,
         });
 
@@ -268,7 +268,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.error(`Failed to retrieve data register '${name}'.`, {
           context: 'dataRegisterGetTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           registerName: name,
           error: getErrorDetails(err),
         });
@@ -309,7 +309,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.info(`Data register '${name}' updated successfully.`, {
           context: 'dataRegisterUpdateTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           registerName: name,
         });
 
@@ -321,7 +321,7 @@ export async function createDataRegisterTools({ directory, logger }: DataRegiste
         logger.error(`Failed to update data register '${name}'.`, {
           context: 'dataRegisterUpdateTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           registerName: name,
           error: getErrorDetails(err),
         });

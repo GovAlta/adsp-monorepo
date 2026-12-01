@@ -6,6 +6,7 @@ import {
   isAllowedUser,
   startBenchmark,
   UnauthorizedUserError,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   assertAuthenticatedHandler,
@@ -341,11 +342,11 @@ export const patchConfigurationRevision =
 
       if (isDeepEqual(update, entity.latest?.configuration)) {
         logger.info(
-          `Configuration ${entity.namespace}:${entity.name} update by ${user.name} (ID: ${user.id}) resulted in no changes to configuration.`,
+          `Configuration ${entity.namespace}:${entity.name} update by ${formatUserForLog(user)} resulted in no changes to configuration.`,
           {
             tenant: entity.tenantId?.toString(),
             context: 'configuration-router',
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           },
         );
 
@@ -399,10 +400,10 @@ export const patchConfigurationRevision =
           );
         }
 
-        logger.info(`Configuration ${updated.namespace}:${updated.name} updated by ${user.name} (ID: ${user.id}).`, {
+        logger.info(`Configuration ${updated.namespace}:${updated.name} updated by ${formatUserForLog(user)}.`, {
           tenant: updated.tenantId?.toString(),
           context: 'configuration-router',
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
       }
     } catch (err) {
@@ -436,11 +437,11 @@ export const getActiveRevision =
       if (user) {
         logger.info(
           `Active revision ${typeof revision === 'number' ? revision : `fallback to latest ${result?.revision}`} ` +
-            `retrieved by ${user.name} (ID: ${user.id}).`,
+            `retrieved by ${formatUserForLog(user)}.`,
           {
             tenant: configuration.tenantId?.toString(),
             context: 'configuration-router',
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           },
         );
       } else {
@@ -499,11 +500,11 @@ export const configurationOperations =
 
           logger.info(
             `Configuration revision ${updated.namespace}:${updated.name}:${updated.latest?.revision} created` +
-              ` by ${user.name} (ID: ${user.id}).`,
+              ` by ${formatUserForLog(user)}.`,
             {
               tenant: updated.tenantId?.toString(),
               context: 'configuration-router',
-              user: `${user.name} (ID: ${user.id})`,
+              user: formatUserForLog(user),
             },
           );
           break;
@@ -538,21 +539,21 @@ export const configurationOperations =
 
             logger.info(
               `Active revision ${configuration.namespace}:${configuration.name}:${oldRevision?.revision} changed to revision ${newRevision.revision}` +
-                ` by ${user.name} (ID: ${user.id}).`,
+                ` by ${formatUserForLog(user)}.`,
               {
                 tenant: configuration.tenantId?.toString(),
                 context: 'configuration-router',
-                user: `${user.name} (ID: ${user.id})`,
+                user: formatUserForLog(user),
               },
             );
           } else {
             logger.info(
               `Active revision ${configuration.namespace}:${configuration.name}:${oldRevision?.revision} set` +
-                ` by ${user.name} (ID: ${user.id}) to same revision as current.`,
+                ` by ${formatUserForLog(user)} to same revision as current.`,
               {
                 tenant: configuration.tenantId?.toString(),
                 context: 'configuration-router',
-                user: `${user.name} (ID: ${user.id})`,
+                user: formatUserForLog(user),
               },
             );
           }
@@ -596,11 +597,11 @@ export function deleteConfiguration(
       }
 
       logger.info(
-        `Configuration ${configuration.namespace}:${configuration.name} deleted by ${user.name} (ID: ${user.id}).`,
+        `Configuration ${configuration.namespace}:${configuration.name} deleted by ${formatUserForLog(user)}.`,
         {
           tenant: configuration.tenantId?.toString(),
           context: 'configuration-router',
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {

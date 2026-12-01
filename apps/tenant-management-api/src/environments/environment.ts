@@ -47,8 +47,28 @@ export const environment = envalid.cleanEnv(
     TRUSTED_PROXY: envalid.str({ default: 'uniquelocal' }),
     DIRECTORY_URL: envalid.str({ default: 'https://directory-service.adsp-dev.gov.ab.ca' }),
     TENANT_RETENTION_DAYS: envalid.num({ default: 30 }),
+    // Link to the rotation runbook shown in notifications; set to an empty value to omit it from emails.
+    CLIENT_SECRET_ROTATION_RUNBOOK_URL: envalid.str({
+      default:
+        'https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5230921156/Runbook+Client+secret+rotation+in+Keycloak+manual+steps',
+    }),
     TENANT_PURGE_ENABLED: envalid.bool({ default: false }),
     TENANT_PURGE_SCHEDULE: envalid.str({ default: '0 2 * * *' }),
+    TENANT_PROVISIONING_RECOVERY_ENABLED: envalid.bool({ default: false }),
+    TENANT_PROVISIONING_RECOVERY_SCHEDULE: envalid.str({ default: '*/5 * * * *' }),
+    // Longer than any provisioning takes, so the recovery job never removes a tenant that is still being set up.
+    TENANT_PROVISIONING_STALE_MINUTES: envalid.num({ default: 30 }),
+    // Under the pod's 30 s termination grace period, so shutdown finishes before the pod is killed.
+    TENANT_PROVISIONING_SHUTDOWN_TIMEOUT_MS: envalid.num({ default: 20000 }),
+    // Runs on one replica only. The service account holds only the rotation roles in the tenant realms.
+    CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED: envalid.bool({ default: false }),
+    CLIENT_SECRET_ROTATION_NOTICE_JOB_SCHEDULE: envalid.str({ default: '0 15 * * *' }),
+    CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_ID: envalid.str({ default: 'tenant-client-secret-rotation-notifier' }),
+    CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET: envalid.str({ default: '' }),
+    CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX: envalid.str({ default: 'rotation-notice-' }),
+    // Small master client (manage-clients and view-clients on master-realm) that only creates the notice scope of a new realm.
+    CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: '' }),
+    CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
   },
   {
     reporter: ({ errors }) => {

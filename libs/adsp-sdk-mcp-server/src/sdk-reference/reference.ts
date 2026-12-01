@@ -90,6 +90,16 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
     seeAlso: ['UnauthorizedUserError', 'hasRequiredRole', 'createErrorHandler'],
   },
   {
+    name: 'formatUserForLog',
+    kind: 'function',
+    module: 'access',
+    summary:
+      'Formats a user for log output without personal information: keeps service account names and omits the names of people.',
+    details: "formatUserForLog(user: Pick<User, 'id' | 'name'>): string",
+    example: "logger.info(`Form created by ${formatUserForLog(req.user)}.`, { user: formatUserForLog(req.user) });",
+    seeAlso: ['User'],
+  },
+  {
     name: 'hasRequiredRole',
     kind: 'function',
     module: 'access',
@@ -285,6 +295,36 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
       'addTraceFormat(): Format\n\n' +
       "Adds a `trace` field (from getContextTrace()) to log info if not already set. Used internally by createLogger's default format chain.",
     seeAlso: ['getContextTrace'],
+  },
+  {
+    name: 'safeErrorFormat',
+    kind: 'function',
+    module: 'utils',
+    summary: 'Winston format that safely serializes supported structured top-level Error metadata.',
+    details:
+      'safeErrorFormat(): Format\n\n' +
+      "Supports logger.error('Operation failed.', { error }), logger.warn(...), logger.log(level, ...), and " +
+      'equivalent child logger calls when `error` is an own, top-level native Error. Custom Error subclasses, ' +
+      'cross-realm Errors, and AxiosError are supported. Ordinary strings, numbers, null, undefined, and plain ' +
+      'business objects named `error` are preserved unchanged.\n\n' +
+      'Unsupported shapes include a primary Error, a second-argument Error, pre-interpolated Error text, a child-primary ' +
+      'Error, and Errors stored in arbitrary nested metadata. If the same Error is also stored in another metadata field, ' +
+      'that unrelated reference is not traversed or removed. Unusual or unsupported SPLAT values cause a conservative ' +
+      'no-op, which may retain existing Winston rendering behavior and does not guarantee credential protection. Stack ' +
+      'and origin are omitted. Redaction is best-effort and does not sanitize credentials already present in the business ' +
+      'message or unrelated metadata. The 8,192-byte limit applies to each serialized Error, not to the complete log ' +
+      'entry. Use before addTraceFormat(), timestamp(), colorize(), and simple().',
+    example:
+      "import { safeErrorFormat, addTraceFormat } from '@abgov/adsp-service-sdk';\n" +
+      "import { format } from 'winston';\n\n" +
+      'const logFormat = format.combine(\n' +
+      '  safeErrorFormat(),\n' +
+      '  addTraceFormat(),\n' +
+      '  format.timestamp(),\n' +
+      '  format.colorize(),\n' +
+      '  format.simple()\n' +
+      ');',
+    seeAlso: ['addTraceFormat'],
   },
 
   // directory
@@ -749,10 +789,32 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
     details:
       'interface EventService { send(event: DomainEvent): void; }\n\n' +
       "Sends use the service's name as event namespace, POSTing to event-service v1 /v1/events. Failures are logged, " +
-      'not thrown, so a failed send does not interrupt the caller.',
+      'not thrown, so a failed send does not interrupt the caller. Use ConfirmedEventService.sendOrThrow where the ' +
+      'caller needs to know whether the event was accepted.',
     example:
       "eventService.send({\n  name: 'my-event-started',\n  timestamp: new Date(),\n  payload: {},\n});",
-    seeAlso: ['DomainEvent', 'DomainEventDefinition'],
+    seeAlso: ['ConfirmedEventService', 'DomainEvent', 'DomainEventDefinition'],
+  },
+  {
+    name: 'ConfirmedEventService',
+    kind: 'interface',
+    module: 'event',
+    summary: 'Event service that also raises send failures to the caller; the type of PlatformServices.eventService.',
+    details:
+      'interface ConfirmedEventService extends EventService { sendOrThrow(event: DomainEvent): Promise<void>; }\n\n' +
+      'sendOrThrow rejects with the error from the underlying request, so err.response.status tells an event the ' +
+      'service rejected (400) from an event service that could not publish it (503). Both methods log a failure the ' +
+      'same way. Use send where the event reports work that already succeeded and a failure needs no action; use ' +
+      'sendOrThrow to retry, record the failure, or fail the triggering request.\n\n' +
+      'Await sendOrThrow and handle the rejection: an unhandled rejection terminates the process on current Node ' +
+      'versions. That is why send still swallows failures rather than becoming the throwing version.',
+    example:
+      "try {\n" +
+      "  await eventService.sendOrThrow({ name: 'my-event-started', timestamp: new Date(), payload: {} });\n" +
+      '} catch (err) {\n' +
+      '  // 503 means the event was not published and can be retried.\n' +
+      '}',
+    seeAlso: ['EventService', 'DomainEvent', 'DomainEventDefinition'],
   },
   {
     name: 'DomainEvent',

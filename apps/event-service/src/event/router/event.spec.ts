@@ -1,5 +1,6 @@
 import { adspId, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError } from '@core-services/core-common';
+import * as HttpStatusCodes from 'http-status-codes';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
 import { createEventRouter, sendEvent, assertUserCanSend, countEventLogEvents } from './event';
@@ -181,11 +182,73 @@ describe('event router', () => {
 
       expect(req.tenant.id).toBe(tenantId);
     });
+
+    it('can fail for tenant user specifying other tenantId when tenant already set', async () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const next = jest.fn();
+
+      await assertUserCanSend(
+        {
+          user: { roles: [EventServiceRoles.sender], isCore: false, tenantId },
+          tenant: { id: tenantId },
+          body: { tenantId: 'urn:ads:platform:tenant-service:v2:/tenants/test2' },
+        } as unknown as Request,
+        {} as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('can pass for tenant user specifying same tenantId when tenant already set', async () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const next = jest.fn();
+
+      await assertUserCanSend(
+        {
+          user: { roles: [EventServiceRoles.sender], isCore: false, tenantId },
+          tenant: { id: tenantId },
+          body: { tenantId: tenantId.toString() },
+        } as unknown as Request,
+        {} as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith();
+    });
+
+    it('can pass for core user with tenant already set and other body tenantId', async () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const next = jest.fn();
+
+      await assertUserCanSend(
+        {
+          user: { roles: [EventServiceRoles.sender], isCore: true },
+          tenant: { id: tenantId },
+          body: { tenantId: 'urn:ads:platform:tenant-service:v2:/tenants/test2' },
+        } as unknown as Request,
+        {} as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith();
+    });
+
+    it.each([
+      ['core user', { roles: [EventServiceRoles.sender], isCore: true }],
+      ['tenant user', { roles: [EventServiceRoles.sender], isCore: false }],
+    ])('can fail for %s specifying tenantId that is not a string', async (_case, user) => {
+      const next = jest.fn();
+
+      await assertUserCanSend({ user, body: { tenantId: 123 } } as unknown as Request, {} as Response, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+    });
   });
 
   describe('sendEvent', () => {
     it('can create handler', () => {
-      const handler = sendEvent(loggerMock, eventServiceMock);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
       expect(handler).toBeTruthy();
     });
 
@@ -204,7 +267,7 @@ describe('event router', () => {
       const next = jest.fn();
 
       req.getConfiguration.mockResolvedValueOnce({});
-      const handler = sendEvent(loggerMock, eventServiceMock);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
       await handler(req as unknown as Request, res as unknown as Response, next);
       expect(req.getConfiguration).toHaveBeenCalled();
       expect(res.sendStatus).toHaveBeenCalledWith(200);
@@ -235,7 +298,7 @@ describe('event router', () => {
           tenantId,
         ),
       });
-      const handler = sendEvent(loggerMock, eventServiceMock);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
       await handler(req as unknown as Request, res as unknown as Response, next);
       expect(req.getConfiguration).toHaveBeenCalled();
       expect(res.sendStatus).toHaveBeenCalledWith(200);
@@ -243,6 +306,60 @@ describe('event router', () => {
       expect(eventServiceMock.send).toHaveBeenCalledWith(
         expect.objectContaining({ tenantId, namespace: 'test', name: 'test' }),
       );
+    });
+
+    it('can call next with error when send fails', async () => {
+      const req = {
+        user: { tenantId, name: 'test', id: 'test' },
+        tenant: { id: tenantId },
+        body: {
+          namespace: 'test',
+          name: 'test',
+          timestamp: '2021-03-23T12:00:00Z',
+        },
+        getConfiguration: jest.fn(),
+      };
+      const res = { sendStatus: jest.fn() };
+      const next = jest.fn();
+
+      const sendError = new InvalidOperationError('Service must be connected before events can be sent.', {
+        statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE,
+      });
+      req.getConfiguration.mockResolvedValueOnce({});
+      eventServiceMock.send.mockRejectedValueOnce(sendError);
+
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(res.sendStatus).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(sendError);
+    });
+
+    it('can await send before responding', async () => {
+      const req = {
+        user: { tenantId, name: 'test', id: 'test' },
+        tenant: { id: tenantId },
+        body: {
+          namespace: 'test',
+          name: 'test',
+          timestamp: '2021-03-23T12:00:00Z',
+        },
+        getConfiguration: jest.fn(),
+      };
+      const order: string[] = [];
+      const res = { sendStatus: jest.fn(() => order.push('respond')) };
+      const next = jest.fn();
+
+      req.getConfiguration.mockResolvedValueOnce({});
+      eventServiceMock.send.mockImplementationOnce(
+        () => new Promise<void>((resolve) => setImmediate(() => (order.push('send'), resolve()))),
+      );
+
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(order).toEqual(['send', 'respond']);
+      expect(next).not.toHaveBeenCalled();
     });
 
     it('can call next with invalid error for no namespace', async () => {
@@ -258,7 +375,7 @@ describe('event router', () => {
       const res = { sendStatus: jest.fn() };
       const next = jest.fn();
 
-      const handler = sendEvent(loggerMock, eventServiceMock);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.sendStatus).not.toHaveBeenCalled();
@@ -278,7 +395,7 @@ describe('event router', () => {
       const res = { sendStatus: jest.fn() };
       const next = jest.fn();
 
-      const handler = sendEvent(loggerMock, eventServiceMock);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.sendStatus).not.toHaveBeenCalled();
@@ -298,7 +415,7 @@ describe('event router', () => {
       const res = { sendStatus: jest.fn() };
       const next = jest.fn();
 
-      const handler = sendEvent(loggerMock, eventServiceMock);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.sendStatus).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@ import { InvalidOperationError } from '@core-services/core-common';
 import axios, { isAxiosError } from 'axios';
 import * as NodeCache from 'node-cache';
 import { Logger } from 'winston';
-import { FormDefinition } from './form';
+import { FormDefinition, FormRegistration } from './form';
 
 export interface Subscriber {
   id: string;
@@ -21,6 +21,7 @@ export interface NotificationService {
     formId: string,
     subscriber?: Omit<Subscriber, 'urn'>
   ): Promise<Subscriber>;
+  subscribeToAccessRequest(tenantId: AdspId, registration: FormRegistration, definitionName: string): Promise<void>;
   unsubscribe(tenantId: AdspId, urn: AdspId, formId: string): Promise<boolean>;
   hasSubscribers(tenantId: AdspId, typeId: string, correlationId: string): Promise<boolean>;
   sendCode(tenantId: AdspId, subscriber: Subscriber): Promise<void>;
@@ -114,11 +115,50 @@ class NotificationServiceImpl implements NotificationService {
       return data.subscriber;
     } catch (err) {
       this.logger.error(
-        `Error encountered subscribing for form (ID: ${formId}) applicant ${subscriber.addressAs} (User ID: ${subscriber.userId}). ${err}`,
+        `Error encountered subscribing for form (ID: ${formId}) applicant (User ID: ${subscriber.userId}). ${err}`,
         {
           ...LOG_CONTEXT,
           tenant: tenantId?.toString(),
         }
+      );
+      throw err;
+    }
+  }
+
+  // The applicant's existing subscriber, found by user ID, is reused when there is one.
+  async subscribeToAccessRequest(
+    tenantId: AdspId,
+    registration: FormRegistration,
+    definitionName: string,
+  ): Promise<void> {
+    try {
+      const apiUrl = await this.directory.getServiceUrl(this.notificationApiId);
+      const subscriptionUrl = new URL('v1/types/form-access-request-updates/subscriptions', apiUrl);
+
+      const token = await this.tokenProvider.getAccessToken();
+      await axios.post(
+        subscriptionUrl.href,
+        {
+          userId: registration.userId,
+          addressAs: `${registration.firstName} ${registration.lastName}`,
+          channels: [{ channel: Channel.email, address: registration.email }],
+          criteria: {
+            description: `Decision on your request for access to ${definitionName}.`,
+            correlationId: registration.id,
+          },
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          params: { tenantId: tenantId.toString() },
+        },
+      );
+    } catch (err) {
+      this.logger.error(
+        `Error encountered subscribing applicant (User ID: ${registration.userId}) to access request ${registration.id}. ${err}`,
+        {
+          ...LOG_CONTEXT,
+          tenant: tenantId?.toString(),
+        },
       );
       throw err;
     }
@@ -210,7 +250,7 @@ class NotificationServiceImpl implements NotificationService {
 
       if (data.sent) {
         this.logger.info(
-          `Sent code to subscriber ${subscriber.addressAs} (User ID: ${subscriber.userId}) at ${channel.address}`,
+          `Sent code to subscriber (User ID: ${subscriber.userId}) via ${channel.channel}.`,
           {
             ...LOG_CONTEXT,
             tenant: tenantId?.toString(),
@@ -219,7 +259,7 @@ class NotificationServiceImpl implements NotificationService {
       }
     } catch (err) {
       this.logger.error(
-        `Error encountered sending code to applicant ${subscriber.addressAs} (User ID: ${subscriber.userId}). ${err}`,
+        `Error encountered sending code to applicant (User ID: ${subscriber.userId}). ${err}`,
         {
           ...LOG_CONTEXT,
           tenant: tenantId?.toString(),
@@ -252,7 +292,7 @@ class NotificationServiceImpl implements NotificationService {
       return data.verified;
     } catch (err) {
       this.logger.error(
-        `Error encountered verifying code for applicant ${subscriber.addressAs} (User ID: ${subscriber.userId}). ${err}`,
+        `Error encountered verifying code for applicant (User ID: ${subscriber.userId}). ${err}`,
         {
           ...LOG_CONTEXT,
           tenant: tenantId?.toString(),

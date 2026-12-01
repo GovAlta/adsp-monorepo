@@ -40,6 +40,8 @@ describe('rotation router', () => {
     regenerateSecret: jest.fn(),
     invalidatePreviousSecret: jest.fn(),
     countRealmAdminContacts: jest.fn(),
+    searchUsers: jest.fn(),
+    listRealmAdmins: jest.fn(),
     ensurePolicy: jest.fn(),
     isPolicyEnabled: jest.fn(),
     getPolicySchedule: jest.fn(),
@@ -47,7 +49,9 @@ describe('rotation router', () => {
   const createKeycloak = jest.fn();
   const settingsStore = { get: jest.fn(), update: jest.fn() };
   const eventService = { send: jest.fn() };
+  const auditService = { record: jest.fn() };
   const getConfiguration = jest.fn();
+  const subscriptions = { sync: jest.fn() };
 
   const createApp = (user: unknown, tenant?: unknown) => {
     const app = express();
@@ -63,7 +67,14 @@ describe('rotation router', () => {
         createKeycloak,
         settingsStore,
         eventService,
+        auditService,
         getConfiguration,
+        subscriptions,
+        links: {
+          portalUrl: 'https://portal.test/admin/access',
+          runbookUrl: 'https://runbook.test',
+          keycloakUrl: 'https://kc.test/auth',
+        },
         skipClientIds: ['job'],
         now: () => now,
       } as unknown as RotationRouterProps),
@@ -92,7 +103,11 @@ describe('rotation router', () => {
     keycloak.isPolicyEnabled.mockResolvedValue(true);
     keycloak.getClient.mockResolvedValue(client());
     keycloak.listClients.mockResolvedValue([client()]);
+    keycloak.listRealmAdmins.mockResolvedValue([{ id: 'a1', email: 'admin@example.com', name: 'Ad Min' }]);
+    subscriptions.sync.mockResolvedValue(undefined);
   });
+
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
 
   describe('access', () => {
     it('rejects users without the role', async () => {
@@ -215,6 +230,87 @@ describe('rotation router', () => {
       expect(keycloak.ensurePolicy).toHaveBeenCalledWith('test', 7776000, 0, 'selected');
     });
 
+    it('records who turned rotation on or off', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+      expect(eventService.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'client-secret-rotation-realm-enabled',
+          context: { realm: 'test' },
+          payload: expect.objectContaining({ updatedBy: { id: 'u', name: 'admin' } }),
+        }),
+      );
+
+      keycloak.isPolicyEnabled.mockResolvedValue(true);
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'off' }).expect(200);
+      expect(eventService.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'client-secret-rotation-realm-disabled' }),
+      );
+    });
+
+    it('records a schedule change only when a period changed', async () => {
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
+      expect(eventService.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'client-secret-rotation-schedule-updated',
+          payload: expect.objectContaining({
+            expirationPeriod: 10000000,
+            updatedBy: { id: 'u', name: 'admin' },
+          }),
+        }),
+      );
+
+      eventService.send.mockClear();
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 7776000 }).expect(200);
+      expect(eventService.send).not.toHaveBeenCalled();
+    });
+
+    it('audits a schedule change with the before and after values', async () => {
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
+
+      expect(auditService.record).toHaveBeenCalledTimes(1);
+      const [action, details] = auditService.record.mock.calls[0];
+      expect(action.name).toBe('client-secret-rotation.schedule-updated');
+      expect(details).toEqual(
+        expect.objectContaining({
+          tenantId,
+          resource: { type: 'client-secret-rotation-realm', id: 'test', name: 'test' },
+          changeSet: {
+            before: expect.objectContaining({ expirationPeriod: 7776000 }),
+            after: expect.objectContaining({ expirationPeriod: 10000000 }),
+          },
+        }),
+      );
+      expect(details.actor).toEqual(expect.objectContaining({ id: 'u', name: 'admin' }));
+    });
+
+    it('audits turning rotation on and off', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+      keycloak.isPolicyEnabled.mockResolvedValue(true);
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'off' }).expect(200);
+
+      expect(auditService.record.mock.calls.map(([action]) => action.name)).toEqual([
+        'client-secret-rotation.realm-enabled',
+        'client-secret-rotation.realm-disabled',
+      ]);
+    });
+
+    it('does not audit a save that changes nothing', async () => {
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 7776000 }).expect(200);
+      expect(auditService.record).not.toHaveBeenCalled();
+    });
+
+    it('still succeeds when the audit event is not recorded', async () => {
+      auditService.record.mockResolvedValue({
+        status: 'failed',
+        eventId: 'e',
+        reason: 'retries_exhausted',
+        error: 'x',
+      });
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
+    });
+
     it('refuses an unsupported mode', async () => {
       await request(createApp(admin, tenant)).put('/realm').send({ mode: 'all' }).expect(400);
       expect(settingsStore.update).not.toHaveBeenCalled();
@@ -299,6 +395,23 @@ describe('rotation router', () => {
         .send({ enabled: true })
         .expect(200);
       expect(keycloak.setOptIn).toHaveBeenCalledWith('test', 'urn:ads:test:client', true);
+      expect(eventService.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'client-secret-rotation-enabled',
+          context: { realm: 'test', clientId: 'urn:ads:test:client' },
+          payload: expect.objectContaining({ updatedBy: { id: 'u', name: 'admin' } }),
+        }),
+      );
+    });
+
+    it('notifies when a client is opted out', async () => {
+      await request(createApp(admin, tenant))
+        .put(`/clients/${encodeURIComponent('urn:ads:test:client')}/opt-in`)
+        .send({ enabled: false })
+        .expect(200);
+      expect(eventService.send).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'client-secret-rotation-disabled' }),
+      );
     });
 
     it('removes the expiry of a client when it is opted out', async () => {
@@ -331,6 +444,23 @@ describe('rotation router', () => {
     });
   });
 
+  describe('GET /users', () => {
+    it('searches the realm users', async () => {
+      const users = [{ id: 'u1', username: 'jo', name: 'Jo Smith', email: 'jo@example.com' }];
+      keycloak.searchUsers.mockResolvedValue(users);
+
+      const res = await request(createApp(admin, tenant)).get('/users').query({ search: ' joe ' }).expect(200);
+
+      expect(res.body).toEqual(users);
+      expect(keycloak.searchUsers).toHaveBeenCalledWith('test', 'joe', 10);
+    });
+
+    it('rejects a search that is too short', async () => {
+      await request(createApp(admin, tenant)).get('/users').query({ search: 'jo' }).expect(400);
+      expect(keycloak.searchUsers).not.toHaveBeenCalled();
+    });
+  });
+
   describe('PATCH /clients/:clientId', () => {
     it('stores contacts', async () => {
       await request(createApp(admin, tenant))
@@ -340,6 +470,57 @@ describe('rotation router', () => {
       expect(keycloak.setAttributes).toHaveBeenCalledWith('test', 'kc-1', {
         'rotation-contact': 'a@example.com,b@example.com',
       });
+    });
+
+    it('records who changed the contacts without the addresses', async () => {
+      await request(createApp(admin, tenant))
+        .patch('/clients/c')
+        .send({ contacts: ['a@example.com', 'b@example.com'] })
+        .expect(200);
+      const event = eventService.send.mock.calls
+        .map(([e]) => e)
+        .find((e) => e.name === 'client-secret-rotation-contacts-updated');
+      expect(event).toMatchObject({
+        context: { realm: 'test' },
+        payload: {
+          realm: 'test',
+          clientId: 'urn:ads:test:client',
+          contactCount: 2,
+          updatedBy: { id: 'u', name: 'admin' },
+        },
+      });
+      expect(JSON.stringify(event)).not.toContain('a@example.com');
+    });
+
+    it('syncs notification subscriptions with the admin token', async () => {
+      keycloak.listClients.mockResolvedValue([
+        client({ clientId: 'c', contacts: ['a@example.com'] }),
+        client({ clientId: 'x', contacts: [] }),
+      ]);
+      await request(createApp(admin, tenant))
+        .patch('/clients/c')
+        .send({ contacts: ['a@example.com'] })
+        .expect(200);
+      await flush();
+      expect(subscriptions.sync).toHaveBeenCalledWith(
+        tenantId,
+        {
+          realm: 'test',
+          admins: [{ email: 'admin@example.com', name: 'Ad Min' }],
+          clients: [{ clientId: 'c', contacts: ['a@example.com'] }],
+        },
+        'user-token',
+      );
+    });
+
+    it('does not fail the request when the sync fails', async () => {
+      subscriptions.sync.mockRejectedValue(new Error('down'));
+      await request(createApp(admin, tenant))
+        .patch('/clients/c')
+        .send({ contacts: ['a@example.com'] })
+        .expect(200);
+      await flush();
+      expect(logger.warn).toHaveBeenCalled();
     });
 
     it('clears contacts', async () => {
@@ -360,19 +541,44 @@ describe('rotation router', () => {
     it('rotates a covered client and raises the event without a secret', async () => {
       keycloak.getClient
         .mockResolvedValueOnce(client())
+        .mockResolvedValueOnce(client({ state: { expiry: future, rotatedExpiry: overlap } }))
         .mockResolvedValueOnce(client({ state: { expiry: future, rotatedExpiry: overlap } }));
 
       const res = await request(createApp(admin, tenant)).post('/clients/c/rotate').expect(200);
 
       expect(keycloak.regenerateSecret).toHaveBeenCalledWith('test', 'kc-1');
-      expect(res.body).toEqual({ expiresAt: future.toISOString(), rotatedSecretExpiresAt: overlap.toISOString() });
+      expect(res.body).toEqual(
+        expect.objectContaining({ expiresAt: future.toISOString(), rotatedSecretExpiresAt: overlap.toISOString() }),
+      );
       expect(eventService.send).toHaveBeenCalledWith(
         expect.objectContaining({
           tenantId,
           name: 'client-secret-rotated',
-          payload: expect.objectContaining({ clientId: 'urn:ads:test:client', emergency: false }),
+          payload: expect.objectContaining({
+            clientId: 'urn:ads:test:client',
+            portalUrl: 'https://portal.test/admin/access',
+            runbookUrl: 'https://runbook.test',
+            keycloakUrl: 'https://kc.test/auth/admin/test/console/#/test/clients/kc-1/credentials',
+          }),
         }),
       );
+    });
+
+    it('audits the rotation without recording a secret', async () => {
+      keycloak.getClient
+        .mockResolvedValueOnce(client())
+        .mockResolvedValueOnce(client({ state: { expiry: future, rotatedExpiry: overlap } }))
+        .mockResolvedValueOnce(client({ state: { expiry: future, rotatedExpiry: overlap } }));
+
+      await request(createApp(admin, tenant)).post('/clients/c/rotate').expect(200);
+
+      const [action, details] = auditService.record.mock.calls[0];
+      expect(action.name).toBe('client-secret-rotation.secret-rotated');
+      expect(details.resource).toEqual({
+        type: 'client-secret-rotation-client',
+        id: 'test/urn:ads:test:client',
+        name: 'urn:ads:test:client',
+      });
     });
 
     it('refuses a client that is not covered', async () => {

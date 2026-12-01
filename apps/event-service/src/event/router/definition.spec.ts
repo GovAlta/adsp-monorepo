@@ -304,6 +304,69 @@ describe('definition router', () => {
       expect(res.send).toHaveBeenCalledWith({ ...updated, namespace: 'application-events', isCore: false });
     });
 
+    it('does not forward body properties other than description and payloadSchema', async () => {
+      clientMock.updateEntry.mockImplementationOnce((_tenantId, _key, namespace) =>
+        Promise.resolve({ [namespace.name]: namespace }),
+      );
+
+      await handler(
+        createRequest({
+          user: admin,
+          params: { namespace: 'application-events', name: 'user-registration' },
+          body: { namespace: 'application-events', description: 'Test', payloadSchema: {} },
+        }),
+        res as unknown as Response,
+        next,
+      );
+
+      expect(clientMock.updateEntry).toHaveBeenCalledWith(tenantId, 'application-events', {
+        name: 'application-events',
+        definitions: { 'user-registration': { name: 'user-registration', description: 'Test', payloadSchema: {} } },
+      });
+    });
+
+    it('maps a configuration service 400 to an invalid operation error', async () => {
+      clientMock.updateEntry.mockRejectedValueOnce(
+        Object.assign(new Error('Request failed with status code 400'), {
+          isAxiosError: true,
+          response: { status: 400, data: { errorMessage: 'Configuration is not valid.' } },
+        }),
+      );
+
+      await handler(
+        createRequest({
+          user: admin,
+          params: { namespace: 'application-events', name: 'user-registration' },
+          body: { description: 'Test', payloadSchema: {} },
+        }),
+        res as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ message: 'Configuration is not valid.' }));
+    });
+
+    it('passes on other configuration service errors', async () => {
+      const err = Object.assign(new Error('Request failed with status code 503'), {
+        isAxiosError: true,
+        response: { status: 503 },
+      });
+      clientMock.updateEntry.mockRejectedValueOnce(err);
+
+      await handler(
+        createRequest({
+          user: admin,
+          params: { namespace: 'application-events', name: 'user-registration' },
+          body: { description: 'Test', payloadSchema: {} },
+        }),
+        res as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(err);
+    });
+
     it('returns not found for a missing definition', async () => {
       await handler(
         createRequest({

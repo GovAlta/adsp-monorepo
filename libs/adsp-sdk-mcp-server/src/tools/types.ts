@@ -1,4 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { ServerToken } from '../signIn/serverSignIn';
 
 export interface JsonSchemaObject {
   type: 'object';
@@ -6,15 +7,21 @@ export interface JsonSchemaObject {
   required?: string[];
 }
 
+export type McpTransportKind = 'stdio' | 'http';
+
+/** Hosted mode only. Has no field for the caller's token, so no tool can forward it upstream. */
 export interface CallerSignIn {
-  accessToken: string;
   directoryServiceUrl: string;
+  /** This server's own core-realm token for the caller; throws UrlElicitationRequiredError until they sign in. */
+  getCoreToken(): Promise<ServerToken>;
+  /** Drops the core-realm token, after ADSP rejected it, so the next call asks the caller to sign in again. */
+  forgetCoreToken(): Promise<void>;
 }
 
 export interface ToolCallContext {
   /** Aborted when the client cancels the call or disconnects. */
   signal?: AbortSignal;
-  /** Set in hosted mode: live tools act as the signed-in caller instead of the local CLI login. */
+  /** Set in hosted mode, where live tools never use the local CLI login. */
   caller?: CallerSignIn;
 }
 
@@ -47,7 +54,7 @@ export function isOfflineTool(tool: ToolDefinition | LiveToolDefinition): tool i
 }
 
 export interface LiveToolDefinition {
-  /** Required, not inferred from annotations, because plain /mcp serves every tool that lacks it without sign-in. */
+  /** Required, not inferred from annotations, so a tool that calls ADSP can never pass for an offline one. */
   kind: 'live';
   name: string;
   description: string;

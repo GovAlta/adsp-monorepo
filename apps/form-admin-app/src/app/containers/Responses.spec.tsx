@@ -35,6 +35,7 @@ const createState = ({
   appliedFormCriteria = formCriteria,
   formSort = getDefaultResultsSort(),
   roles = ['urn:ads:platform:form-service:form-admin'],
+  assessorRoles = [],
 }: {
   forms?: Record<string, unknown>;
   formResults?: string[];
@@ -42,6 +43,7 @@ const createState = ({
   appliedFormCriteria?: ReturnType<typeof getDefaultFormCriteria>;
   formSort?: ReturnType<typeof getDefaultResultsSort>;
   roles?: string[];
+  assessorRoles?: string[];
 } = {}) => ({
   user: {
     user: {
@@ -67,7 +69,7 @@ const createState = ({
         name: 'Submission test',
         supportTopic: false,
         anonymousApply: false,
-        assessorRoles: [],
+        assessorRoles,
         dataSchema: {
           type: 'object',
           properties: {
@@ -290,10 +292,22 @@ describe('Responses', () => {
   });
 
   it('should not offer the status filter to a user who is not a form admin', () => {
-    const { baseElement } = renderResponses(createState({ roles: ['test-assessor'] }));
+    const { baseElement } = renderResponses(
+      createState({ roles: ['test-assessor'], assessorRoles: ['test-assessor'] }),
+    );
 
     expect(baseElement.querySelector("goa-dropdown[name='form-status']")).toBeFalsy();
     expect(baseElement.querySelector("goa-button[testId='find-responses']")).toBeTruthy();
+  });
+
+  it("should not find responses for a user who can't view them, and say so instead", () => {
+    const { store, baseElement } = renderResponses(
+      createState({ roles: ['urn:ads:platform:form-service:form-access-writer'] }),
+    );
+
+    expect(store.getActions().map(({ type }) => type)).not.toContain('form/find-forms');
+    expect(baseElement.querySelector("goa-callout[testId='responses-not-available']")).toBeTruthy();
+    expect(baseElement.querySelector("goa-button[testId='find-responses']")).toBeFalsy();
   });
 
   it('should indicate the created on column is sorted descending by default', () => {

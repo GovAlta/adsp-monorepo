@@ -19,6 +19,7 @@ jest.mock('../state', () => ({
   ...jest.requireActual('../state'),
   loadAccessRequest: jest.fn((definitionId: string) => ({ type: 'load-access-request', payload: definitionId })),
   submitAccessRequest: jest.fn((arg) => ({ type: 'submit-access-request', payload: arg })),
+  logoutUser: jest.fn((arg) => ({ type: 'logout-user', payload: arg })),
 }));
 
 // The questions are rendered by JsonForms; the tests drive it through its props.
@@ -32,7 +33,7 @@ jest.mock('@jsonforms/react', () => ({
 }));
 
 const { AccessRequest, RestrictedForm } = require('./AccessRequest');
-const { submitAccessRequest } = require('../state');
+const { logoutUser, submitAccessRequest } = require('../state');
 
 const DEFINITION_ID = 'medical-intake';
 const FORM = {
@@ -231,6 +232,41 @@ describe('AccessRequest', () => {
 
     expect(document.querySelector("goa-callout[testid='access-request-denied']")).toBeInTheDocument();
     expect(screen.getByTestId('questions')).toBeInTheDocument();
+  });
+
+  describe('after an approved request', () => {
+    const approved = {
+      id: 'request-1',
+      status: 'approved',
+      submittedAt: '2026-11-25T16:00:00Z',
+      reviewedAt: '2026-11-26T16:00:00Z',
+    };
+
+    it('explains that the user still has no access, and lets them request it again', async () => {
+      setState({ request: approved });
+      renderPage();
+
+      expect(document.querySelector("goa-callout[testid='access-request-approved']")).toHaveAttribute(
+        'heading',
+        "You can't open this form right now",
+      );
+      act(() => jsonFormsProps.onChange({ data: { profession: 'nurse' }, errors: [] }));
+      await click('access-request-submit');
+
+      expect(submitAccessRequest).toHaveBeenCalledWith({ definitionId: DEFINITION_ID, data: { profession: 'nurse' } });
+    });
+
+    it('lets the user sign out and sign in again, for an approval that is not in their sign-in yet', async () => {
+      setState({ request: approved });
+      renderPage();
+
+      await click('access-request-sign-out');
+
+      expect(logoutUser).toHaveBeenCalledWith({
+        tenant: expect.objectContaining({ name: 'autotest' }),
+        from: `/autotest/${DEFINITION_ID}`,
+      });
+    });
   });
 
   it('cancels without submitting, and can start again', async () => {

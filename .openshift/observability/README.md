@@ -45,6 +45,10 @@ The deploy jobs run in the `Dev`, `Staging` and `Production` GitHub Environments
 `ARO_SERVER` and `ARO_TOKEN` secrets, the account Delivery CI deploys with. Deploying needs an account
 that can update ImageStreams in `adsp-build`, which personal accounts usually cannot.
 
+Before the deploy jobs, the workflow runs `mirror-images.yml`, which copies the images listed in
+`.openshift/mirror/images.json` (Tempo and Grafana) to `ghcr.io/govalta/mirror`. On pull requests it
+only checks them.
+
 Each deploy job:
 
 1. Renders the template with `render-stack.sh <env>` and dry-runs it against `adsp-<env>`.
@@ -108,13 +112,16 @@ Source images and registries (the `*_IMAGE` template parameters):
 
 | Component | Source image |
 |---|---|
-| Tempo | `docker.io/grafana/tempo:2.10.10` |
+| Tempo | `ghcr.io/govalta/mirror/tempo:2.10.10` (mirror of `docker.io/grafana/tempo:2.10.10`) |
 | OpenTelemetry Collector | `ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.166.0` |
 | Prometheus | `quay.io/prometheus/prometheus:v3.16.0` |
-| Grafana | `docker.io/grafana/grafana:12.4.16` |
+| Grafana | `ghcr.io/govalta/mirror/grafana:12.4.16` (mirror of `docker.io/grafana/grafana:12.4.16`) |
 
-Grafana Labs publishes Tempo and Grafana images only on Docker Hub, so those two imports still pull
-from `docker.io`. Upgrading Grafana migrates its database on the `grafana-storage` volume and cannot
+Grafana Labs publishes Tempo and Grafana images only on Docker Hub, so they are copied to
+`ghcr.io/govalta/mirror` with their digests unchanged and imported from there. To change their version,
+update `.openshift/mirror/images.json` and the `*_IMAGE` parameter in the same pull request; the workflow
+mirrors the image before importing it and fails validation if the image is not listed. See
+`../mirror/README.md`. Upgrading Grafana migrates its database on the `grafana-storage` volume and cannot
 be rolled back by changing the image tag; back up `/var/lib/grafana/grafana.db` first if its data
 matters.
 

@@ -1,4 +1,4 @@
-import { adspId, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import { adspId, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError, InvalidValueError, NotFoundError, ValidationService } from '@core-services/core-common';
 import * as HttpStatusCodes from 'http-status-codes';
 import axios from 'axios';
@@ -8,6 +8,8 @@ import { RegistrationReviewedAuditAction, RegistrationSubmittedAuditAction } fro
 import { FormDefinitionEntity, FormRegistrationEntity } from '../model';
 import { RegistrationStatus } from '../types';
 import { FormServiceRoles } from '..';
+import { AccessGroupService } from '../../access';
+import { NotificationService } from '../../notification';
 import {
   createFormDefinition,
   createFormDefinitionRouter,
@@ -15,7 +17,7 @@ import {
   deleteAccessRequests,
   getFormDefinition,
   getFormDefinitions,
-  getRegistrationByEmail,
+  getRegistration,
   getRegistrationForm,
   getRegistrations,
   patchFormDefinition,
@@ -118,6 +120,8 @@ describe('definition router', () => {
       registrationRepository: registrationRepositoryMock,
       eventService: { send: jest.fn() },
       auditService: auditServiceMock,
+      notificationService: notificationServiceMock as unknown as NotificationService,
+      accessGroupService: accessGroupServiceMock,
     });
     expect(router).toBeTruthy();
   });
@@ -1155,7 +1159,7 @@ describe('definition router', () => {
     });
 
     it('can delete a definition', async () => {
-      axiosMock.delete.mockResolvedValue({});
+      axiosMock.delete.mockResolvedValue({ data: { deleted: true } });
 
       const req = {
         user: { tenantId, id: 'tester', roles: [FormServiceRoles.Admin], isCore: true },
@@ -1172,6 +1176,27 @@ describe('definition router', () => {
       expect(res.status).toHaveBeenCalledWith(204);
       expect(res.send).toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
+    });
+
+    it('calls next with not found when no definition was deleted', async () => {
+      // Arrange
+      axiosMock.delete.mockResolvedValue({ data: { deleted: false } });
+
+      const req = {
+        user: { tenantId, id: 'tester', roles: [FormServiceRoles.Admin], isCore: true },
+        params: { definitionId: 'test' },
+        tenant: { id: tenantId },
+      };
+      const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+      const next = jest.fn();
+
+      // Act
+      const handler = deleteFormDefinition(directoryMock, tokenProviderMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      // Assert
+      expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+      expect(res.status).not.toHaveBeenCalled();
     });
 
     it('calls next with 404 when configuration service reports the definition as gone', async () => {
@@ -2376,6 +2401,8 @@ const registrationRepositoryMock = {
   getLatestByEmail: jest.fn(),
   find: jest.fn(),
   create: jest.fn(),
+  lockForReview: jest.fn(),
+  releaseReviewLock: jest.fn(),
   updateIfPending: jest.fn(),
   deleteAll: jest.fn(),
 };
@@ -2387,6 +2414,15 @@ const auditServiceMock = {
   droppedEventCount: 0,
 };
 
+const notificationServiceMock = {
+  subscribeToAccessRequest: jest.fn(),
+};
+
+const accessGroupServiceMock = {
+  isMember: jest.fn(),
+  addMember: jest.fn(),
+} satisfies AccessGroupService;
+
 describe('definition router registrations', () => {
   const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
   const definitionId = 'medical-intake';
@@ -2396,6 +2432,8 @@ describe('definition router registrations', () => {
   const loggerMock = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } as unknown as Logger;
   const definitionMock = {
     id: definitionId,
+    name: 'Medical intake',
+    registration: {} as Record<string, unknown>,
     isRegistrationEnabled: jest.fn(),
     validateRegistrationData: jest.fn(),
   };
@@ -2415,6 +2453,7 @@ describe('definition router registrations', () => {
       tenantId,
       formDefinitionId: definitionId,
       status: RegistrationStatus.Pending,
+      userId: 'applicant-1',
       firstName: 'Test',
       lastName: 'User',
       email: 'test.user@gov.ab.ca',
@@ -2443,8 +2482,12 @@ describe('definition router registrations', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    definitionMock.registration = {};
     definitionMock.isRegistrationEnabled.mockReturnValue(true);
     definitionMock.validateRegistrationData.mockReturnValue(undefined);
+    notificationServiceMock.subscribeToAccessRequest.mockResolvedValue(undefined);
+    accessGroupServiceMock.isMember.mockResolvedValue(true);
+    accessGroupServiceMock.addMember.mockResolvedValue(undefined);
   });
 
   describe('submitRegistration', () => {
@@ -2467,6 +2510,9 @@ describe('definition router registrations', () => {
         configurationServiceMock,
       );
     const body = { firstName: 'Test', lastName: 'User', email: 'Test.User@gov.ab.ca', data: { profession: 'nurse' } };
+    // The applicant submits their own request, so the token's email matches the request's.
+    const applicantReq = (roles: string[], props: Record<string, unknown> = {}) =>
+      createReq(roles, { user: createUser(roles, 'test.user@gov.ab.ca'), ...props });
 
     beforeEach(() => {
       axiosMock.get.mockReset();
@@ -2480,7 +2526,7 @@ describe('definition router registrations', () => {
       'creates a pending registration for a user with %s and responds 201',
       async (role) => {
         registrationRepositoryMock.create.mockImplementationOnce((entity) => Promise.resolve(entity));
-        const req = createReq([role], { body });
+        const req = applicantReq([role], { body });
         const res = createRes();
         const next = jest.fn();
 
@@ -2500,9 +2546,35 @@ describe('definition router registrations', () => {
       },
     );
 
+    it("records the applicant's user ID", async () => {
+      registrationRepositoryMock.create.mockImplementationOnce((entity) => Promise.resolve(entity));
+      const next = jest.fn();
+
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+    });
+
+    it('rejects a request for an email other than the sign-in email', async () => {
+      const next = jest.fn();
+
+      await handler()(
+        createReq([], {
+          user: createUser([FormServiceRoles.RegistrationRequester], 'someone.else@gov.ab.ca'),
+          body,
+        }),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(registrationRepositoryMock.create).not.toHaveBeenCalled();
+    });
+
     it('validates missing additional data as an empty object', async () => {
       registrationRepositoryMock.create.mockImplementationOnce((entity) => Promise.resolve(entity));
-      const req = createReq([FormServiceRoles.RegistrationRequester], {
+      const req = applicantReq([FormServiceRoles.RegistrationRequester], {
         body: { firstName: 'Test', lastName: 'User', email: 'test.user@gov.ab.ca' },
       });
 
@@ -2514,14 +2586,14 @@ describe('definition router registrations', () => {
     it('rejects a user without the requester role', async () => {
       const next = jest.fn();
 
-      await handler()(createReq([FormServiceRoles.RegistrationReader], { body }), createRes(), next);
+      await handler()(applicantReq([FormServiceRoles.RegistrationReader], { body }), createRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
       expect(registrationRepositoryMock.create).not.toHaveBeenCalled();
     });
 
     it('responds not found when the definition does not exist', async () => {
-      const req = createReq([FormServiceRoles.RegistrationRequester], {
+      const req = applicantReq([FormServiceRoles.RegistrationRequester], {
         body,
         getServiceConfiguration: jest.fn().mockResolvedValue([null]),
       });
@@ -2541,7 +2613,7 @@ describe('definition router registrations', () => {
       const res = createRes();
       const next = jest.fn();
 
-      await handler()(createReq([FormServiceRoles.RegistrationRequester], { body }), res, next);
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), res, next);
 
       expect(next).not.toHaveBeenCalled();
       expect(axiosMock.patch).toHaveBeenCalledWith(
@@ -2561,7 +2633,7 @@ describe('definition router registrations', () => {
       axiosMock.get.mockResolvedValueOnce({ status: HttpStatusCodes.OK, data: existing });
       axiosMock.patch.mockResolvedValueOnce({ data: { latest: { revision: 1, configuration: existing } } });
 
-      await handler()(createReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), jest.fn());
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), jest.fn());
 
       expect(axiosMock.patch).toHaveBeenCalledWith(
         expect.any(String),
@@ -2573,7 +2645,7 @@ describe('definition router registrations', () => {
     it('does not change the definition when registration is already enabled', async () => {
       registrationRepositoryMock.create.mockImplementationOnce((entity) => Promise.resolve(entity));
 
-      await handler()(createReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), jest.fn());
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), jest.fn());
 
       expect(axiosMock.patch).not.toHaveBeenCalled();
       expect(configurationServiceMock.clearCached).not.toHaveBeenCalled();
@@ -2584,7 +2656,7 @@ describe('definition router registrations', () => {
       axiosMock.get.mockResolvedValueOnce({ status: HttpStatusCodes.NOT_FOUND, data: {} });
       const next = jest.fn();
 
-      await handler()(createReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), next);
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
       expect(registrationRepositoryMock.create).not.toHaveBeenCalled();
@@ -2596,7 +2668,7 @@ describe('definition router registrations', () => {
       });
       const next = jest.fn();
 
-      await handler()(createReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), next);
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(InvalidValueError));
       expect(registrationRepositoryMock.create).not.toHaveBeenCalled();
@@ -2607,7 +2679,7 @@ describe('definition router registrations', () => {
       registrationRepositoryMock.create.mockRejectedValueOnce(error);
       const next = jest.fn();
 
-      await handler()(createReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), next);
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), next);
 
       expect(next).toHaveBeenCalledWith(error);
       expect(eventServiceMock.send).not.toHaveBeenCalled();
@@ -2617,7 +2689,7 @@ describe('definition router registrations', () => {
       const next = jest.fn();
 
       await handler()(
-        createReq([FormServiceRoles.RegistrationRequester], { body, tenant: undefined }),
+        applicantReq([FormServiceRoles.RegistrationRequester], { body, tenant: undefined }),
         createRes(),
         next,
       );
@@ -2691,7 +2763,7 @@ describe('definition router registrations', () => {
         const res = createRes();
         const next = jest.fn();
 
-        await getRegistrations(registrationRepositoryMock)(req, res, next);
+        await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(req, res, next);
 
         expect(next).not.toHaveBeenCalled();
         expect(registrationRepositoryMock.find).toHaveBeenCalledWith(5, 'NQ==', {
@@ -2709,7 +2781,7 @@ describe('definition router registrations', () => {
     it('defaults to 10 results', async () => {
       registrationRepositoryMock.find.mockResolvedValueOnce(results);
 
-      await getRegistrations(registrationRepositoryMock)(
+      await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(
         createReq([FormServiceRoles.RegistrationReader]),
         createRes(),
         jest.fn(),
@@ -2721,7 +2793,7 @@ describe('definition router registrations', () => {
     it('rejects a user without a reviewer role', async () => {
       const next = jest.fn();
 
-      await getRegistrations(registrationRepositoryMock)(
+      await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(
         createReq([FormServiceRoles.RegistrationRequester]),
         createRes(),
         next,
@@ -2730,19 +2802,58 @@ describe('definition router registrations', () => {
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
       expect(registrationRepositoryMock.find).not.toHaveBeenCalled();
     });
+
+    it('checks that the reviewer is in the approver group when the form has one', async () => {
+      definitionMock.registration = { approverGroup: '/medical-intake/reviewers' };
+      registrationRepositoryMock.find.mockResolvedValueOnce(results);
+      const req = createReq([FormServiceRoles.RegistrationReader]);
+      const next = jest.fn();
+
+      await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(req, createRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(accessGroupServiceMock.isMember).toHaveBeenCalledWith(tenantId, req.user, '/medical-intake/reviewers');
+    });
+
+    it('rejects a reviewer who is not in the approver group', async () => {
+      definitionMock.registration = { approverGroup: '/medical-intake/reviewers' };
+      accessGroupServiceMock.isMember.mockResolvedValueOnce(false);
+      const next = jest.fn();
+
+      await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(
+        createReq([FormServiceRoles.Admin]),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(registrationRepositoryMock.find).not.toHaveBeenCalled();
+    });
+
+    it('does not check group membership when the form has no approver group', async () => {
+      registrationRepositoryMock.find.mockResolvedValueOnce(results);
+
+      await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(
+        createReq([FormServiceRoles.RegistrationReader]),
+        createRes(),
+        jest.fn(),
+      );
+
+      expect(accessGroupServiceMock.isMember).not.toHaveBeenCalled();
+    });
   });
 
-  describe('getRegistrationByEmail', () => {
+  describe('getRegistration', () => {
     it('returns the caller their own registration', async () => {
       registrationRepositoryMock.getLatestByEmail.mockResolvedValueOnce(createRegistration());
       const req = createReq([FormServiceRoles.RegistrationRequester], {
         user: createUser([FormServiceRoles.RegistrationRequester], 'Test.User@gov.ab.ca'),
-        params: { definitionId, email: 'test.user@gov.ab.ca' },
+        params: { definitionId, id: 'test.user@gov.ab.ca' },
       });
       const res = createRes();
       const next = jest.fn();
 
-      await getRegistrationByEmail(registrationRepositoryMock)(req, res, next);
+      await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, res, next);
 
       expect(next).not.toHaveBeenCalled();
       expect(registrationRepositoryMock.getLatestByEmail).toHaveBeenCalledWith(
@@ -2758,11 +2869,11 @@ describe('definition router registrations', () => {
       async (role) => {
         registrationRepositoryMock.getLatestByEmail.mockResolvedValueOnce(createRegistration());
         const req = createReq([role], {
-          params: { definitionId, email: 'test.user@gov.ab.ca' },
+          params: { definitionId, id: 'test.user@gov.ab.ca' },
         });
         const next = jest.fn();
 
-        await getRegistrationByEmail(registrationRepositoryMock)(req, createRes(), next);
+        await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, createRes(), next);
 
         expect(next).not.toHaveBeenCalled();
       },
@@ -2770,11 +2881,11 @@ describe('definition router registrations', () => {
 
     it('rejects a request for another user email', async () => {
       const req = createReq([FormServiceRoles.RegistrationRequester], {
-        params: { definitionId, email: 'someone.else@gov.ab.ca' },
+        params: { definitionId, id: 'someone.else@gov.ab.ca' },
       });
       const next = jest.fn();
 
-      await getRegistrationByEmail(registrationRepositoryMock)(req, createRes(), next);
+      await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, createRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
       expect(registrationRepositoryMock.getLatestByEmail).not.toHaveBeenCalled();
@@ -2783,20 +2894,91 @@ describe('definition router registrations', () => {
     it('responds not found when there is no registration', async () => {
       registrationRepositoryMock.getLatestByEmail.mockResolvedValueOnce(null);
       const req = createReq([FormServiceRoles.RegistrationReader], {
-        params: { definitionId, email: 'test.user@gov.ab.ca' },
+        params: { definitionId, id: 'test.user@gov.ab.ca' },
       });
       const next = jest.fn();
 
-      await getRegistrationByEmail(registrationRepositoryMock)(req, createRes(), next);
+      await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, createRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+    });
+
+    it('returns a request by ID, with the review comment, to a reviewer', async () => {
+      const reviewed = createRegistration().review(
+        createUser([FormServiceRoles.RegistrationWriter]) as unknown as User,
+        RegistrationStatus.Denied,
+        'Licence not found.',
+      );
+      registrationRepositoryMock.get.mockResolvedValueOnce(reviewed);
+      definitionMock.registration = { approverGroup: '/medical-intake/reviewers' };
+      const req = createReq([FormServiceRoles.RegistrationReader], { params: { definitionId, id: registrationId } });
+      const res = createRes();
+      const next = jest.fn();
+
+      await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.get).toHaveBeenCalledWith(tenantId, definitionId, registrationId);
+      expect(accessGroupServiceMock.isMember).toHaveBeenCalled();
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ reviewComment: 'Licence not found.' }));
+    });
+
+    it('leaves the review comment out of the caller own request', async () => {
+      const reviewed = createRegistration().review(
+        createUser([FormServiceRoles.RegistrationWriter]) as unknown as User,
+        RegistrationStatus.Denied,
+        'Licence not found.',
+      );
+      registrationRepositoryMock.getLatestByEmail.mockResolvedValueOnce(reviewed);
+      definitionMock.registration = { approverGroup: '/medical-intake/reviewers' };
+      const req = createReq([FormServiceRoles.RegistrationRequester], {
+        user: createUser([FormServiceRoles.RegistrationRequester], 'test.user@gov.ab.ca'),
+        params: { definitionId, id: 'test.user@gov.ab.ca' },
+      });
+      const res = createRes();
+
+      await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, res, jest.fn());
+
+      expect(res.send.mock.calls[0][0]).not.toHaveProperty('reviewComment');
+      expect(accessGroupServiceMock.isMember).not.toHaveBeenCalled();
+    });
+
+    it('rejects a reviewer outside the approver group reading a request by ID', async () => {
+      definitionMock.registration = { approverGroup: '/medical-intake/reviewers' };
+      accessGroupServiceMock.isMember.mockResolvedValueOnce(false);
+      const next = jest.fn();
+
+      await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(
+        createReq([FormServiceRoles.RegistrationReader], { params: { definitionId, id: registrationId } }),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(registrationRepositoryMock.get).not.toHaveBeenCalled();
     });
   });
 
   describe('updateRegistration', () => {
     const handler = () =>
-      updateRegistration(registrationRepositoryMock, eventServiceMock, auditServiceMock, loggerMock);
+      updateRegistration(
+        registrationRepositoryMock,
+        eventServiceMock,
+        auditServiceMock,
+        loggerMock,
+        accessGroupServiceMock,
+        notificationServiceMock as unknown as NotificationService,
+      );
     const params = { definitionId, requestId: registrationId };
+
+    beforeEach(() => {
+      definitionMock.registration = {
+        accessGroup: '/medical-intake/applicants',
+        approverGroup: '/medical-intake/reviewers',
+      };
+      registrationRepositoryMock.lockForReview.mockResolvedValue('lock-1');
+      registrationRepositoryMock.releaseReviewLock.mockResolvedValue(undefined);
+    });
 
     it.each([FormServiceRoles.RegistrationWriter, FormServiceRoles.Admin])(
       'records the review by a user with %s and returns the updated registration',
@@ -2878,6 +3060,188 @@ describe('definition router registrations', () => {
 
       expect(next).toHaveBeenCalledWith(conflict);
       expect(eventServiceMock.send).not.toHaveBeenCalled();
+    });
+    it('adds the applicant to the user group before marking the request approved', async () => {
+      registrationRepositoryMock.get.mockResolvedValueOnce(createRegistration());
+      registrationRepositoryMock.updateIfPending.mockImplementationOnce((entity) => {
+        expect(accessGroupServiceMock.addMember).toHaveBeenCalled();
+        return Promise.resolve(entity);
+      });
+      const req = createReq([FormServiceRoles.RegistrationWriter], {
+        params,
+        body: { status: 'approved', comment: ' Licence checked. ' },
+      });
+      const next = jest.fn();
+
+      await handler()(req, createRes(), next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(accessGroupServiceMock.isMember).toHaveBeenCalledWith(tenantId, req.user, '/medical-intake/reviewers');
+      expect(accessGroupServiceMock.addMember).toHaveBeenCalledWith(
+        tenantId,
+        req.user,
+        'applicant-1',
+        '/medical-intake/applicants',
+      );
+      expect(registrationRepositoryMock.lockForReview).toHaveBeenCalledWith(
+        expect.objectContaining({ id: registrationId }),
+        expect.any(Date),
+      );
+      expect(registrationRepositoryMock.updateIfPending).toHaveBeenCalledWith(
+        expect.objectContaining({ status: RegistrationStatus.Approved, reviewComment: 'Licence checked.' }),
+        'lock-1',
+      );
+      expect(eventServiceMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'registration-reviewed',
+          payload: expect.objectContaining({
+            approved: true,
+            definition: { id: definitionId, name: 'Medical intake' },
+          }),
+        }),
+      );
+      expect(notificationServiceMock.subscribeToAccessRequest).toHaveBeenCalledWith(
+        tenantId,
+        expect.objectContaining({ userId: 'applicant-1', email: 'test.user@gov.ab.ca' }),
+        'Medical intake',
+      );
+      expect(notificationServiceMock.subscribeToAccessRequest.mock.invocationCallOrder[0]).toBeLessThan(
+        eventServiceMock.send.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('still records the decision and sends the event when the applicant cannot be subscribed', async () => {
+      registrationRepositoryMock.get.mockResolvedValueOnce(createRegistration());
+      registrationRepositoryMock.updateIfPending.mockImplementationOnce((entity) => Promise.resolve(entity));
+      notificationServiceMock.subscribeToAccessRequest.mockRejectedValueOnce(new Error('oh noes!'));
+      const res = createRes();
+      const next = jest.fn();
+
+      await handler()(
+        createReq([FormServiceRoles.RegistrationWriter], { params, body: { status: 'denied' } }),
+        res,
+        next,
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 'denied' }));
+      expect(eventServiceMock.send).toHaveBeenCalledWith(expect.objectContaining({ name: 'registration-reviewed' }));
+    });
+
+    it('leaves the request pending when the applicant cannot be added to the user group', async () => {
+      const error = new InvalidOperationError('not allowed', { statusCode: HttpStatusCodes.FORBIDDEN });
+      registrationRepositoryMock.get.mockResolvedValueOnce(createRegistration());
+      accessGroupServiceMock.addMember.mockRejectedValueOnce(error);
+      const next = jest.fn();
+
+      await handler()(
+        createReq([FormServiceRoles.RegistrationWriter], { params, body: { status: 'approved' } }),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(error);
+      expect(registrationRepositoryMock.releaseReviewLock).toHaveBeenCalledWith(
+        expect.objectContaining({ id: registrationId }),
+        'lock-1',
+      );
+      expect(registrationRepositoryMock.updateIfPending).not.toHaveBeenCalled();
+      expect(eventServiceMock.send).not.toHaveBeenCalled();
+    });
+
+    it('responds conflict, without changing Keycloak, when another review holds the request', async () => {
+      registrationRepositoryMock.get.mockResolvedValueOnce(createRegistration());
+      registrationRepositoryMock.lockForReview.mockResolvedValueOnce(null);
+      const next = jest.fn();
+
+      await handler()(
+        createReq([FormServiceRoles.RegistrationWriter], { params, body: { status: 'approved' } }),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(conflict);
+      expect(accessGroupServiceMock.addMember).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.updateIfPending).not.toHaveBeenCalled();
+    });
+
+    it('rejects a reviewer who is not in the approver group', async () => {
+      accessGroupServiceMock.isMember.mockResolvedValueOnce(false);
+      const next = jest.fn();
+
+      await handler()(createReq([FormServiceRoles.Admin], { params, body: { status: 'approved' } }), createRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(registrationRepositoryMock.get).not.toHaveBeenCalled();
+      expect(accessGroupServiceMock.addMember).not.toHaveBeenCalled();
+    });
+
+    it('does not change group membership when denying a request', async () => {
+      registrationRepositoryMock.get.mockResolvedValueOnce(createRegistration());
+      registrationRepositoryMock.updateIfPending.mockImplementationOnce((entity) => Promise.resolve(entity));
+      const next = jest.fn();
+
+      await handler()(
+        createReq([FormServiceRoles.RegistrationWriter], { params, body: { status: 'denied' } }),
+        createRes(),
+        next,
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(accessGroupServiceMock.addMember).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.lockForReview).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.updateIfPending).toHaveBeenCalledWith(expect.any(Object), undefined);
+      expect(eventServiceMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ approved: false }) }),
+      );
+    });
+
+    it('does not add the applicant again when the request is already approved', async () => {
+      const approved = createRegistration();
+      approved.status = RegistrationStatus.Approved;
+      registrationRepositoryMock.get.mockResolvedValueOnce(approved);
+      const next = jest.fn();
+
+      await handler()(
+        createReq([FormServiceRoles.RegistrationWriter], { params, body: { status: 'approved' } }),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(conflict);
+      expect(accessGroupServiceMock.addMember).not.toHaveBeenCalled();
+    });
+
+    it('rejects approval when the form has no user group', async () => {
+      definitionMock.registration = {};
+      registrationRepositoryMock.get.mockResolvedValueOnce(createRegistration());
+      const next = jest.fn();
+
+      await handler()(
+        createReq([FormServiceRoles.RegistrationWriter], { params, body: { status: 'approved' } }),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(accessGroupServiceMock.addMember).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.updateIfPending).not.toHaveBeenCalled();
+    });
+
+    it('rejects approval of a request that does not record the applicant account', async () => {
+      const withoutUser = createRegistration();
+      delete withoutUser.userId;
+      registrationRepositoryMock.get.mockResolvedValueOnce(withoutUser);
+      const next = jest.fn();
+
+      await handler()(
+        createReq([FormServiceRoles.RegistrationWriter], { params, body: { status: 'approved' } }),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(accessGroupServiceMock.addMember).not.toHaveBeenCalled();
     });
   });
 });

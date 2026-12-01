@@ -1,5 +1,6 @@
 export {
   addTraceFormat,
+  safeErrorFormat,
   adspId,
   AdspId,
   AdspIdFormatError,
@@ -13,7 +14,15 @@ export {
   createValidationHandler,
   ValidationFailedError,
 } from './utils';
-export { AssertCoreRole, AssertRole, isAllowedUser, UnauthorizedUserError, hasRequiredRole, authorize } from './access';
+export {
+  AssertCoreRole,
+  AssertRole,
+  isAllowedUser,
+  UnauthorizedUserError,
+  hasRequiredRole,
+  authorize,
+  formatUserForLog,
+} from './access';
 export type { TokenProvider, User } from './access';
 export {
   auditDefinitions,
@@ -53,6 +62,7 @@ export type { Tenant, TenantService } from './tenant';
 export { getRequestedTenant } from './tenant'; // clean-code-ignore: RULE-19 re-export only; covered by tenant/index.spec.ts and requestedTenant.spec.ts
 export type { ConfigurationService } from './configuration';
 export type {
+  ConfirmedEventService,
   DomainEvent,
   DomainEventDefinition,
   EventLogConfiguration,
