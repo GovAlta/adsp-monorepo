@@ -123,6 +123,21 @@ describe('createRedisSignInStore', () => {
 });
 
 describe('createRedisSignInClient', () => {
+  it('logs that the store is unreachable once, not on every reconnect attempt', async () => {
+    const logged: string[] = [];
+    const redis = createRedisSignInClient({ url: 'redis://127.0.0.1:1', log: (message) => logged.push(message) });
+    redis.connect();
+
+    // Long enough for several reconnect attempts at the capped backoff.
+    await new Promise((resolveWaited) => setTimeout(resolveWaited, 600));
+
+    try {
+      expect(logged).toEqual(['The sign-in store is unreachable; tools needing a sign-in will ask callers to retry.']);
+    } finally {
+      await redis.close();
+    }
+  });
+
   // Fails on jest's own timeout if the command queues instead of rejecting, which is the behaviour being pinned.
   it('rejects a command rather than waiting when Redis is unreachable', async () => {
     const redis = createRedisSignInClient({ url: 'redis://127.0.0.1:1' });

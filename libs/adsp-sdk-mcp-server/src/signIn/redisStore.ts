@@ -89,6 +89,7 @@ export interface RedisSignInClientOptions {
   commandTimeoutMs?: number;
   connectTimeoutMs?: number;
   maxReconnectDelayMs?: number;
+  log?: (message: string) => void;
 }
 
 export interface RedisSignInConnection {
@@ -113,6 +114,7 @@ export function createRedisSignInClient({
   commandTimeoutMs = 2_000,
   connectTimeoutMs = 5_000,
   maxReconnectDelayMs = 3_000,
+  log = (message) => console.error(`[adsp-sdk-mcp-server] ${message}`),
 }: RedisSignInClientOptions): RedisSignInConnection {
   const client = createClient({
     url,
@@ -125,9 +127,22 @@ export function createRedisSignInClient({
       ...(caCertificate ? { ca: [caCertificate] } : {}),
     },
   });
-  // Without a listener the client's own connection errors would be unhandled and take the process down. The
-  // event carries no stored value, but it is not logged here either: the store reports outages through its tools.
-  client.on('error', () => undefined);
+  // Without a listener the client's own connection errors would be unhandled and take the process down.
+  // Reported once per outage rather than once per retry, which would fill the log while Redis is down. The text is
+  // fixed: the client's own message can name a command, and a command argument can be a token.
+  let reportedDown = false;
+  client.on('error', () => {
+    if (!reportedDown) {
+      reportedDown = true;
+      log('The sign-in store is unreachable; tools needing a sign-in will ask callers to retry.');
+    }
+  });
+  client.on('ready', () => {
+    if (reportedDown) {
+      reportedDown = false;
+      log('The sign-in store is reachable again.');
+    }
+  });
 
   return {
     client,
