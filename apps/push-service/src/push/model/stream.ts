@@ -1,4 +1,11 @@
-import { AdspId, hasRequiredRole, isAllowedUser, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  hasRequiredRole,
+  isAllowedUser,
+  UnauthorizedUserError,
+  User,
+  formatUserForLog,
+} from '@abgov/adsp-service-sdk';
 import { DomainEvent, InvalidOperationError } from '@core-services/core-common';
 import * as _ from 'lodash';
 import { Observable } from 'rxjs';
@@ -104,7 +111,7 @@ export class StreamEntity implements Stream {
       filter((o) => {
         const isMatch = this.isMatch(o, criteria);
         this.logger.debug(
-          `Filtering event ${o.namespace}:${o.name} for subscriber ${user?.name} (ID: ${user?.id})` +
+          `Filtering event ${o.namespace}:${o.name} for subscriber ${formatUserForLog(user)}` +
             ` on stream ${this.name} (ID: ${this.id}) with result: ${isMatch}`,
           { context: 'StreamEntity', tenant: this.tenantId?.toString() }
         );

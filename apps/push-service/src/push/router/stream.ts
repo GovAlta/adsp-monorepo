@@ -7,6 +7,7 @@ import {
   EventService,
   ConfigurationService,
   AdspId,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   DomainEvent,
@@ -83,7 +84,7 @@ export const getStream = async (
     logger.debug(`Getting stream '${stream}'...`, {
       ...LOG_CONTEXT,
       tenant: tenantId?.toString(),
-      user: user ? `${user.name} (ID: ${user.id})` : null,
+      user: formatUserForLog(user),
     });
 
     const entities = await req.getConfiguration<Record<string, StreamEntity>, Record<string, StreamEntity>>(tenantId);
@@ -169,7 +170,7 @@ export function subscribeBySse(logger: Logger, events: Observable<DomainEvent>):
         {
           ...LOG_CONTEXT,
           tenant: entity.tenantId?.toString(),
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         },
       );
 
@@ -178,7 +179,7 @@ export function subscribeBySse(logger: Logger, events: Observable<DomainEvent>):
         logger.info(`Client disconnected from stream '${entity.name}' on server side event.`, {
           ...LOG_CONTEXT,
           tenant: entity.tenantId?.toString(),
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         });
       });
       res.on('error', (err) => {
@@ -186,7 +187,7 @@ export function subscribeBySse(logger: Logger, events: Observable<DomainEvent>):
         logger.info(`Client disconnected from stream '${entity.name}' on server side event. ${err}`, {
           ...LOG_CONTEXT,
           tenant: entity.tenantId?.toString(),
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         });
       });
     } catch (err) {
@@ -216,7 +217,7 @@ export function onIoConnection(logger: Logger, events: Observable<DomainEvent>) 
         {
           ...LOG_CONTEXT,
           tenant: entity.tenantId?.toString(),
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         },
       );
 
@@ -225,7 +226,7 @@ export function onIoConnection(logger: Logger, events: Observable<DomainEvent>) 
         logger.info(`Client disconnected from stream '${entity.name}' on socket.io with ID ${socket.id}.`, {
           ...LOG_CONTEXT,
           tenant: entity.tenantId?.toString(),
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         });
       });
     } catch (err) {

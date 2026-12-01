@@ -1,4 +1,11 @@
-import { isAllowedUser, Tenant, TenantService, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import {
+  isAllowedUser,
+  Tenant,
+  TenantService,
+  UnauthorizedUserError,
+  User,
+  formatUserForLog,
+} from '@abgov/adsp-service-sdk';
 import { InvalidOperationError, InvalidValueError, NotFoundError } from '@core-services/core-common';
 import { Request, RequestHandler, Router } from 'express';
 import { Namespace as IoNamespace, Socket } from 'socket.io';
@@ -286,10 +293,10 @@ function disconnectExpiredSocket(socket: Socket, logger: Logger, user: User, ten
     return;
   }
 
-  logger.info(`Disconnecting socket for user ${user.name} (ID: ${user.id}) due to token expiry.`, {
+  logger.info(`Disconnecting socket for ${formatUserForLog(user)} due to token expiry.`, {
     context: 'AgentRouter',
     tenant: tenant?.id?.toString(),
-    user: `${user.name} (ID: ${user.id})`,
+    user: formatUserForLog(user),
   });
   socket.emit('session-expired', {
     code: 'USER_TOKEN_EXPIRED',
@@ -328,11 +335,11 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
           // An agent response is in-flight — defer the disconnect until it completes.
           disconnectDeferred = true;
           logger.info(
-            `Deferring token-expiry disconnect for user ${user.name} (ID: ${user.id}) while a message is in progress.`,
+            `Deferring token-expiry disconnect for ${formatUserForLog(user)} while a message is in progress.`,
             {
               context: 'AgentRouter',
               tenant: tenant?.id?.toString(),
-              user: `${user.name} (ID: ${user.id})`,
+              user: formatUserForLog(user),
             },
           );
           return;
@@ -342,10 +349,10 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
 
       const expiryTimeout = timeToExpiry !== null ? setTimeout(() => deferredDisconnect(), timeToExpiry) : null;
 
-      logger.info(`User ${user.name} (ID: ${user.id}) connected.`, {
+      logger.info(`${formatUserForLog(user)} connected.`, {
         context: 'AgentRouter',
         tenant: tenant?.id?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       // Lazy configuration loader — fetches once and caches the promise so
@@ -380,10 +387,10 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
               throw new NotFoundError('agent', agent);
             }
 
-            logger.info(`User ${user.name} (ID: ${user.id}) messaged agent ${agent}.`, {
+            logger.info(`${formatUserForLog(user)} messaged agent ${agent}.`, {
               context: 'AgentRouter',
               tenant: tenant?.id?.toString(),
-              user: `${user.name} (ID: ${user.id})`,
+              user: formatUserForLog(user),
             });
 
             // Log agent context hint if provided (for specialist pre-selection debugging)
@@ -535,7 +542,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
                   {
                     context: 'AgentRouter',
                     tenant: tenant?.id?.toString(),
-                    user: `${user.name} (ID: ${user.id})`,
+                    user: formatUserForLog(user),
                     error: err instanceof Error ? err.message : String(err),
                   },
                 );
@@ -549,7 +556,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
                 {
                   context: 'AgentRouter',
                   tenant: tenant?.id?.toString(),
-                  user: `${user.name} (ID: ${user.id})`,
+                  user: formatUserForLog(user),
                   totalDurationMs,
                   preStreamDurationMs,
                   streamLoopDurationMs,
@@ -623,17 +630,17 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
             logger.info(`Workspace initialization already in progress for thread ${threadId}, skipping duplicate.`, {
               context: 'AgentRouter',
               tenant: tenant?.id?.toString(),
-              user: `${user.name} (ID: ${user.id})`,
+              user: formatUserForLog(user),
             });
             return;
           }
 
           workspaceInitsInProgress.add(initKey);
 
-          logger.info(`User ${user.name} (ID: ${user.id}) initializing workspace for agent ${agent}.`, {
+          logger.info(`${formatUserForLog(user)} initializing workspace for agent ${agent}.`, {
             context: 'AgentRouter',
             tenant: tenant?.id?.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           });
 
           let revision;
@@ -664,7 +671,7 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
           logger.warn(`Workspace initialization failed for agent ${agent ?? 'unknown'}.`, {
             context: 'AgentRouter',
             tenant: tenant?.id?.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
             threadId,
             workspaceTarball,
             error: errorMessage,
@@ -758,10 +765,10 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
           clearTimeout(expiryTimeout);
         }
 
-        logger.info(`User ${user.name} (ID: ${user.id}) disconnected.`, {
+        logger.info(`${formatUserForLog(user)} disconnected.`, {
           context: 'AgentRouter',
           tenant: tenant?.id?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
       });
 
@@ -773,10 +780,10 @@ export function onIoConnection(logger: Logger, budget: TokenBudget = createToken
           socket.send(`Connected as user ${user.name} (ID: ${user.id}) for tenant ${tenant.name}...`);
         })
         .catch((err) => {
-          logger.warn(`Configuration load failed for user ${user.name} (ID: ${user.id}): ${err}`, {
+          logger.warn(`Configuration load failed for ${formatUserForLog(user)}: ${err}`, {
             context: 'AgentRouter',
             tenant: tenant?.id?.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           });
           socket.disconnect(true);
         });
@@ -867,10 +874,10 @@ export function messageAgent(logger: Logger): RequestHandler {
       }));
       const agent = req[AGENT_KEY] as AgentBroker;
 
-      logger.debug(`User ${user.name} (ID: ${user.id}) messaging agent ${agent}...`, {
+      logger.debug(`${formatUserForLog(user)} messaging agent ${agent}...`, {
         context: 'AgentRouter',
         tenant: tenant?.id?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       // NOTE: Currently this can't persist between messages due to horizontal scaling of pods
@@ -878,10 +885,10 @@ export function messageAgent(logger: Logger): RequestHandler {
       const threadId = uuid();
       const result = await agent.generate(user, threadId, messages);
 
-      logger.info(`Agent ${agent} responded to user ${user.name} (ID: ${user.id}) message.`, {
+      logger.info(`Agent ${agent} responded to ${formatUserForLog(user)} message.`, {
         context: 'AgentRouter',
         tenant: tenant?.id?.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       res.send({
@@ -908,11 +915,11 @@ export function deleteThread(logger: Logger): RequestHandler {
       const deleted = await agent.deleteThread(user, threadId);
 
       logger.info(
-        `User ${user.name} (ID: ${user.id}) ${deleted ? 'deleted' : 'had no'} thread ${threadId} of agent ${agentId}.`,
+        `${formatUserForLog(user)} ${deleted ? 'deleted' : 'had no'} thread ${threadId} of agent ${agentId}.`,
         {
           context: 'AgentRouter',
           tenant: req.tenant?.id?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
 

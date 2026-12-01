@@ -53,6 +53,18 @@ In order to create the service account.
 4. Additional audiences in the service account access token are required for some capabilities:
    1. Client `urn:ads:platform:push-service` needs to be include via an audience mapper for socket based configuration cache invalidation.
 
+## Configuration values
+Bind `AdspOptions` from configuration (for example an `Adsp` section in `appsettings.json`):
+
+| Value | Description |
+| :-- | :-- |
+| `ServiceId` | Service ID, in the format `urn:ads:{tenant}:{service}`. Set it on the options in code, as shown below. |
+| `ClientSecret` | Client secret of the service account. |
+| `AccessServiceUrl` | URL of the access service (Keycloak). |
+| `DirectoryUrl` | URL of the directory service. |
+| `Realm` | Realm of the service account, for a tenant service using `AddAdspForService`. |
+| `EnableConfigurationInvalidation` | Connect to push service to clear cached configuration when it changes. |
+
 ## Initializing the SDK
 The SDK follows ASP.NET conventions of extension methods and options pattern. Initialize the SDK by adding ADSP services to the service collection and using capabilities on the application builder. Use `AddAdspForPlatformService` for multi-tenant platform services or `AddAdspForService` for single tenant services.
 
@@ -117,7 +129,7 @@ When initialized with `AddAdspForService`, the `AdspAuthenticationSchemes.Tenant
 ### Role-based authorization
 The SDK maps Keycloak access token `realm_access` and `resource_access` roles to role claims to allow for use of the `AuthorizeAttribute.Roles`.
 
-Keycloak issued tokens contain client roles nested under `realm_access`. SDK claim mapping flatten service specific roles from the token and qualifies roles related to other service clients with the client ID.
+Keycloak issued tokens contain realm roles under `realm_access` and client roles under `resource_access`. SDK claim mapping flattens the service's own client roles and qualifies roles of other clients with the client ID.
 
 For example:
 ```json
@@ -155,7 +167,7 @@ Accessing user information directly and checking for role:
 ## Determining tenancy
 Requests to platform services are in the context of a specific tenant with few exceptions. The context is implicit when a request is made with a tenant bearer token. It can be explicit in cases where an endpoint allows anonymous access or when a platform service makes a request to another platform service under a core service account.
 
-The SDK includes middleware that resolves implicit from user tenancy and explicit from a `tenantId` query parameter. Resolved tenant is set on the request object; no value is set if tenancy cannot be resolved.
+The SDK includes middleware that resolves implicit tenancy from user tenancy, and explicit tenancy from a `tenantId` query parameter. The `tenantId` parameter is only used for core users; for a tenant user it is ignored. `HttpContext.GetTenant()` throws an `InvalidOperationException` if `UseAdsp()` is not in the pipeline, and returns `null` if tenancy cannot be resolved.
 
 Getting tenancy from the context:
 ```csharp
@@ -178,7 +190,7 @@ Getting tenancy from the context:
   }
 ```
 
-The handler uses the tenant service client to retrieve tenant information. This is also available from the SDK for direct use. The tenant service is available via dependency injection.
+The handler uses the tenant service client to retrieve tenant information. The tenant service is also available via dependency injection for direct use.
 
 Getting tenant information using the tenant service:
 ```csharp
@@ -228,14 +240,14 @@ Getting a service URL from the directory:
 ## Handling configuration
 Platform services can make use of a common configuration service for managing configuration. The SDK allows services to define their configuration schema and access configuration.
 
-Defining the configuration json schema:
+Defining the configuration json schema (the schema is generated from the configuration type):
 ```csharp
   builder.Services.AddAdspForPlatformService(
     options =>
     {
       ...
       options.Configuration = new ConfigurationDefinition<HelloConfiguration>(
-        "Configuration of the hello world service.",
+        "Configuration of the hello world service."
       );
     }
   );
@@ -296,21 +308,24 @@ Provide conversion functions:
       ...
       options.Configuration = new ConfigurationDefinition<HelloConfiguration>(
         "Configuration of the hello world service.",
-        (tenantConfig, coreConfig) => { return tenantConfig + coreConfig; }
+        (tenantConfig, coreConfig) => HelloConfiguration.Merge(
+          tenantConfig as HelloConfiguration, coreConfig as HelloConfiguration
+        )
       );
     }
   );
 ```
 
-Use the second generic parameter of `GetConfiguration` for the type of the combined configuration object.
+The function receives the tenant and core configuration as `object?` and returns the combined object. Use the second generic parameter of `GetConfiguration` for the type of the combined configuration object, for example `HttpContext.GetConfiguration<HelloConfiguration, HelloConfiguration>()`.
 
 ## Registering event definitions, notification types, etc.
 The SDK allows services to register configuration for some platform services.
 
 - `Roles` defines the client roles of the service. New tenant realms are created with a client that includes the roles specified here.
 - `Events` defines the domain events of the service signalled for domain significant changes.
-- `EventsStreams` defines the event streams of the service that allow clients to access events via the push service.
+- `EventStreams` defines the event streams of the service that allow clients to access events via the push service.
 - `FileTypes` defines the file types of the service.
+- `Values` defines the value definitions of the service, such as `ServiceMetrics.Definition`.
 
 Defining configuration for other platform services:
 ```csharp
@@ -336,19 +351,19 @@ Defining configuration for other platform services:
             $"{serviceId}:{ServiceRoles.HelloWorlder}" // prefix the role since it is verified by push service.
           },
           Events = new[] {
-            new StreamDefinitionEvent(serviceId.Service, HelloWorldExecuted.EventName)
+            new EventIdentity(serviceId.Service!, HelloWorldExecuted.EventName)
           }
         }
-      }
+      };
       options.FileTypes = new[] {
         new FileType("hello-files", "Hello files")
-      }
+      };
     }
   );
 ```
 
 ## Sending domain events
-Domain events can be sent using the event service which is available via dependency injection.
+Domain events can be sent using the event service which is available via dependency injection. `Send` takes an optional `tenantId`; a platform service must pass the tenant the event belongs to.
 
 ```csharp
   using Adsp.Sdk;
@@ -370,7 +385,8 @@ Domain events can be sent using the event service which is available via depende
           HelloWorldExecuted.EventName,
           DateTime.Now,
           new HelloWorldExecuted { Message = message }
-        )
+        ),
+        (await HttpContext.GetTenant())?.Id
       );
     }
   }
@@ -391,7 +407,7 @@ Implement the `IEventSubscriber<TPayload>` interface to create a subscriber.
   }
 ```
 
-Add the subscriber the service container via `AddSocketSubscriber` extension methods to connect on service startup.
+Add the subscriber to the service container via the `AddSocketSubscriber` extension methods to connect on service startup.
 ```csharp
   using Adsp.Sdk.Socket;
   ...
@@ -437,7 +453,7 @@ Register the service metrics value definition to access metrics from tenant admi
       ...
       options.Values = new ValueDefinition[] {
         ServiceMetrics.Definition
-      }
+      };
     }
   );
 ```
@@ -448,9 +464,23 @@ Metrics with the `-time` suffix are stacked to show the components of the total 
 The SDK provides several other useful utilities.
 
 ### ADSP ID
-Utilities for handling ADSP URNs.
+`AdspId` parses and represents ADSP URNs, in the format `urn:ads:{namespace}:{service}:{api}:{resource}`. `AdspId.Parse` throws an `ArgumentException` for an invalid URN.
+
+```csharp
+  var serviceId = AdspId.Parse("urn:ads:platform:tenant-service:v2");
+  // serviceId.Namespace == "platform", serviceId.Service == "tenant-service", serviceId.Api == "v2"
+```
 
 ### Platform health check
+Set `HealthCheckPath` on `AdspMetadataOptions` to include your health endpoint in the service metadata. The SDK does not add a health endpoint itself.
+
+```csharp
+  app.UseAdspMetadata(new AdspMetadataOptions
+  {
+    ApiPath = "hello-world/v1",
+    HealthCheckPath = "health"
+  });
+```
 
 ### Errors and error handler
-
+`UseAdsp()` adds an exception handler that returns `{ "error": "<message>" }`. Throw an `HttpResponseException` subclass from `Adsp.Sdk.Errors` to set the status: `RequestArgumentException` (400), `NotFoundException` (404) or `InternalErrorException` (500). Other exceptions return 500 with the message `Unexpected error.`

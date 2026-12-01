@@ -6,6 +6,7 @@ import {
   ServiceDirectory,
   UnauthorizedUserError,
   User,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import { DomainEvent, InvalidOperationError, NotFoundError } from '@core-services/core-common';
 
@@ -73,7 +74,7 @@ export class CacheTarget implements Target {
       this.logger.warn(`Error encountered retrieving value from cache: ${err}`, err, {
         context: 'CacheTarget',
         tenant: this.tenantId.toString(),
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
     }
 
@@ -86,13 +87,13 @@ export class CacheTarget implements Target {
       this.logger.debug(`Cache hit for request to ${path}.`, {
         context: 'CacheTarget',
         tenant: this.tenantId.toString(),
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
     } else {
       this.logger.info(`Cache miss for request to ${path}. Making request to upstream...`, {
         context: 'CacheTarget',
         tenant: this.tenantId.toString(),
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
 
       const response = await this.getUpstream(req, res);
@@ -110,7 +111,7 @@ export class CacheTarget implements Target {
           {
             context: 'CacheTarget',
             tenant: this.tenantId.toString(),
-            user: user ? `${user.name} (ID: ${user.id})` : null,
+            user: formatUserForLog(user),
           }
         );
       }
@@ -234,7 +235,7 @@ export class CacheTarget implements Target {
                 {
                   context: 'CacheTarget',
                   tenant: this.tenantId.toString(),
-                  user: user ? `${user.name} (ID: ${user.id})` : null,
+                  user: formatUserForLog(user),
                 }
               );
 

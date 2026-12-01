@@ -84,7 +84,7 @@ components:
           schema:
             $ref: '#/components/schemas/ValueError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to read values.'
+            errorMessage: 'User (ID: 1234) not permitted to read values.'
     ValueNotFound:
       description: Namespace or value definition not found.
       content:
@@ -959,7 +959,7 @@ components:
             schema:
               $ref: '#/components/schemas/ValueError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to read platform metrics.'
+              errorMessage: 'User (ID: 1234) not permitted to read platform metrics.'
 
 /value/v1/{namespace}/values/{name}/metrics/{metric}:
   get:

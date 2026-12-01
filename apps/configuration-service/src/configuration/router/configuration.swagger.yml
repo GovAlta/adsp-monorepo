@@ -90,7 +90,7 @@ components:
           schema:
             $ref: '#/components/schemas/ConfigurationError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to modify configuration.'
+            errorMessage: 'User (ID: 1234) not permitted to modify configuration.'
     ConfigurationTooManyRequests:
       description: Too many anonymous requests. Anonymous requests are limited to 200 per IP address in 5 minutes.
       content:

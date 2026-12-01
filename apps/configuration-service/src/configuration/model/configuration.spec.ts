@@ -543,7 +543,7 @@ describe('ConfigurationEntity', () => {
       });
 
       await expect(entity.update({ id: 'test', name: 'test' } as User, {})).rejects.toThrow(
-        /User test \(ID: test\) not permitted to modify configuration./
+        /User \(ID: test\) not permitted to modify configuration./
       );
     });
 
@@ -600,7 +600,7 @@ describe('ConfigurationEntity', () => {
       });
 
       await expect(entity.createRevision({ id: 'test', name: 'test' } as User)).rejects.toThrow(
-        /User test \(ID: test\) not permitted to modify configuration./
+        /User \(ID: test\) not permitted to modify configuration./
       );
     });
   });
@@ -689,7 +689,7 @@ describe('ConfigurationEntity', () => {
       const active = 2;
 
       await expect(entity.setActiveRevision({ id: 'test', name: 'test' } as User, active)).rejects.toThrow(
-        /User test \(ID: test\) not permitted to modify configuration./
+        /User \(ID: test\) not permitted to modify configuration./
       );
     });
   });
@@ -717,7 +717,7 @@ describe('ConfigurationEntity', () => {
       });
 
       await expect(entity.delete({ id: 'test', name: 'test' } as User)).rejects.toThrow(
-        /User test \(ID: test\) not permitted to delete configuration./
+        /User \(ID: test\) not permitted to delete configuration./
       );
     });
   });

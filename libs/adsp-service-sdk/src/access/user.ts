@@ -16,3 +16,17 @@ export interface User {
     [x: string]: unknown;
   };
 }
+
+const SERVICE_ACCOUNT_PREFIX = 'service-account-';
+
+/**
+ * Formats a user for log output without personal information.
+ * Service account names identify a calling system and are kept; other user names are omitted.
+ */
+export function formatUserForLog(user: Pick<User, 'id' | 'name'>): string {
+  if (!user) {
+    return null;
+  }
+
+  return user.name?.startsWith(SERVICE_ACCOUNT_PREFIX) ? `${user.name} (ID: ${user.id})` : `user (ID: ${user.id})`;
+}

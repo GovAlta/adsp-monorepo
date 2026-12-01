@@ -1,4 +1,4 @@
-import { adspId, ServiceDirectory } from '@abgov/adsp-service-sdk';
+import { adspId, ServiceDirectory, formatUserForLog } from '@abgov/adsp-service-sdk';
 import { createTool } from '@mastra/core/tools';
 import type { ToolExecutionContext } from '@mastra/core/tools';
 import axios, { isAxiosError } from 'axios';
@@ -48,7 +48,7 @@ export async function createFormTools({ directory, logger }: FormToolsProps) {
         logger.info(`Form updated successfully for form ${formId}.`, {
           context: 'formDataUpdateTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
 
         return result;
@@ -56,7 +56,7 @@ export async function createFormTools({ directory, logger }: FormToolsProps) {
         logger.error(`Form update failed for form ${formId}.`, {
           context: 'formDataUpdateTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           error: isAxiosError(err)
             ? {
               status: err.response?.status,
@@ -101,7 +101,7 @@ export async function createFormTools({ directory, logger }: FormToolsProps) {
         logger.info(`Form read successfully for form ${formId}.`, {
           context: 'formDataRetrievalTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
 
         return result;
@@ -109,7 +109,7 @@ export async function createFormTools({ directory, logger }: FormToolsProps) {
         logger.error(`Form read failed for form ${formId}.`, {
           context: 'formDataRetrievalTool',
           tenant: tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
           error: isAxiosError(err)
             ? {
               status: err.response?.status,
