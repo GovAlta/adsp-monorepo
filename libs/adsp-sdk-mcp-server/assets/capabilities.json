@@ -658,6 +658,19 @@
       "patterns": []
     },
     {
+      "id": "script-service",
+      "name": "Script service",
+      "use": "Run Lua scripts kept in configuration, on request or when events happen.",
+      "doc": "services/script-service.md",
+      "specialist": false,
+      "purpose": null,
+      "fitQuestions": [],
+      "dependsOn": [],
+      "risks": [],
+      "registrationFields": [],
+      "patterns": []
+    },
+    {
       "id": "verify-service",
       "name": "Verify service",
       "use": "Generate and check time-limited verification codes.",
