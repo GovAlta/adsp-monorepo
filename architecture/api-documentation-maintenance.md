@@ -85,6 +85,46 @@ ADSP services are multi-tenant, so every endpoint's documentation must answer th
 - **Isolation.** State that IDs from another tenant respond 404, not 403, so callers can't confirm whether a resource exists.
 - **Role scope.** Say whether a role must be held in the tenant, or whether a core role also grants access (`isAllowedUser(..., true)`).
 
+## Machine-readable roles (`x-adsp-roles`) — proposed
+
+> **Status: draft for agreement (CS-5731).** Don't add `x-adsp-roles` to fragments until the format is agreed. Until then, roles stay in the operation description only.
+
+Roles are currently written only in operation descriptions, so tools such as the MCP server's endpoint tools (CS-5597) have to parse prose to find them. `x-adsp-roles` adds the same information as data on each operation. The description still explains the roles in words; the extension doesn't replace it.
+
+### Format
+
+```yaml
+paths:
+  /forms/{id}/submissions:
+    get:
+      description: >-
+        ... Requires the urn:ads:platform:form-service:form-admin role, or one of the
+        definition's assessorRoles ...
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:form-service:form-admin
+        configured:
+          - definition.assessorRoles
+        core: false
+```
+
+| Property     | Type     | Meaning                                                                                                                                                    |
+| :----------- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `anyOf`      | string[] | Roles, any one of which grants access. Use the fully qualified role (`urn:ads:platform:<service>:<role>`), as the role is granted in Keycloak.             |
+| `configured` | string[] | Roles that come from configuration rather than a fixed client role, named by where they are configured (for example `definition.assessorRoles`). Optional. |
+| `core`       | boolean  | `true` when a core (platform) user holding one of the roles is also allowed (for example `isAllowedUser(..., true)`). Defaults to `false`.                  |
+| `anonymous`  | boolean  | `true` when the operation needs no token. Use with `security: []`. When `true`, leave out the other properties.                                            |
+
+An operation with `x-adsp-roles: {}` needs an authenticated user but no particular role. An operation without `x-adsp-roles` hasn't been annotated yet; tools must not read that as "no roles needed".
+
+### Decisions to agree
+
+1. **Object or list.** The object form above handles configured roles, core access and anonymous routes. A plain list (`x-adsp-roles: [urn:...]`) is simpler but can't express those.
+2. **Fully qualified role names.** Proposed, because they match what is granted in Keycloak and what `list_service_roles` returns. The alternative is short names relative to the service, which are shorter but ambiguous for roles of other services.
+3. **All-of.** The format leaves out routes that need two roles at once. Add `allOf` if the rollout finds one.
+4. **Checking.** Proposed: a shared docs-spec helper that asserts a route's `x-adsp-roles` matches what the router accepts, next to `createDocumentedResponseRecorder`, and a check in `api-specs.mjs` that every operation has the extension once rollout is complete.
+5. **Rollout.** A separate ticket: annotate every fragment service by service, then have the MCP endpoint tools read `x-adsp-roles` instead of the description.
+
 ## Examples
 
 - Every request body has an `example`, or named `examples` when it has distinct modes (for example, different `operation` values, or self-service versus admin calls).
