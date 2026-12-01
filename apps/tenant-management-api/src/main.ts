@@ -40,6 +40,7 @@ import {
   createRotationKeycloakFactory,
   createRealmSettingsStore,
   createRotationServiceAccountFactory,
+  RotationAuditActions,
   scheduleClientSecretNotifyJob,
 } from './rotation';
 import { createShutdownHandler } from './shutdown';
@@ -47,7 +48,7 @@ import { createShutdownHandler } from './shutdown';
 // Shared by tenant creation and shutdown, so shutdown can wait for realms still being provisioned.
 const provisioning = new ProvisioningTracker();
 
-async function initializeApp(): Promise<express.Application> {
+async function initializeApp() {
   const repositories = await createRepositories({ ...environment, logger });
 
   const app = express();
@@ -98,7 +99,7 @@ async function initializeApp(): Promise<express.Application> {
         ...ClientSecretRotationEvents,
       ],
       notifications: [ClientSecretRotationNotificationType],
-      auditActions: TenantAuditActions,
+      auditActions: [...TenantAuditActions, ...RotationAuditActions],
       roles: [
         // Note: Tenant Admin role is a special composite role.
         {
@@ -170,6 +171,7 @@ async function initializeApp(): Promise<express.Application> {
     tokenProvider,
     tenantHandler,
     eventService,
+    auditService,
     createKeycloak,
     // Rotation windows use the platform defaults; tenants set their own schedule per realm.
     getConfiguration: async () => resolveConfiguration(undefined),
@@ -242,11 +244,11 @@ async function initializeApp(): Promise<express.Application> {
     res.json(swagger);
   });
 
-  return app;
+  return { app, auditService };
 }
 
 initializeApp()
-  .then((app) => {
+  .then(({ app, auditService }) => {
     const port = environment.PORT || 3333;
 
     const server = app.listen(port, () => {
@@ -257,6 +259,7 @@ initializeApp()
       logger,
       server,
       provisioning,
+      auditService,
       timeoutMs: environment.TENANT_PROVISIONING_SHUTDOWN_TIMEOUT_MS,
       disconnect,
       exit: (code) => process.exit(code),
