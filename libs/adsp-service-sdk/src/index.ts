@@ -1,5 +1,6 @@
 export {
   addTraceFormat,
+  safeErrorFormat,
   adspId,
   AdspId,
   AdspIdFormatError,
