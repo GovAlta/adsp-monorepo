@@ -84,6 +84,22 @@ describe('ClientSecretRotationNotificationType', () => {
       expect(body).toContain('href="https://runbook.test"');
     });
 
+    it('links the realm in Keycloak from the digest', () => {
+      const body = render('client-secret-rotation-digest', {
+        realm: 'tenant-a',
+        runbookUrl: 'https://runbook.test',
+        keycloakRealmUrl: 'https://kc.test/auth/admin/tenant-a/console/',
+        due: [],
+        revoked: [],
+      }).body;
+      expect(body).toMatch(
+        /<a href="https:\/\/kc.test\/auth\/admin\/tenant-a\/console\/">Open Keycloak<\/a> \| <a href="https:\/\/runbook.test">Rotation runbook/,
+      );
+      expect(render('client-secret-rotation-digest', { realm: 'tenant-a', due: [], revoked: [] }).body).not.toContain(
+        'Open Keycloak',
+      );
+    });
+
     it('omits empty digest sections', () => {
       const { body } = render('client-secret-rotation-digest', { realm: 'tenant-a', due: [], revoked: [] });
       expect(body).not.toContain('Secrets expiring soon');

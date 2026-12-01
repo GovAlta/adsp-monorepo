@@ -6,7 +6,7 @@ parent: Services
 
 # Client secret rotation service
 
-Client secret rotation service lets a tenant rotate the secrets of its confidential Keycloak clients before they expire. The API and the **Client secrets** tab of the Access page in the tenant management webapp let tenant admins turn rotation on for their realm, choose which clients rotate, rotate a client on demand, invalidate a previous secret, and set the contacts that are notified.
+Client secret rotation service lets a tenant set expiry on the secrets of its confidential Keycloak clients, be notified before they expire, and rotate them. Secrets are rotated manually (portal, API or Keycloak); nothing rotates a secret automatically. The API and the **Client secrets** tab of the Access page in the tenant management webapp let tenant admins turn secret expiry on for their realm, choose which clients expire, rotate a client on demand, invalidate a previous secret, and set the contacts that are notified.
 
 Rotation depends on the Keycloak client secret rotation policy, which is supported in Keycloak 26.8.2 and later. Clients keep working while the previous secret is still valid, because both the new and the previous secret are accepted.
 
@@ -51,7 +51,7 @@ Each tenant realm is either On or Off, and the realm's Keycloak client policy ho
 
 ### Schedule
 
-The schedule is set in seconds. `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant configuration of this service. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
+The schedule is set in seconds. `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant-scoped `tenant-service:client-secret-rotation` configuration. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
 
 ### Contacts
 
@@ -61,7 +61,7 @@ Contacts are email addresses stored with the client. Realm admins are always not
 
 The service registers the **Client secret rotation** notification type. It sends an email for these events: `client-secret-rotation-due` (before the secret expires, by the realm's notice period), `client-secret-rotated` (a new secret is in place), `client-secret-revoked` (the previous secret stopped working), and `client-secret-rotation-enabled` / `client-secret-rotation-disabled` (a tenant admin turned rotation on or off for the client). Each email names the client and links to the client in Keycloak and, when the `CLIENT_SECRET_ROTATION_RUNBOOK_URL` setting is configured, to the rotation runbook. Emails never contain the secret; read the new secret from the client's Credentials tab in Keycloak.
 
-A scheduled job also sends the time-based notices. On its schedule (daily by default) it checks each realm where rotation is on and sends `client-secret-rotation-due` when a client enters the realm's notice period, and `client-secret-revoked` when the previous secret has stopped working. Client contacts get an email per client. Realm admins get one summary email per realm per run (`client-secret-rotation-digest`) instead of one email per client. The job never rotates a secret; Keycloak does that. Each notice is sent once per expiry.
+A scheduled job also sends the time-based notices. On its schedule (daily by default) it checks each realm where rotation is on and sends `client-secret-rotation-due` when a client enters the realm's notice period, and `client-secret-revoked` when the previous secret has stopped working. Client contacts get an email per client. Realm admins get one summary email per realm per run (`client-secret-rotation-digest`) instead of one email per client. Neither the job nor Keycloak rotates a secret: secrets do not rotate automatically at expiry, and an expired secret stays expired until someone rotates it. Each notice is sent once per expiry.
 
 Subscribers need the `client-secret-admin` role, which tenant admins have. The service keeps the subscriptions up to date itself: when a tenant admin turns rotation on, changes a client's opt-in, or edits contacts, it subscribes every realm admin with an email address to all clients of the realm, and each contact to the clients they are a contact of. Contacts that are no longer listed are unsubscribed. Subscription criteria it creates are labelled "Managed by client secret rotation"; criteria added in the Notification service by other means are never changed. A tenant admin added in Keycloak is subscribed at the next of these changes.
 
