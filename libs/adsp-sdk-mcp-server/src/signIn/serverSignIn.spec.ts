@@ -149,6 +149,26 @@ describe('createServerSignIn', () => {
     expect(await signIn.getToken(USER_X)).toMatchObject({ email: 'user-1@example.test', emailVerified: false });
   });
 
+  it('reports a completed sign-in with the caller and the elicitation it answered', async () => {
+    const onSignedIn = jest.fn();
+    const signIn = createSignIn({ onSignedIn });
+    const { elicitations, state } = await promptFor(signIn, USER_X);
+
+    await signIn.completeSignIn(state, kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state)));
+
+    expect(onSignedIn.mock.calls).toEqual([[USER_X.callerSub, elicitations[0].elicitationId]]);
+  });
+
+  it('reports nothing when the sign-in fails', async () => {
+    const onSignedIn = jest.fn();
+    const signIn = createSignIn({ onSignedIn });
+    const { state } = await promptFor(signIn, USER_X);
+    const code = kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state), { claims: { sub: 'user-2' } });
+
+    await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInFailedError);
+    expect(onSignedIn).not.toHaveBeenCalled();
+  });
+
   it('uses each state once', async () => {
     const signIn = createSignIn();
     const { state } = await promptFor(signIn, USER_X);
