@@ -197,12 +197,44 @@ describe('event router documented behaviour', () => {
     expect(res.body).toEqual({ errorMessage: 'User Tester (ID: tester) not permitted to send event.' });
   });
 
-  it('ignores the body tenantId of a tenant user and sends in the token tenant', async () => {
+  it('responds 403 when a tenant user sends the tenantId of another tenant', async () => {
     const res = await request(createApp(sender))
       .post('/event/v1/events')
       .send({ ...validEvent(), tenantId: otherTenantId.toString() });
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({
+      errorMessage: 'User Tester (ID: tester) not permitted to send event for another tenant.',
+    });
+    expect(eventServiceMock.send).not.toHaveBeenCalled();
+  });
+
+  it('sends in the token tenant when a tenant user sends its own tenantId', async () => {
+    const res = await request(createApp(sender))
+      .post('/event/v1/events')
+      .send({ ...validEvent(), tenantId: tenantId.toString() });
     expect(res.status).toBe(200);
     expect(eventServiceMock.send.mock.calls[0][0].tenantId.toString()).toBe(tenantId.toString());
+  });
+
+  it.each([
+    ['a tenant user', sender],
+    ['a core user', user([EventServiceRoles.sender], { isCore: true, tenantId: undefined })],
+  ])('responds 400 when %s sends a tenantId that is not a string', async (_case, currentUser) => {
+    const res = await request(createApp(currentUser))
+      .post('/event/v1/events')
+      .send({ ...validEvent(), tenantId: 123 });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ errorMessage: 'tenantId must be a string.' });
+    expect(eventServiceMock.send).not.toHaveBeenCalled();
+  });
+
+  it('sends in the tenant of the query when a core user also sends another body tenantId', async () => {
+    const coreSender = user([EventServiceRoles.sender], { isCore: true, tenantId: undefined });
+    const res = await request(createApp(coreSender))
+      .post(`/event/v1/events?tenantId=${otherTenantId}`)
+      .send({ ...validEvent(), tenantId: tenantId.toString() });
+    expect(res.status).toBe(200);
+    expect(eventServiceMock.send.mock.calls[0][0].tenantId.toString()).toBe(otherTenantId.toString());
   });
 
   it('allows a core user to send an event for a tenant specified in the query', async () => {
@@ -448,6 +480,9 @@ describe('event router documented behaviour', () => {
 
       it.each([
         ['name does not match the pattern', { name: 'bad!name' }],
+        ['description is missing', { description: undefined }],
+        ['description is not a string or null', { description: 1 }],
+        ['it has an unsupported property', { interval: { namespace: 'a', name: 'b', metric: 'c' } }],
         ['payloadSchema is missing', { payloadSchema: undefined }],
         ['payloadSchema is not a valid JSON schema', { payloadSchema: { type: 'not-a-type' } }],
       ])('responds 400 when %s', async (_case, change) => {
@@ -456,6 +491,25 @@ describe('event router documented behaviour', () => {
           .send({ ...newDefinition(), ...change });
         expect(res.status).toBe(400);
         expect(configurationClientMock.updateEntry).not.toHaveBeenCalled();
+      });
+
+      it('creates a definition with a null description', async () => {
+        const res = await request(createApp(admin))
+          .post('/event/v1/definitions')
+          .send({ ...newDefinition(), description: null });
+        expect(res.status).toBe(200);
+      });
+
+      it('responds 400 when the configuration service rejects the definition', async () => {
+        configurationClientMock.updateEntry.mockRejectedValueOnce(
+          Object.assign(new Error('Request failed with status code 400'), {
+            isAxiosError: true,
+            response: { status: 400, data: { errorMessage: 'Configuration is not valid.' } },
+          }),
+        );
+        const res = await request(createApp(admin)).post('/event/v1/definitions').send(newDefinition());
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({ errorMessage: 'Configuration is not valid.' });
       });
 
       it('responds with the documented error message for an invalid JSON schema', async () => {
@@ -517,12 +571,25 @@ describe('event router documented behaviour', () => {
 
       it.each([
         ['name does not match the pattern', '/event/v1/definitions/application-events/bad!name', update()],
+        ['description is missing', definitionPath, { ...update(), description: undefined }],
+        ['it has an unsupported property', definitionPath, { ...update(), log: { skip: true } }],
         ['payloadSchema is not an object', definitionPath, { ...update(), payloadSchema: 'text' }],
         ['payloadSchema is not a valid JSON schema', definitionPath, { ...update(), payloadSchema: { type: 1 } }],
       ])('responds 400 when %s', async (_case, path, body) => {
         const res = await request(createApp(admin)).patch(path).send(body);
         expect(res.status).toBe(400);
         expect(configurationClientMock.updateEntry).not.toHaveBeenCalled();
+      });
+
+      it('does not forward the namespace and name of the body to the configuration service', async () => {
+        const res = await request(createApp(admin))
+          .patch(definitionPath)
+          .send({ ...update(), namespace: 'application-events', name: 'user-registration' });
+        expect(res.status).toBe(200);
+        expect(configurationClientMock.updateEntry).toHaveBeenCalledWith(tenantId, 'application-events', {
+          name: 'application-events',
+          definitions: { 'user-registration': { ...update(), name: 'user-registration' } },
+        });
       });
 
       it('responds with the documented error message for a payloadSchema that is not an object', async () => {

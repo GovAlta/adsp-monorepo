@@ -37,14 +37,16 @@ export const assertUserCanSend: RequestHandler = async (req, _res, next) => {
       throw new UnauthorizedUserError('send event', user);
     }
 
+    const { tenantId: tenantIdValue } = req.body;
+    if (tenantIdValue !== undefined && tenantIdValue !== null && typeof tenantIdValue !== 'string') {
+      throw new InvalidOperationError('tenantId must be a string.');
+    }
+
     // This handler is legacy code that expects tenant information in the request body.
     // However, the service also applies the SDK tenant handler which populates based on query param.
-    // Skip if tenant is already applied by the SDK tenant handler.
     if (!req.tenant) {
-      const { tenantId: tenantIdValue } = req.body;
-
       // Use specified tenantId or the user's tenantId.
-      const tenantId = tenantIdValue ? AdspId.parse(tenantIdValue as string) : user.tenantId;
+      const tenantId = tenantIdValue ? AdspId.parse(tenantIdValue) : user.tenantId;
       if (!tenantId) {
         throw new InvalidOperationError('Cannot send event without tenant context.');
       }
@@ -54,6 +56,10 @@ export const assertUserCanSend: RequestHandler = async (req, _res, next) => {
         throw new UnauthorizedUserError('send tenant event.', user);
       }
       req.tenant = { id: tenantId, name: null, realm: null };
+    } else if (!user.isCore && tenantIdValue) {
+      if (AdspId.parse(tenantIdValue).toString() !== req.tenant.id.toString()) {
+        throw new UnauthorizedUserError('send event for another tenant', user);
+      }
     }
 
     next();
