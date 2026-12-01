@@ -19,6 +19,7 @@ import {
   TenantRestoredAuditAction,
   TenantUpdatedAuditAction,
   toTenantAuditDetails,
+  toTenantCreatedAuditDetails,
 } from '../audit';
 import { tenantArchived, tenantCreated, tenantDeleted, tenantNameUpdated, tenantRestored } from '../events';
 import { Tenant, TenantEntity } from '../models';
@@ -359,7 +360,7 @@ async function provisionRealm(
 
     await auditService.record(
       TenantCreatedAuditAction,
-      toTenantAuditDetails(user, tenant, {
+      toTenantCreatedAuditDetails(user, tenant, {
         metadata: { realmProvisioning: 'new', serviceClientCount: clients.length },
       }),
     );
@@ -371,7 +372,7 @@ async function provisionRealm(
     // Recorded before the tenant record is removed, since the audit service resolves the tenant of each event.
     await auditService.record(
       TenantCreatedAuditAction,
-      toTenantAuditDetails(user, mapTenant(entity), {
+      toTenantCreatedAuditDetails(user, mapTenant(entity), {
         status: 'failure',
         metadata: { realmProvisioning: 'new', error: err.message },
       }),
@@ -432,7 +433,7 @@ export function createTenant(
         eventService.send(tenantCreated(user, { ...tenant, id: AdspId.parse(tenant.id) }));
         void auditService.record(
           TenantCreatedAuditAction,
-          toTenantAuditDetails(user, tenant, {
+          toTenantCreatedAuditDetails(user, tenant, {
             metadata: { realmProvisioning: 'existing' },
           }),
         );
