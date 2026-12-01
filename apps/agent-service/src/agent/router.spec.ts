@@ -1260,7 +1260,7 @@ describe('onIoConnection workspace socket events', () => {
         expect.objectContaining({
           context: 'AgentRouter',
           tenant: 'urn:ads:platform:tenant-service:v2:/tenants/test',
-          user: 'Alice (ID: user-1)',
+          user: 'user (ID: user-1)',
           threadId: 'thread-1',
           workspaceTarball: 'urn:ads:platform:file-service:v1:/files/abc',
           error: 'Invalid tar header',
@@ -1726,7 +1726,7 @@ describe('deleteThread', () => {
     expect(res.send).toHaveBeenCalledWith({ deleted: true });
     expect(next).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith(
-      'User Tester (ID: user-1) deleted thread thread-1 of agent AccessServiceAgent.',
+      'user (ID: user-1) deleted thread thread-1 of agent AccessServiceAgent.',
       expect.objectContaining({ context: 'AgentRouter' }),
     );
   });

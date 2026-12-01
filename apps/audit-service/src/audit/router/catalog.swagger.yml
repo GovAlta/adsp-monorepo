@@ -231,7 +231,7 @@ components:
           schema:
             $ref: '#/components/schemas/AuditError'
           example:
-            errorMessage: 'User Case reader (ID: 4f9e2d1c-8a7b-4c6d-9e5f-1a2b3c4d5e6f) not permitted to access audit data requiring audit-reader.'
+            errorMessage: 'User (ID: 4f9e2d1c-8a7b-4c6d-9e5f-1a2b3c4d5e6f) not permitted to access audit data requiring audit-reader.'
     AuditCatalogUnavailable:
       description: Action catalogs could not be read or checked. Retry; do not re-register actions.
       content:

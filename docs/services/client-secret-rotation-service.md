@@ -87,6 +87,24 @@ Events are sent in the tenant of the realm, and never contain a secret.
 
 Events that follow a user action carry `updatedBy`, the user who made the change.
 
+## Audit log
+
+Every change an admin makes is also recorded in the [audit service](https://govalta.github.io/adsp-monorepo/services/audit-service.html) in the tenant of the realm, with the user as the actor and the realm or client as the resource. Audit records never contain a secret or an email address.
+
+| action                                              | recorded when                                                                                        |
+| :-------------------------------------------------- | :--------------------------------------------------------------------------------------------------- |
+| client-secret-rotation.realm-enabled                | Secret expiry was turned on for the realm.                                                           |
+| client-secret-rotation.realm-disabled               | Secret expiry was turned off for the realm.                                                          |
+| client-secret-rotation.schedule-updated             | The secret expiration, previous-secret expiration or notice period changed. Keeps the before and after values. |
+| client-secret-rotation.client-enabled               | Secret expiry was turned on for a client.                                                            |
+| client-secret-rotation.client-disabled              | Secret expiry was turned off for a client.                                                           |
+| client-secret-rotation.contacts-updated             | The contacts of a client changed. Only the number of contacts is recorded.                           |
+| client-secret-rotation.secret-rotated               | A client secret was rotated.                                                                         |
+| client-secret-rotation.previous-secret-invalidated  | The previous secret of a client was invalidated before the end of its grace period.                  |
+| client-secret-rotation.notification-sent            | An expiry notification was sent to the contacts of a client.                                         |
+
+A change that makes no difference, such as saving the same schedule again, is not recorded. The notices the scheduled notifier sends are not audited.
+
 ## Operations
 
 - The API service account needs `configuration-admin` on the configuration service, to store the tenant settings.

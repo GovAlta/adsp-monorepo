@@ -69,7 +69,7 @@ components:
           schema:
             $ref: '#/components/schemas/ResourceError'
           example:
-            errorMessage: 'User Test User (ID: 7c3e1a52-1f0b-4bd3-9a41-2b8f6c5d9e10) not permitted to get tags.'
+            errorMessage: 'User (ID: 7c3e1a52-1f0b-4bd3-9a41-2b8f6c5d9e10) not permitted to get tags.'
     ResourceNotFound:
       description: The tag or resource is not found in the tenant.
       content:
