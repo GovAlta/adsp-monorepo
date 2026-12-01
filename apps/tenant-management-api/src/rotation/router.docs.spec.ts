@@ -73,6 +73,7 @@ describe('rotation router documented behaviour', () => {
         createKeycloak: () => keycloak,
         settingsStore,
         eventService: { send: jest.fn() },
+        auditService: { record: jest.fn() },
         getConfiguration: jest.fn().mockResolvedValue(config),
         skipClientIds: [],
         now: () => now,
