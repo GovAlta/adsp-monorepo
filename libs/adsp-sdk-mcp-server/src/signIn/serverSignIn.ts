@@ -35,12 +35,12 @@ export interface ServerSignIn {
   /** Throws UrlElicitationRequiredError while the caller hasn't signed in to `realm` through this server. */
   getToken(request: ServerTokenRequest): Promise<ServerToken>;
   /** Drops the caller's token, after an upstream rejected it. */
-  forget(callerSub: string, realm: string): void;
+  forget(callerSub: string, realm: string): Promise<void>;
   /** Where /oauth/start sends the browser; undefined for an unknown or expired state. */
-  authorizationUrl(state: string): string | undefined;
+  authorizationUrl(state: string): Promise<string | undefined>;
   /** Uses up the state either way. Stores the token only if it is for the same caller and client. */
   completeSignIn(state: string, code: string): Promise<void>;
-  cancelSignIn(state: string): void;
+  cancelSignIn(state: string): Promise<void>;
 }
 
 export interface ServerSignInOptions {
@@ -154,10 +154,10 @@ export function createServerSignIn({
     };
   }
 
-  function save(request: ServerTokenRequest, token: StoredToken): void {
+  async function save(request: ServerTokenRequest, token: StoredToken): Promise<void> {
     const ttlMs = Math.max(token.accessExpiresAt, token.refreshExpiresAt) - now();
     if (ttlMs > 0) {
-      store.set(tokenKey(request), token, ttlMs);
+      await store.set(tokenKey(request), token, ttlMs);
     }
   }
 
@@ -174,16 +174,16 @@ export function createServerSignIn({
       refresh_token: refreshToken,
     })
       .then((body) => toStoredToken(request, body, issuedAt))
-      .then((token) => {
-        save(request, token);
+      .then(async (token) => {
+        await save(request, token);
         return token;
       })
-      .catch((err) => {
+      .catch(async (err) => {
         // Anything else, such as Keycloak being unreachable, keeps the token for the next try.
         if (!(err instanceof SignInFailedError)) {
           throw err;
         }
-        store.delete(key);
+        await store.delete(key);
         return undefined;
       })
       .finally(() => refreshing.delete(key));
@@ -191,24 +191,24 @@ export function createServerSignIn({
     return refreshed;
   }
 
-  function takePending(state: string): PendingSignIn | undefined {
-    const pending = store.get<PendingSignIn>(pendingKey(state));
-    store.delete(pendingKey(state));
-    if (pending && store.get<string>(pendingForKey(pending)) === state) {
-      store.delete(pendingForKey(pending));
+  async function takePending(state: string): Promise<PendingSignIn | undefined> {
+    const pending = await store.get<PendingSignIn>(pendingKey(state));
+    await store.delete(pendingKey(state));
+    if (pending && (await store.get<string>(pendingForKey(pending))) === state) {
+      await store.delete(pendingForKey(pending));
     }
     return pending;
   }
 
   // Repeated calls reuse the caller's pending sign-in, so they don't add entries.
-  function promptSignIn(request: ServerTokenRequest): never {
-    let state = store.get<string>(pendingForKey(request));
-    let pending = state === undefined ? undefined : store.get<PendingSignIn>(pendingKey(state));
+  async function promptSignIn(request: ServerTokenRequest): Promise<never> {
+    let state = await store.get<string>(pendingForKey(request));
+    let pending = state === undefined ? undefined : await store.get<PendingSignIn>(pendingKey(state));
     if (!state || !pending || pending.clientId !== request.clientId) {
       state = randomToken();
       pending = { ...request, elicitationId: randomUUID(), codeVerifier: randomToken() };
-      store.set(pendingKey(state), pending, PENDING_TTL_MS);
-      store.set(pendingForKey(request), state, PENDING_TTL_MS);
+      await store.set(pendingKey(state), pending, PENDING_TTL_MS);
+      await store.set(pendingForKey(request), state, PENDING_TTL_MS);
     }
 
     const url = `${publicUrl}/oauth/start?state=${state}`;
@@ -220,7 +220,7 @@ export function createServerSignIn({
 
   return {
     async getToken(request) {
-      const stored = store.get<StoredToken>(tokenKey(request));
+      const stored = await store.get<StoredToken>(tokenKey(request));
       if (stored?.clientId === request.clientId) {
         if (stored.accessExpiresAt - ACCESS_TOKEN_MARGIN_MS > now()) {
           return toServerToken(stored);
@@ -232,15 +232,15 @@ export function createServerSignIn({
           }
         }
       }
-      return promptSignIn(request);
+      return await promptSignIn(request);
     },
 
-    forget(callerSub, realm) {
-      store.delete(tokenKey({ callerSub, realm }));
+    async forget(callerSub, realm) {
+      await store.delete(tokenKey({ callerSub, realm }));
     },
 
-    authorizationUrl(state) {
-      const pending = store.get<PendingSignIn>(pendingKey(state));
+    async authorizationUrl(state) {
+      const pending = await store.get<PendingSignIn>(pendingKey(state));
       if (!pending) {
         return undefined;
       }
@@ -259,7 +259,7 @@ export function createServerSignIn({
 
     async completeSignIn(state, code) {
       // Taken before the exchange, so a replayed callback finds nothing.
-      const pending = takePending(state);
+      const pending = await takePending(state);
       if (!pending) {
         throw new SignInLinkExpiredError();
       }
@@ -271,11 +271,11 @@ export function createServerSignIn({
         redirect_uri: redirectUri,
         code_verifier: pending.codeVerifier,
       });
-      save(pending, await toStoredToken(pending, body, issuedAt));
+      await save(pending, await toStoredToken(pending, body, issuedAt));
     },
 
-    cancelSignIn(state) {
-      takePending(state);
+    async cancelSignIn(state) {
+      await takePending(state);
     },
   };
 }

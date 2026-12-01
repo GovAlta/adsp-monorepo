@@ -1,11 +1,11 @@
 /**
- * The only place sign-in state lives. In memory, so a restart or a second replica loses every sign-in; a shared store
- * such as Redis would replace this file only.
+ * The only place sign-in state lives. Async even though the in-memory implementation below needs no await, so that a
+ * shared store such as Redis can satisfy the same interface and this file is the only one a second replica changes.
  */
 export interface SignInStore {
-  get<T>(key: string): T | undefined;
-  set<T>(key: string, value: T, ttlMs: number): void;
-  delete(key: string): void;
+  get<T>(key: string): Promise<T | undefined>;
+  set<T>(key: string, value: T, ttlMs: number): Promise<void>;
+  delete(key: string): Promise<void>;
 }
 
 export interface MemorySignInStoreOptions {
@@ -43,7 +43,7 @@ export function createMemorySignInStore({
   }
 
   return {
-    get<T>(key: string): T | undefined {
+    async get<T>(key: string): Promise<T | undefined> {
       const entry = entries.get(key);
       if (!entry) {
         return undefined;
@@ -54,7 +54,7 @@ export function createMemorySignInStore({
       }
       return entry.value as T;
     },
-    set(key, value, ttlMs) {
+    async set(key, value, ttlMs) {
       const at = now();
       sweepExpired(at);
       entries.delete(key);
@@ -63,7 +63,7 @@ export function createMemorySignInStore({
         entries.delete(entries.keys().next().value as string);
       }
     },
-    delete(key) {
+    async delete(key) {
       entries.delete(key);
     },
   };

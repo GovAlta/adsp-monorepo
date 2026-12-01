@@ -112,7 +112,7 @@ export function createListMyTenantsTools(): LiveToolDefinition[] {
               throw err;
             }
             if (err instanceof HttpRequestError && err.status === 401) {
-              caller.forgetCoreToken();
+              await caller.forgetCoreToken();
             }
             getMetrics().recordUpstreamError(TOOL_NAME, classifyUpstreamError(err));
             return errorResult(describeError(err));
