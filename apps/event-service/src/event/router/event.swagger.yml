@@ -66,9 +66,10 @@ components:
     EventSendUnavailable:
       description: >
         The event could not be published to the message broker, for example because the broker connection is down,
-        the broker rejected the publish, or the publish did not complete within 10 seconds. The event was not sent;
-        the caller should retry. Allow more than 10 seconds of client timeout so an unreachable broker returns this
-        response rather than timing out the client.
+        the broker rejected the publish, or the publish did not complete within the service's publish timeout
+        (10 seconds by default, set per environment). The event was not sent; the caller should retry. Allow a
+        client timeout longer than that, so an unreachable broker returns this response rather than timing out
+        the client.
       content:
         application/json:
           schema:

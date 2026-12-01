@@ -13,12 +13,20 @@ import type { DomainEventService } from '../event';
 // A publish to a healthy broker settles in single-digit milliseconds. The channel wrapper queues a
 // publish while the broker is unreachable and waits forever by default, so an awaited send would hang
 // the request instead of answering it. This bounds that wait: generous for a loaded broker, far short
-// of any client's patience.
-const PUBLISH_TIMEOUT_MS = 10000;
+// of any client's patience. Overridable per environment via AMQP_PUBLISH_TIMEOUT_MS.
+export const DEFAULT_PUBLISH_TIMEOUT_MS = 10000;
 
 export class AmqpDomainEventService extends AmqpEventSubscriberService implements DomainEventService {
-  constructor(logger: Logger, connection: AmqpConnectionManager, consumerOptions: Options.Consume = {}) {
+  private readonly publishTimeoutMs: number;
+
+  constructor(
+    logger: Logger,
+    connection: AmqpConnectionManager,
+    consumerOptions: Options.Consume = {},
+    publishTimeoutMs: number = DEFAULT_PUBLISH_TIMEOUT_MS
+  ) {
     super('event-log', logger, connection, consumerOptions);
+    this.publishTimeoutMs = publishTimeoutMs;
   }
 
   // A failed publish loses the event, and the sender is the only party that can retry it, so a
@@ -76,7 +84,7 @@ export class AmqpDomainEventService extends AmqpEventSubscriberService implement
             traceparent: trace?.toString(),
           },
           correlationId,
-          timeout: PUBLISH_TIMEOUT_MS,
+          timeout: this.publishTimeoutMs,
         });
       } catch (err) {
         this.logger.error(`Error encountered on sending domain event: ${err}`);

@@ -217,8 +217,9 @@ const sent = response.ok;
 
 The response is sent only after the event is published to the message broker, so a 200 means the event
 was accepted for routing. A publish failure responds 503 rather than 200, so a dropped event is never
-reported as a success. The publish is bounded at 10 seconds: if the broker is unreachable the request
-responds 503 rather than waiting for it to return, so allow more than that in the client timeout.
+reported as a success. The publish is bounded, 10 seconds by default and configurable per environment with
+`AMQP_PUBLISH_TIMEOUT_MS`: if the broker is unreachable the request responds 503 rather than waiting for it
+to return, so allow a longer client timeout than the bound configured for the environment.
 
 ### Send an event on behalf of a tenant
 
