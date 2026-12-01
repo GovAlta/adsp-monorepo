@@ -1,6 +1,7 @@
 import { HttpRequestError, ServiceNotInDirectoryError } from '@abgov/adsp-cli';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { UpstreamErrorType } from '../metrics';
+import { StoreUnavailableError } from '../signIn/store';
 import type { McpTransportKind } from './types';
 
 export const SIGN_IN_AGAIN = 'Your ADSP sign-in was rejected or has expired. Sign in again through your AI client.';
@@ -29,6 +30,10 @@ export function tenantSignInUnavailable(toolName: string): CallToolResult {
 }
 
 export function classifyUpstreamError(err: unknown): UpstreamErrorType {
+  // Ours, not the platform's: counting it as a platform error would hide an outage of our own store.
+  if (err instanceof StoreUnavailableError) {
+    return 'store_unavailable';
+  }
   if (err instanceof ServiceNotInDirectoryError) {
     return 'not_in_directory';
   }
