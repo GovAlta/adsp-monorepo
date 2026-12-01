@@ -12,6 +12,15 @@ export interface ApiServiceSummary {
   file: string;
 }
 
+/** The x-adsp-roles extension of an operation (architecture/api-documentation-maintenance.md). */
+export interface AdspRoles {
+  anyOf?: string[];
+  configured?: string[];
+  owner?: boolean;
+  core?: boolean;
+  anonymous?: boolean;
+}
+
 export interface ApiEndpointSummary {
   service: string;
   method: string;
@@ -20,6 +29,8 @@ export interface ApiEndpointSummary {
   deprecated: boolean;
   /** Sentences of the description that state who may call it (roles, tenancy, anonymous access). */
   access: string[];
+  /** Who may call it, as data; only for operations the service has annotated with x-adsp-roles. */
+  roles?: AdspRoles;
 }
 
 export interface ApiEndpoint extends ApiEndpointSummary {
@@ -47,7 +58,9 @@ const ACCESS_SENTENCE = /\b(roles?|anonymous|authenticated|public)\b/i;
 const MAX_REF_DEPTH = 4;
 
 function accessSentences(description = ''): string[] {
+  // Code examples aren't sentences, and words in them such as "public" would read as access rules.
   return description
+    .replace(/```[\s\S]*?```/g, ' ')
     .split(/(?<=\.)\s+/)
     .map((sentence) => sentence.trim())
     .filter((sentence) => ACCESS_SENTENCE.test(sentence));
@@ -94,6 +107,7 @@ function indexOperations(service: ApiServiceSummary, spec: OpenApiObject): Index
         summary,
         deprecated: operation.deprecated === true,
         access: accessSentences(description),
+        ...(operation['x-adsp-roles'] ? { roles: operation['x-adsp-roles'] as AdspRoles } : {}),
         operationId,
         description,
         tags,
@@ -114,8 +128,8 @@ function indexOperations(service: ApiServiceSummary, spec: OpenApiObject): Index
   );
 }
 
-function toSummary({ service, method, path, summary, deprecated, access }: ApiEndpoint): ApiEndpointSummary {
-  return { service, method, path, summary, deprecated, access };
+function toSummary({ service, method, path, summary, deprecated, access, roles }: ApiEndpoint): ApiEndpointSummary {
+  return { service, method, path, summary, deprecated, access, ...(roles ? { roles } : {}) };
 }
 
 function loadApiServiceIndex(apiSpecsRoot: string): ApiServiceSummary[] {

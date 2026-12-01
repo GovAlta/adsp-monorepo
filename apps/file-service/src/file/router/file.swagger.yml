@@ -287,6 +287,7 @@ components:
       platform types are returned.
     parameters:
       - $ref: '#/components/parameters/FileTenantId'
+    x-adsp-roles: {}
     responses:
       200:
         description: Request successful.
@@ -330,6 +331,13 @@ components:
         schema:
           type: string
       - $ref: '#/components/parameters/FileTenantId'
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.readRoles
+        - fileType.updateRoles
+      core: true
     responses:
       200:
         description: Request successful.
@@ -433,6 +441,12 @@ components:
           encoding:
             file:
               contentType: application/octet-stream
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.updateRoles
+      core: true
     responses:
       200:
         description: File successfully uploaded. The file is scanned for malware after upload.
@@ -555,6 +569,7 @@ components:
               typeEquals: supporting-documents
               filenameContains: income
 
+    x-adsp-roles: {}
     responses:
       200:
         description: Request successful.
@@ -636,6 +651,13 @@ components:
         required: true
         schema:
           type: string
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.updateRoles
+      owner: true
+      core: true
     responses:
       200:
         description: Delete result.
@@ -687,6 +709,13 @@ components:
       authenticated user who can read the file (see GET), otherwise 403. Users with the file-service-admin role can
       delete any file of their tenant; other users can only delete files they uploaded and still have one of the
       file type's updateRoles for, otherwise 401.
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.updateRoles
+      owner: true
+      core: true
     responses:
       200:
         description: Delete result
@@ -722,6 +751,15 @@ components:
     security:
       - {}
       - accessToken: []
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+        - urn:ads:platform:directory-service:resource-resolver
+      configured:
+        - fileType.readRoles
+        - fileType.anonymousRead
+      owner: true
+      core: true
     responses:
       200:
         description: File metadata
@@ -762,6 +800,14 @@ components:
             type: supporting-documents
             filename: proof-of-income-copy.pdf
             recordId: 864f975b-8d57-450b-b581-72ff42299bdf
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.readRoles
+        - fileType.updateRoles
+      owner: true
+      core: true
     responses:
       200:
         description: Result of the operation. For copy, the new file, which is scanned for malware after the copy.
@@ -859,6 +905,14 @@ components:
         required: false
         schema:
           type: string
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.readRoles
+        - fileType.anonymousRead
+      owner: true
+      core: true
     responses:
       200:
         description: Request successful. The body is the file content.

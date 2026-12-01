@@ -13,12 +13,12 @@ Best practices for keeping an ADSP service's API documentation complete and accu
 
 ## Where API documentation lives
 
-| Layer | Location | Purpose |
-|:-|:-|:-|
-| OpenAPI fragment | `apps/<service>/src/<domain>/router/<resource>.swagger.yml` | Reference for each operation. Bundled into `swagger.json`, served at `/swagger/docs/v1`, and combined at https://api.adsp.alberta.ca |
-| OpenAPI base | `apps/<service>/swagger.config.js` | Title, version, tags, and security scheme |
-| Documented-behaviour spec | `apps/<service>/src/<domain>/router/<resource>.docs.spec.ts` | Fails CI when a response code isn't documented |
-| Service guide | `docs/services/<service>.md` | Concepts, roles, tenancy, events, and code examples (GitHub Pages) |
+| Layer                     | Location                                                     | Purpose                                                                                                                              |
+| :------------------------ | :----------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAPI fragment          | `apps/<service>/src/<domain>/router/<resource>.swagger.yml`  | Reference for each operation. Bundled into `swagger.json`, served at `/swagger/docs/v1`, and combined at https://api.adsp.alberta.ca |
+| OpenAPI base              | `apps/<service>/swagger.config.js`                           | Title, version, tags, and security scheme                                                                                            |
+| Documented-behaviour spec | `apps/<service>/src/<domain>/router/<resource>.docs.spec.ts` | Fails CI when a response code isn't documented                                                                                       |
+| Service guide             | `docs/services/<service>.md`                                 | Concepts, roles, tenancy, events, and code examples (GitHub Pages)                                                                   |
 
 A change under `docs/` also needs `npx nx run adsp-sdk-mcp-server:sync-content`, with its changes committed in the same PR, because the MCP server bundles the docs (see `libs/adsp-sdk-mcp-server/README.md`, Refresh workflow).
 
@@ -27,6 +27,7 @@ Node.js services bundle `*.swagger.yml` fragments (and any `@swagger` JSDoc comm
 ## Checklist: adding or changing an endpoint
 
 ### 1. OpenAPI fragment
+
 - [ ] Use the full mounted path (for example `/<api>/v1/<resource>/{id}`), not the router-relative path.
 - [ ] Use an existing tag from `swagger.config.js`. Add a tag only for a new resource area.
 - [ ] Write a `description` that states:
@@ -41,22 +42,26 @@ Node.js services bundle `*.swagger.yml` fragments (and any `@swagger` JSDoc comm
 - [ ] Mark computed fields `readOnly: true`.
 
 ### 2. Documented-behaviour spec
+
 - [ ] Mount `createDocumentedResponseRecorder` (from `@core-services/core-common/testing`) before the router, mount the router at the same path as `main.ts`, and add the service error handler last.
 - [ ] Call `assertDocumented()` in `afterEach`. It fails if any response used a status code the fragment doesn't list for that method and path.
 - [ ] For each endpoint, add one success case and one case per documented error code. The recorder checks only the responses your tests trigger.
 - [ ] Mock repositories and SDK services, not the router or middleware.
 
 ### 3. Service guide
+
 - [ ] Add the endpoint to the **API overview** table with its required roles.
 - [ ] Add a **code example** for each new capability. Variants of an existing capability don't need one.
 - [ ] Update **Tenancy** if the endpoint behaves differently with or without a tenant context, or combines platform and tenant data.
 - [ ] Add new roles to **Client roles**, and new domain events to **Events**. Register both in `main.ts` (`roles`, `events`).
 
 ### 4. Verify
+
 ```bash
 npx nx test <service> --testFile=<resource>.docs.spec.ts
 npx nx build <service>   # Bundles fragments into swagger.json; YAML errors fail here.
 ```
+
 Then run `npx nx serve <service>` and open `/swagger/docs/v1` to confirm the operation and examples render.
 
 The MCP server bundles each service's spec. Run `npx nx run adsp-sdk-mcp-server:sync-content` and commit `libs/adsp-sdk-mcp-server/api-specs/` in the same PR; `nx test adsp-sdk-mcp-server` fails until you do. A new service with a `swagger.config.js` also needs an entry in `libs/adsp-sdk-mcp-server/scripts/api-services.json`.
@@ -65,13 +70,13 @@ The MCP server bundles each service's spec. Run `npx nx run adsp-sdk-mcp-server:
 
 Map each piece of the handler chain to the status codes it can produce, then document all of them.
 
-| Source in code | Status |
-|:-|:-|
-| `createValidationHandler(...)`, `ValidationFailedError`, `InvalidOperationError`, `InvalidValueError`, tenant-required guards | 400 |
-| `assertAuthenticatedHandler`, `UnauthorizedError` (core-common) | 401 |
-| `UnauthorizedUserError` (SDK), `AssertRole`, `isAllowedUser` checks | 403 |
-| `NotFoundError`, loader middleware that fetches the resource by ID | 404 |
-| Any `GoAError` created with an explicit `statusCode` (for example `CONFLICT`) | That code |
+| Source in code                                                                                                                | Status    |
+| :---------------------------------------------------------------------------------------------------------------------------- | :-------- |
+| `createValidationHandler(...)`, `ValidationFailedError`, `InvalidOperationError`, `InvalidValueError`, tenant-required guards | 400       |
+| `assertAuthenticatedHandler`, `UnauthorizedError` (core-common)                                                               | 401       |
+| `UnauthorizedUserError` (SDK), `AssertRole`, `isAllowedUser` checks                                                           | 403       |
+| `NotFoundError`, loader middleware that fetches the resource by ID                                                            | 404       |
+| Any `GoAError` created with an explicit `statusCode` (for example `CONFLICT`)                                                 | That code |
 
 Be careful with `UnauthorizedError`, which is 401, and `UnauthorizedUserError`, which is 403. Models often throw one and routers the other. Read the code; don't guess.
 
@@ -85,45 +90,47 @@ ADSP services are multi-tenant, so every endpoint's documentation must answer th
 - **Isolation.** State that IDs from another tenant respond 404, not 403, so callers can't confirm whether a resource exists.
 - **Role scope.** Say whether a role must be held in the tenant, or whether a core role also grants access (`isAllowedUser(..., true)`).
 
-## Machine-readable roles (`x-adsp-roles`) — proposed
+## Machine-readable roles (`x-adsp-roles`)
 
-> **Status: draft for agreement (CS-5731).** Don't add `x-adsp-roles` to fragments until the format is agreed. Until then, roles stay in the operation description only.
-
-Roles are currently written only in operation descriptions, so tools such as the MCP server's endpoint tools (CS-5597) have to parse prose to find them. `x-adsp-roles` adds the same information as data on each operation. The description still explains the roles in words; the extension doesn't replace it.
+Roles used to be written only in operation descriptions, so tools such as the MCP server's endpoint tools (CS-5597) had to parse prose to find them. `x-adsp-roles` adds the same information as data on each operation. The description still explains the roles in words; the extension doesn't replace it, and the two must agree.
 
 ### Format
 
 ```yaml
-paths:
-  /forms/{id}/submissions:
-    get:
-      description: >-
-        ... Requires the urn:ads:platform:form-service:form-admin role, or one of the
-        definition's assessorRoles ...
-      x-adsp-roles:
-        anyOf:
-          - urn:ads:platform:form-service:form-admin
-        configured:
-          - definition.assessorRoles
-        core: false
+/file/v1/files/{fileId}:
+  get:
+    description: >-
+      ... The user must have uploaded the file, have one of the file type's readRoles or the
+      file-service-admin role, or the file type must allow anonymous read ...
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+        - urn:ads:platform:directory-service:resource-resolver
+      configured:
+        - fileType.readRoles
+        - fileType.anonymousRead
+      owner: true
+      core: true
 ```
 
-| Property     | Type     | Meaning                                                                                                                                                    |
-| :----------- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `anyOf`      | string[] | Roles, any one of which grants access. Use the fully qualified role (`urn:ads:platform:<service>:<role>`), as the role is granted in Keycloak.             |
-| `configured` | string[] | Roles that come from configuration rather than a fixed client role, named by where they are configured (for example `definition.assessorRoles`). Optional. |
-| `core`       | boolean  | `true` when a core (platform) user holding one of the roles is also allowed (for example `isAllowedUser(..., true)`). Defaults to `false`.                  |
-| `anonymous`  | boolean  | `true` when the operation needs no token. Use with `security: []`. When `true`, leave out the other properties.                                            |
+| Property     | Type     | Meaning                                                                                                                                                                                                                                                    |
+| :----------- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `anyOf`      | string[] | Roles, any one of which grants access. Always the fully qualified role (`urn:ads:platform:<service>:<role>`), as the role is granted in Keycloak and as `list_service_roles` returns it.                                                                   |
+| `configured` | string[] | Settings in configuration that can also grant access, named `<configuration>.<property>` (for example `definition.assessorRoles`, or `fileType.anonymousRead` for public read). Optional.                                                                  |
+| `owner`      | boolean  | `true` when the user who created the resource can also access it without a role. Optional, defaults to `false`.                                                                                                                                            |
+| `core`       | boolean  | `true` when a core (platform) user holding one of the roles is also allowed (`isAllowedUser(..., true)`). Optional, defaults to `false`.                                                                                                                   |
+| `anonymous`  | boolean  | `true` when the operation never needs a token. Use with `security: []`, and leave out the other properties. An operation that is anonymous only for some resources (for example `anonymousRead` file types) lists that setting under `configured` instead. |
 
-An operation with `x-adsp-roles: {}` needs an authenticated user but no particular role. An operation without `x-adsp-roles` hasn't been annotated yet; tools must not read that as "no roles needed".
+- `x-adsp-roles: {}` means an authenticated user is needed but no particular role. Use it too for list operations that filter results to what the user can see; the description says how.
+- The extension records who can get past the access check, not every condition. When a grant has extra conditions (for example, a non-admin can only delete files they uploaded), the description states them.
+- An operation without `x-adsp-roles` hasn't been annotated yet. Tools must not read that as "no roles needed".
+- There is no `allOf`: no route needs two roles at once today. Add it here first if one does.
 
-### Decisions to agree
+### Checking
 
-1. **Object or list.** The object form above handles configured roles, core access and anonymous routes. A plain list (`x-adsp-roles: [urn:...]`) is simpler but can't express those.
-2. **Fully qualified role names.** Proposed, because they match what is granted in Keycloak and what `list_service_roles` returns. The alternative is short names relative to the service, which are shorter but ambiguous for roles of other services.
-3. **All-of.** The format leaves out routes that need two roles at once. Add `allOf` if the rollout finds one.
-4. **Checking.** Proposed: a shared docs-spec helper that asserts a route's `x-adsp-roles` matches what the router accepts, next to `createDocumentedResponseRecorder`, and a check in `api-specs.mjs` that every operation has the extension once rollout is complete.
-5. **Rollout.** A separate ticket: annotate every fragment service by service, then have the MCP endpoint tools read `x-adsp-roles` instead of the description.
+`assertRolesDocumented(swaggerFile)` from `@core-services/core-common/testing` fails when an operation's `x-adsp-roles` has an unknown property, a role that isn't fully qualified, or `anonymous` together with other properties or without `security: []`. Call it from the service's `*.docs.spec.ts`; the router tests beside it cover which roles are accepted.
+
+Services are being annotated one at a time. Once every fragment is done, `libs/adsp-sdk-mcp-server/scripts/api-specs.mjs` should fail when an operation has no `x-adsp-roles`.
 
 ## Examples
 
