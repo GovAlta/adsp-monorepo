@@ -212,7 +212,7 @@ describe('event router documented behaviour', () => {
       .post('/event/v1/events')
       .send(validEvent());
     expect(res.status).toBe(403);
-    expect(res.body).toEqual({ errorMessage: 'User Tester (ID: tester) not permitted to send event.' });
+    expect(res.body).toEqual({ errorMessage: 'User (ID: tester) not permitted to send event.' });
   });
 
   it('responds 403 when a tenant user sends the tenantId of another tenant', async () => {
@@ -221,7 +221,7 @@ describe('event router documented behaviour', () => {
       .send({ ...validEvent(), tenantId: otherTenantId.toString() });
     expect(res.status).toBe(403);
     expect(res.body).toEqual({
-      errorMessage: 'User Tester (ID: tester) not permitted to send event for another tenant.',
+      errorMessage: 'User (ID: tester) not permitted to send event for another tenant.',
     });
     expect(eventServiceMock.send).not.toHaveBeenCalled();
   });
@@ -356,7 +356,7 @@ describe('event router documented behaviour', () => {
     it('responds 403 without the event-reader role', async () => {
       const res = await request(createApp(user([]))).get('/event/v1/events/count');
       expect(res.status).toBe(403);
-      expect(res.body).toEqual({ errorMessage: 'User Tester (ID: tester) not permitted to count events.' });
+      expect(res.body).toEqual({ errorMessage: 'User (ID: tester) not permitted to count events.' });
     });
   });
 
@@ -419,7 +419,7 @@ describe('event router documented behaviour', () => {
       it('responds 403 without the event-admin or configuration-reader role', async () => {
         const res = await request(createApp(sender)).get('/event/v1/definitions');
         expect(res.status).toBe(403);
-        expect(res.body).toEqual({ errorMessage: 'User Tester (ID: tester) not permitted to find event definitions.' });
+        expect(res.body).toEqual({ errorMessage: 'User (ID: tester) not permitted to find event definitions.' });
       });
     });
 
@@ -454,7 +454,7 @@ describe('event router documented behaviour', () => {
       it('responds 403 without the event-admin or configuration-reader role', async () => {
         const res = await request(createApp(sender)).get(definitionPath);
         expect(res.status).toBe(403);
-        expect(res.body).toEqual({ errorMessage: 'User Tester (ID: tester) not permitted to find event definition.' });
+        expect(res.body).toEqual({ errorMessage: 'User (ID: tester) not permitted to find event definition.' });
       });
 
       it('responds 404 when the definition does not exist', async () => {
@@ -682,7 +682,7 @@ describe('event router documented behaviour', () => {
         const res = await request(createApp(configurationReader)).delete(definitionPath);
         expect(res.status).toBe(403);
         expect(res.body).toEqual({
-          errorMessage: 'User Tester (ID: tester) not permitted to delete event definition.',
+          errorMessage: 'User (ID: tester) not permitted to delete event definition.',
         });
       });
 

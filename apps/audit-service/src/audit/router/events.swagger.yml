@@ -186,7 +186,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuditError'
               example:
-                errorMessage: 'User Case service (ID: 5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f) not permitted to write audit events in another namespace.'
+                errorMessage: 'User (ID: 5c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f) not permitted to write audit events in another namespace.'
         '413':
           description: Request body exceeds 20 MiB, or the enriched batch exceeds the 8 MiB buffer capacity. Split the batch; retrying it unchanged will not help.
           content:

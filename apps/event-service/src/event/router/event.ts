@@ -11,6 +11,7 @@ import {
   TokenProvider,
   UnauthorizedUserError,
   User,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import { DomainEventService } from '../service';
 import { EventServiceRoles, EventServiceValueRoles } from '../role';
@@ -106,18 +107,18 @@ export const sendEvent =
       end();
       res.sendStatus(200);
 
-      logger.info(`Event ${namespace}:${name} sent by user ${user.name} (ID: ${user.id}).`, {
+      logger.info(`Event ${namespace}:${name} sent by ${formatUserForLog(user)}.`, {
         context: 'event-router',
         tenantId: tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       logger.warn(
-        `Error encountered for event ${namespace}:${name} sent by user ${user.name} (ID: ${user.id}). ${err}`,
+        `Error encountered for event ${namespace}:${name} sent by ${formatUserForLog(user)}. ${err}`,
         {
           context: 'event-router',
           tenantId: tenantId.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
       next(err);

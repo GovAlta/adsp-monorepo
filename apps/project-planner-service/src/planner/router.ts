@@ -1,4 +1,4 @@
-import { AuditService, EventService } from '@abgov/adsp-service-sdk';
+import { AuditService, EventService, formatUserForLog } from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError } from '@core-services/core-common';
 import { randomUUID } from 'crypto';
 import { NextFunction, Request, Response, Router } from 'express';
@@ -880,7 +880,7 @@ export function createPlannerRouter({
         logger.info(`Created solution ${solution.name} (ID: ${solution.id}).`, {
           context: 'PlannerRouter',
           tenantId: tenantId.toString(),
-          user: `${req.user.name} (ID: ${req.user.id})`,
+          user: formatUserForLog(req.user),
         });
       } catch (err) {
         next(err);
