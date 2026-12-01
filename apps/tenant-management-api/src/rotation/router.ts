@@ -1,4 +1,11 @@
-import { AdspId, DomainEvent, hasRequiredRole, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  AuditAction,
+  DomainEvent,
+  hasRequiredRole,
+  UnauthorizedUserError,
+  User,
+} from '@abgov/adsp-service-sdk';
 import {
   ATTRIBUTES,
   ClientSecretRotationConfiguration,
@@ -256,20 +263,14 @@ export function createRotationRouter({
     }
   };
 
-  // Like the events, the change is already applied, so a failed audit record is logged and never fails the request.
+  // Not awaited to avoid adding latency; pending events are flushed on shutdown. record() never rejects and the SDK
+  // logs any event it could not store, so a failed audit record never fails the request.
   const audit = (
     { user, tenantId, realm }: RealmContext,
-    action: Parameters<RotationAuditRecorder['record']>[0],
-    options: { clientId?: string } & Parameters<typeof toRotationAuditDetails>[2] = {},
+    action: AuditAction,
+    { clientId, ...details }: { clientId?: string } & Parameters<typeof toRotationAuditDetails>[2] = {},
   ) => {
-    const { clientId, ...details } = options;
-    try {
-      Promise.resolve(
-        auditService.record(action, toRotationAuditDetails(user, { tenantId, realm, clientId }, details)),
-      ).catch((err) => logger.warn(`Failed to record ${action.name} audit event for realm ${realm}: ${err}`));
-    } catch (err) {
-      logger.warn(`Failed to record ${action.name} audit event for realm ${realm}: ${err}`);
-    }
+    void auditService.record(action, toRotationAuditDetails(user, { tenantId, realm, clientId }, details));
   };
 
   const getClient = async ({ keycloak, realm }: RealmContext, clientId: string) => {

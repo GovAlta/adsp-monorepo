@@ -4,6 +4,7 @@ import {
   AuditCategories,
   AuditChangeSet,
   AuditRecordDetails,
+  AuditService,
   AuditSeverities,
   BuiltInRetentionClasses,
   toAuditActor,
@@ -94,9 +95,7 @@ export const RotationAuditActions: AuditAction[] = [
   RotationNotificationSentAuditAction,
 ];
 
-export interface RotationAuditRecorder {
-  record(action: AuditAction, details: AuditRecordDetails): Promise<unknown> | unknown;
-}
+export type RotationAuditRecorder = Pick<AuditService, 'record'>;
 
 interface RotationAuditTarget {
   tenantId: AdspId;

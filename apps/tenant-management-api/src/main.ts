@@ -48,7 +48,7 @@ import { createShutdownHandler } from './shutdown';
 // Shared by tenant creation and shutdown, so shutdown can wait for realms still being provisioned.
 const provisioning = new ProvisioningTracker();
 
-async function initializeApp(): Promise<express.Application> {
+async function initializeApp() {
   const repositories = await createRepositories({ ...environment, logger });
 
   const app = express();
@@ -244,11 +244,11 @@ async function initializeApp(): Promise<express.Application> {
     res.json(swagger);
   });
 
-  return app;
+  return { app, auditService };
 }
 
 initializeApp()
-  .then((app) => {
+  .then(({ app, auditService }) => {
     const port = environment.PORT || 3333;
 
     const server = app.listen(port, () => {
@@ -259,6 +259,7 @@ initializeApp()
       logger,
       server,
       provisioning,
+      auditService,
       timeoutMs: environment.TENANT_PROVISIONING_SHUTDOWN_TIMEOUT_MS,
       disconnect,
       exit: (code) => process.exit(code),

@@ -301,8 +301,13 @@ describe('rotation router', () => {
       expect(auditService.record).not.toHaveBeenCalled();
     });
 
-    it('still succeeds when the audit event cannot be recorded', async () => {
-      auditService.record.mockRejectedValue(new Error('audit service down'));
+    it('still succeeds when the audit event is not recorded', async () => {
+      auditService.record.mockResolvedValue({
+        status: 'failed',
+        eventId: 'e',
+        reason: 'retries_exhausted',
+        error: 'x',
+      });
       await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
     });
 
