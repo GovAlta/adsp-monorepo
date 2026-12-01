@@ -192,8 +192,7 @@ export function createServerSignIn({
   }
 
   async function takePending(state: string): Promise<PendingSignIn | undefined> {
-    const pending = await store.get<PendingSignIn>(pendingKey(state));
-    await store.delete(pendingKey(state));
+    const pending = await store.take<PendingSignIn>(pendingKey(state));
     if (pending && (await store.get<string>(pendingForKey(pending))) === state) {
       await store.delete(pendingForKey(pending));
     }
