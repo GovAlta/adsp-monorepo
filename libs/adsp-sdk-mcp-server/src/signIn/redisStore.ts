@@ -1,0 +1,116 @@
+import { createClient } from 'redis5';
+import { SignInStore, StoreUnavailableError } from './store';
+
+/**
+ * The only Redis commands the sign-in store issues. Declared structurally so node-redis satisfies it without this
+ * file depending on the client's types, and so a test can stand a working fake in its place.
+ */
+export interface RedisSignInClient {
+  get(key: string): Promise<string | Buffer | null>;
+  set(key: string, value: string, options: { expiration: { type: 'PX'; value: number } }): Promise<unknown>;
+  del(key: string): Promise<unknown>;
+  getDel(key: string): Promise<string | Buffer | null>;
+}
+
+export interface RedisSignInStoreOptions {
+  client: RedisSignInClient;
+  /** Scopes every key, so the instance can be shared and an ACL can be written against one pattern. */
+  keyPrefix?: string;
+}
+
+/** Sign-in state in Redis, so every replica reads and writes the same pending sign-ins and tokens. */
+export function createRedisSignInStore({ client, keyPrefix = '' }: RedisSignInStoreOptions): SignInStore {
+  const scoped = (key: string) => `${keyPrefix}${key}`;
+  // Replies are typed string | Buffer because the client's type mapping is configurable; both decode the same.
+  const decode = <T>(raw: string | Buffer | null): T | undefined =>
+    raw === null ? undefined : (JSON.parse(raw.toString()) as T);
+  // The client's own error carries the command, so it is replaced rather than wrapped: a stored value must not
+  // reach a log through a cause chain.
+  const reachable = async <T>(command: () => Promise<T>): Promise<T> => {
+    try {
+      return await command();
+    } catch {
+      throw new StoreUnavailableError();
+    }
+  };
+
+  return {
+    async get<T>(key: string): Promise<T | undefined> {
+      return decode<T>(await reachable(() => client.get(scoped(key))));
+    },
+    async set(key, value, ttlMs) {
+      const body = JSON.stringify(value);
+      await reachable(() => client.set(scoped(key), body, { expiration: { type: 'PX', value: ttlMs } }));
+    },
+    async delete(key) {
+      await reachable(() => client.del(scoped(key)));
+    },
+    async take<T>(key: string): Promise<T | undefined> {
+      // GETDEL rather than GET then DEL, so two replicas racing on one state cannot both consume it.
+      return decode<T>(await reachable(() => client.getDel(scoped(key))));
+    },
+  };
+}
+
+export interface RedisSignInClientOptions {
+  url: string;
+  password?: string;
+  /** PEM for the in-cluster service CA, so the serving certificate verifies. */
+  caCertificate?: string;
+  commandTimeoutMs?: number;
+  connectTimeoutMs?: number;
+  maxReconnectDelayMs?: number;
+}
+
+export interface RedisSignInConnection {
+  client: RedisSignInClient;
+  /**
+   * Starts connecting and returns at once. Deliberately not awaitable: awaiting a connection to a Redis that is
+   * down would hold up startup indefinitely, and the knowledge tools must keep serving without the store.
+   */
+  connect(): void;
+  close(): Promise<void>;
+}
+
+/**
+ * A client that fails fast and recovers on its own. While the socket is down every command rejects immediately
+ * rather than queueing, so a tool reports the outage and returns; reconnection keeps retrying with a capped
+ * backoff, so Redis restarting or being redeployed heals without restarting this server.
+ */
+export function createRedisSignInClient({
+  url,
+  password,
+  caCertificate,
+  commandTimeoutMs = 2_000,
+  connectTimeoutMs = 5_000,
+  maxReconnectDelayMs = 3_000,
+}: RedisSignInClientOptions): RedisSignInConnection {
+  const client = createClient({
+    url,
+    password,
+    disableOfflineQueue: true,
+    commandOptions: { timeout: commandTimeoutMs },
+    socket: {
+      connectTimeout: connectTimeoutMs,
+      reconnectStrategy: (retries) => Math.min(100 * 2 ** retries, maxReconnectDelayMs),
+      ...(caCertificate ? { ca: [caCertificate] } : {}),
+    },
+  });
+  // Without a listener the client's own connection errors would be unhandled and take the process down. The
+  // event carries no stored value, but it is not logged here either: the store reports outages through its tools.
+  client.on('error', () => undefined);
+
+  return {
+    client,
+    connect: () => {
+      void client.connect().catch(() => undefined);
+    },
+    close: async () => {
+      try {
+        await client.destroy();
+      } catch {
+        // Already closed, or never connected.
+      }
+    },
+  };
+}

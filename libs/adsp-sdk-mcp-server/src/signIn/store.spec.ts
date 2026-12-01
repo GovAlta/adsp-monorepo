@@ -28,6 +28,24 @@ describe('createMemorySignInStore', () => {
     await expect(store.get('key')).resolves.toBeUndefined();
   });
 
+  it('takes an entry, returning it and leaving nothing behind', async () => {
+    const store = createMemorySignInStore({ now: clock });
+    await store.set('pending:state-1', { callerSub: 'user-1' }, 1000);
+
+    const taken = await store.take('pending:state-1');
+
+    expect([taken, await store.get('pending:state-1')]).toEqual([{ callerSub: 'user-1' }, undefined]);
+  });
+
+  it('gives a taken entry to exactly one of two concurrent callers, so a state is used once', async () => {
+    const store = createMemorySignInStore({ now: clock });
+    await store.set('pending:state-1', 'the-pending-sign-in', 1000);
+
+    const both = await Promise.all([store.take('pending:state-1'), store.take('pending:state-1')]);
+
+    expect(both.filter((value) => value !== undefined)).toEqual(['the-pending-sign-in']);
+  });
+
   it('drops the entry written longest ago when full', async () => {
     const store = createMemorySignInStore({ now: clock, maxEntries: 2 });
     await store.set('a', 'a', 1000);

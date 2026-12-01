@@ -2,10 +2,22 @@
  * The only place sign-in state lives. Async even though the in-memory implementation below needs no await, so that a
  * shared store such as Redis can satisfy the same interface and this file is the only one a second replica changes.
  */
+/**
+ * A shared store could not be reached. Distinct from a miss: a miss means the caller must sign in, this means the
+ * caller should try again. Never carries a stored value, so it is safe to log.
+ */
+export class StoreUnavailableError extends Error {
+  constructor() {
+    super('The sign-in store is unavailable');
+  }
+}
+
 export interface SignInStore {
   get<T>(key: string): Promise<T | undefined>;
   set<T>(key: string, value: T, ttlMs: number): Promise<void>;
   delete(key: string): Promise<void>;
+  /** Reads and removes in one step, so a key meant to be used once cannot be used twice. */
+  take<T>(key: string): Promise<T | undefined>;
 }
 
 export interface MemorySignInStoreOptions {
@@ -65,6 +77,11 @@ export function createMemorySignInStore({
     },
     async delete(key) {
       entries.delete(key);
+    },
+    async take<T>(key: string): Promise<T | undefined> {
+      const entry = entries.get(key);
+      entries.delete(key);
+      return !entry || entry.expiresAt <= now() ? undefined : (entry.value as T);
     },
   };
 }

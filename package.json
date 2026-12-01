@@ -164,7 +164,8 @@
     "winston": "^3.3.3",
     "worker-timers": "^8.0.0",
     "xss": "^1.0.10",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "redis5": "npm:redis@^5.12.4"
   },
   "devDependencies": {
     "@abgov/design-tokens": "2.8.1",

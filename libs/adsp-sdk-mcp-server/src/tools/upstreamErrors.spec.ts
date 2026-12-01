@@ -11,6 +11,7 @@ jest.mock('@abgov/adsp-cli', () => ({
   ServiceNotInDirectoryError: MockServiceNotInDirectoryError,
 }));
 
+import { StoreUnavailableError } from '../signIn/store';
 import { classifyUpstreamError } from './upstreamErrors';
 
 describe('classifyUpstreamError', () => {
@@ -25,5 +26,9 @@ describe('classifyUpstreamError', () => {
     ['a thrown non-error value', 'other', 'boom'],
   ])('classifies %s as %s', (_description, expected, error) => {
     expect(classifyUpstreamError(error)).toBe(expected);
+  });
+
+  it('classifies a sign-in store outage as its own type, so an outage of ours is not filed as the platform failing', () => {
+    expect(classifyUpstreamError(new StoreUnavailableError())).toBe('store_unavailable');
   });
 });

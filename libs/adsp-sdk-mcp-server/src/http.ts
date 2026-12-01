@@ -17,6 +17,7 @@ import { Semaphore } from './semaphore';
 import { createAdspMcpServer, CreateAdspMcpServerOptions, HostedAuthOptions, loadAdspMcpTools } from './server';
 import { createOAuthRouter } from './signIn/oauthRoutes';
 import { createServerSignIn } from './signIn/serverSignIn';
+import { SignInStore } from './signIn/store';
 import { configureLiveToolLimit } from './tools/liveToolLimit';
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
@@ -26,6 +27,8 @@ export interface McpHttpAppOptions extends Omit<CreateAdspMcpServerOptions, 'hos
   config?: HostedMcpServerConfig;
   /** Drives `/ready`; shutdown flips it. */
   lifecycle?: ServerLifecycle;
+  /** Where sign-in state lives. Defaults to this process's memory; the hosted server passes the configured one. */
+  signInStore?: SignInStore;
 }
 
 function createStatelessPostHandler(options: CreateAdspMcpServerOptions): express.RequestHandler {
@@ -85,12 +88,12 @@ function methodNotAllowed(_req: express.Request, res: express.Response): void {
 export function createMcpHttpApp({
   config = readHostedConfig(),
   lifecycle = createLifecycle(),
+  signInStore,
   ...serverOptions
 }: McpHttpAppOptions = {}): express.Express {
   const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId } = config.auth;
   const verifier = createTokenVerifier({ accessServiceUrl });
-  // One per process, and in memory: sign-ins don't survive a restart and aren't shared between replicas.
-  const signIn = createServerSignIn({ accessServiceUrl, publicUrl, verifier });
+  const signIn = createServerSignIn({ accessServiceUrl, publicUrl, verifier, store: signInStore });
   const hostedAuth: HostedAuthOptions = { directoryServiceUrl, coreRealm, serverClientId, signIn };
   loadAdspMcpTools({ ...serverOptions, hostedAuth });
   configureLiveToolLimit({ maxConcurrent: config.liveToolMaxConcurrent, waitMs: config.inFlightWaitMs });

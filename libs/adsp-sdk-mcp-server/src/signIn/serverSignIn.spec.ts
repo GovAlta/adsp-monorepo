@@ -72,6 +72,7 @@ function deferred(inner: SignInStore): SignInStore {
     get: (key) => later(() => inner.get(key)),
     set: (key, value, ttlMs) => later(() => inner.set(key, value, ttlMs)),
     delete: (key) => later(() => inner.delete(key)),
+    take: (key) => later(() => inner.take(key)),
   };
 }
 
