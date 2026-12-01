@@ -72,7 +72,7 @@ Audit data is isolated by tenant: every stored event, failed event and tenant ca
 
 ## API overview
 
-All endpoints are under `https://audit-service.adsp.alberta.ca/audit/v1`; resolve
+All endpoints are under `https://audit-service-adsp-prod.apps.aro-01.int.gov.ab.ca/audit/v1`; resolve
 `urn:ads:platform:audit-service:v1` through the Directory Service to get the URL for other environments. See the
 [API documentation](https://api.adsp.alberta.ca) for request and response schemas; each environment also serves
 its OpenAPI document at the service root's `_links.docs.href` (`/swagger/docs/v1`).
@@ -159,7 +159,7 @@ Requires `audit-admin`. The caller's token is forwarded to the configuration ser
 permission is required as well.
 
 ```typescript
-const response = await fetch('https://audit-service.adsp.alberta.ca/audit/v1/case-service/actions', {
+const response = await fetch('https://audit-service-adsp-prod.apps.aro-01.int.gov.ab.ca/audit/v1/case-service/actions', {
   method: 'POST',
   headers: {
     Authorization: `Bearer ${accessToken}`,
@@ -189,7 +189,7 @@ check cannot be made, in which case nothing is written.
 Requires `audit-writer`. Generate the `eventId` and `occurredAt` once and preserve both when retrying.
 
 ```typescript
-const response = await fetch('https://audit-service.adsp.alberta.ca/audit/v1/case-service/events', {
+const response = await fetch('https://audit-service-adsp-prod.apps.aro-01.int.gov.ab.ca/audit/v1/case-service/events', {
   method: 'POST',
   headers: {
     Authorization: `Bearer ${accessToken}`,
@@ -233,7 +233,7 @@ Requires `audit-reader`. The writer role alone is insufficient.
 
 ```typescript
 const params = new URLSearchParams({ resourceType: 'case', resourceId: 'case-001', top: '20' });
-const response = await fetch(`https://audit-service.adsp.alberta.ca/audit/v1/case-service/events?${params}`, {
+const response = await fetch(`https://audit-service-adsp-prod.apps.aro-01.int.gov.ab.ca/audit/v1/case-service/events?${params}`, {
   headers: { Authorization: `Bearer ${accessToken}` },
 });
 
@@ -260,7 +260,7 @@ Requires `audit-reader`.
 
 ```typescript
 const params = new URLSearchParams({ occurredFrom: '2026-11-01T00:00:00Z' });
-const response = await fetch(`https://audit-service.adsp.alberta.ca/audit/v1/events/export?${params}`, {
+const response = await fetch(`https://audit-service-adsp-prod.apps.aro-01.int.gov.ab.ca/audit/v1/events/export?${params}`, {
   headers: { Authorization: `Bearer ${accessToken}` },
 });
 
@@ -277,11 +277,11 @@ Requires `audit-admin`. List the failed events, then replay an open one by its `
 
 ```typescript
 const headers = { Authorization: `Bearer ${accessToken}` };
-const list = await fetch('https://audit-service.adsp.alberta.ca/audit/v1/failed-events?top=20', { headers });
+const list = await fetch('https://audit-service-adsp-prod.apps.aro-01.int.gov.ab.ca/audit/v1/failed-events?top=20', { headers });
 const { results } = await list.json();
 
 const open = results.find(({ status }) => status === 'open');
-const replay = await fetch(`https://audit-service.adsp.alberta.ca/audit/v1/failed-events/${open.id}/replay`, {
+const replay = await fetch(`https://audit-service-adsp-prod.apps.aro-01.int.gov.ab.ca/audit/v1/failed-events/${open.id}/replay`, {
   method: 'POST',
   headers,
 });
