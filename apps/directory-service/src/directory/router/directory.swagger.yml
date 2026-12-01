@@ -47,7 +47,7 @@ components:
           schema:
             $ref: '#/components/schemas/DirectoryError'
           example:
-            errorMessage: 'User Test User (ID: 7c3e1a52-1f0b-4bd3-9a41-2b8f6c5d9e10) not permitted to updated directory.'
+            errorMessage: 'User (ID: 7c3e1a52-1f0b-4bd3-9a41-2b8f6c5d9e10) not permitted to updated directory.'
     DirectoryNamespaceNotFound:
       description: No tenant has the name of the namespace.
       content:
@@ -185,7 +185,7 @@ components:
             schema:
               $ref: '#/components/schemas/DirectoryError'
             example:
-              errorMessage: 'User Test User (ID: 7c3e1a52-1f0b-4bd3-9a41-2b8f6c5d9e10) not permitted to create namespace.'
+              errorMessage: 'User (ID: 7c3e1a52-1f0b-4bd3-9a41-2b8f6c5d9e10) not permitted to create namespace.'
 
 '/directory/v2/namespaces/{namespace}/entries':
   get:

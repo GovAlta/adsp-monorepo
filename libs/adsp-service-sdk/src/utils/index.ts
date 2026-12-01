@@ -1,5 +1,6 @@
 export * from './adspId';
 export * from './logger';
+export * from './errorFormat';
 export * from './errors';
 export * from './errorHandler';
 export * from './validationHandler';

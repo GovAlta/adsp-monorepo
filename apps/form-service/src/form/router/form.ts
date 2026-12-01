@@ -10,6 +10,7 @@ import {
   TokenProvider,
   ServiceDirectory,
   adspId,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   assertAuthenticatedHandler,
@@ -348,7 +349,7 @@ export function createForm(
       logger.debug(`Creating form of definition '${definitionId}'...`, {
         context: 'FormRouter',
         tenantId: tenantId?.toString,
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
 
       const [definition] = await req.getServiceConfiguration<FormDefinitionEntity>(definitionId);
@@ -425,7 +426,7 @@ export function createForm(
       logger.info(`Created form (ID: ${form.id}) of definition '${definitionId}'${submit ? ' and submitted' : ''}.`, {
         context: 'FormRouter',
         tenant: tenantId?.toString,
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       end();
@@ -582,7 +583,7 @@ export function updateFormSubmissionDisposition(
         {
           context: 'FormRouter',
           tenantId: tenantId?.toString,
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         },
       );
 
@@ -602,7 +603,7 @@ export function updateFormSubmissionDisposition(
         {
           context: 'FormRouter',
           tenantId: tenantId?.toString,
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {
@@ -627,7 +628,7 @@ export function addFormSubmissionNote(
       logger.debug(`Adding note to form submission with ID: ${submissionId} (form ID: ${formId})...`, {
         context: 'FormRouter',
         tenantId: tenantId?.toString,
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
 
       const formSubmission = await submissionRepository.get(tenantId, submissionId, formId);
@@ -643,7 +644,7 @@ export function addFormSubmissionNote(
       logger.info(`Added note to form submission with ID: ${submissionId} (form ID: ${formId}).`, {
         context: 'FormRouter',
         tenantId: tenantId?.toString,
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -666,7 +667,7 @@ export function deleteFormSubmissionNote(
       logger.debug(`Deleting note ${noteId} from form submission with ID: ${submissionId} (form ID: ${formId})...`, {
         context: 'FormRouter',
         tenantId: tenantId?.toString,
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
 
       const formSubmission = await submissionRepository.get(tenantId, submissionId, formId);
@@ -682,7 +683,7 @@ export function deleteFormSubmissionNote(
       logger.info(`Deleted note ${noteId} from form submission with ID: ${submissionId} (form ID: ${formId}).`, {
         context: 'FormRouter',
         tenantId: tenantId?.toString,
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -706,7 +707,7 @@ export function accessForm(
       logger.debug(`Accessing form with ID: ${form.id} (definition ID: ${form.definition?.id}) data...`, {
         context: 'FormRouter',
         tenantId: form.tenantId.toString,
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
 
       const result = await (code
@@ -726,7 +727,7 @@ export function accessForm(
       logger.info(`Accessed form with ID: ${form.id} (definition ID: ${form.definition.id}) data.`, {
         context: 'FormRouter',
         tenantId: form.tenantId.toString,
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -751,7 +752,7 @@ export function updateFormData(
       logger.debug(`Updating form with ID: ${form.id} (definition ID: ${form.definition?.id}) data...`, {
         context: 'FormRouter',
         tenantId: form.tenantId.toString,
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
 
       const result = await form.update(user, fileService, data);
@@ -769,7 +770,7 @@ export function updateFormData(
       logger.info(`Updated form with ID: ${form.id} (definition ID: ${form.definition.id}) data.`, {
         context: 'FormRouter',
         tenantId: form.tenantId.toString,
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -810,7 +811,7 @@ export function formOperation(
         {
           context: 'FormRouter',
           tenantId: form.tenantId.toString,
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         },
       );
 
@@ -909,7 +910,7 @@ export function formOperation(
         {
           context: 'FormRouter',
           tenantId: form.tenantId.toString,
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {
@@ -936,7 +937,7 @@ export function deleteForm(
       logger.debug(`Deleting form with ID: ${form.id} (definition ID: ${form.definition?.id})...`, {
         context: 'FormRouter',
         tenantId: form.tenantId.toString,
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
 
       const deleted = await form.delete(user, fileService, notificationService);
@@ -951,7 +952,7 @@ export function deleteForm(
       logger.info(`Deleted form with ID: ${form.id} (definition ID: ${form.definition?.id}).`, {
         context: 'FormRouter',
         tenantId: form.tenantId.toString,
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);

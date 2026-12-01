@@ -6,6 +6,7 @@ import {
   isAllowedUser,
   ServiceDirectory,
   UnauthorizedUserError,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError } from '@core-services/core-common';
 import * as dashify from 'dashify';
@@ -156,7 +157,7 @@ export function tagOperation(
       logger.debug(`Performing tag operation '${tagRequest.operation}'...`, {
         context: 'ResourceRouter',
         tenantId: tenantId?.toString,
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       if (!isAllowedUser(user, tenantId, ServiceRoles.ResourceTagger)) {
@@ -259,12 +260,12 @@ export function tagOperation(
       res.send(result);
 
       logger.info(
-        `Completed tag operation '${tagRequest.operation}' for user '${user.name}' (ID: ${user.id})` +
+        `Completed tag operation '${tagRequest.operation}' for ${formatUserForLog(user)}` +
           ` with result: ${result.tagged || result.untagged}.`,
         {
           context: 'ResourceRouter',
           tenantId: tenantId?.toString,
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
 

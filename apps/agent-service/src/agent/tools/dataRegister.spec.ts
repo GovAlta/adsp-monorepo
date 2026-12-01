@@ -131,11 +131,11 @@ describe('createDataRegisterTools', () => {
 
     it("passes back form-service's error message", async () => {
       mockedGet.mockRejectedValueOnce(
-        axiosError(403, { errorMessage: 'User Test User (ID: user-1) not permitted to find data registers.' }),
+        axiosError(403, { errorMessage: 'User (ID: user-1) not permitted to find data registers.' }),
       );
 
       await expect(tools.dataRegisterListTool.execute({}, createContext())).rejects.toThrow(
-        'Failed to list data registers: User Test User (ID: user-1) not permitted to find data registers.',
+        'Failed to list data registers: User (ID: user-1) not permitted to find data registers.',
       );
     });
   });

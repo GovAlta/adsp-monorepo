@@ -60,7 +60,7 @@ components:
           schema:
             $ref: '#/components/schemas/TaskError'
           example:
-            errorMessage: 'User Test User (ID: 3f0c7a2e-1b4d-4c8e-9a6f-2d5b8e1c7a90) not permitted to access task.'
+            errorMessage: 'User (ID: 3f0c7a2e-1b4d-4c8e-9a6f-2d5b8e1c7a90) not permitted to access task.'
     TaskNotFound:
       description: Task not found in the tenant (or, for a queue path, not found in that queue).
       content:

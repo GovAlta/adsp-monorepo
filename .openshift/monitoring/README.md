@@ -2,12 +2,15 @@
 
 Alert rules and notification routing for the `adsp-dev`, `adsp-uat` and `adsp-prod` namespaces.
 Alerts are delivered by email to the addresses in `EMAIL_TO` of `params/<env>.env` and to the
-Slack channel of each environment.
+Slack channel of each environment. In prod, alerts labelled `page: 'true'` also page the on-call
+person through PagerDuty (see [Paging](#paging)).
 
 ```
 .openshift/monitoring/
 ├── rules/<service>.yaml        # Alert rules, one OpenShift Template per service
+├── rules/availability.yaml     # P1 availability alerts that page on-call
 ├── alertmanager-config.yaml    # AlertmanagerConfig alertmanager-<namespace> (email + Slack)
+├── alertmanager-pagerduty.yaml # AlertmanagerConfig alertmanager-<namespace>-pagerduty (paging)
 ├── params/<env>.env            # Parameters shared by every template, per environment
 └── render-manifests.sh         # Renders one environment; used by CI and locally
 ```
@@ -49,6 +52,27 @@ A resolved alert shows the same details with its end time instead of the impact 
 Log-based alerts are counts, so they cannot carry the log line itself: put what happened and
 `{{ $value }}` in the description, and use the log links for the details.
 
+## Paging
+
+Paging follows the
+[ADSP Service Level Objectives and On-call Policy](https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5231681788):
+only P1 conditions page, 24/7. Everything else stays on email and Slack.
+
+- An alert pages when it carries the label `page: 'true'`. Add it only for P1 conditions (service
+  down); log alerts such as `ADSPLogCritical` do not page.
+- `rules/availability.yaml` pages when tenant-management-api, form-service or file-service has no
+  available pods for 5 minutes. Deployments scaled to zero are ignored.
+- Paging is enabled per environment by `PAGERDUTY_ENABLED=true` in `params/<env>.env`; only prod
+  sets it. `render-manifests.sh` then adds `alertmanager-pagerduty.yaml`, a separate
+  AlertmanagerConfig, so a missing routing key drops paging only and paged alerts still go to
+  email and Slack.
+- Alerts go to the PagerDuty service **ADSP Production** (Events API v2 integration), whose
+  escalation policy and weekly schedule decide who is paged. Resolved alerts resolve the incident.
+
+The integration key is the `PAGERDUTY_ROUTING_KEY` secret of the GitHub Environment `Production`.
+CI writes it to Secret `adsp-alerts-pagerduty` (key `routing-key`) before applying, and fails if it
+is missing. Never commit the key.
+
 ## Writing rules
 
 Add `rules/<service>.yaml` as a Template whose objects set `namespace: ${NAMESPACE}`. Only
@@ -67,6 +91,7 @@ missing any of the required ones, so CI fails on the pull request.
 | label      | `namespace`                 |          | `${NAMESPACE}`, set on every rule                               |
 | label      | `kubernetes_pod_name`       |          | Keep in the query's `sum by (...)` so links point at the pod    |
 | label      | `kubernetes_container_name` |          | Keep in the query's `sum by (...)`                              |
+| label      | `page`                      |          | `'true'` to page on-call in prod; P1 only, see [Paging](#paging) |
 | annotation | `summary`                   | yes      | One line naming the problem                                     |
 | annotation | `description`               | yes      | What happened, including `{{ $value }}`                         |
 | annotation | `impact`                    | yes      | Who or what is affected, in plain words                         |
@@ -131,8 +156,8 @@ The **Monitoring configuration** workflow (`.github/workflows/monitoring.yml`):
 3. Prod is applied only by running the workflow manually on `main` and selecting `prod`.
    A manual run also re-applies dev or uat.
 
-Each run renders, performs a server-side dry-run, updates the Slack Secret, then applies. Changes
-to this README alone do not deploy.
+Each run renders, performs a server-side dry-run, updates the Slack Secret (and the PagerDuty Secret
+where paging is enabled), then applies. Changes to this README alone do not deploy.
 
 Render locally with `.openshift/monitoring/render-manifests.sh dev` (requires `oc` and `jq`).
 
