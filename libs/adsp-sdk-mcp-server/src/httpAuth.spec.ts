@@ -207,12 +207,21 @@ describe('HTTP sign-in', () => {
     expect(outcomes).toEqual(TOOL_CONTRACT.calls.map(({ outcome }) => outcome));
   });
 
-  it.each(['GET', 'DELETE'])('answers %s /mcp with 405', async (method) => {
+  it('answers DELETE /mcp with 405', async () => {
     const { endpoint } = await start();
 
-    const response = await fetch(endpoint, { method });
+    const response = await fetch(endpoint, { method: 'DELETE' });
 
     expect(response.status).toBe(405);
-    expect(response.headers.get('allow')).toBe('POST');
+    expect(response.headers.get('allow')).toBe('GET, POST');
+  });
+
+  it('answers GET /mcp without a token with 401 and the metadata URL', async () => {
+    const { endpoint } = await start();
+
+    const response = await fetch(endpoint, { headers: { accept: 'text/event-stream' } });
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toBe(`Bearer resource_metadata="${PUBLIC_URL}${METADATA_PATH}"`);
   });
 });

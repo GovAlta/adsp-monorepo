@@ -50,6 +50,8 @@ export interface ServerSignInOptions {
   store?: SignInStore;
   fetchTimeoutMs?: number;
   now?: () => number;
+  /** Called once the caller's token is stored, with the elicitation their sign-in answered. */
+  onSignedIn?: (callerSub: string, elicitationId: string) => void;
 }
 
 interface PendingSignIn extends ServerTokenRequest {
@@ -92,6 +94,7 @@ export function createServerSignIn({
   store = createMemorySignInStore(),
   fetchTimeoutMs = 10_000,
   now = Date.now,
+  onSignedIn,
 }: ServerSignInOptions): ServerSignIn {
   const redirectUri = `${publicUrl}/oauth/callback`;
   // Keycloak rotates refresh tokens, so two refreshes racing with the same one would end the caller's session.
@@ -271,6 +274,7 @@ export function createServerSignIn({
         code_verifier: pending.codeVerifier,
       });
       await save(pending, await toStoredToken(pending, body, issuedAt));
+      onSignedIn?.(pending.callerSub, pending.elicitationId);
     },
 
     async cancelSignIn(state) {

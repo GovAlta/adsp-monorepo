@@ -13,6 +13,7 @@ import {
   stopTestAuth,
   testAuth,
   testConfig,
+  waitFor,
 } from './fixtures/httpTestKit';
 import { FIXTURE_DOCS_ROOT } from './fixtures/toolContract';
 import { createMcpHttpApp } from './http';
@@ -117,6 +118,67 @@ describe('signing in to list tenants on hosted /mcp', () => {
     expect(body.error.code).toBe(-32042);
     return body.error.data.elicitations[0].url;
   }
+
+  /** The GET /mcp stream an MCP client holds open; `received()` is everything read from it so far. */
+  async function openEventStream(app: RunningApp, caller: Record<string, unknown> = {}) {
+    const abort = new AbortController();
+    const response = await fetch(app.endpoint, {
+      headers: { accept: 'text/event-stream', ...authHeaders(caller) },
+      signal: abort.signal,
+    });
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let received = '';
+    const reading = (async () => {
+      try {
+        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+          received += decoder.decode(chunk.value, { stream: true });
+        }
+      } catch {
+        // Aborted by close().
+      }
+    })();
+    return {
+      received: () => received,
+      close: async () => {
+        abort.abort();
+        await reading;
+      },
+    };
+  }
+
+  it("tells only the caller's open event stream that their sign-in is complete", async () => {
+    const app = await start();
+    const own = await openEventStream(app);
+    const other = await openEventStream(app, { sub: 'user-2' });
+    try {
+      const [elicitation] = (await listMyTenants(app)).error.data.elicitations;
+      await completeSignIn(app, elicitation.url);
+      await waitFor(() => own.received().length > 0);
+
+      const notification = {
+        jsonrpc: '2.0',
+        method: 'notifications/elicitation/complete',
+        params: { elicitationId: elicitation.elicitationId },
+      };
+      expect(own.received()).toBe(`event: message\ndata: ${JSON.stringify(notification)}\n\n`);
+      expect(other.received()).toBe('');
+    } finally {
+      await Promise.all([own.close(), other.close()]);
+    }
+  });
+
+  it('sends no completion when the sign-in fails', async () => {
+    const app = await start();
+    const stream = await openEventStream(app);
+    try {
+      await completeSignIn(app, await signInUrl(app), { sub: 'user-2' });
+
+      expect(stream.received()).toBe('');
+    } finally {
+      await stream.close();
+    }
+  });
 
   it('asks for a sign-in with one URL elicitation, then lists the tenants once the user has signed in', async () => {
     const app = await start();
