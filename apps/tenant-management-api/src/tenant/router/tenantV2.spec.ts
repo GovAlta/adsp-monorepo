@@ -656,7 +656,10 @@ describe('createTenantV2Router', () => {
       realmServiceMock.deleteRealm.mockResolvedValueOnce(false);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
-      expect(res.send).toHaveBeenCalledWith({ deletedRealm: false, deletedTenant: true, success: false });
+      // The record is kept so the purge can be tried again; deleting it would leave the realm with nothing pointing at it.
+      expect(repositoryMock.delete).not.toHaveBeenCalled();
+      expect(eventServiceMock.send).not.toHaveBeenCalled();
+      expect(res.send).toHaveBeenCalledWith({ deletedRealm: false, deletedTenant: false, success: false });
       expect(auditServiceMock.record).toHaveBeenCalledTimes(2);
       expect(auditServiceMock.record).toHaveBeenLastCalledWith(
         expect.objectContaining({ name: 'tenant.deleted' }),
@@ -664,7 +667,7 @@ describe('createTenantV2Router', () => {
           { id: tenantUrn },
           {
             status: 'failure',
-            metadata: expect.objectContaining({ deletedRealm: false, deletedTenant: true }),
+            metadata: expect.objectContaining({ deletedRealm: false, deletedTenant: false }),
           },
         ),
       );
@@ -1033,12 +1036,66 @@ describe('createTenantV2Router', () => {
           { id: tenantUrn },
           {
             status: 'failure',
-            metadata: expect.objectContaining({ realmProvisioning: 'new', error: 'Keycloak unavailable' }),
+            metadata: expect.objectContaining({
+              realmProvisioning: 'new',
+              error: 'Keycloak unavailable',
+              cleanedUp: true,
+            }),
           },
         ),
       );
       expect(auditServiceMock.record.mock.invocationCallOrder[0]).toBeLessThan(
         repositoryMock.delete.mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each([
+      ['fails', () => realmServiceMock.deleteRealm.mockResolvedValueOnce(false)],
+      ['throws', () => realmServiceMock.deleteRealm.mockRejectedValueOnce(new Error('Keycloak still unavailable'))],
+    ])('can keep a provisioning tenant for the recovery job when its realm clean-up %s', async (_, failCleanUp) => {
+      const req = {
+        body: {
+          name: tenant.name,
+        },
+        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        getConfiguration: jest.fn(),
+      };
+      const res = {
+        send: jest.fn(),
+        status: jest.fn().mockReturnThis(),
+      };
+      const next = jest.fn();
+      const handler = createTenant(loggerMock, repositoryMock, realmServiceMock, eventServiceMock, auditServiceMock);
+      (loggerMock.error as jest.Mock).mockClear();
+
+      repositoryMock.find.mockResolvedValueOnce([]);
+      repositoryMock.find.mockResolvedValueOnce([]);
+      req.getConfiguration.mockResolvedValueOnce([[], []]);
+
+      const provisioningEntity = new TenantEntity(repositoryMock, { ...tenant, status: 'provisioning' });
+      repositoryMock.save.mockResolvedValueOnce(provisioningEntity);
+      realmServiceMock.createRealm.mockRejectedValueOnce(new Error('Keycloak unavailable'));
+      failCleanUp();
+
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      // Flush pending promises so the detached provisionRealm task completes
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(repositoryMock.delete).not.toHaveBeenCalled();
+      expect(repositoryMock.save).toHaveBeenCalledTimes(1);
+      expect(provisioningEntity.status).toBe('provisioning');
+      expect(loggerMock.error).toHaveBeenCalledWith(expect.stringContaining(tenant.realm), expect.anything());
+      expect(auditServiceMock.record).toHaveBeenCalledTimes(1);
+      expect(auditServiceMock.record).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'tenant.created' }),
+        tenantAudit(
+          { id: tenantUrn },
+          {
+            status: 'failure',
+            metadata: expect.objectContaining({ realm: tenant.realm, cleanedUp: false }),
+          },
+        ),
       );
     });
 

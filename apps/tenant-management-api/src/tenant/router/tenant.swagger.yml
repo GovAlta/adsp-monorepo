@@ -126,10 +126,13 @@ components:
       properties:
         deletedRealm:
           type: boolean
+          description: Whether the tenant's realm and its core broker client were deleted.
         deletedTenant:
           type: boolean
+          description: Whether the tenant was deleted. False while the realm remains, so the tenant stays archived and the purge can be tried again.
         success:
           type: boolean
+          description: Whether both the realm and the tenant were deleted.
       example:
         deletedRealm: true
         deletedTenant: true
