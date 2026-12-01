@@ -5,6 +5,7 @@ import { SUBMITTED_FORM } from './pdf';
 import { FormServiceRoles } from './roles';
 import { SUPPORT_COMMENT_TOPIC_TYPE_ID } from './comment';
 import { SharePointPush, SharePointPushPart } from './sharepoint';
+import { RegistrationStatus } from './types';
 
 export const FORM_CREATED = 'form-created';
 export const FORM_DELETED = 'form-deleted';
@@ -225,12 +226,20 @@ const registrationSchema = {
   },
 };
 
+const registrationDefinitionSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+  },
+};
+
 export const RegistrationSubmittedDefinition: DomainEventDefinition = {
   name: REGISTRATION_SUBMITTED,
   description: 'Signalled when a registration requesting access to a restricted form is submitted.',
   payloadSchema: {
     type: 'object',
-    properties: { registration: registrationSchema },
+    properties: { registration: registrationSchema, definition: registrationDefinitionSchema },
   },
 };
 
@@ -239,11 +248,26 @@ export const RegistrationReviewedDefinition: DomainEventDefinition = {
   description: 'Signalled when a registration requesting access to a restricted form is approved or denied.',
   payloadSchema: {
     type: 'object',
-    properties: { registration: registrationSchema },
+    properties: {
+      registration: registrationSchema,
+      definition: registrationDefinitionSchema,
+      // Notification templates can only test whether a value is set, so the decision is also a flag.
+      approved: { type: 'boolean' },
+    },
   },
 };
 
-function toRegistrationEvent(name: string, registration: FormRegistrationEntity): DomainEvent {
+interface RegistrationDefinition {
+  id: string;
+  name: string;
+}
+
+function toRegistrationEvent(
+  name: string,
+  registration: FormRegistrationEntity,
+  definition: RegistrationDefinition,
+  extra: Record<string, unknown> = {},
+): DomainEvent {
   return {
     name,
     timestamp: new Date(),
@@ -259,16 +283,26 @@ function toRegistrationEvent(name: string, registration: FormRegistrationEntity)
         reviewedAt: registration.reviewedAt ?? null,
         reviewedBy: registration.reviewedBy,
       },
+      definition: { id: definition.id, name: definition.name },
+      ...extra,
     },
   };
 }
 
-export function registrationSubmitted(registration: FormRegistrationEntity): DomainEvent {
-  return toRegistrationEvent(REGISTRATION_SUBMITTED, registration);
+export function registrationSubmitted(
+  registration: FormRegistrationEntity,
+  definition: RegistrationDefinition,
+): DomainEvent {
+  return toRegistrationEvent(REGISTRATION_SUBMITTED, registration, definition);
 }
 
-export function registrationReviewed(registration: FormRegistrationEntity): DomainEvent {
-  return toRegistrationEvent(REGISTRATION_REVIEWED, registration);
+export function registrationReviewed(
+  registration: FormRegistrationEntity,
+  definition: RegistrationDefinition,
+): DomainEvent {
+  return toRegistrationEvent(REGISTRATION_REVIEWED, registration, definition, {
+    approved: registration.status === RegistrationStatus.Approved,
+  });
 }
 
 function getCorrelationId(form: ReturnType<typeof mapForm>) {

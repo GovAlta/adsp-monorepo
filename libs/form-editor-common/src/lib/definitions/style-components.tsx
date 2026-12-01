@@ -55,6 +55,10 @@ export const ReviewDescription = styled.div`
   }
 `;
 
+export const AccessRequestsGuide = styled(ReviewDescription)`
+  margin-bottom: var(--goa-space-l);
+`;
+
 export const ReviewAddFieldRow = styled.div`
   display: flex;
   flex-direction: row;

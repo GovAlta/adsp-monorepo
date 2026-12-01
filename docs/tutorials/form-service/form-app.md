@@ -30,15 +30,39 @@ Developers can define the roles that are required to create, review and disposit
 
 #### Client Security
 
-The _Form App_ uses the _form-app_ keycloak client, configured in your tenant, to access the necessary resources, specifically _urn:ads:platform:form-app_. To ensure that resource access is requested with a valid access token, the token must include both the _form service audience_ and the _comment service audience_.
+The _Form App_ signs users in with the _urn:ads:platform:form-app_ keycloak client in your tenant's realm. New tenants don't have this client, so check that it exists and add it if it doesn't:
 
-If your tenant is recent you can likely just ignore its configuration, as that will have been done for you when you when it was created. If not, however, you must add the client and configure it as follows:
+1. In Keycloak, open _Clients_ and click _Create client_. Use client type _OpenID Connect_ and client ID _urn:ads:platform:form-app_.
+2. Turn _Client authentication_ off, so it's a public client. Turn _Standard flow_ on and _Direct access grants_ off.
+3. Set _Valid redirect URIs_ and _Valid post logout redirect URIs_ to the Form App host followed by `/*`, e.g. `https://form.adsp-uat.alberta.ca/*`. Set _Web origins_ to the host, e.g. `https://form.adsp-uat.alberta.ca`.
+4. On the _Advanced_ tab, set _Proof Key for Code Exchange Code Challenge Method_ to _S256_.
 
-![](/adsp-monorepo/assets/form-service/formAppClientConfiguration.png){: width="800" }
+The client's access tokens must include these audiences. For each one, add an audience mapper in the client's dedicated scope (_urn:ads:platform:form-app-dedicated_), with _Add to access token_ on:
+
+- _urn:ads:platform:form-service_
+- _urn:ads:platform:comment-service_
+- _urn:ads:platform:push-service_, for form updates and comments
+- _urn:ads:platform:form-gateway_, to download the summary PDF
+- _urn:ads:platform:file-service_, to upload files
+
+If an audience is missing, requests to that service fail with a 401.
 
 You can added an audience by clicking on the "Create" button and filling in the information as shown here:
 
 ![](/adsp-monorepo/assets/form-service/addAudience.png){: width="400" }
+
+#### File uploads
+
+If a form has file upload fields, the _Form App_ sends the files to the _File Service_ with the user's own access token. For uploads to work, every applicant needs:
+
+- The _urn:ads:platform:file-service_ audience in their access token. Add an audience mapper for it on the _urn:ads:platform:form-app_ client, in the same way as the form service audience above.
+- The _form-file-uploader_ role of the _urn:ads:platform:form-service_ client.
+
+If either is missing, the upload fails with a 401.
+
+To give every user the role when they sign in, instead of assigning it to each user, add _form-file-uploader_ to your realm's default roles. In Keycloak, open _Realm settings_, then the _User registration_ tab, and assign the role under _Default roles_. If your forms use _form-applicant_ as their applicant role, add it to the default roles too, so anyone who signs in can apply.
+
+Don't add _form-file-reader_ to the default roles. It lets a user read every supporting document in the tenant. Applicants can read the files they uploaded without it.
 
 ### User Experience
 

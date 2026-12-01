@@ -200,4 +200,95 @@ describe('EventService', () => {
 
     expect(axiosMock.post).toHaveBeenCalledTimes(1);
   });
+  describe('sendOrThrow', () => {
+    const definedService = () =>
+      new EventServiceImpl(
+        true,
+        logger,
+        directoryMock,
+        tokenProviderMock,
+        adspId`urn:ads:platform:test-service`,
+        [
+          {
+            name: 'test-event',
+            description: 'signalled when unit testing',
+            payloadSchema: {
+              type: 'object',
+            },
+          },
+        ]
+      );
+
+    const event = () => ({
+      tenantId,
+      name: 'test-event',
+      timestamp: new Date(),
+      payload: {},
+    });
+
+    it('can send event', async () => {
+      const service = definedService();
+      const sent = event();
+
+      await service.sendOrThrow(sent);
+
+      expect(axiosMock.post).toHaveBeenCalledTimes(1);
+      expect(axiosMock.post.mock.calls[0][1]).toStrictEqual({
+        ...sent,
+        namespace: 'test-service',
+        tenantId: tenantId.toString(),
+      });
+    });
+
+    it('fails for send of unknown event', async () => {
+      const service = new EventServiceImpl(
+        true,
+        logger,
+        directoryMock,
+        tokenProviderMock,
+        adspId`urn:ads:platform:test-service`,
+        []
+      );
+
+      await expect(service.sendOrThrow(event())).rejects.toThrow(
+        /Event test-service:test-event is not recognized; only registered events can be sent./
+      );
+      expect(axiosMock.post).not.toHaveBeenCalled();
+    });
+
+    it('raises send error instead of swallowing it', async () => {
+      const service = definedService();
+      const sendError = new Error('oh noes!');
+      axiosMock.post.mockRejectedValue(sendError);
+
+      await expect(service.sendOrThrow(event())).rejects.toThrow(sendError);
+      expect(axiosMock.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves the upstream response status so a 503 stays a 503', async () => {
+      const service = definedService();
+      axiosMock.isAxiosError.mockReturnValue(true);
+      axiosMock.post.mockRejectedValue(
+        new AxiosError('Service Unavailable', '503', null, null, {
+          status: 503,
+          data: { errorMessage: 'Service must be connected before events can be sent.' },
+        } as unknown as AxiosResponse)
+      );
+
+      await expect(service.sendOrThrow(event())).rejects.toMatchObject({
+        response: { status: 503 },
+      });
+    });
+
+    it('logs the failure the same way send does', async () => {
+      const service = definedService();
+      axiosMock.post.mockRejectedValue(new Error('oh noes!'));
+
+      await expect(service.sendOrThrow(event())).rejects.toThrow();
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('Error encountered on sending of event test-service:test-event.'),
+        expect.anything()
+      );
+    });
+  });
 });

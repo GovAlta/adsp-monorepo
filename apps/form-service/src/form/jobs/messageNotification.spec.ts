@@ -23,6 +23,7 @@ describe('messageNotification', () => {
     hasSubscribers: jest.fn(),
     sendCode: jest.fn(),
     verifyCode: jest.fn(),
+    subscribeToAccessRequest: jest.fn(),
   };
   const eventService = { send: jest.fn() };
   const directory = { getServiceUrl: jest.fn(), getResourceUrl: jest.fn() };

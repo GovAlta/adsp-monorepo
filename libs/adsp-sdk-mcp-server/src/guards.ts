@@ -29,6 +29,7 @@ export function createCorsAndOriginGuard(corsOrigins: McpServerConfig['corsOrigi
     res.setHeader('Access-Control-Expose-Headers', 'mcp-session-id, WWW-Authenticate');
 
     const origin = req.headers.origin;
+
     if (origin !== undefined) {
       if (!isAllowedOrigin(origin, corsOrigins)) {
         getMetrics().recordRejection('origin');
@@ -42,6 +43,7 @@ export function createCorsAndOriginGuard(corsOrigins: McpServerConfig['corsOrigi
       res.sendStatus(204);
       return;
     }
+
     next();
   };
 }

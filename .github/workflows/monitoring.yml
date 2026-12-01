@@ -66,7 +66,7 @@ jobs:
             else
               changed=$(git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA")
             fi
-            shared='^(\.openshift/monitoring/(rules/[^/]+\.yaml|alertmanager-config\.yaml|render-manifests\.sh)|\.github/workflows/monitoring\.yml)$'
+            shared='^(\.openshift/monitoring/(rules/[^/]+\.yaml|alertmanager-[^/]+\.yaml|render-manifests\.sh)|\.github/workflows/monitoring\.yml)$'
             if grep -Eq "$shared" <<< "$changed"; then
               dev=true; uat=true; prod=true
             fi
@@ -129,6 +129,29 @@ jobs:
             data: {"webhook-url": (env.SLACK_WEBHOOK_URL | @base64)}
           }' | oc apply --server-side --force-conflicts --field-manager=adsp-monitoring -f - > /dev/null
           echo "Secret adsp-alerts-slack updated in $NAMESPACE"
+      # Only where params enable paging. Without this Secret the operator drops the PagerDuty config.
+      - name: Update PagerDuty routing key Secret
+        env:
+          TARGET: ${{ github.job }}
+          NAMESPACE: adsp-${{ github.job }}
+          PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
+        run: |
+          set -euo pipefail
+          if ! grep -qx 'PAGERDUTY_ENABLED=true' ".openshift/monitoring/params/$TARGET.env"; then
+            echo "PagerDuty paging is not enabled for $TARGET"
+            exit 0
+          fi
+          PAGERDUTY_ROUTING_KEY=${PAGERDUTY_ROUTING_KEY//[$'\r\n\t ']/}
+          [[ "$PAGERDUTY_ROUTING_KEY" =~ ^[A-Za-z0-9]{32}$ ]] || {
+            echo "::error::Environment secret PAGERDUTY_ROUTING_KEY is missing or is not a PagerDuty Events API v2 integration key"
+            exit 1
+          }
+          jq -n '{
+            apiVersion: "v1", kind: "Secret", type: "Opaque",
+            metadata: {name: "adsp-alerts-pagerduty", namespace: env.NAMESPACE, labels: {app: "adsp-monitoring"}},
+            data: {"routing-key": (env.PAGERDUTY_ROUTING_KEY | @base64)}
+          }' | oc apply --server-side --force-conflicts --field-manager=adsp-monitoring -f - > /dev/null
+          echo "Secret adsp-alerts-pagerduty updated in $NAMESPACE"
       - name: Apply
         env:
           TARGET: ${{ github.job }}

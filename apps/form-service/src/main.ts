@@ -55,6 +55,7 @@ import {
   FormMessageForwardedDefinition,
   FormMessageNotificationType,
   FormMessageReviewerNotificationType,
+  FormAccessRequestNotificationType,
   createMessageNotificationJob,
   FormAuditActions,
   RegistrationSubmittedDefinition,
@@ -66,6 +67,7 @@ import {
 } from './form';
 import { closeRepositories, createRepositories } from './mongo';
 import { createNotificationService } from './notification';
+import { createAccessGroupService } from './access';
 import { createFileService } from './file';
 import { createQueueTaskService } from './task';
 import { createCommentService } from './comment';
@@ -185,7 +187,12 @@ const initializeApp = async () => {
       auditActions: FormAuditActions,
       // Draft data is saved as applicants type, so audit events are sent in batches; flushed on shutdown.
       audit: { batchSize: 100, enabled: environment.FORM_AUDIT_ENABLED },
-      notifications: [FormStatusNotificationType, FormMessageNotificationType, FormMessageReviewerNotificationType],
+      notifications: [
+        FormStatusNotificationType,
+        FormMessageNotificationType,
+        FormMessageReviewerNotificationType,
+        FormAccessRequestNotificationType,
+      ],
       values: [ServiceMetricsValueDefinition],
       serviceConfigurations: [
         // Register comment service form support comment topic.
@@ -318,6 +325,7 @@ const initializeApp = async () => {
   );
 
   const notificationService = createNotificationService(adspId`${serviceId}:v1`, logger, directory, tokenProvider);
+  const accessGroupService = createAccessGroupService(accessServiceUrl, tenantService, logger);
   const fileService = createFileService(logger, directory, tokenProvider);
   const commentService = await createCommentService(logger, directory, tokenProvider, SUPPORT_COMMENT_TOPIC_TYPE_ID);
   const queueTaskService = createQueueTaskService(serviceId, logger, directory, tokenProvider);
@@ -398,6 +406,7 @@ const initializeApp = async () => {
     auditService,
     tenantService,
     notificationService,
+    accessGroupService,
     fileService,
     commentService,
     queueTaskService,

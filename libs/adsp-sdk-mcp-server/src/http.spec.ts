@@ -24,6 +24,7 @@ import { installMetrics } from './metrics';
 import * as quickstartModule from './tools/registerQuickstartTool';
 import { OFFLINE_TOOL_ANNOTATIONS } from './tools/types';
 import { createAdspMcpServer } from './server';
+import type { ServerSignIn } from './signIn/serverSignIn';
 
 beforeAll(startTestAuth);
 afterAll(stopTestAuth);
@@ -96,42 +97,63 @@ describe('HTTP transport', () => {
   let running: RunningApp;
   let client: Client;
   let inMemoryClient: Client;
+  let hostedInMemoryClient: Client;
 
   beforeAll(async () => {
     running = await listen(createMcpHttpApp({ docsRoot: FIXTURE_DOCS_ROOT, config: testConfig() }));
     ({ client } = await connectHttpClient(running.endpoint));
     inMemoryClient = await connectInMemoryClient(createAdspMcpServer({ docsRoot: FIXTURE_DOCS_ROOT }));
+    // Hosted, like the HTTP app, so its tool list and instructions are the hosted ones.
+    const hostedAuth = {
+      directoryServiceUrl: 'http://127.0.0.1:9',
+      coreRealm: 'core',
+      serverClientId: 'server',
+      signIn: {} as ServerSignIn,
+    };
+    hostedInMemoryClient = await connectInMemoryClient(
+      createAdspMcpServer({ docsRoot: FIXTURE_DOCS_ROOT, hostedAuth }),
+    );
   });
 
   afterAll(async () => {
     await client.close();
     await inMemoryClient.close();
+    await hostedInMemoryClient.close();
     await stop(running);
   });
 
-  it.each(TOOL_CONTRACT.calls)('tools/call $call.name $call.arguments over HTTP matches the golden', async ({ call, outcome }) => {
-    const actual = await callForContract(client, call);
+  it.each(TOOL_CONTRACT.calls)(
+    'tools/call $call.name $call.arguments over HTTP matches the golden',
+    async ({ call, outcome }) => {
+      const actual = await callForContract(client, call);
 
-    expect(actual).toEqual(outcome);
-    expect(JSON.stringify(actual)).toBe(JSON.stringify(outcome));
-  });
+      expect(actual).toEqual(outcome);
+      expect(JSON.stringify(actual)).toBe(JSON.stringify(outcome));
+    },
+  );
 
-  it('instructions over HTTP equal the in-memory output', () => {
+  it('instructions over HTTP equal the hosted in-memory output', () => {
     expect(client.getInstructions()).toBeDefined();
-    expect(client.getInstructions()).toBe(inMemoryClient.getInstructions());
+    expect(client.getInstructions()).toBe(hostedInMemoryClient.getInstructions());
   });
 
-  it('tools/list over HTTP equals the in-memory output', async () => {
-    const [overHttp, inMemory] = await Promise.all([client.listTools(), inMemoryClient.listTools()]);
+  it('tools/list over HTTP equals the hosted in-memory output', async () => {
+    const [overHttp, inMemory] = await Promise.all([client.listTools(), hostedInMemoryClient.listTools()]);
 
     expect(JSON.stringify(overHttp)).toBe(JSON.stringify(inMemory));
   });
 
-  it.each(TRANSPORT_EQUIVALENCE_CALLS)('tools/call $name $arguments over HTTP equals the in-memory output', async (call) => {
-    const [overHttp, inMemory] = await Promise.all([callForContract(client, call), callForContract(inMemoryClient, call)]);
+  it.each(TRANSPORT_EQUIVALENCE_CALLS)(
+    'tools/call $name $arguments over HTTP equals the in-memory output',
+    async (call) => {
+      const [overHttp, inMemory] = await Promise.all([
+        callForContract(client, call),
+        callForContract(inMemoryClient, call),
+      ]);
 
-    expect(JSON.stringify(overHttp)).toBe(JSON.stringify(inMemory));
-  });
+      expect(JSON.stringify(overHttp)).toBe(JSON.stringify(inMemory));
+    },
+  );
 
   it('serves a second session after the first closes', async () => {
     const first = await connectHttpClient(running.endpoint);
@@ -187,7 +209,7 @@ describe('HTTP CORS', () => {
 
   beforeEach(async () => {
     running = await listen(
-      createMcpHttpApp({ docsRoot: FIXTURE_DOCS_ROOT, config: testConfig({ corsOrigins: [ALLOWED_ORIGIN] }) })
+      createMcpHttpApp({ docsRoot: FIXTURE_DOCS_ROOT, config: testConfig({ corsOrigins: [ALLOWED_ORIGIN] }) }),
     );
   });
 
@@ -234,11 +256,13 @@ describe('stateless HTTP', () => {
     const response = await postMcp(running.endpoint, TOOLS_LIST_REQUEST);
     const body = await response.json();
 
-    expect({ status: response.status, toolCount: body.result?.tools.length }).toEqual({ status: 200, toolCount: 14 });
+    expect({ status: response.status, toolCount: body.result?.tools.length }).toEqual({ status: 200, toolCount: 15 });
   });
 
   it('ignores an Mcp-Session-Id header from an earlier stateful session', async () => {
-    const response = await postMcp(running.endpoint, TOOLS_LIST_REQUEST, { headers: { 'mcp-session-id': randomUUID() } });
+    const response = await postMcp(running.endpoint, TOOLS_LIST_REQUEST, {
+      headers: { 'mcp-session-id': randomUUID() },
+    });
 
     expect(response.status).toBe(200);
   });
@@ -266,7 +290,9 @@ describe('stateless HTTP', () => {
     abort.abort();
     await pending;
 
-    await expect(waitFor(() => transportClose.mock.calls.length > 0 && serverClose.mock.calls.length > 0)).resolves.toBeUndefined();
+    await expect(
+      waitFor(() => transportClose.mock.calls.length > 0 && serverClose.mock.calls.length > 0),
+    ).resolves.toBeUndefined();
   });
 });
 
@@ -316,7 +342,10 @@ describe('HTTP request failures', () => {
 
     const response = await postMcp(running.endpoint, TOOLS_LIST_REQUEST, { signal: AbortSignal.timeout(2000) });
 
-    expect({ status: response.status, body: await response.json() }).toEqual({ status: 500, body: INTERNAL_ERROR_BODY });
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 500,
+      body: INTERNAL_ERROR_BODY,
+    });
   });
 
   it('keeps serving after a request fails', async () => {
@@ -364,7 +393,7 @@ describe('HTTP request failures', () => {
   it('sends CORS headers when it rejects a request body from an allowed Origin', async () => {
     const allowedOrigin = 'http://allowed.test';
     const allowingApp = await listen(
-      createMcpHttpApp({ docsRoot: FIXTURE_DOCS_ROOT, config: testConfig({ corsOrigins: [allowedOrigin] }) })
+      createMcpHttpApp({ docsRoot: FIXTURE_DOCS_ROOT, config: testConfig({ corsOrigins: [allowedOrigin] }) }),
     );
     try {
       const response = await fetch(allowingApp.endpoint, {
@@ -486,7 +515,7 @@ describe('HTTP request metrics', () => {
         .map((point) => [
           `${point.attributes['mcp.method.name']} ${point.attributes['http.response.status_code']}`,
           histogramCount(point),
-        ])
+        ]),
     );
   }
 

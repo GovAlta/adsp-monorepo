@@ -5,7 +5,6 @@ import { Logger } from 'winston';
 import { NamespaceEntity } from '../model';
 import {
   AdspId,
-  EventService,
   isAllowedUser,
   ServiceDirectory,
   startBenchmark,
@@ -64,7 +63,7 @@ export const assertUserCanSend: RequestHandler = async (req, _res, next) => {
 };
 
 export const sendEvent =
-  (logger: Logger, eventService: EventService): RequestHandler =>
+  (logger: Logger, eventService: DomainEventService): RequestHandler =>
   async (req, res, next) => {
     const user = req.user;
     const tenantId = req.tenant.id;
@@ -97,7 +96,7 @@ export const sendEvent =
       if (definition) {
         definition.validate(event);
       }
-      eventService.send(event);
+      await eventService.send(event);
 
       end();
       res.sendStatus(200);

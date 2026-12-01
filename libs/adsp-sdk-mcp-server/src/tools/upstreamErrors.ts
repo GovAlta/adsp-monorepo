@@ -1,8 +1,32 @@
 import { HttpRequestError, ServiceNotInDirectoryError } from '@abgov/adsp-cli';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { UpstreamErrorType } from '../metrics';
+import type { McpTransportKind } from './types';
 
-export const CALLER_SIGN_IN_REJECTED =
-  'Your sign-in was rejected or has expired. Sign in again from your MCP client.';
+export const SIGN_IN_AGAIN = 'Your ADSP sign-in was rejected or has expired. Sign in again through your AI client.';
+
+/** How the tenant-scoped live tools' descriptions end, by transport. */
+export const LIVE_TOOL_SIGN_IN: Record<McpTransportKind, string> = {
+  stdio:
+    'Requires authentication: run `npx @abgov/adsp-cli login` once in a terminal (interactive), or set ' +
+    'ADSP_CLIENT_ID and ADSP_CLIENT_SECRET environment variables for non-interactive/CI use.',
+  http: 'Not available on this hosted server yet: it reads one of your tenants, and signing in to a tenant is coming soon.',
+};
+
+/** Until tenant sign-in lands (CS-5865), the hosted server has no token these tools may use. */
+export function tenantSignInUnavailable(toolName: string): CallToolResult {
+  return {
+    isError: true,
+    content: [
+      {
+        type: 'text',
+        text:
+          `${toolName} reads one of your tenants, so it needs a sign-in to that tenant, which this hosted server ` +
+          "doesn't offer yet. To use it now, run this MCP server locally with `npx @abgov/adsp-sdk-mcp-server`.",
+      },
+    ],
+  };
+}
 
 export function classifyUpstreamError(err: unknown): UpstreamErrorType {
   if (err instanceof ServiceNotInDirectoryError) {
