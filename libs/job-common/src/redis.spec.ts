@@ -80,6 +80,26 @@ describe('RedisJobRepository', () => {
       expect(job?.status).toBe('completed');
     });
 
+    it('can record why a job failed', async () => {
+      redisClient.get.mockImplementationOnce((_key, cb) =>
+        cb(null, JSON.stringify({ tenantId: `${tenantId}`, id: 'job1', status: 'running' }))
+      );
+      redisClient.setex.mockImplementationOnce((_key, _timeout, _value, cb) => cb());
+      const job = await repository.update('job1', 'failed', undefined, 'it broke');
+      expect(job?.status).toBe('failed');
+      expect(job?.error).toBe('it broke');
+    });
+
+    it('clears an earlier error when the job is updated without one', async () => {
+      redisClient.get.mockImplementationOnce((_key, cb) =>
+        cb(null, JSON.stringify({ tenantId: `${tenantId}`, id: 'job1', status: 'failed', error: 'it broke' }))
+      );
+      redisClient.setex.mockImplementationOnce((_key, _timeout, _value, cb) => cb());
+      const job = await repository.update('job1', 'completed', {} as FileResult);
+      expect(job?.error).toBeUndefined();
+      expect(JSON.parse(redisClient.setex.mock.calls[0][2]).error).toBeUndefined();
+    });
+
     it('can return null for not found job', async () => {
       redisClient.get.mockImplementationOnce((_key, cb) => cb(null, null));
       const result = await repository.update('job1', 'completed', {} as FileResult);
