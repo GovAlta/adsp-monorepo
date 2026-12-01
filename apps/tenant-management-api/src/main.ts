@@ -40,6 +40,7 @@ import {
   createRotationKeycloakFactory,
   createRealmSettingsStore,
   createRotationServiceAccountFactory,
+  RotationAuditActions,
   scheduleClientSecretNotifyJob,
 } from './rotation';
 import { createShutdownHandler } from './shutdown';
@@ -98,7 +99,7 @@ async function initializeApp(): Promise<express.Application> {
         ...ClientSecretRotationEvents,
       ],
       notifications: [ClientSecretRotationNotificationType],
-      auditActions: TenantAuditActions,
+      auditActions: [...TenantAuditActions, ...RotationAuditActions],
       roles: [
         // Note: Tenant Admin role is a special composite role.
         {
@@ -170,6 +171,7 @@ async function initializeApp(): Promise<express.Application> {
     tokenProvider,
     tenantHandler,
     eventService,
+    auditService,
     createKeycloak,
     // Rotation windows use the platform defaults; tenants set their own schedule per realm.
     getConfiguration: async () => resolveConfiguration(undefined),
