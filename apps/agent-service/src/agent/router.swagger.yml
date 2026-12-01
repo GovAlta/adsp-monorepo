@@ -52,7 +52,7 @@ components:
           schema:
             $ref: '#/components/schemas/AgentError'
           example:
-            errorMessage: 'User Test User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to use agent.'
+            errorMessage: 'User (ID: 7d2b6c3e-1f4a-4b8e-9c0d-2a5e6f7b8c9d) not permitted to use agent.'
     AgentNotFound:
       description: No agent with the ID is configured for the tenant or the platform.
       content:

@@ -1,10 +1,10 @@
-import { User } from './user';
+import { formatUserForLog, User } from './user';
 import { AdspId, GoAError, GoAErrorExtra } from '../utils';
 import * as HttpStatusCodes from 'http-status-codes';
 
 export class UnauthorizedUserError extends GoAError {
   constructor(operation: string, user: User, extra?: GoAErrorExtra) {
-    super(`User ${user?.name} (ID: ${user?.id}) not permitted to ${operation}.`, {
+    super(`${formatUserForLog(user)?.replace(/^user /, 'User ') ?? 'Anonymous user'} not permitted to ${operation}.`, {
       statusCode: HttpStatusCodes.FORBIDDEN,
       ...extra,
     });

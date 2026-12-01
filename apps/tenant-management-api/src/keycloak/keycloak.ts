@@ -89,7 +89,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
     tenantServiceClientId: string,
     tenantAdminRole: RoleRepresentation,
   ) {
-    this.logger.info(`Creating admin user ${email} for realm '${realm}'...`, LOG_CONTEXT);
+    this.logger.info(`Creating admin user for realm '${realm}'...`, LOG_CONTEXT);
     const username = email;
     const adminUser = {
       id: uuidv4(),
@@ -151,7 +151,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
       ],
     });
 
-    this.logger.info(`Created admin user ${email} for realm '${realm}'.`, LOG_CONTEXT);
+    this.logger.info(`Created admin user (ID: ${user.id}) for realm '${realm}'.`, LOG_CONTEXT);
   }
 
   /**

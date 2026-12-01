@@ -90,6 +90,16 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
     seeAlso: ['UnauthorizedUserError', 'hasRequiredRole', 'createErrorHandler'],
   },
   {
+    name: 'formatUserForLog',
+    kind: 'function',
+    module: 'access',
+    summary:
+      'Formats a user for log output without personal information: keeps service account names and omits the names of people.',
+    details: "formatUserForLog(user: Pick<User, 'id' | 'name'>): string",
+    example: "logger.info(`Form created by ${formatUserForLog(req.user)}.`, { user: formatUserForLog(req.user) });",
+    seeAlso: ['User'],
+  },
+  {
     name: 'hasRequiredRole',
     kind: 'function',
     module: 'access',

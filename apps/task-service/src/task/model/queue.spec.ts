@@ -250,7 +250,7 @@ describe('QueueEntity', () => {
 
       await expect(
         entity.getTasks({ id: 'test', tenantId, name: 'test', roles: [] } as User, repositoryMock, 10, null),
-      ).rejects.toThrow(/User test \(ID: test\) not permitted to access queued tasks./);
+      ).rejects.toThrow(/User \(ID: test\) not permitted to access queued tasks./);
     });
   });
 });

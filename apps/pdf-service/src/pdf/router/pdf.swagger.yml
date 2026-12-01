@@ -58,7 +58,7 @@ components:
           schema:
             $ref: '#/components/schemas/PdfError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to generate pdf.'
+            errorMessage: 'User (ID: 1234) not permitted to generate pdf.'
     PdfTemplateNotFound:
       description: PDF template not found in the tenant or platform templates.
       content:

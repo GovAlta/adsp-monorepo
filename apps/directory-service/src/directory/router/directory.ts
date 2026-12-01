@@ -6,6 +6,7 @@ import {
   isAllowedUser,
   UnauthorizedUserError,
   startBenchmark,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   InvalidValueError,
@@ -318,7 +319,7 @@ export const updateService =
 
       if (didUpdate) {
         logger.info(
-          `Directory ${namespace}:${service} update by ${user.name} (ID: ${user.id}) user tenant id : ${user.tenantId} `,
+          `Directory ${namespace}:${service} update by ${formatUserForLog(user)} user tenant id : ${user.tenantId} `,
         );
         eventService.send(entryUpdated(user, namespace, service, '', url));
         auditDirectory(
@@ -361,7 +362,7 @@ export const updateApi =
 
       if (didUpdate) {
         logger.info(
-          `Directory ${namespace}:${entry} update by ${user.name} (ID: ${user.id}) user tenant id : ${user.tenantId} `,
+          `Directory ${namespace}:${entry} update by ${formatUserForLog(user)} user tenant id : ${user.tenantId} `,
         );
         eventService.send(entryUpdated(user, namespace, service, api, url));
         auditDirectory(
@@ -424,7 +425,7 @@ export const deleteService =
     try {
       const dbEntry = await deleteEntry(namespace, service, directoryRepository);
       logger.info(
-        `Directory ${namespace}:${service} update by ${user.name} (ID: ${user.id}), user tenant id : ${user.tenantId} `,
+        `Directory ${namespace}:${service} update by ${formatUserForLog(user)}, user tenant id : ${user.tenantId} `,
       );
       eventService.send(entryDeleted(user, namespace, service, 'eventApi', dbEntry.host));
       auditDirectory(
@@ -456,7 +457,7 @@ export const deleteApi =
     try {
       const dbEntry = await deleteEntry(namespace, `${service}:${api}`, directoryRepository);
       logger.info(
-        `Directory ${namespace}:${service} update by ${user.name} (ID: ${user.id}), user tenant id : ${user.tenantId} `,
+        `Directory ${namespace}:${service} update by ${formatUserForLog(user)}, user tenant id : ${user.tenantId} `,
       );
       eventService.send(entryDeleted(user, namespace, service, api, dbEntry.host));
       auditDirectory(

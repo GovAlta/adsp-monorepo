@@ -11,6 +11,7 @@ import {
   User,
   adspId,
   toKebabCase,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   assertAuthenticatedHandler,
@@ -814,7 +815,7 @@ export function submitRegistration(
         logger.info(`Registration enabled for form definition '${definition.id}' by first access request.`, {
           context: 'definition-router',
           tenant: tenantId.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         });
       }
 
@@ -889,7 +890,7 @@ export function deleteAccessRequests(
           {
             context: 'definition-router',
             tenant: tenantId.toString(),
-            user: `${user.name} (ID: ${user.id})`,
+            user: formatUserForLog(user),
           },
         );
       }

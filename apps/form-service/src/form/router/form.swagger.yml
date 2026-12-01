@@ -57,7 +57,7 @@ components:
           schema:
             $ref: '#/components/schemas/FormError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to find submissions.'
+            errorMessage: 'User (ID: 1234) not permitted to find submissions.'
     FormNotFound:
       description: >
         Form definition, form, or submission not found. Forms and submissions of another tenant also respond 404.
