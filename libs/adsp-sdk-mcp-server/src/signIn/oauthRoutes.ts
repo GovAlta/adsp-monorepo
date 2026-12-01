@@ -40,9 +40,9 @@ export function createOAuthRouter(signIn: ServerSignIn): express.Router {
     next();
   });
 
-  router.get('/start', (req, res) => {
+  router.get('/start', async (req, res) => {
     const state = readState(req);
-    const authorizationUrl = state && signIn.authorizationUrl(state);
+    const authorizationUrl = state && (await signIn.authorizationUrl(state));
     if (!authorizationUrl) {
       sendPage(res, 400, LINK_EXPIRED);
       return;
@@ -58,7 +58,7 @@ export function createOAuthRouter(signIn: ServerSignIn): express.Router {
     }
     const code = req.query['code'];
     if (req.query['error'] !== undefined || typeof code !== 'string' || !code) {
-      signIn.cancelSignIn(state);
+      await signIn.cancelSignIn(state);
       sendPage(res, 400, SIGN_IN_FAILED);
       return;
     }

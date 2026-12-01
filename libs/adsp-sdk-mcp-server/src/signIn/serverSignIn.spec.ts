@@ -16,7 +16,7 @@ import {
   SignInFailedError,
   SignInLinkExpiredError,
 } from './serverSignIn';
-import { createMemorySignInStore } from './store';
+import { createMemorySignInStore, SignInStore } from './store';
 
 const USER_X: ServerTokenRequest = { callerSub: 'user-1', realm: TEST_CORE_REALM, clientId: TEST_SERVER_CLIENT_ID };
 const USER_Y: ServerTokenRequest = { ...USER_X, callerSub: 'user-2' };
@@ -48,13 +48,14 @@ async function promptFor(signIn: ServerSignIn, request: ServerTokenRequest) {
   return { failure: failure as UrlElicitationRequiredError, elicitations, state };
 }
 
-function challengeFor(signIn: ServerSignIn, state: string): string {
-  return new URL(signIn.authorizationUrl(state) as string).searchParams.get('code_challenge') as string;
+async function challengeFor(signIn: ServerSignIn, state: string): Promise<string> {
+  const url = (await signIn.authorizationUrl(state)) as string;
+  return new URL(url).searchParams.get('code_challenge') as string;
 }
 
 async function signInAs(signIn: ServerSignIn, request: ServerTokenRequest, options?: IssuedCodeOptions): Promise<void> {
   const { state } = await promptFor(signIn, request);
-  await signIn.completeSignIn(state, kit.issueCode(TEST_CORE_REALM, challengeFor(signIn, state), options));
+  await signIn.completeSignIn(state, kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state), options));
 }
 
 const lastGrantTypes = (since: number) =>
@@ -62,6 +63,17 @@ const lastGrantTypes = (since: number) =>
     .tokenRequests()
     .slice(since)
     .map((form) => form.get('grant_type'));
+
+/** Wraps a store so every operation resolves on a later tick, the way a networked store such as Redis does. */
+function deferred(inner: SignInStore): SignInStore {
+  const later = <T>(produce: () => Promise<T>): Promise<T> =>
+    new Promise((resolve) => setImmediate(() => resolve(produce())));
+  return {
+    get: (key) => later(() => inner.get(key)),
+    set: (key, value, ttlMs) => later(() => inner.set(key, value, ttlMs)),
+    delete: (key) => later(() => inner.delete(key)),
+  };
+}
 
 describe('createServerSignIn', () => {
   it('asks a caller without a token to sign in, with one URL elicitation whose link is also in the message', async () => {
@@ -80,6 +92,14 @@ describe('createServerSignIn', () => {
     expect(failure.message).toContain(elicitations[0].url);
   });
 
+  it('signs a caller in through a store whose operations resolve on a later tick', async () => {
+    const signIn = createSignIn({ store: deferred(createMemorySignInStore()) });
+
+    await signInAs(signIn, USER_X);
+
+    await expect(signIn.getToken(USER_X)).resolves.toMatchObject({ accessToken: expect.any(String) });
+  });
+
   it('reuses the pending sign-in when the caller calls again', async () => {
     const signIn = createSignIn();
 
@@ -93,7 +113,7 @@ describe('createServerSignIn', () => {
     const signIn = createSignIn();
     const { state } = await promptFor(signIn, USER_X);
 
-    const url = new URL(signIn.authorizationUrl(state) as string);
+    const url = new URL((await signIn.authorizationUrl(state)) as string);
 
     expect(`${url.origin}${url.pathname}`).toBe(`${kit.issuer(TEST_CORE_REALM)}/protocol/openid-connect/auth`);
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -131,11 +151,11 @@ describe('createServerSignIn', () => {
   it('uses each state once', async () => {
     const signIn = createSignIn();
     const { state } = await promptFor(signIn, USER_X);
-    const code = kit.issueCode(TEST_CORE_REALM, challengeFor(signIn, state));
+    const code = kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state));
     await signIn.completeSignIn(state, code);
 
     await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInLinkExpiredError);
-    expect(signIn.authorizationUrl(state)).toBeUndefined();
+    await expect(signIn.authorizationUrl(state)).resolves.toBeUndefined();
   });
 
   it('expires a pending sign-in after 10 minutes', async () => {
@@ -143,11 +163,11 @@ describe('createServerSignIn', () => {
     const clock = () => now;
     const signIn = createSignIn({ store: createMemorySignInStore({ now: clock }), now: clock });
     const { state } = await promptFor(signIn, USER_X);
-    const code = kit.issueCode(TEST_CORE_REALM, challengeFor(signIn, state));
+    const code = kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state));
 
     now += 10 * 60_000;
 
-    expect(signIn.authorizationUrl(state)).toBeUndefined();
+    await expect(signIn.authorizationUrl(state)).resolves.toBeUndefined();
     await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInLinkExpiredError);
     expect((await promptFor(signIn, USER_X)).state).not.toBe(state);
   });
@@ -158,7 +178,7 @@ describe('createServerSignIn', () => {
   ])('refuses a returned token %s and keeps asking the caller to sign in', async (_description, claims) => {
     const signIn = createSignIn();
     const { state } = await promptFor(signIn, USER_X);
-    const code = kit.issueCode(TEST_CORE_REALM, challengeFor(signIn, state), { claims });
+    const code = kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state), { claims });
 
     await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInFailedError);
     await promptFor(signIn, USER_X);
@@ -208,7 +228,7 @@ describe('createServerSignIn', () => {
     const signIn = createSignIn();
     await signInAs(signIn, USER_X);
 
-    signIn.forget(USER_X.callerSub, USER_X.realm);
+    await signIn.forget(USER_X.callerSub, USER_X.realm);
 
     await promptFor(signIn, USER_X);
   });
@@ -217,8 +237,8 @@ describe('createServerSignIn', () => {
     const signIn = createSignIn();
     const { state } = await promptFor(signIn, USER_X);
 
-    signIn.cancelSignIn(state);
+    await signIn.cancelSignIn(state);
 
-    expect(signIn.authorizationUrl(state)).toBeUndefined();
+    await expect(signIn.authorizationUrl(state)).resolves.toBeUndefined();
   });
 });
