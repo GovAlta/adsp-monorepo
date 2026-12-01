@@ -53,7 +53,7 @@ components:
           schema:
             $ref: '#/components/schemas/EventError'
           example:
-            errorMessage: 'User Test User (ID: 1234) not permitted to send event.'
+            errorMessage: 'User (ID: 1234) not permitted to send event.'
     EventDefinitionNotFound:
       description: >
         Event definition not found. Definitions of other tenants are never visible, so their IDs also respond 404.
@@ -308,7 +308,7 @@ components:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to send event.'
+              errorMessage: 'User (ID: 1234) not permitted to send event.'
       503:
         $ref: '#/components/responses/EventSendUnavailable'
 
@@ -407,7 +407,7 @@ components:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to count events.'
+              errorMessage: 'User (ID: 1234) not permitted to count events.'
 
 /event/v1/definitions:
   get:
@@ -441,7 +441,7 @@ components:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to find event definitions.'
+              errorMessage: 'User (ID: 1234) not permitted to find event definitions.'
   post:
     tags:
       - Event Definition
@@ -550,7 +550,7 @@ components:
             schema:
               $ref: '#/components/schemas/EventError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to find event definition.'
+              errorMessage: 'User (ID: 1234) not permitted to find event definition.'
       404:
         $ref: '#/components/responses/EventDefinitionNotFound'
   patch:

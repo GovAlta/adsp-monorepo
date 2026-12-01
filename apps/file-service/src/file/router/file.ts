@@ -8,6 +8,7 @@ import {
   startBenchmark,
   UnauthorizedUserError,
   User,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   assertAuthenticatedHandler,
@@ -140,11 +141,11 @@ export function uploadFile(
       void auditService.record(FileUploadedAuditAction, toFileAuditDetails(toFileAuditActor(user), fileEntity));
 
       logger.info(
-        `File '${fileEntity.filename}' (ID: ${fileEntity.id}) uploaded by user '${user.name}' (ID: ${user.id}).`,
+        `File '${fileEntity.filename}' (ID: ${fileEntity.id}) uploaded by ${formatUserForLog(user)}.`,
         {
           context: 'file-router',
           tenant: fileEntity.tenantId?.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {
@@ -241,7 +242,7 @@ export function downloadFile(logger: Logger, auditService: AuditService): Reques
         logger.debug(`Ending streaming of file '${fileEntity.filename}' (ID: ${fileEntity.id}) from source.`, {
           context: 'file-router',
           tenant: fileEntity.tenantId?.toString(),
-          user: user ? `${user.name} (ID: ${user.id})` : null,
+          user: formatUserForLog(user),
         });
       });
 
@@ -284,7 +285,7 @@ export function downloadFile(logger: Logger, auditService: AuditService): Reques
           {
             context: 'file-router',
             tenant: fileEntity.tenantId?.toString(),
-            user: user ? `${user.name} (ID: ${user.id})` : null,
+            user: formatUserForLog(user),
           },
         );
       }
@@ -378,11 +379,11 @@ function sendFileDeletedEvent(
 ) {
   logger.info(
     `File '${fileEntity.filename}' (ID: ${fileEntity.id}) marked for deletion by ` +
-      `user '${user.name}' (ID: ${user.id}).`,
+      `${formatUserForLog(user)}.`,
     {
       context: 'file-router',
       tenant: fileEntity.tenantId?.toString(),
-      user: `${user.name} (ID: ${user.id})`,
+      user: formatUserForLog(user),
     },
   );
 
@@ -468,11 +469,11 @@ export function fileOperation(
 
           logger.info(
             `File '${fileEntity.filename}' (ID: ${fileEntity.id}) copied to '${copy.filename}' (ID: ${copy.id}) by ` +
-              `user '${user.name}' (ID: ${user.id}).`,
+              `${formatUserForLog(user)}.`,
             {
               context: 'file-router',
               tenant: fileEntity.tenantId?.toString(),
-              user: `${user.name} (ID: ${user.id})`,
+              user: formatUserForLog(user),
             },
           );
           break;

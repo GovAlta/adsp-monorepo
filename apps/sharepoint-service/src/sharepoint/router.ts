@@ -5,6 +5,7 @@ import {
   EventService,
   isAllowedUser,
   UnauthorizedUserError,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError } from '@core-services/core-common';
 import { Request, RequestHandler, Response, Router } from 'express';
@@ -165,7 +166,7 @@ export function setCredential(
       const status = await credentialStore.set(tenantId, connectionId, req.body.clientSecret);
       tokens.evict(tenantId, connectionId);
       logger.info(
-        `Credential set for SharePoint connection '${connectionId}' by ${req.user.name} (ID: ${req.user.id}).`,
+        `Credential set for SharePoint connection '${connectionId}' by ${formatUserForLog(req.user)}.`,
         logContext(tenantId),
       );
       audit(req, CredentialSetAuditAction, {
@@ -207,7 +208,7 @@ export function deleteCredential(
       const deleted = await credentialStore.remove(tenantId, connectionId);
       tokens.evict(tenantId, connectionId);
       logger.info(
-        `Credential deleted for SharePoint connection '${connectionId}' by ${req.user.name} (ID: ${req.user.id}).`,
+        `Credential deleted for SharePoint connection '${connectionId}' by ${formatUserForLog(req.user)}.`,
         logContext(tenantId),
       );
       if (deleted) {
@@ -549,7 +550,7 @@ export function setUpDestination(
           setup.setUp(tenantId, configuration, destinationId),
         );
         logger.info(
-          `Set up SharePoint destination '${destinationId}' by ${req.user.name} (ID: ${req.user.id}): ` +
+          `Set up SharePoint destination '${destinationId}' by ${formatUserForLog(req.user)}: ` +
             `${result.createdLists.length} lists, ${result.createdColumns.length} columns, ` +
             `${result.indexedColumns.length} indexes, ${result.failures.length} failures` +
             `${result.permissionDenied ? ', the app is not allowed to change lists or columns' : ''}.`,

@@ -24,7 +24,7 @@ Package [adsp-service-spring-sdk](https://github.com/GovAlta/adsp-monorepo/packa
 <dependency>
   <groupId>ca.ab.gov.alberta.adsp</groupId>
   <artifactId>adsp-service-spring-sdk</artifactId>
-  <version>1.2.0</version>
+  <version>3.0.0</version>
 </dependency>
 ```
 
@@ -84,7 +84,17 @@ The SDK follows Spring conventions of using annotations to enable capabilities a
   }
 ```
 
-By default properties of `AdspConfiguration` are fulfilled with application properties with an `adsp` prefix. (e.g. `adsp.accessServiceUrl`)
+By default, `AdspConfigurationSupport` reads these application properties:
+
+| Property | Description |
+| :-- | :-- |
+| `adsp.accessServiceUrl` | URL of the access service (Keycloak). |
+| `adsp.directoryUrl` | URL of the directory service. |
+| `adsp.clientId` | Service ID, in the format `urn:ads:{tenant}:{service}`. |
+| `adsp.clientSecret` | Client secret of the service account. |
+| `adsp.tenantRealm` | Realm of the service account, for a tenant service. |
+
+Other options are set on the builder in `customize`, for example `allowsCoreUser(true)` to accept tokens from the core realm and `enableConfigurationInvalidation(true)` to clear cached configuration when it changes.
 
 ## Enabling service metadata
 The service directory aggregates service metadata from the root resource of services registered in the directory. This metadata is used to simplify configuration and for OpenAPI documentation aggregation at https://api.adsp.alberta.ca/{tenant}. SDK includes components for exposing the metadata endpoint.
@@ -101,12 +111,12 @@ Enabling service metadata:
 ```
 
 ## Authorizing requests
-The SDK provides the `SecurityFilterChain` bean for verifying JWT bearer tokens in tenant requests. By default, the authentication is applied with an ant pattern of `**/v?/**`, and services can modify the patterns on `AdspConfiguration`.
+The SDK provides the `SecurityFilterChain` bean for verifying JWT bearer tokens in tenant requests. By default, the authentication is applied with an ant pattern of `/*/v?/**`, and services can change the patterns with `withApiAntPattern` on the `AdspConfiguration` builder. Core realm tokens are only accepted when the builder sets `allowsCoreUser(true)`.
 
 ### Role-based authorization
 The SDK maps Keycloak access token `realm_access` and `resource_access` roles to granted role authorities to allow for use of authorization annotations.
 
-Keycloak issued tokens contain client roles nested under `realm_access`. SDK claim mapping flatten service specific roles from the token and qualifies roles related to other service clients with the client ID.
+Keycloak issued tokens contain realm roles under `realm_access` and client roles under `resource_access`. SDK claim mapping flattens the service's own client roles and qualifies roles of other clients with the client ID. Authorities are added with the `ROLE_` prefix, so use `hasRole` without the prefix.
 
 For example:
 ```json
@@ -142,7 +152,7 @@ Accessing user information directly and checking for role:
 ## Determining tenancy
 Requests to platform services are in the context of a specific tenant with few exceptions. The context is implicit when a request is made with a tenant bearer token. It can be explicit in cases where an endpoint allows anonymous access or when a platform service makes a request to another platform service under a core service account.
 
-The SDK includes middleware that resolves implicit from user tenancy and explicit from a `tenantId` query parameter. Resolved tenant is set on the request object; no value is set if tenancy cannot be resolved.
+The SDK includes a filter that resolves implicit tenancy from user tenancy, and explicit tenancy from a `tenantId` request parameter. The `tenantId` parameter is only used for core users; for a tenant user it is ignored. `getTenant()` returns an empty `Mono` if tenancy cannot be resolved.
 
 Getting tenancy from the context:
 ```java
@@ -158,7 +168,7 @@ Getting tenancy from the context:
   }
 ```
 
-The handler uses the tenant service client to retrieve tenant information. This is also available from the SDK for direct use. The tenant service is available via dependency injection.
+The handler uses the tenant service client to retrieve tenant information. The tenant service is also available via dependency injection for direct use.
 
 Getting tenant information using the tenant service:
 ```java
@@ -217,11 +227,11 @@ Defining the configuration json schema:
         registration -> registration.withConfiguration(
           new ConfigurationDefinition<HelloConfiguration>("Configuration of the hello world service.") {
         })
-      )
+      );
     }
 ```
 
-Each service can have core configuration that applies across tenants and configuration specific to each tenant. The SDK provides a configuration HttpContext extension method that will retrieve configuration in request tenant context. The tenant context is determined using `AdspRequestContextHolder.current().getTenant()`.
+Each service can have core configuration that applies across tenants and configuration specific to each tenant. The SDK provides `AdspRequestContextHolder.current().getConfiguration(...)`, which retrieves configuration in the request tenant context. The tenant context is determined using `AdspRequestContextHolder.current().getTenant()`.
 
 Getting configuration via the context:
 ```java
@@ -258,7 +268,7 @@ Getting configuration using the configuration service:
     @GetMapping("/hello")
     public String helloWorld(String serviceId, String tenantId)
     {
-      var serviceUrl = this.configurationService.getConfiguration(AdspId.parse(serviceId), Optional.of(AdspId.parse(tenantId)), HelloConfiguration.TypeReference)
+      var configuration = this.configurationService.getConfiguration(AdspId.parse(serviceId), Optional.of(AdspId.parse(tenantId)), HelloConfiguration.TypeReference)
         .blockOptional();
       ...
     }
@@ -271,6 +281,8 @@ The SDK allows services to register configuration for some platform services.
 
 - `Roles` defines the client roles of the service. New tenant realms are created with a client that includes the roles specified here.
 - `Events` defines the domain events of the service signalled for domain significant changes.
+- `Streams` defines the event streams of the service that allow clients to access events via the push service.
+- `FileTypes` defines the file types of the service.
 
 Defining configuration for other platform services:
 ```java
@@ -340,4 +352,9 @@ Create a POJO component / bean with the `SocketEventListener` annotation on an a
 The SDK provides several other useful utilities.
 
 ### ADSP ID
-Utilities for handling ADSP URNs.
+`AdspId` parses and represents ADSP URNs, in the format `urn:ads:{namespace}:{service}:{api}:{resource}`.
+
+```java
+  var serviceId = AdspId.parse("urn:ads:platform:tenant-service:v2");
+  // serviceId.getNamespace() == "platform", serviceId.getService() == "tenant-service", serviceId.getApi() == "v2"
+```

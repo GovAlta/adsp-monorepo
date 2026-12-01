@@ -7,6 +7,7 @@ import {
   EventService,
   isAllowedUser,
   UnauthorizedUserError,
+  formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import {
   createValidationHandler,
@@ -161,7 +162,7 @@ export function updateTask(
       logger.debug(`Updating task (ID: ${task.id}) in queue ${task.queue?.namespace}:${task.queue?.name}...`, {
         context: 'TaskRouter',
         tenantId: task.tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       const previousPriority = task.priority;
@@ -178,7 +179,7 @@ export function updateTask(
       logger.info(`Updated task (ID: ${task.id}) in queue ${task.queue?.namespace}:${task.queue?.name}.`, {
         context: 'TaskRouter',
         tenantId: task.tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -196,7 +197,7 @@ export function updateTaskData(apiId: AdspId, logger: Logger, eventService: Even
       logger.debug(`Updating data for task (ID: ${task.id}) in queue ${task.queue?.namespace}:${task.queue?.name}...`, {
         context: 'TaskRouter',
         tenantId: task.tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       const updated = await task.updateData(user, data);
@@ -207,7 +208,7 @@ export function updateTaskData(apiId: AdspId, logger: Logger, eventService: Even
       logger.info(`Updated data for task (ID: ${task.id}) in queue ${task.queue?.namespace}:${task.queue?.name}.`, {
         context: 'TaskRouter',
         tenantId: task.tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
@@ -237,7 +238,7 @@ export function taskOperation(
         {
           context: 'TaskRouter',
           tenantId: task.tenantId.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
 
@@ -296,7 +297,7 @@ export function taskOperation(
         {
           context: 'TaskRouter',
           tenantId: task.tenantId.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {
@@ -319,7 +320,7 @@ export function deleteTask(
       logger.debug(`Deleting task (ID: ${task.id}) in queue ${task.queue?.namespace}:${task.queue?.name}...`, {
         context: 'TaskRouter',
         tenantId: task.tenantId.toString(),
-        user: `${user.name} (ID: ${user.id})`,
+        user: formatUserForLog(user),
       });
 
       const deleted = await task.delete(user);
@@ -335,7 +336,7 @@ export function deleteTask(
         {
           context: 'TaskRouter',
           tenantId: task.tenantId.toString(),
-          user: `${user.name} (ID: ${user.id})`,
+          user: formatUserForLog(user),
         },
       );
     } catch (err) {

@@ -1,4 +1,4 @@
-import { AdspId, EventService, isAllowedUser, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import { AdspId, EventService, isAllowedUser, UnauthorizedUserError, formatUserForLog } from '@abgov/adsp-service-sdk';
 import {
   createValidationHandler,
   InvalidOperationError,
@@ -85,7 +85,7 @@ export function createExportJob(
       logger.info(`Queued export job (ID: ${job.id}) for export of resource: ${resourceId}.`, {
         context: 'ExportRouter',
         tenantId: tenantId.toString(),
-        user: user ? `${user.name} (ID: ${user.id})` : null,
+        user: formatUserForLog(user),
       });
     } catch (err) {
       next(err);
