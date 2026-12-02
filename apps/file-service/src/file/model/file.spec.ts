@@ -12,10 +12,17 @@ import { FileStorageProvider } from '../storage';
 let contentMock: Mock<Readable>;
 
 jest.mock('../../utils/fileTypeDetector', () => ({
-  FileTypeDetector: jest.fn().mockImplementation(() => ({
-    detect: jest.fn().mockResolvedValue({
-      fileType: { mime: 'image/jpeg' },
-      fileStream: contentMock.object(),
+  FileTypeDetector: jest.fn().mockImplementation((_logger, content) => ({
+    detect: jest.fn(async () => {
+      // Real streams are read to the end like the detector does; mocks are passed through.
+      if (content instanceof Readable) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of content) {
+          chunks.push(chunk);
+        }
+        return { fileType: { mime: 'text/plain' }, fileStream: Readable.from(chunks) };
+      }
+      return { fileType: { mime: 'image/jpeg' }, fileStream: contentMock.object() };
     }),
   })),
 }));
@@ -614,6 +621,63 @@ describe('File Entity', () => {
       const filename = 'copy';
       const type = typeMock.object();
       await expect(entity.copy(user, filename, type)).rejects.toThrowError(UnauthorizedError);
+    });
+  });
+
+  describe('create with max file size', () => {
+    const createWith = async (maxFileSize: number | undefined, content: Buffer) => {
+      let stored: Buffer;
+      const storageProvider = {
+        saveFile: jest.fn(async (_entity, stream: Readable) => {
+          const chunks: Buffer[] = [];
+          for await (const chunk of stream) {
+            chunks.push(chunk);
+          }
+          stored = Buffer.concat(chunks);
+          return true;
+        }),
+        deleteFile: jest.fn().mockResolvedValue(true),
+      } as unknown as FileStorageProvider;
+      const repository = {
+        save: jest.fn(async (entity) => entity),
+        delete: jest.fn().mockResolvedValue(true),
+      } as unknown as FileRepository;
+      typeMock.setup((m) => m.canUpdateFile(It.IsAny())).returns(true);
+      typeMock.setup((m) => m.maxFileSize).returns(maxFileSize);
+
+      const promise = FileEntity.create(
+        loggerMock as Logger,
+        storageProvider,
+        repository,
+        user,
+        typeMock.object(),
+        { filename: 'report.txt', recordId: 'my-record-1' },
+        Readable.from([content]),
+      );
+      return { promise, storageProvider, repository, stored: () => stored };
+    };
+
+    it('accepts a file at the limit', async () => {
+      const { promise, stored } = await createWith(10, Buffer.alloc(10));
+
+      await expect(promise).resolves.toBeTruthy();
+      expect(stored().length).toBe(10);
+    });
+
+    it('accepts any size when no limit is set', async () => {
+      const { promise, stored } = await createWith(undefined, Buffer.alloc(100));
+
+      await expect(promise).resolves.toBeTruthy();
+      expect(stored().length).toBe(100);
+    });
+
+    it('rejects a file over the limit with 413 without saving it', async () => {
+      const { promise, storageProvider, repository } = await createWith(10, Buffer.alloc(11));
+
+      await expect(promise).rejects.toMatchObject({ extra: { statusCode: 413 } });
+      await expect(promise).rejects.toBeInstanceOf(InvalidOperationError);
+      expect(storageProvider.saveFile).not.toHaveBeenCalled();
+      expect(repository.save).not.toHaveBeenCalled();
     });
   });
 });
