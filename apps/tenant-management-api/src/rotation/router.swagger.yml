@@ -183,7 +183,9 @@ paths:
         stored in the tenant configuration. Expirations
         must be above zero (the rotated secret expiration may be 0), the rotated secret expiration and the notice
         period must be shorter than the secret expiration, and turning rotation on needs at least one realm admin with
-        an email address. The rotation policy in Keycloak is updated right away. Requires the client-secret-admin role.
+        an email address. The rotation policy in Keycloak is updated right away. When the mode changes to selected, all
+        clients of the realm are opted in on a best effort basis; a failure is logged and does not fail the request.
+        Requires the client-secret-admin role.
       operationId: setRealmRotation
       requestBody:
         required: true
