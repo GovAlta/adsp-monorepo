@@ -1,0 +1,25 @@
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--goa-font-family-sans, 'acumin-pro-semi-condensed', system-ui, sans-serif);
+  background: var(--goa-color-greyscale-50, #f8f9fa);
+  color: var(--goa-color-text-default, #333333);
+}
+:root {
+  --alberta-blue: var(--goa-color-interactive-default, #006dcc);
+  --alberta-navy: var(--goa-color-interactive-hover, #045092);
+  --alberta-brand: var(--goa-color-brand-default, #0081a2);
+  --alberta-blue-light: var(--goa-color-interactive-secondary, #e0f1ff);
+  --text-primary: var(--goa-color-text-default, #333333);
+  --text-secondary: var(--goa-color-text-secondary, #6f6f6f);
+  --border: var(--goa-color-greyscale-200, #cdcdcd);
+  --bg-card: #ffffff;
+  --bg-page: var(--goa-color-greyscale-50, #f8f8f8);
+  --success: var(--goa-color-success-default, #2e8540);
+  --warning: var(--goa-color-warning-default, #f5a623);
+  --error: var(--goa-color-emergency-default, #d93f21);
+  --radius: var(--goa-border-radius-m, 4px);
+}
+a { color: var(--alberta-blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { cursor: pointer; font-family: inherit; }
