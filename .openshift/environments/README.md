@@ -58,6 +58,47 @@ oc set resources statefulset/event-service-rabbitmq -c rm-erlang-cookie --reques
 The observability stack is deployed by `.github/workflows/observability.yml`, including changes to its
 override files; see `../observability/README.md`.
 
+## Applying ConfigMap changes
+
+Each app reads its ConfigMap and Secret (for example `LOG_LEVEL`) through `envFrom`, so a change only
+takes effect when a pod is recreated. These resources are created manually in each environment;
+`../configuration` holds reference copies with dev values, and Delivery CI never applies them.
+
+App Deployments are kept paused, so `oc rollout restart` is refused. Do not resume a Deployment to
+restart it: that rolls out any template changes accumulated while it was paused. Instead delete the
+pods one at a time. The current ReplicaSet recreates each one from the template already running, so
+the image and Deployment spec do not change.
+
+```sh
+APP=form-service ENV=uat
+oc project adsp-$ENV
+oc get configmap/$APP -o yaml > $APP.$ENV.configmap.yaml   # backup for rollback
+oc patch configmap/$APP --type merge -p '{"data":{"LOG_LEVEL":"info"}}'
+for d in $APP $APP-job; do
+  oc get deployment/$d > /dev/null 2>&1 || continue
+  selector=$(oc get deployment/$d -o go-template='{{range $k, $v := .spec.selector.matchLabels}}{{$k}}={{$v}},{{end}}')
+  for pod in $(oc get pods -l "${selector%,}" -o name); do
+    oc delete "$pod" --wait=true
+    oc wait --for=condition=Ready pod -l "${selector%,}" --timeout=300s || break 2
+  done
+done
+```
+
+Stop if a replacement pod does not become ready. Then confirm the new value and that the Deployment was
+not modified:
+
+```sh
+oc exec deployment/$APP -- printenv LOG_LEVEL
+oc get deployment/$APP -o jsonpath='{.metadata.generation} {.spec.paused}'   # generation unchanged, paused true
+```
+
+- A Deployment with one replica, and every `*-job` Deployment, is briefly unavailable while its pod
+  is replaced. Schedule these with the team.
+- `oc delete pod` bypasses PodDisruptionBudgets; replacing one pod at a time keeps within them.
+- To roll back, restore the previous value (or apply the backup) and replace the pods the same way.
+- Production changes need approval. Record the change on the related ticket, since the ConfigMap is
+  not in source control.
+
 ## dev and uat right-sizing
 
 The dev and uat overrides reduce CPU reserved through requests and limits, which was close to the

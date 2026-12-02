@@ -18,6 +18,8 @@ The Core Common logger orders levels as `critical`, `alert`, `error`, `warn`, `i
 
 Use `info` in production and staging by default. Use `debug` in development and test environments when the additional volume is useful. Reserve `verbose` for local or time-bounded diagnosis, and restore the normal level afterward. A configured level includes all more severe levels; do not change an event's severity merely to make it visible at the current level.
 
+Each deployed service reads `LOG_LEVEL` from its ConfigMap at pod start. To change it, including temporarily enabling `debug` for an investigation, follow [Applying ConfigMap changes](../.openshift/environments/README.md#applying-configmap-changes): updating the ConfigMap alone does not change running pods.
+
 ## Message and metadata
 
 Write a stable, human-readable message and attach queryable context as metadata. Reuse these keys consistently where applicable: `context`, `operation`, `tenant`, `tenantId`, resource identifiers, and retry or attempt counts. Do not put credentials, tokens, session values, or unnecessary personal information in either the message or metadata.
