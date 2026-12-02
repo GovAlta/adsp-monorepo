@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "../../../dist/apps/otel-service"
+  },
+  "exclude": ["jest.config.ts", "src/**/*.spec.ts"]
+}

@@ -1,0 +1,65 @@
+{
+  "name": "otel-service",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/otel/service/src",
+  "projectType": "application",
+  "targets": {
+    "build": {
+      "executor": "@nx/webpack:webpack",
+      "outputs": ["{options.outputPath}"],
+      "defaultConfiguration": "production",
+      "options": {
+        "target": "node",
+        "compiler": "tsc",
+        "outputPath": "dist/apps/otel-service",
+        "main": "apps/otel/service/src/main.ts",
+        "tsConfig": "apps/otel/service/tsconfig.app.json",
+        "webpackConfig": "apps/otel/service/webpack.config.js",
+        "assets": []
+      },
+      "configurations": {
+        "development": {
+          "optimization": false,
+          "sourceMap": true
+        },
+        "production": {
+          "optimization": true,
+          "sourceMap": false,
+          "namedChunks": false,
+          "extractLicenses": true,
+          "vendorChunk": false
+        }
+      }
+    },
+    "serve": {
+      "executor": "@nx/js:node",
+      "defaultConfiguration": "development",
+      "options": {
+        "buildTarget": "otel-service:build"
+      },
+      "configurations": {
+        "development": {
+          "buildTarget": "otel-service:build:development"
+        },
+        "production": {
+          "buildTarget": "otel-service:build:production"
+        }
+      }
+    },
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/apps/otel-service"],
+      "options": {
+        "jestConfig": "apps/otel/service/jest.config.ts"
+      }
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "outputs": ["{options.outputFile}"],
+      "options": {
+        "lintFilePatterns": ["apps/otel/service/**/*.ts"]
+      }
+    }
+  },
+  "tags": ["scope:otel", "type:app"]
+}

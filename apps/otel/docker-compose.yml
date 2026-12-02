@@ -1,0 +1,106 @@
+version: '3.9'
+
+# ADSP OpenTelemetry Observability Stack
+# ─────────────────────────────────────────────────────────────────────────────
+# Bring up the full stack:  docker compose up -d
+# View traces:              http://localhost:16686   (Jaeger UI)
+# View metrics:             http://localhost:9090    (Prometheus)
+# View dashboards:          http://localhost:3001    (Grafana)
+# Demo service API:         http://localhost:3100
+# OTel Collector health:    http://localhost:13133/healthz
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── OTel Collector ──────────────────────────────────────────────────────────
+  # Central hub: receives OTLP from all services, fans out to Jaeger + Prometheus
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.112.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./collector/otel-collector-config.yml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317"    # OTLP gRPC receiver  (services → collector)
+      - "4318:4318"    # OTLP HTTP receiver  (services → collector)
+      - "8889:8889"    # Prometheus scrape endpoint
+      - "13133:13133"  # Health check / readiness
+      - "55679:55679"  # zPages debug UI
+    depends_on:
+      - jaeger
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:13133/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Jaeger (Distributed Tracing Backend) ────────────────────────────────────
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    ports:
+      - "16686:16686"  # Jaeger UI
+      - "14250:14250"  # Jaeger gRPC collector (collector → jaeger)
+      - "14268:14268"  # Jaeger HTTP collector
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - SPAN_STORAGE_TYPE=memory
+      - MEMORY_MAX_TRACES=100000
+      - LOG_LEVEL=warn
+    restart: unless-stopped
+
+  # ── Prometheus (Metrics Store) ───────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  # ── Grafana (Dashboards & Visualization) ────────────────────────────────────
+  grafana:
+    image: grafana/grafana:11.3.1
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_FEATURE_TOGGLES_ENABLE=traceqlEditor
+      - GF_LOG_LEVEL=warn
+    depends_on:
+      - prometheus
+      - jaeger
+    restart: unless-stopped
+
+  # ── ADSP OTel Demo Service ───────────────────────────────────────────────────
+  otel-demo-service:
+    build:
+      context: .
+      dockerfile: service/Dockerfile
+    ports:
+      - "3100:3100"
+    environment:
+      - PORT=3100
+      - NODE_ENV=production
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_NAME=adsp-otel-demo
+      - OTEL_SERVICE_VERSION=1.0.0
+      - OTEL_ENVIRONMENT=development
+      - OTEL_SAMPLE_RATE=1.0
+      - OTEL_EXPORT_INTERVAL_MS=5000
+    depends_on:
+      otel-collector:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:

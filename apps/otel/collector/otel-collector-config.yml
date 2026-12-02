@@ -1,0 +1,123 @@
+# ADSP OTel Collector Configuration
+# Receives OTLP telemetry from all ADSP services, routes to backends.
+#
+# Pipeline:
+#   Services ──OTLP──► Collector ──► Jaeger  (traces)
+#                               ──► Prometheus scrape endpoint (metrics)
+#                               ──► Stdout debug
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  pprof:
+    endpoint: 0.0.0.0:1777
+  zpages:
+    endpoint: 0.0.0.0:55679
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+        max_recv_msg_size_mib: 32
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - "http://localhost:*"
+            - "https://*.adsp-dev.gov.ab.ca"
+            - "https://*.adsp-uat.alberta.ca"
+
+  # Pull self-telemetry from the collector itself
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: otel-collector
+          scrape_interval: 15s
+          static_configs:
+            - targets: ['0.0.0.0:8888']
+
+processors:
+  batch:
+    timeout: 1s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # Enrich all telemetry with ADSP platform metadata
+  resource:
+    attributes:
+      - key: adsp.platform
+        value: adsp-monorepo
+        action: insert
+
+  # Drop noisy health-check and readiness probe spans
+  filter/health:
+    spans:
+      exclude:
+        match_type: regexp
+        attributes:
+          - key: http.target
+            value: "^/(health|ready|liveness|metrics).*"
+
+  # Tail-sample: keep 100% of error traces, 10% of success traces
+  # Uncomment and configure for production cost savings
+  # tail_sampling:
+  #   decision_wait: 10s
+  #   num_traces: 100
+  #   expected_new_traces_per_sec: 10
+  #   policies:
+  #     - name: errors-policy
+  #       type: status_code
+  #       status_code: {status_codes: [ERROR]}
+  #     - name: probabilistic-policy
+  #       type: probabilistic
+  #       probabilistic: {sampling_percentage: 10}
+
+exporters:
+  jaeger:
+    endpoint: jaeger:14250
+    tls:
+      insecure: true
+
+  # Prometheus scrapes this endpoint at :8889/metrics
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+    namespace: adsp
+    const_labels:
+      environment: development
+    enable_open_metrics: true
+
+  debug:
+    verbosity: basic
+    sampling_initial: 5
+    sampling_thereafter: 100
+
+service:
+  extensions: [health_check, pprof, zpages]
+
+  pipelines:
+    traces:
+      receivers:  [otlp]
+      processors: [memory_limiter, filter/health, resource, batch]
+      exporters:  [jaeger, debug]
+
+    metrics:
+      receivers:  [otlp, prometheus]
+      processors: [memory_limiter, resource, batch]
+      exporters:  [prometheus]
+
+    logs:
+      receivers:  [otlp]
+      processors: [memory_limiter, batch]
+      exporters:  [debug]
+
+  telemetry:
+    logs:
+      level: warn
+    metrics:
+      address: 0.0.0.0:8888

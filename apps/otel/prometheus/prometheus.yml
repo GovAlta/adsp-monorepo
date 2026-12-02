@@ -1,0 +1,27 @@
+global:
+  scrape_interval:     15s
+  evaluation_interval: 15s
+  external_labels:
+    environment: development
+    platform:    adsp
+
+scrape_configs:
+  # Scrape metrics exported by the OTel Collector (from ADSP services)
+  - job_name: adsp-otel-collector
+    static_configs:
+      - targets: ['otel-collector:8889']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'adsp_.*'
+        action: keep
+
+  # Scrape the OTel Collector's own self-telemetry
+  - job_name: otel-collector-internal
+    static_configs:
+      - targets: ['otel-collector:8888']
+
+  # Direct scrape from demo service (for /metrics endpoint if added)
+  - job_name: adsp-otel-demo
+    static_configs:
+      - targets: ['otel-demo-service:3100']
+    metrics_path: /metrics
