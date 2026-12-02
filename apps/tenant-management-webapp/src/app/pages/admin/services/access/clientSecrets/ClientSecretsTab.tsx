@@ -4,7 +4,6 @@ import {
   GoabButton,
   GoabButtonGroup,
   GoabCallout,
-  GoabCheckbox,
   GoabCircularProgress,
   GoabContainer,
   GoabDropdown,
@@ -21,7 +20,6 @@ import {
 } from '@abgov/react-components';
 import { TemporaryNotification } from '@abgov/ui-components-common';
 import type {
-  GoabCheckboxOnChangeDetail,
   GoabDropdownOnChangeDetail,
   GoabInputOnChangeDetail,
   GoabPaginationOnChangeDetail,
@@ -40,6 +38,7 @@ import {
 } from './clientSecretsApi';
 import { createClientSecretsApi } from './clientSecretsHttpApi';
 import { ContactsModal } from './ContactsModal';
+import { DurationInput } from './DurationInput';
 import {
   CLIENT_EXPIRY_NOTE,
   DISPLAY_TIME_ZONE,
@@ -71,7 +70,7 @@ const PAGE_SIZES = [10, 25, 50, 100];
 
 const MODE_HINT: Record<RealmRotationMode, string> = {
   off: 'Client secrets do not expire and no expiry notices are sent.',
-  selected: 'Only the clients enabled below have expiring secrets and expiry notices.',
+  selected: 'Secret expiry is on for all clients by default. You can turn it off for individual clients below.',
 };
 
 // The same rules are enforced by the API; this gives immediate feedback.
@@ -82,15 +81,15 @@ export function validateScheduleFields(schedule: RotationSchedule): ScheduleErro
   const errors: ScheduleErrors = {};
   const expirationValid = Number.isInteger(expirationPeriod) && expirationPeriod > 0;
   if (!expirationValid) {
-    errors.expirationPeriod = 'Secret expiration must be a whole number of seconds greater than zero.';
+    errors.expirationPeriod = 'Secret expiration must be a whole-number duration greater than zero.';
   }
   if (!(Number.isInteger(rotatedExpirationPeriod) && rotatedExpirationPeriod >= 0)) {
-    errors.rotatedExpirationPeriod = 'Previous secret expiration must be a whole number of seconds, 0 or more.';
+    errors.rotatedExpirationPeriod = 'Previous secret expiration must be a whole-number duration, 0 or more.';
   } else if (expirationValid && rotatedExpirationPeriod >= expirationPeriod) {
     errors.rotatedExpirationPeriod = 'Previous secret expiration must be smaller than Secret expiration.';
   }
   if (!(Number.isInteger(noticePeriod) && noticePeriod > 0)) {
-    errors.noticePeriod = 'Notice period must be a whole number of seconds greater than zero.';
+    errors.noticePeriod = 'Notice period must be a whole-number duration greater than zero.';
   } else if (expirationValid && noticePeriod >= expirationPeriod) {
     errors.noticePeriod = 'The notice period must be shorter than the secret expiration.';
   }
@@ -215,7 +214,6 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
   const [working, setWorking] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [contactsEdit, setContactsEdit] = useState<ContactsEdit | null>(null);
-  const [checkboxEpoch, setCheckboxEpoch] = useState(0);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -294,11 +292,7 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
     }
   };
 
-  // The checkbox flips itself when clicked. Remounting restores it to the stored state when the change is cancelled.
-  const cancelConfirmation = () => {
-    setConfirmation(null);
-    setCheckboxEpoch((epoch) => epoch + 1);
-  };
+  const cancelConfirmation = () => setConfirmation(null);
 
   // Every change goes through a confirmation first.
   const confirmed = async () => {
@@ -476,22 +470,15 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
     });
 
   // Laid out like the Keycloak executor form: the label on the left, the field with its help text on the right.
-  const scheduleField = (key: keyof RotationSchedule, label: string, help: string, unit: string) => (
+  const scheduleField = (key: keyof RotationSchedule, label: string, help: string) => (
     <FieldRow>
       <FieldLabel htmlFor={`schedule-${key}`}>{label}</FieldLabel>
       <div>
-        <GoabInput
+        <DurationInput
           name={key}
-          type="number"
-          size="compact"
-          min={key === 'rotatedExpirationPeriod' ? 0 : 1}
           value={draft?.[key] ?? ''}
-          width="100%"
-          trailingContent={unit}
           error={!!fieldErrors[key]}
-          onChange={(detail: GoabInputOnChangeDetail) =>
-            setDraft((current) => current && { ...current, [key]: detail.value })
-          }
+          onChange={(value) => setDraft((current) => current && { ...current, [key]: value })}
           testId={`schedule-${key}`}
         />
         {fieldErrors[key] && (
@@ -565,7 +552,7 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
               name="rotation-switch"
               value="on"
               label="On"
-              description="Secrets of the enabled clients expire, and their contacts are notified before they do."
+              description="Secrets of all clients expire, and their contacts are notified before they do. You can turn expiry off for individual clients."
             />
           </GoabRadioGroup>
           <FormActions>
@@ -606,20 +593,17 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
                 {scheduleField(
                   'expirationPeriod',
                   'Secret expiration',
-                  'How long a secret is valid before it expires. Rotate the secret before then. (In seconds)',
-                  'seconds',
+                  'How long a secret is valid before it expires. Rotate the secret before then.',
                 )}
                 {scheduleField(
                   'rotatedExpirationPeriod',
                   'Previous secret expiration',
-                  'After you rotate a secret, this is how long the previous secret keeps working. It must be smaller than Secret expiration. At 0, the previous secret stops working as soon as you rotate. (In seconds)',
-                  'seconds',
+                  'After you rotate a secret, this is how long the previous secret keeps working. It must be smaller than Secret expiration. At 0, the previous secret stops working as soon as you rotate.',
                 )}
                 {scheduleField(
                   'noticePeriod',
                   'Notice period',
-                  'How long before the secret expires that the client contacts are notified. (In seconds)',
-                  'seconds',
+                  'How long before the secret expires that the client contacts are notified.',
                 )}
               </ScheduleFields>
               {!scheduleError && schedule && (
@@ -712,6 +696,14 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
               const enabled = client.optedIn;
               // The API only acts on clients the saved mode covers.
               const covered = mode === 'selected' && client.optedIn;
+              const canNotify = covered && !!client.expiresAt && client.contacts.length > 0;
+              const actionsHint = !covered
+                ? 'Turn secret expiry on for this client to rotate its secret or send notifications.'
+                : !client.expiresAt
+                ? 'No expiry date is recorded yet, so a notification cannot be sent.'
+                : client.contacts.length === 0
+                ? 'Add a contact to send a notification.'
+                : undefined;
               const previousValid =
                 !!client.rotatedSecretExpiresAt && new Date(client.rotatedSecretExpiresAt) > new Date();
               return (
@@ -789,19 +781,34 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
                         </Fact>
                         <Fact>
                           <FactLabel>Secret expiry</FactLabel>
-                          <GoabCheckbox
-                            key={`${client.id}-${checkboxEpoch}`}
-                            name={`opt-in-${client.id}`}
-                            checked={enabled}
-                            disabled={mode !== 'selected'}
-                            ariaLabel={`Enable secret expiry for ${client.clientId}`}
-                            onChange={(detail: GoabCheckboxOnChangeDetail) => askOptIn(client, detail.checked)}
-                            testId={`opt-in-${client.id}`}
+                          <GoabTooltip
+                            content={
+                              mode !== 'selected'
+                                ? 'Turn secret expiry on for the realm first'
+                                : enabled
+                                ? 'Turn off: stop expiry and notices for this client'
+                                : 'Turn on: give this client a secret expiry and notices'
+                            }
+                            position="top"
                           >
-                            {enabled ? 'Enabled' : 'Disabled'}
-                          </GoabCheckbox>
+                            <ToggleSwitch
+                              type="button"
+                              role="switch"
+                              aria-checked={enabled}
+                              aria-label={`Enable secret expiry for ${client.clientId}`}
+                              disabled={mode !== 'selected'}
+                              onClick={() => askOptIn(client, !enabled)}
+                              data-testid={`opt-in-${client.id}`}
+                            >
+                              <span className="track">
+                                <span className="thumb" />
+                              </span>
+                              <span>{enabled ? 'Expiry on' : 'Expiry off'}</span>
+                            </ToggleSwitch>
+                          </GoabTooltip>
                         </Fact>
                       </Facts>
+                      {actionsHint && <ActionsHint data-testid={`actions-hint-${client.id}`}>{actionsHint}</ActionsHint>}
                       <PanelActions>
                         <GoabTooltip
                           content={covered ? 'Rotate secret now' : 'Requires secret expiry to be enabled'}
@@ -836,15 +843,15 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
                         </GoabTooltip>
                         <GoabTooltip
                           content={
-                            client.optedIn && client.contacts.length > 0
+                            canNotify
                               ? 'Send expiry notification to contacts'
-                              : 'Requires secret expiry to be enabled and a contact'
+                              : 'Requires secret expiry to be enabled, an expiry date and a contact'
                           }
                           position="top"
                         >
                           <ActionButton
                             type="button"
-                            disabled={client.contacts.length === 0 || !covered}
+                            disabled={!canNotify}
                             onClick={() => askNotify(client)}
                             data-testid={`notify-${client.id}`}
                           >
@@ -1038,12 +1045,68 @@ const FactLabel = styled.span`
   color: var(--goa-color-text-secondary);
 `;
 
+const ActionsHint = styled.p`
+  margin: 0;
+  padding-bottom: var(--goa-space-s);
+  font-size: var(--goa-font-size-2);
+  color: var(--goa-color-text-secondary);
+`;
+
 const PanelActions = styled.div`
   display: flex;
   flex-wrap: wrap;
   gap: var(--goa-space-xl);
   padding: var(--goa-space-m) 0;
   border-top: 1px solid var(--goa-color-greyscale-200);
+`;
+
+const ToggleSwitch = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+
+  .track {
+    position: relative;
+    width: 2.5rem;
+    height: 1.5rem;
+    border-radius: 1rem;
+    background: var(--goa-color-greyscale-400);
+    transition: background 0.15s;
+  }
+
+  .thumb {
+    position: absolute;
+    top: 0.25rem;
+    left: 0.25rem;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--goa-color-greyscale-white, #fff);
+    transition: transform 0.15s;
+  }
+
+  &[aria-checked='true'] .track {
+    background: var(--goa-color-interactive-default);
+  }
+
+  &[aria-checked='true'] .thumb {
+    transform: translateX(1rem);
+  }
+
+  &:focus-visible .track {
+    outline: 3px solid var(--goa-color-interactive-focus);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 `;
 
 const ActionButton = styled.button<{ $danger?: boolean }>`

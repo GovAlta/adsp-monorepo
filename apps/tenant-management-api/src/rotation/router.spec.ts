@@ -386,6 +386,37 @@ describe('rotation router', () => {
       await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
       expect(keycloak.setAttributes).not.toHaveBeenCalled();
     });
+
+    it('opts in every client that is not yet enabled when rotation is turned on', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      keycloak.listClients.mockResolvedValue([
+        client({ clientId: 'a', optedIn: true }),
+        client({ id: 'kc-2', clientId: 'b', optedIn: false }),
+        client({ id: 'kc-3', clientId: 'c', optedIn: false }),
+      ]);
+
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+
+      expect(keycloak.setOptIn).toHaveBeenCalledTimes(2);
+      expect(keycloak.setOptIn).toHaveBeenCalledWith('test', 'b', true);
+      expect(keycloak.setOptIn).toHaveBeenCalledWith('test', 'c', true);
+    });
+
+    it('does not change client opt-ins when rotation is already on', async () => {
+      keycloak.listClients.mockResolvedValue([client({ optedIn: false })]);
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
+      expect(keycloak.setOptIn).not.toHaveBeenCalled();
+    });
+
+    it('still turns rotation on when a client cannot be opted in', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      keycloak.listClients.mockResolvedValue([client({ optedIn: false })]);
+      keycloak.setOptIn.mockRejectedValue(new Error('boom'));
+
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+
+      expect(logger.warn).toHaveBeenCalled();
+    });
   });
 
   describe('PUT /clients/:clientId/opt-in', () => {

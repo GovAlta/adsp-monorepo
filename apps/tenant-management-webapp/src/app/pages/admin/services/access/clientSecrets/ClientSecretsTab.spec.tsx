@@ -23,6 +23,10 @@ const openRow = async (id = 'c1') => {
 };
 
 let show: jest.SpyInstance;
+const setAmount = (key: string, value: string) =>
+  fireEvent(goaElement(`schedule-${key}`), new CustomEvent('_change', { detail: { name: key, value } }));
+const setUnit = (key: string, value: string) =>
+  fireEvent(goaElement(`schedule-${key}-unit`), new CustomEvent('_change', { detail: { name: `${key}-unit`, value } }));
 const expectNotified = (text: string) =>
   waitFor(() =>
     expect(show).toHaveBeenCalledWith(expect.stringContaining(text), expect.objectContaining({ type: 'success' })),
@@ -75,9 +79,10 @@ describe('ClientSecretsTab', () => {
     render(<ClientSecretsTab api={createApi()} />);
 
     await waitFor(() => expect(screen.getByTestId('rotation-windows')).toBeTruthy());
-    expect(goaElement('schedule-expirationPeriod').getAttribute('value')).toBe('7776000');
-    expect(goaElement('schedule-rotatedExpirationPeriod').getAttribute('value')).toBe('604800');
-    expect(goaElement('schedule-noticePeriod').getAttribute('value')).toBe('5184000');
+    expect(goaElement('schedule-expirationPeriod').getAttribute('value')).toBe('90');
+    expect(goaElement('schedule-expirationPeriod-unit').getAttribute('value')).toBe('days');
+    expect(goaElement('schedule-rotatedExpirationPeriod').getAttribute('value')).toBe('7');
+    expect(goaElement('schedule-noticePeriod').getAttribute('value')).toBe('60');
     expect(goaElement('rotation-state').getAttribute('content')).toBe('Expiry on');
   });
 
@@ -107,10 +112,7 @@ describe('ClientSecretsTab', () => {
     render(<ClientSecretsTab api={api} />);
     await waitFor(() => expect(goaElement('schedule-expirationPeriod')).toBeTruthy());
 
-    fireEvent(
-      goaElement('schedule-expirationPeriod'),
-      new CustomEvent('_change', { detail: { name: 'expirationPeriod', value: '10368000' } }),
-    );
+    setAmount('expirationPeriod', '120');
     click('schedule-save');
     expect(api.saveSchedule).not.toHaveBeenCalled();
 
@@ -132,10 +134,7 @@ describe('ClientSecretsTab', () => {
     render(<ClientSecretsTab api={api} />);
     await waitFor(() => expect(goaElement('schedule-expirationPeriod')).toBeTruthy());
 
-    fireEvent(
-      goaElement('schedule-expirationPeriod'),
-      new CustomEvent('_change', { detail: { name: 'expirationPeriod', value: '10368000' } }),
-    );
+    setAmount('expirationPeriod', '120');
     click('schedule-save');
     click('confirm-ok');
 
@@ -150,10 +149,7 @@ describe('ClientSecretsTab', () => {
     render(<ClientSecretsTab api={api} />);
     await waitFor(() => expect(goaElement('schedule-expirationPeriod')).toBeTruthy());
 
-    fireEvent(
-      goaElement('schedule-expirationPeriod'),
-      new CustomEvent('_change', { detail: { name: 'expirationPeriod', value: '10368000' } }),
-    );
+    setAmount('expirationPeriod', '120');
     click('schedule-save');
     click('confirm-ok');
 
@@ -167,10 +163,7 @@ describe('ClientSecretsTab', () => {
     render(<ClientSecretsTab api={api} />);
     await waitFor(() => expect(goaElement('schedule-expirationPeriod')).toBeTruthy());
 
-    fireEvent(
-      goaElement('schedule-expirationPeriod'),
-      new CustomEvent('_change', { detail: { name: 'expirationPeriod', value: '2592000' } }),
-    );
+    setAmount('expirationPeriod', '30');
 
     await waitFor(() =>
       expect(screen.getByTestId('schedule-noticePeriod-error').textContent).toContain('notice period'),
@@ -180,11 +173,26 @@ describe('ClientSecretsTab', () => {
     expect(goaElement('schedule-save').getAttribute('disabled')).toBe('true');
   });
 
-  it('enables the opt-in checkbox while rotation is on', async () => {
+  it('converts the amount with the selected unit', async () => {
+    const api = createApi();
+    render(<ClientSecretsTab api={api} />);
+    await waitFor(() => expect(goaElement('schedule-noticePeriod')).toBeTruthy());
+
+    setUnit('noticePeriod', 'minutes');
+    setAmount('noticePeriod', '90');
+    click('schedule-save');
+    click('confirm-ok');
+
+    await waitFor(() =>
+      expect(api.saveSchedule).toHaveBeenCalledWith(expect.objectContaining({ noticePeriod: 5400 })),
+    );
+  });
+
+  it('enables the opt-in switch while rotation is on', async () => {
     render(<ClientSecretsTab api={createApi([client()])} />);
     await openRow();
-    expect(goaElement('opt-in-c1').getAttribute('disabled')).not.toBe('true');
-    expect(goaElement('opt-in-c1').getAttribute('checked')).toBe('true');
+    expect(goaElement('opt-in-c1').hasAttribute('disabled')).toBe(false);
+    expect(goaElement('opt-in-c1').getAttribute('aria-checked')).toBe('true');
   });
 
   it('links a client to its Credentials tab in Keycloak when the console URL is known', async () => {
@@ -316,18 +324,17 @@ describe('ClientSecretsTab', () => {
     expect(goaElement('clients-loading')).toBeNull();
   });
 
-  it('restores the checkbox when the change is cancelled or the dialog is closed', async () => {
+  it('keeps the switch at the stored state when the change is cancelled or the dialog is closed', async () => {
     render(<ClientSecretsTab api={createApi([client({ optedIn: false })])} />);
     await openRow();
 
     for (const close of ['confirm-cancel', 'confirm-modal']) {
-      const before = goaElement('opt-in-c1');
-      fireEvent(before, new CustomEvent('_change', { detail: { name: 'opt-in-c1', checked: true } }));
+      fireEvent.click(goaElement('opt-in-c1'));
       await waitFor(() => expect(goaElement(close)).toBeTruthy());
 
       fireEvent(goaElement(close), new CustomEvent(close === 'confirm-modal' ? '_close' : '_click'));
-      await waitFor(() => expect(goaElement('opt-in-c1')).not.toBe(before));
-      expect(goaElement('opt-in-c1').getAttribute('checked')).not.toBe('true');
+      await waitFor(() => expect(goaElement(close)).toBeNull());
+      expect(goaElement('opt-in-c1').getAttribute('aria-checked')).toBe('false');
     }
   });
 
@@ -386,6 +393,20 @@ describe('ClientSecretsTab', () => {
     expect(goaElement('notify-c1').hasAttribute('disabled')).toBe(true);
   });
 
+  it('disables the notification action without an expiry date', async () => {
+    render(<ClientSecretsTab api={createApi([client({ expiresAt: undefined })])} />);
+    await openRow();
+
+    expect(goaElement('notify-c1').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('explains why the actions are unavailable', async () => {
+    render(<ClientSecretsTab api={createApi([client({ optedIn: false })])} />);
+    await openRow();
+
+    expect(screen.getByTestId('actions-hint-c1').textContent).toContain('Turn secret expiry on');
+  });
+
   it('lists clients with days remaining and status', async () => {
     render(<ClientSecretsTab api={createApi()} />);
 
@@ -434,7 +455,7 @@ describe('ClientSecretsTab', () => {
     render(<ClientSecretsTab api={api} />);
     await openRow();
 
-    fireEvent(goaElement('opt-in-c1'), new CustomEvent('_change', { detail: { name: 'opt-in-c1', checked: false } }));
+    fireEvent.click(goaElement('opt-in-c1'));
     expect(api.setOptIn).not.toHaveBeenCalled();
 
     click('confirm-ok');
@@ -598,8 +619,8 @@ describe('validateSchedule', () => {
   });
 
   it('rejects non-positive or fractional seconds', () => {
-    expect(validateSchedule({ ...ok, expirationPeriod: 0 })).toContain('whole number of seconds');
-    expect(validateSchedule({ ...ok, expirationPeriod: 90.5 })).toContain('whole number of seconds');
+    expect(validateSchedule({ ...ok, expirationPeriod: 0 })).toContain('whole-number duration');
+    expect(validateSchedule({ ...ok, expirationPeriod: 90.5 })).toContain('whole-number duration');
   });
 });
 

@@ -336,6 +336,23 @@ export function createRotationRouter({
     }
   };
 
+  // Turning rotation on opts in every client, so expiry applies realm-wide by default. A failure is logged and
+  // the client stays off; it can still be enabled from the client list.
+  const optInAllClients = async ({ keycloak, realm }: RealmContext) => {
+    try {
+      const clients = await keycloak.listClients(realm, skipClientIds);
+      for (const client of clients.filter(({ optedIn }) => !optedIn)) {
+        try {
+          await keycloak.setOptIn(realm, client.clientId, true);
+        } catch (err) {
+          logger.warn(`Failed to enable rotation for ${realm}/${client.clientId}: ${err}`);
+        }
+      }
+    } catch (err) {
+      logger.warn(`Failed to enable rotation for the clients of realm ${realm}: ${err}`);
+    }
+  };
+
   // Runs after the response, like clearExpiries: the change is already made, so a failure is logged, not returned.
   const syncSubscriptions = ({ keycloak, realm, tenantId, bearer }: RealmContext) => {
     if (!subscriptions) {
@@ -415,6 +432,9 @@ export function createRotationRouter({
       logger.info(`Rotation settings changed for realm ${realm} (mode ${settings.mode}).`);
       if (settings.mode !== current.mode) {
         const enabling = settings.mode !== 'off';
+        if (enabling) {
+          await optInAllClients(context);
+        }
         audit(context, enabling ? RotationRealmEnabledAuditAction : RotationRealmDisabledAuditAction);
         await raiseRealmAfterChange(context, enabling ? EventNames.realmEnabled : EventNames.realmDisabled);
       }
