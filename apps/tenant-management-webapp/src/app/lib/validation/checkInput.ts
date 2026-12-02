@@ -189,6 +189,26 @@ export const allowedFileTypesCheck: Validator = (input: string) => {
     : '';
 };
 
+export const MAX_FILE_SIZE_MB = 1024;
+
+export const maxFileSizeCheck: Validator = (input: string) => {
+  const value = (input || '').trim();
+  if (!value) {
+    return '';
+  }
+  const size = Number(value);
+  return Number.isFinite(size) && size >= 0.01 && size <= MAX_FILE_SIZE_MB
+    ? ''
+    : `Maximum file size must be a number from 0.01 to ${MAX_FILE_SIZE_MB} MB (1 GB).`;
+};
+
+export const megabytesToBytes = (input: string): number | undefined => {
+  const value = (input || '').trim();
+  return value ? Math.round(Number(value) * 1024 * 1024) : undefined;
+};
+
+export const bytesToMegabytes = (bytes?: number): string => (bytes ? `${+(bytes / (1024 * 1024)).toFixed(2)}` : '');
+
 export interface ValidationAction {
   // Action to take when a problem is detected
   onFailure(message: string): void;

@@ -12,6 +12,7 @@ export interface FileTypeItem {
   updateRoles: string[];
   readRoles: string[];
   allowedFileTypes?: string[];
+  maxFileSize?: number | null;
   anonymousRead: boolean;
   hasFile?: boolean;
   securityClassification?: string;
