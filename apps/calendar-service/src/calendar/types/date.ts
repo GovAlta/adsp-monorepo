@@ -21,7 +21,10 @@ export interface CalendarDate {
   date: Date;
   dayOfWeek: DayOfWeek;
   isWeekend: boolean;
-  /** Government of Alberta offices are closed for the holiday. */
+  /**
+   * Government of Alberta paid holiday or Christmas closure day, per the GoA Paid holidays and Christmas closure
+   * directives.
+   */
   isHoliday: boolean;
   isBusinessDay: boolean;
   holiday: string;

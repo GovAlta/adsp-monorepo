@@ -57,7 +57,7 @@ Calendar definition changes (`POST`, `PUT`, and `DELETE /calendars`) respond `40
 ### Dates
 Calendar service provides informational endpoints for Dates that includes information like which days are business days and which are holidays. Each date has an ID in the format `yyyyMMdd` (for example, `20261111`).
 
-Holidays have a `holidayType`. Holiday names and dates follow [Alberta general holidays](https://www.alberta.ca/alberta-general-holidays).
+Holidays have a `holidayType`. Holiday names and types follow [Alberta general holidays](https://www.alberta.ca/alberta-general-holidays).
 
 | holidayType | Meaning | Holidays |
 |:-|:-|:-|
@@ -65,7 +65,7 @@ Holidays have a `holidayType`. Holiday names and dates follow [Alberta general h
 | `optional` | Alberta optional general holiday; employers choose whether to observe it. | Easter Monday, Heritage Day, National Day for Truth and Reconciliation (September 30), Boxing Day |
 | `staff` | Government of Alberta (GoA) staff holiday that isn't a public holiday. | Christmas Closure, Christmas Floater |
 
-`isHoliday` is `true` when GoA offices are closed, so it's a day off for GoA staff: general and staff holidays, and the optional holidays GoA observes. GoA offices are open on National Day for Truth and Reconciliation, so it has `isHoliday: false`, stays a business day, and has no in-lieu day when it falls on a weekend.
+`isHoliday` and `isBusinessDay` follow the GoA [Paid holidays directive](https://www.alberta.ca/paid-holidays-directive) and [Christmas closure directive](https://www.alberta.ca/christmas-closure-directive). `isHoliday` is `true` on a GoA paid holiday or Christmas closure day, so it's a day off for GoA staff: general and staff holidays, and Easter Monday, Heritage Day, and Boxing Day. National Day for Truth and Reconciliation isn't a GoA paid holiday, so it has `isHoliday: false`, stays a business day, and has no in-lieu day when it falls on a weekend.
 
 Use the `criteria` query parameter of `GET /calendar/v1/dates` to select holidays:
 - Alberta general holidays: `{"holidayType":"general"}`
