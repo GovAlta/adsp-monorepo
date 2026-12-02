@@ -26,6 +26,9 @@ components:
             holiday.
         isBusinessDay:
           type: boolean
+          description: >
+            Indicates the date is a GoA business day: not a weekend, a GoA paid holiday or Christmas closure day
+            (isHoliday), or an in-lieu day.
         holiday:
           type: string
           nullable: true
