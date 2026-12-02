@@ -477,6 +477,11 @@ metadata have been removed (`404`). Anyone who can't sign in runs the server loc
 | `MCP_CLIENT_ID`                | `urn:ads:platform:adsp-mcp`        | The client callers' MCP clients sign in with. `/mcp` accepts tokens from no other client                                                                                                                                                                                                       |
 | `MCP_SERVER_CLIENT_ID`         | `urn:ads:platform:adsp-mcp-server` | The client the server signs callers in with, to call tenant-service                                                                                                                                                                                                                            |
 | `MCP_OFFLINE_MODE`             | `false`                            | Local development only. `true` makes `POST /mcp` skip sign-in and run every request as one fixed local caller. Refused at startup unless `MCP_PUBLIC_URL` is on `localhost` or `127.0.0.1`                                                                                                     |
+| `SIGNIN_STORE`                 | `memory`                           | Where the server's own sign-ins live. `memory` keeps them in this process, which holds only for one replica. `redis` shares them, which is what lets the server run more than one. `stdio` and local HTTP need no Redis                                                                         |
+| `REDIS_URL`                    | unset, required for `redis`        | For example `rediss://adsp-sdk-mcp-server-redis:6379`. `rediss` is TLS; a plain `redis` URL is refused anywhere but `127.0.0.1` or `localhost`, so a token cannot cross the network in the clear                                                                                               |
+| `REDIS_PASSWORD`               | unset                              | From a Secret, never from the image or a ConfigMap                                                                                                                                                                                                                                             |
+| `REDIS_CA_FILE`                | unset                              | PEM for the CA that signed Redis's serving certificate, for example `/etc/redis-ca/service-ca.crt`. A path that cannot be read stops startup, rather than connecting without verifying                                                                                                         |
+| `REDIS_KEY_PREFIX`             | `mcp:signin:`                      | Scopes every key, so one Redis can be shared and an ACL written against one pattern                                                                                                                                                                                                            |
 | `CORS_ORIGIN`                  | unset                              | Comma-separated browser origins allowed to call `/mcp` and its metadata, for example `https://a.example,https://b.example`. Unset allows none; `*` allows any (not for hosted use)                                                                                                             |
 | `MCP_MAX_IN_FLIGHT`            | `64`                               | Signed-in `POST /mcp` requests handled at once per process. Requests without a valid token never take a slot                                                                                                                                                                                   |
 | `MCP_IN_FLIGHT_WAIT_MS`        | `1000`                             | How long a request waits for a free slot before getting `503`. Also how long a live tool waits for a free upstream slot                                                                                                                                                                        |
@@ -498,13 +503,25 @@ streams), and the response carries no `Mcp-Session-Id`. `GET` and `DELETE` on `/
 and is ignored: there are no sessions to expire.
 
 The server's own sign-ins (see [Signing in for the server](#signing-in-for-the-server)) are the one thing it keeps
-between requests, and it keeps them in memory. So:
+between requests, and `SIGNIN_STORE` decides where. So:
 
-- **Run one replica.** A second replica wouldn't have the sign-ins the first one holds, so a caller would be asked to
-  sign in again whenever the router sent them to the other pod. Don't add a horizontal autoscaler. Sharing the
-  sign-ins between replicas (for example in Redis) would only replace `src/signIn/store.ts`.
-- **A restart signs everyone out of the server.** The next call that needs a sign-in asks for it again, and signing
-  in works as before. Callers' own sign-ins to `/mcp` aren't affected.
+- **More than one replica needs `SIGNIN_STORE=redis`.** With `memory`, a second replica wouldn't have the sign-ins the
+  first one holds: roughly two in three browser callbacks would reach a pod that never started that sign-in, and a
+  stored token would be invisible to the other pods. Sticky sessions cannot fix either — MCP clients don't keep the
+  routing cookie, and `/oauth/callback` arrives from the developer's browser, a different HTTP client again.
+- **Redis must run with persistence off** — no RDB snapshots (`--save ''`) and no AOF (`--appendonly no`). The server
+  holds callers' access and refresh tokens, and the Protected B position is that they are never written to disk, so a
+  Redis that snapshots would leave them in a volume. Note that the `openshift/redis:7-el9` image ships with save
+  points **on**, so `--save ''` has to be set explicitly. Bound it with `--maxmemory` and
+  `--maxmemory-policy volatile-ttl` in place of the in-memory store's entry cap; evicted callers are simply asked to
+  sign in again.
+- **With `memory`, a restart signs everyone out of the server.** The next call that needs a sign-in asks for it again.
+  With `redis`, sign-ins survive a restart or a rolling deploy. Callers' own sign-ins to `/mcp` aren't affected either
+  way.
+- **If Redis is unreachable the server still starts and still answers the knowledge tools.** Connecting is started,
+  never awaited. Tools that need a sign-in report that the store is unavailable and ask the caller to retry; the
+  outage is logged once and counted as `store_unavailable`. The server never falls back to per-pod memory, which
+  would reintroduce the split the shared store removes.
 
 #### Signing in
 
@@ -549,8 +566,9 @@ caller instead. `list_my_tenants` uses one to the core realm, through the client
 The `state` in the link is random (256 bits), works once, expires after 10 minutes, and is tied to the caller who got
 it, so a link completed by anyone else is refused. `/oauth/*` takes no bearer token and no CORS headers, because the
 browser opens it directly; its pages are static, never cached and never sent as a referrer. Tokens, codes and states
-are never logged or written to disk. At most 10,000 entries (pending and completed sign-ins) are kept; past that,
-the oldest is dropped.
+are never logged or written to disk. With `SIGNIN_STORE=memory` at most 10,000 entries (pending and completed
+sign-ins) are kept and the oldest is dropped past that; with `redis` the equivalent bound is Redis's own `maxmemory`
+and eviction policy, and a pending sign-in is consumed with `GETDEL` so one `state` cannot be used by two replicas.
 
 `list_my_tenants` lists the active tenants whose administrator email is the email on the server's token, and always
 says the user can also create a new tenant. It uses the email only if the token's `email_verified` is `true`;
