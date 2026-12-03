@@ -183,7 +183,8 @@ Feature: Tenant admin
     And the user clicks Save button on Definition modal
     Then the user "views" an event definition of "Autotest-eventDef<$ph>" and "event log testing" under "Autotest"
     # Test event log
-    When the user selects the "Event log" menu item
+    When the user waits "30" seconds
+    And the user selects the "Event log" menu item
     Then the "Event log" landing page is displayed
     When the user clicks Filters button on event log page
     And the user searches with "configuration-service" as Namespace, "configuration-updated" as Event name
