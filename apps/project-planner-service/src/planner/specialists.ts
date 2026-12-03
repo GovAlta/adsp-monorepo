@@ -46,20 +46,12 @@ export const SPECIALISTS: SpecialistDefinition[] = [
     ['file-service'],
     ['Forms that collect attachments need file types configured first.'],
   ),
-  def(
-    4,
-    'value-service',
-    'Value service',
-    'Store and query business values and metrics over time.',
-    ['What values must be recorded and queried?'],
-  ),
-  def(
-    5,
-    'event-service',
-    'Event service',
-    'Domain events, event log, and audit trail.',
-    ['Which actions must be recorded for audit?'],
-  ),
+  def(4, 'value-service', 'Value service', 'Store and query business values and metrics over time.', [
+    'What values must be recorded and queried?',
+  ]),
+  def(5, 'event-service', 'Event service', 'Domain events, event log, and audit trail.', [
+    'Which actions must be recorded for audit?',
+  ]),
   def(
     6,
     'notification-service',
@@ -69,13 +61,9 @@ export const SPECIALISTS: SpecialistDefinition[] = [
     ['event-service'],
     ['Notification content may expose personal information.'],
   ),
-  def(
-    7,
-    'comment-service',
-    'Comment service',
-    'Topics and comments for notes and discussion.',
-    ['Who can read and who can write notes?'],
-  ),
+  def(7, 'comment-service', 'Comment service', 'Topics and comments for notes and discussion.', [
+    'Who can read and who can write notes?',
+  ]),
   def(
     8,
     'task-service',
@@ -88,7 +76,7 @@ export const SPECIALISTS: SpecialistDefinition[] = [
     9,
     'calendar-service',
     'Calendar service',
-    'Calendars and scheduled events.',
+    'Calendars, scheduled events, dates, and appointments or sessions that people book, reschedule, or cancel.',
     ['Who owns calendars and who may book?'],
   ),
   def(
@@ -99,20 +87,12 @@ export const SPECIALISTS: SpecialistDefinition[] = [
     ['Which documents are generated, and from which data?'],
     ['file-service'],
   ),
-  def(
-    11,
-    'status-service',
-    'Status service',
-    'Application status and public notices.',
-    ['Is public status communication required?'],
-  ),
-  def(
-    12,
-    'feedback-service',
-    'Feedback service',
-    'Collect user feedback on applications.',
-    ['Where will feedback be collected?'],
-  ),
+  def(11, 'status-service', 'Status service', 'Application status and public notices.', [
+    'Is public status communication required?',
+  ]),
+  def(12, 'feedback-service', 'Feedback service', 'Collect user feedback on applications.', [
+    'Where will feedback be collected?',
+  ]),
   def(
     13,
     'push-service',

@@ -53,7 +53,11 @@ describe('matchPatterns edge cases', () => {
   });
 
   it('reports medium confidence for a score between 4 and 7', () => {
-    const pattern = { ...BUILT_IN_PATTERNS[0], domainLanguage: ['case', 'review', 'approval', 'claim'], strongSignals: [] };
+    const pattern = {
+      ...BUILT_IN_PATTERNS[0],
+      domainLanguage: ['case', 'review', 'approval', 'claim'],
+      strongSignals: [],
+    };
 
     const [match] = matchPatterns('case review approval claim', [pattern]);
 
@@ -165,7 +169,10 @@ describe('buildHypotheses edge cases', () => {
 
 describe('buildNextSteps edge cases', () => {
   const hypothesisFor = () =>
-    buildHypotheses(matchPatterns('case review approval assign escalate audit notes', BUILT_IN_PATTERNS), BUILT_IN_PATTERNS);
+    buildHypotheses(
+      matchPatterns('case review approval assign escalate audit notes', BUILT_IN_PATTERNS),
+      BUILT_IN_PATTERNS,
+    );
 
   it('prompts to answer open questions', () => {
     const state = emptyState();
@@ -241,7 +248,9 @@ describe('consultSpecialist edge cases', () => {
   });
 
   it('uses the specialist purpose as the reason when no recommendation exists', () => {
-    expect(consultSpecialist(emptyState(), 'calendar-service').reason).toBe('Calendars and scheduled events.');
+    expect(consultSpecialist(emptyState(), 'calendar-service').reason).toBe(
+      'Calendars, scheduled events, dates, and appointments or sessions that people book, reschedule, or cancel.',
+    );
   });
 
   it('reports not-indicated fit for a service no hypothesis recommends', () => {
@@ -249,9 +258,7 @@ describe('consultSpecialist edge cases', () => {
   });
 
   it('uses the recommendation reason when the service is recommended', () => {
-    expect(consultSpecialist(analyzed(), 'comment-service').reason).toBe(
-      'Staff notes, discussions, and case history.',
-    );
+    expect(consultSpecialist(analyzed(), 'comment-service').reason).toBe('Staff notes, discussions, and case history.');
   });
 
   it('marks a dependency as unsatisfied when it is not recommended', () => {
