@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, DIRECTORY_SERVICE_URL } from '../adsp/client';
+import { adspGet } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface DirectoryEntry {
   namespace: string;
@@ -99,7 +100,7 @@ export function createDiscoveryRouter(): Router {
     if (req.query.source === 'real') {
       try {
         const entries = await adspGet<DirectoryEntry[]>(
-          `${DIRECTORY_SERVICE_URL}/directory/v2/namespaces/platform/entries`,
+          `${serviceUrl('directory-service')}/directory/v2/namespaces/platform/entries`,
         );
         const services = entries.map((e) => ({
           id: e.urn,

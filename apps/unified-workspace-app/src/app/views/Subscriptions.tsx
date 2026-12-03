@@ -346,7 +346,7 @@ export function Subscriptions() {
               display: 'inline-block',
             }}
           />
-          Live · notification-service.adsp-dev.gov.ab.ca
+          Live data
         </div>
       )}
     </div>

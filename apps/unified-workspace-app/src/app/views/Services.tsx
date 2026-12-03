@@ -550,7 +550,7 @@ export function Services() {
                 display: 'inline-block',
               }}
             />
-            Live · directory-service.adsp-dev.gov.ab.ca
+            Live data
           </div>
         )}
       </div>

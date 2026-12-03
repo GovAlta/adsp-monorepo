@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, TENANT_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface TenantServiceResult {
   id: string;
@@ -110,7 +111,7 @@ export function createTenantsRouter(): Router {
     if (source === 'real') {
       try {
         const token = await getServiceToken();
-        const data = await adspGet<TenantServiceResponse>(`${TENANT_SERVICE_URL}/tenants`, token);
+        const data = await adspGet<TenantServiceResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
         const userRoles: string[] = req.session?.user?.roles ?? [];
         let tenants = data.results.map((t) => ({
           id: t.id,
@@ -119,7 +120,7 @@ export function createTenantsRouter(): Router {
           status: (t.status || 'active').toLowerCase().trim(),
           roles: userRoles,
           serviceCount: 0,
-          openUrl: `https://adsp-dev.gov.ab.ca/admin?realm=${t.realm}`,
+          openUrl: `${serviceUrl('tenant-app')}/admin?realm=${t.realm}`,
           createdAt: '',
           services: [],
         }));

@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, TENANT_SERVICE_URL, NOTIFICATION_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface NotificationType {
   id: string;
@@ -76,7 +77,7 @@ export function createSubscriptionsRouter(): Router {
   router.get('/types', async (_req, res) => {
     try {
       const token = await getServiceToken();
-      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
       const tenants = tenantsData.results.slice(0, 12);
 
       // Collect all types per tenant (not deduplicated)
@@ -85,7 +86,7 @@ export function createSubscriptionsRouter(): Router {
         tenants.map(async (t) => {
           try {
             const data = await adspGet<NotificationType[] | { results?: NotificationType[] }>(
-              `${NOTIFICATION_SERVICE_URL}/types?tenantId=${encodeURIComponent(t.id)}&top=50`,
+              `${serviceUrl('notification-service:v1')}/types?tenantId=${encodeURIComponent(t.id)}&top=50`,
               token,
             );
             const list = Array.isArray(data) ? data : (data.results ?? []);
@@ -137,7 +138,7 @@ export function createSubscriptionsRouter(): Router {
       try {
         const token = await getServiceToken();
         // Get real tenants, then query notification types per tenant
-        const tenantsData = await adspGet<TenantsResponse>(`${TENANT_SERVICE_URL}/tenants`, token);
+        const tenantsData = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
         const tenants = tenantsData.results.slice(0, 8);
 
         const rows: object[] = [];
@@ -146,7 +147,7 @@ export function createSubscriptionsRouter(): Router {
             const tenantUrn = t.id;
             try {
               const types = await adspGet<NotificationType[]>(
-                `${NOTIFICATION_SERVICE_URL}/types?tenantId=${encodeURIComponent(tenantUrn)}&top=20`,
+                `${serviceUrl('notification-service:v1')}/types?tenantId=${encodeURIComponent(tenantUrn)}&top=20`,
                 token,
               );
               for (const nt of Array.isArray(types) ? types : []) {

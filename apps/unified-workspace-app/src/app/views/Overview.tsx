@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { SessionResponse } from '../types';
+import { useLinks } from '../links';
 import { StatTile } from '../components/StatTile';
 
 interface OverviewProps {
@@ -60,6 +61,10 @@ function formatRelativeTime(isoString: string): string {
 }
 
 export function Overview({ session: _session }: OverviewProps) {
+  const { environment, tenantAdminUrl, groups } = useLinks();
+  // Platform tools for platform users; everyone else gets the app links.
+  const quickLinks =
+    (groups.find((group) => group.id === 'infra') ?? groups.find((group) => group.id === 'apps'))?.links ?? [];
   const [tenants, setTenants] = useState<RealTenant[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -225,7 +230,7 @@ export function Overview({ session: _session }: OverviewProps) {
                 </code>
                 {t.adminEmail && <div style={{ fontSize: '12px', color: '#6B7280' }}>{t.adminEmail}</div>}
                 <a
-                  href={`https://adsp-dev.gov.ab.ca/admin?realm=${t.realm}`}
+                  href={tenantAdminUrl ? `${tenantAdminUrl}/admin?realm=${t.realm}` : undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{
@@ -348,7 +353,7 @@ export function Overview({ session: _session }: OverviewProps) {
                   display: 'inline-block',
                 }}
               />
-              Live · audit-service-adsp-dev
+              Live data
             </div>
           )}
         </div>
@@ -369,7 +374,7 @@ export function Overview({ session: _session }: OverviewProps) {
               <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#21A450' }} />
               <span style={{ fontSize: '14px', fontWeight: 600, color: '#065F46' }}>All Systems Operational</span>
             </div>
-            <div style={{ fontSize: '12px', color: '#6B7280', marginBottom: '12px' }}>adsp-dev environment</div>
+            <div style={{ fontSize: '12px', color: '#6B7280', marginBottom: '12px' }}>{environment} environment</div>
             {['Event Service', 'Form Service', 'File Service', 'Notification Service', 'Tenant Service'].map((s) => (
               <div
                 key={s}
@@ -399,16 +404,7 @@ export function Overview({ session: _session }: OverviewProps) {
           >
             <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 600, color: '#111827' }}>Quick Links</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {[
-                { label: 'Project Planner', href: 'https://project-planner-service.adsp-dev.gov.ab.ca', icon: '🗂' },
-                {
-                  label: 'MCP Server Registry',
-                  href: 'https://adsp-sdk-mcp-server-adsp-dev.apps.aro-01.int.gov.ab.ca',
-                  icon: '📡',
-                },
-                { label: 'Grafana Dashboards', href: 'https://grafana-adsp-dev.apps.aro-01.int.gov.ab.ca', icon: '📊' },
-                { label: 'Keycloak Admin', href: 'https://access.adsp-dev.gov.ab.ca/auth/admin', icon: '🔐' },
-              ].map((link) => (
+              {quickLinks.map((link) => (
                 <a
                   key={link.label}
                   href={link.href}
@@ -431,7 +427,6 @@ export function Overview({ session: _session }: OverviewProps) {
                     (e.currentTarget as HTMLAnchorElement).style.background = 'transparent';
                   }}
                 >
-                  <span style={{ fontSize: '14px' }}>{link.icon}</span>
                   <span style={{ flex: 1 }}>{link.label}</span>
                   <span style={{ color: '#9CA3AF', fontSize: '11px' }}>↗</span>
                 </a>

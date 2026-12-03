@@ -328,7 +328,7 @@ export function PlatformAdmin({ session }: PlatformAdminProps) {
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
           <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#111827' }}>Platform Team</h3>
-          <span style={{ fontSize: '12px', color: '#9CA3AF' }}>OpenShift RBAC · adsp-dev namespace</span>
+          <span style={{ fontSize: '12px', color: '#9CA3AF' }}>OpenShift RBAC</span>
         </div>
 
         {usersLoading ? (

@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, TENANT_SERVICE_URL, FORM_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface TenantResult {
   id: string;
@@ -39,7 +40,7 @@ export function createFormsRouter(): Router {
   router.get('/', async (_req, res) => {
     try {
       const token = await getServiceToken();
-      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
       const tenants = tenantsData.results;
 
       const forms: FormDefinition[] = [];
@@ -47,7 +48,7 @@ export function createFormsRouter(): Router {
         tenants.map(async (t) => {
           try {
             const data = await adspGet<AdspFormsResponse>(
-              `${FORM_SERVICE_URL}/forms?tenantId=${encodeURIComponent(t.id)}&top=100`,
+              `${serviceUrl('form-service:v1')}/forms?tenantId=${encodeURIComponent(t.id)}&top=100`,
               token,
             );
             const list: AdspFormDef[] = data.results ?? [];

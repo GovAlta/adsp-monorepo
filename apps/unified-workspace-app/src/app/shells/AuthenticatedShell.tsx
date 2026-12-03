@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { SessionResponse } from '../types';
+import { useLinks } from '../links';
 import { Overview } from '../views/Overview';
 import { MyTenants } from '../views/MyTenants';
 import { Services } from '../views/Services';
@@ -20,107 +21,6 @@ async function doLogout() {
   }
 }
 
-const QUICK_LINK_GROUPS: Array<{
-  id: string;
-  label: string;
-  icon: string;
-  links: Array<{ label: string; href: string }>;
-}> = [
-  {
-    id: 'apps-dev',
-    label: 'Apps — DEV',
-    icon: '🖥️',
-    links: [
-      { label: 'Tenant Management', href: 'https://adsp-dev.gov.ab.ca' },
-      { label: 'API Docs', href: 'https://api.adsp-dev.gov.ab.ca' },
-      { label: 'Form Admin', href: 'https://form-admin.adsp-dev.gov.ab.ca' },
-      { label: 'Form Builder', href: 'https://builder-app-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Form App', href: 'https://form.adsp-dev.gov.ab.ca' },
-      { label: 'Form Management', href: 'https://form-management-app-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Chat', href: 'https://chat.adsp-dev.gov.ab.ca' },
-      { label: 'Task', href: 'https://task.adsp-dev.gov.ab.ca' },
-      { label: 'Subscriptions', href: 'https://subscription.adsp-dev.gov.ab.ca' },
-      { label: 'Status', href: 'https://status.adsp-dev.gov.ab.ca' },
-      { label: 'Sandbox', href: 'https://sandbox-app-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Project Planner', href: 'https://project-planner-app-adsp-dev.apps.aro-01.int.gov.ab.ca/' },
-      { label: 'Dashboard Metrics', href: 'https://dashboard-metrics-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      {
-        label: 'Minor Collision Reporting',
-        href: 'https://minor-collision-reporting-adsp-dev.apps.aro-01.int.gov.ab.ca',
-      },
-      { label: 'Unified Workspace', href: 'https://unified-workspace-app-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-    ],
-  },
-  {
-    id: 'infra',
-    label: 'Infrastructure',
-    icon: '🔧',
-    links: [
-      { label: 'Grafana (DEV)', href: 'https://grafana-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Grafana (UAT)', href: 'https://grafana-adsp-uat.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Keycloak Admin (DEV)', href: 'https://access.adsp-dev.gov.ab.ca/auth/admin' },
-      { label: 'Keycloak Admin (UAT)', href: 'https://access-uat.alberta.ca/auth/admin' },
-      { label: 'RabbitMQ (DEV)', href: 'https://event-service-rabbitmq-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'RabbitMQ (UAT)', href: 'https://event-service-rabbitmq-adsp-uat.apps.aro-01.int.gov.ab.ca' },
-    ],
-  },
-  {
-    id: 'services-dev',
-    label: 'Services — DEV',
-    icon: '⚡',
-    links: [
-      { label: 'Access Service', href: 'https://access.adsp-dev.gov.ab.ca' },
-      { label: 'Agent Service', href: 'https://agent-service-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Audit Service', href: 'https://audit-service-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Cache Service', href: 'https://cache-service.adsp-dev.gov.ab.ca' },
-      { label: 'Calendar Service', href: 'https://calendar-service.adsp-dev.gov.ab.ca' },
-      { label: 'Chat Service', href: 'https://chat-service-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Comment Service', href: 'https://comment-service.adsp-dev.gov.ab.ca' },
-      { label: 'Configuration Service', href: 'https://configuration-service.adsp-dev.gov.ab.ca' },
-      { label: 'Directory Service', href: 'https://directory-service.adsp-dev.gov.ab.ca' },
-      { label: 'Event Service', href: 'https://event-service.adsp-dev.gov.ab.ca' },
-      { label: 'Export Service', href: 'https://export-service.adsp-dev.gov.ab.ca' },
-      { label: 'Feedback Service', href: 'https://feedback-service.adsp-dev.gov.ab.ca' },
-      { label: 'File Service', href: 'https://file-service.adsp-dev.gov.ab.ca' },
-      { label: 'Form Service', href: 'https://form-service.adsp-dev.gov.ab.ca' },
-      { label: 'Notification Service', href: 'https://notification-service.adsp-dev.gov.ab.ca' },
-      { label: 'PDF Service', href: 'https://pdf-service.adsp-dev.gov.ab.ca' },
-      { label: 'PII Service', href: 'https://pii-service.adsp-dev.gov.ab.ca' },
-      { label: 'Project Planner Service', href: 'https://project-planner-service-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Push Service', href: 'https://push-service.adsp-dev.gov.ab.ca' },
-      { label: 'Script Service', href: 'https://script-service.adsp-dev.gov.ab.ca' },
-      { label: 'Secret Service', href: 'https://secret-service-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'SharePoint Service', href: 'https://sharepoint-service-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Status Service', href: 'https://status-service.adsp-dev.gov.ab.ca' },
-      { label: 'Task Service', href: 'https://task-service.adsp-dev.gov.ab.ca' },
-      { label: 'Tenant Service', href: 'https://tenant-service.adsp-dev.gov.ab.ca' },
-      { label: 'Value Service', href: 'https://value-service.adsp-dev.gov.ab.ca' },
-      { label: 'Verify Service', href: 'https://verify-service.adsp-dev.gov.ab.ca' },
-      { label: 'Form Gateway', href: 'https://form-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Tenant Mgmt Gateway', href: 'https://tenant-management-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-      { label: 'Token Handler', href: 'https://token-handler-adsp-dev.apps.aro-01.int.gov.ab.ca' },
-    ],
-  },
-  {
-    id: 'docs',
-    label: 'Documentation',
-    icon: '📚',
-    links: [
-      { label: 'ADSP Developer Docs', href: 'https://govalta.github.io/adsp-monorepo' },
-      { label: 'Deployment Guide', href: 'https://govalta.github.io/adsp-monorepo/platform/deployment.html' },
-      { label: 'Architecture Docs', href: 'https://govalta.github.io/adsp-monorepo/platform/' },
-      { label: 'API Reference (DEV)', href: 'https://api.adsp-dev.gov.ab.ca' },
-      { label: 'API Reference (UAT)', href: 'https://api.adsp-uat.alberta.ca' },
-    ],
-  },
-  {
-    id: 'support',
-    label: 'Support',
-    icon: '🆘',
-    links: [{ label: 'Support Request', href: 'https://bernie.gov.ab.ca' }],
-  },
-];
-
 // Users without a platform role only see pages that don't read other tenants' data.
 const NAV_ITEMS = [
   { hash: 'overview', label: 'Overview', icon: '⊞' },
@@ -134,6 +34,7 @@ function getActiveHash(): string {
 }
 
 export function AuthenticatedShell({ session, isOperator = false }: AuthenticatedShellProps) {
+  const { environment, groups: linkGroups } = useLinks();
   const [activeView, setActiveView] = useState(getActiveHash);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const toggleGroup = (id: string) => setExpandedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -350,7 +251,7 @@ export function AuthenticatedShell({ session, isOperator = false }: Authenticate
           >
             Quick Links
           </div>
-          {QUICK_LINK_GROUPS.map((group) => (
+          {linkGroups.map((group) => (
             <div key={group.id}>
               <button className="uw-group-btn" onClick={() => toggleGroup(group.id)}>
                 <span style={{ fontSize: '13px' }}>{group.icon}</span>
@@ -400,7 +301,7 @@ export function AuthenticatedShell({ session, isOperator = false }: Authenticate
               marginBottom: '6px',
             }}
           >
-            <span style={{ fontSize: '8px' }}>●</span> adsp-dev
+            <span style={{ fontSize: '8px' }}>●</span> {environment}
           </div>
           <div>adsp.alberta.ca</div>
         </div>

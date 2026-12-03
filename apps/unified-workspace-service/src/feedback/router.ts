@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, FEEDBACK_SERVICE_URL, TENANT_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface RealFeedbackItem {
   timestamp: string;
@@ -73,7 +74,7 @@ export function createFeedbackRouter(): Router {
   router.get('/tenants', async (_req, res) => {
     try {
       const token = await getServiceToken();
-      const data = await adspGet<TenantsResponse>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const data = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
       const tenants = data.results.map((t) => ({ id: t.id, name: t.name, realm: t.realm }));
       return res.json({ tenants });
     } catch (err) {
@@ -93,12 +94,12 @@ export function createFeedbackRouter(): Router {
         const params = new URLSearchParams({ top: String(Math.min(parseInt(String(top), 10), 500)) });
         if (tenantRealm && tenantRealm !== 'all') {
           // Look up the tenant's full URN so feedback service can scope the response
-          const tenantsData = await adspGet<TenantsResponse>(`${TENANT_SERVICE_URL}/tenants`, token);
+          const tenantsData = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
           const t = tenantsData.results.find((r) => r.realm === String(tenantRealm));
           if (t) params.set('tenantId', t.id);
         }
 
-        const data = await adspGet<FeedbackResponse>(`${FEEDBACK_SERVICE_URL}/feedback?${params}`, token);
+        const data = await adspGet<FeedbackResponse>(`${serviceUrl('feedback-service:v1')}/feedback?${params}`, token);
 
         const items = (data.feedback ?? []).map((f, i) => ({
           id: `real-${i}`,

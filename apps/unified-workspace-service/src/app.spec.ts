@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import * as request from 'supertest';
 import { adspGet } from './adsp/client';
+import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
 import type { PlatformRole } from './session/router';
 
@@ -18,7 +19,17 @@ const signedInAs =
     next();
   };
 
-const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements'];
+beforeAll(async () => {
+  jest.mocked(adspGet).mockResolvedValueOnce([
+    { service: 'tenant-service:v2', url: 'https://tenant.example/api/tenant/v2', urn: 'urn:ads:platform:tenant-service:v2' },
+    { service: 'tenant-service', url: 'https://tenant.example', urn: 'urn:ads:platform:tenant-service' },
+    { service: 'tenant-app', url: 'https://tmw.example', urn: 'urn:ads:platform:tenant-app' },
+    { service: 'access-service', url: 'https://access.example', urn: 'urn:ads:platform:access-service' },
+  ]);
+  await loadDirectory('https://directory.example');
+});
+
+const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links'];
 
 const platformRoutes = [
   '/api/metrics/platform',
@@ -95,5 +106,36 @@ describe('GET /api/tenants', () => {
 
     expect(res.body.tenants).toHaveLength(1);
     expect(JSON.stringify(res.body)).not.toContain('admin@gov.ab.ca');
+  });
+
+  it('links each tenant to its tenant admin page from the directory', async () => {
+    const res = await request(createApp(signedInAs('admin'))).get('/api/tenants?source=real');
+
+    expect(res.body.tenants[0].openUrl).toBe('https://tmw.example/admin?realm=r1');
+  });
+});
+
+describe('GET /api/links', () => {
+  const groupIds = (body: { groups: Array<{ id: string }> }) => body.groups.map((group) => group.id);
+
+  it('builds app and service links from the directory', async () => {
+    const res = await request(createApp(signedInAs('none'))).get('/api/links');
+
+    expect(res.body.tenantAdminUrl).toBe('https://tmw.example');
+    const apps = res.body.groups.find((group: { id: string }) => group.id === 'apps');
+    expect(apps.links).toContainEqual({ label: 'Tenant Management', href: 'https://tmw.example' });
+    const services = res.body.groups.find((group: { id: string }) => group.id === 'services');
+    expect(services.links).toEqual([
+      { label: 'Tenant Service', href: 'https://tenant.example' },
+      { label: 'Access Service', href: 'https://access.example' },
+    ]);
+  });
+
+  it('shows infrastructure links to platform users only', async () => {
+    const user = await request(createApp(signedInAs('none'))).get('/api/links');
+    const operator = await request(createApp(signedInAs('operator'))).get('/api/links');
+
+    expect(groupIds(user.body)).not.toContain('infra');
+    expect(groupIds(operator.body)).toContain('infra');
   });
 });

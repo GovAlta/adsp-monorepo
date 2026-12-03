@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { SessionResponse } from '../types';
+import { useLinks } from '../links';
 
 interface FormAdminProps {
   session: SessionResponse;
@@ -31,6 +32,7 @@ function formatDate(iso: string) {
 }
 
 export function FormAdmin({ session: _session }: FormAdminProps) {
+  const { tenantAdminUrl } = useLinks();
   const [forms, setForms] = useState<FormDefinition[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -262,7 +264,7 @@ export function FormAdmin({ session: _session }: FormAdminProps) {
                     </td>
                     <td style={{ padding: '12px 16px' }}>
                       <a
-                        href={`https://adsp-dev.gov.ab.ca/${form.tenantId}/admin/form/${form.id}`}
+                        href={tenantAdminUrl ? `${tenantAdminUrl}/${form.tenantId}/admin/form/${form.id}` : undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{

@@ -1,16 +1,6 @@
 import { Router } from 'express';
-import {
-  adspGet,
-  getServiceToken,
-  TENANT_SERVICE_URL,
-  NOTIFICATION_SERVICE_URL,
-  FORM_SERVICE_URL,
-  FEEDBACK_SERVICE_URL,
-  EVENT_SERVICE_URL,
-  FILE_SERVICE_URL,
-  CONFIGURATION_SERVICE_URL,
-  STATUS_SERVICE_URL,
-} from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface TenantResult {
   id: string;
@@ -62,20 +52,20 @@ let adoptionInflight: Promise<AdoptionCache> | null = null;
 
 async function fetchAdoptionData(): Promise<AdoptionCache> {
   const token = await getServiceToken();
-  const tenantsData = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+  const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
   const tenants = tenantsData.results;
 
   const rows = await Promise.all(
     tenants.map(async (t) => {
       const urn = encodeURIComponent(t.id);
       const [form, file, notification, configuration, event, status, feedback] = await Promise.all([
-        checkService(`${FORM_SERVICE_URL}/forms?tenantId=${urn}&top=1`, token),
-        checkService(`${FILE_SERVICE_URL}/file/v1/types?tenantId=${urn}&top=1`, token),
-        checkService(`${NOTIFICATION_SERVICE_URL}/types?tenantId=${urn}&top=1`, token),
-        checkService(`${CONFIGURATION_SERVICE_URL}/configuration/v2/configuration?tenantId=${urn}&top=1`, token),
-        checkService(`${EVENT_SERVICE_URL}/event/v1/definitions?tenantId=${urn}&top=1`, token),
-        checkService(`${STATUS_SERVICE_URL}/status/v1/applications?tenantId=${urn}&top=1`, token),
-        checkService(`${FEEDBACK_SERVICE_URL}/feedback?tenantId=${urn}&top=1`, token),
+        checkService(`${serviceUrl('form-service:v1')}/forms?tenantId=${urn}&top=1`, token),
+        checkService(`${serviceUrl('file-service')}/file/v1/types?tenantId=${urn}&top=1`, token),
+        checkService(`${serviceUrl('notification-service:v1')}/types?tenantId=${urn}&top=1`, token),
+        checkService(`${serviceUrl('configuration-service')}/configuration/v2/configuration?tenantId=${urn}&top=1`, token),
+        checkService(`${serviceUrl('event-service')}/event/v1/definitions?tenantId=${urn}&top=1`, token),
+        checkService(`${serviceUrl('status-service')}/status/v1/applications?tenantId=${urn}&top=1`, token),
+        checkService(`${serviceUrl('feedback-service:v1')}/feedback?tenantId=${urn}&top=1`, token),
       ]);
 
       const access = true;

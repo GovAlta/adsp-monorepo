@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { GoabBadge, GoabTable, GoabInput } from '@abgov/react-components';
 import type { SessionResponse } from '../types';
+import { useLinks } from '../links';
 
 interface ParsedRoles {
   platform: Array<{ service: string; role: string }>;
@@ -175,9 +176,12 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 function OpenLink({ realm }: { realm: string }) {
+  const { tenantAdminUrl } = useLinks();
+  if (!tenantAdminUrl) return null;
+
   return (
     <a
-      href={realm ? `https://adsp-dev.gov.ab.ca/admin?realm=${realm}` : 'https://adsp-dev.gov.ab.ca'}
+      href={realm ? `${tenantAdminUrl}/admin?realm=${realm}` : tenantAdminUrl}
       target="_blank"
       rel="noopener noreferrer"
       style={{
@@ -646,7 +650,7 @@ export function MyTenants({ session }: MyTenantsProps) {
               display: 'inline-block',
             }}
           />
-          Live · tenant-service.adsp-dev.gov.ab.ca
+          Live data
         </div>
       )}
     </div>

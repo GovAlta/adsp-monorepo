@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, TENANT_SERVICE_URL, VALUE_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface TenantResult {
   id: string;
@@ -91,7 +92,7 @@ async function readMetrics(token: string, tenantId: string, from: string, to: st
 
     type RawPage = { page?: { next?: string } } & Record<string, unknown>;
     const data = await adspGet<RawPage>(
-      `${VALUE_SERVICE_URL}/value/v1/event-service/values/event/metrics?${params}`,
+      `${serviceUrl('value-service')}/value/v1/event-service/values/event/metrics?${params}`,
       token,
     );
 
@@ -129,7 +130,7 @@ async function countDistinctTemplates(token: string, tenantId: string, from: str
       tenantId,
     });
     const data = await adspGet<{ count?: number }>(
-      `${VALUE_SERVICE_URL}/value/v1/event-resources/distinct-count?${params}`,
+      `${serviceUrl('value-service')}/value/v1/event-resources/distinct-count?${params}`,
       token,
     );
     return data.count ?? 0;
@@ -162,7 +163,7 @@ export function createReportsRouter(): Router {
   router.get('/tenants', async (_req, res) => {
     try {
       const token = await getServiceToken();
-      const data = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const data = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
       return res.json({
         tenants: data.results.map((t) => ({ id: t.id, name: t.name, realm: t.realm })),
       });
@@ -188,7 +189,7 @@ export function createReportsRouter(): Router {
       }
 
       const tenantIdsParam = req.query['tenantIds'] as string | undefined;
-      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
       const allTenants = tenantsData.results;
 
       let selectedTenants: TenantResult[];

@@ -360,7 +360,7 @@ export function AuditLog({ session: _session }: AuditLogProps) {
           <span
             style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981', display: 'inline-block' }}
           />
-          Live · audit-service-adsp-dev.apps.aro-01.int.gov.ab.ca
+          Live data
         </div>
       )}
     </div>

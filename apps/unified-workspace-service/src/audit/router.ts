@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, AUDIT_SERVICE_URL, TENANT_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 // adspGet is used for the tenant list; audit events use raw fetch to capture 403 responses
 
 interface AuditEvent {
@@ -96,7 +97,7 @@ export function createAuditRouter(): Router {
     if (source === 'real') {
       try {
         const token = await getServiceToken();
-        const tenantsData = await adspGet<TenantsResponse>(`${TENANT_SERVICE_URL}/tenants`, token);
+        const tenantsData = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
         const allTenants = tenantsData.results;
 
         const targetTenants =
@@ -116,7 +117,7 @@ export function createAuditRouter(): Router {
             if (from) params.set('after', new Date(String(from)).toISOString());
             if (to) params.set('before', new Date(String(to)).toISOString());
             try {
-              const fetchRes = await fetch(`${AUDIT_SERVICE_URL}/events?${params}`, {
+              const fetchRes = await fetch(`${serviceUrl('audit-service:v1')}/events?${params}`, {
                 headers: { Authorization: `Bearer ${token}` },
                 signal: AbortSignal.timeout(10_000),
               });

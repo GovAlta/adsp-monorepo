@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, TENANT_SERVICE_URL, NOTIFICATION_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface SentNotification {
   id: string;
@@ -47,11 +48,11 @@ export function createNotificationsRouter(): Router {
       if (typeId) {
         try {
           const [realm, id] = typeId.split(':');
-          const tenantsData = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+          const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
           const tenant = tenantsData.results.find((t) => t.realm === realm);
           if (tenant) {
             const nt = await adspGet<NotificationType>(
-              `${NOTIFICATION_SERVICE_URL}/types/${encodeURIComponent(id)}?tenantId=${encodeURIComponent(tenant.id)}`,
+              `${serviceUrl('notification-service:v1')}/types/${encodeURIComponent(id)}?tenantId=${encodeURIComponent(tenant.id)}`,
               token,
             );
             typeName = nt.name ?? typeName;
@@ -61,7 +62,7 @@ export function createNotificationsRouter(): Router {
         }
       }
 
-      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${TENANT_SERVICE_URL}/tenants`, token);
+      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
       recipientCount = tenantsData.results.length;
 
       const record: SentNotification = {

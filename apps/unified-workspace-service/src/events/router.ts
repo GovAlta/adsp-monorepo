@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken, TENANT_SERVICE_URL, VALUE_SERVICE_URL } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
 
 interface TenantResult {
   id: string;
@@ -56,7 +57,7 @@ export function createEventsRouter(): Router {
     try {
       // Use service token only for tenant lookup (tenant service allows platform service accounts)
       const svcToken = await getServiceToken();
-      const tenantsData = await adspGet<TenantsResponse>(`${TENANT_SERVICE_URL}/tenants`, svcToken);
+      const tenantsData = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, svcToken);
       const t = tenantsData.results.find((r) => r.realm === String(tenant) || r.id === String(tenant));
       if (!t) {
         return res.status(404).json({ error: 'Tenant not found' });
@@ -79,7 +80,7 @@ export function createEventsRouter(): Router {
       });
       if (after) params.set('after', String(after));
 
-      const fetchRes = await fetch(`${VALUE_SERVICE_URL}/value/v1/event-service/values/event?${params}`, {
+      const fetchRes = await fetch(`${serviceUrl('value-service')}/value/v1/event-service/values/event?${params}`, {
         headers: { Authorization: `Bearer ${userToken}` },
         signal: AbortSignal.timeout(15_000),
       });

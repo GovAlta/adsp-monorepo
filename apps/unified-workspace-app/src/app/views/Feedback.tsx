@@ -443,7 +443,7 @@ export function Feedback() {
               display: 'inline-block',
             }}
           />
-          Live · feedback-service.adsp-dev.gov.ab.ca
+          Live data
         </div>
       )}
     </div>

@@ -21,6 +21,7 @@ import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
 import { createAdminRouter } from './admin/router';
 import { createReportsRouter } from './reports/router';
+import { createLinksRouter } from './links/router';
 
 const defaultSession = session({
   secret: process.env.SESSION_SECRET || 'dev-secret-change-me',
@@ -53,6 +54,7 @@ export function createApp(sessionMiddleware: RequestHandler = defaultSession): e
   app.use('/api/tenants', createTenantsRouter());
   app.use('/api/discovery', createDiscoveryRouter());
   app.use('/api/announcements', createAnnouncementsRouter());
+  app.use('/api/links', createLinksRouter());
 
   // Cross-tenant data stays with platform users until the owning services can scope it per user.
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
