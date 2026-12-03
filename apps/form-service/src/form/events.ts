@@ -312,10 +312,10 @@ export function registrationReviewed(
   registration: FormRegistrationEntity,
   definition: RegistrationDefinition,
 ): DomainEvent {
-  const denied = registration.status === RegistrationStatus.Denied;
+  const reviewComment = registration.applicantComment;
   return toRegistrationEvent(REGISTRATION_REVIEWED, registration, definition, {
     approved: registration.status === RegistrationStatus.Approved,
-    ...(denied && registration.reviewComment ? { reviewComment: registration.reviewComment } : {}),
+    ...(reviewComment ? { reviewComment } : {}),
   });
 }
 

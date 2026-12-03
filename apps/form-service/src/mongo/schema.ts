@@ -225,6 +225,7 @@ export const formRegistrationSchema = new Schema(
     reviewedAt: { type: Date, required: false },
     reviewedBy: { type: createdBy, required: false },
     reviewComment: { type: String, required: false },
+    reviewCommentShared: { type: Boolean, required: false },
     reviewLock: { type: new Schema({ id: String, until: Date }, { _id: false }), required: false },
   },
   { _id: false, minimize: false },

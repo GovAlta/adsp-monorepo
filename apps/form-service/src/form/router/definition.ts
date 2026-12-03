@@ -981,8 +981,8 @@ export function getRegistrations(
 }
 
 // The ID is either a request ID, for reviewers, or an email address, for the latest request of that address. Users
-// can read their own latest request. They see the review comment only when the request was denied, so they know what
-// to fix before asking again; comments on approvals are kept for reviewers.
+// can read their own latest request. They see the review comment only of a rejection, so they know what to fix before
+// asking again, and only if the reviewer was told the applicant would see it; other comments are kept for reviewers.
 export function getRegistration(
   repository: FormRegistrationRepository,
   accessGroups: AccessGroupService,
@@ -1011,8 +1011,12 @@ export function getRegistration(
       }
 
       const { reviewComment, ...mapped } = mapRegistration(registration);
-      const showComment = !isOwnRegistration || registration.status === RegistrationStatus.Denied;
-      res.send(showComment ? { ...mapped, reviewComment } : mapped);
+      if (!isOwnRegistration) {
+        res.send({ ...mapped, reviewComment });
+      } else {
+        const applicantComment = registration.applicantComment;
+        res.send(applicantComment ? { ...mapped, reviewComment: applicantComment } : mapped);
+      }
     } catch (err) {
       next(err);
     }

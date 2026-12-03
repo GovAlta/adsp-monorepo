@@ -196,6 +196,16 @@ describe('MongoFormRegistrationRepository', () => {
       expect(updated.reviewedAt).toBeInstanceOf(Date);
     });
 
+    it('stores that the comment of a rejection is shared with the applicant', async () => {
+      const created = await repo.create(createEntity());
+      await repo.updateIfPending(created.review(reviewer, RegistrationStatus.Denied, 'Licence not found.'));
+
+      const stored = await repo.get(tenantId, definitionId, created.id);
+
+      expect(stored.reviewCommentShared).toBe(true);
+      expect(stored.applicantComment).toBe('Licence not found.');
+    });
+
     it('returns null when the stored request is no longer pending', async () => {
       const created = await repo.create(createEntity());
       const stale = await repo.get(tenantId, definitionId, created.id);

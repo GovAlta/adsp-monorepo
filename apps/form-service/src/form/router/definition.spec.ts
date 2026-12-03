@@ -2991,6 +2991,25 @@ describe('definition router registrations', () => {
       expect(accessGroupServiceMock.isMember).not.toHaveBeenCalled();
     });
 
+    it('leaves out the comment of a rejection made before applicants were shown it', async () => {
+      const reviewed = createRegistration().review(
+        createUser([FormServiceRoles.RegistrationWriter]) as unknown as User,
+        RegistrationStatus.Denied,
+        'Licence not found.',
+      );
+      reviewed.reviewCommentShared = undefined;
+      registrationRepositoryMock.getLatestByEmail.mockResolvedValueOnce(reviewed);
+      const req = createReq([FormServiceRoles.RegistrationRequester], {
+        user: createUser([FormServiceRoles.RegistrationRequester], 'test.user@gov.ab.ca'),
+        params: { definitionId, id: 'test.user@gov.ab.ca' },
+      });
+      const res = createRes();
+
+      await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, res, jest.fn());
+
+      expect(res.send.mock.calls[0][0]).not.toHaveProperty('reviewComment');
+    });
+
     it('rejects a reviewer outside the approver group reading a request by ID', async () => {
       definitionMock.registration = { approverGroup: '/medical-intake/reviewers' };
       accessGroupServiceMock.isMember.mockResolvedValueOnce(false);
