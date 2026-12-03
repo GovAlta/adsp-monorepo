@@ -35,7 +35,9 @@ describe('rotation router', () => {
   const keycloak = {
     getClient: jest.fn(),
     listClients: jest.fn(),
+    listClientIds: jest.fn(),
     setOptIn: jest.fn(),
+    addOptInRole: jest.fn(),
     setAttributes: jest.fn(),
     regenerateSecret: jest.fn(),
     invalidatePreviousSecret: jest.fn(),
@@ -49,6 +51,7 @@ describe('rotation router', () => {
   const createKeycloak = jest.fn();
   const settingsStore = { get: jest.fn(), update: jest.fn() };
   const eventService = { send: jest.fn() };
+  const auditService = { record: jest.fn() };
   const getConfiguration = jest.fn();
   const subscriptions = { sync: jest.fn() };
 
@@ -66,6 +69,7 @@ describe('rotation router', () => {
         createKeycloak,
         settingsStore,
         eventService,
+        auditService,
         getConfiguration,
         subscriptions,
         links: {
@@ -101,6 +105,7 @@ describe('rotation router', () => {
     keycloak.isPolicyEnabled.mockResolvedValue(true);
     keycloak.getClient.mockResolvedValue(client());
     keycloak.listClients.mockResolvedValue([client()]);
+    keycloak.listClientIds.mockResolvedValue([client()]);
     keycloak.listRealmAdmins.mockResolvedValue([{ id: 'a1', email: 'admin@example.com', name: 'Ad Min' }]);
     subscriptions.sync.mockResolvedValue(undefined);
   });
@@ -263,6 +268,52 @@ describe('rotation router', () => {
       expect(eventService.send).not.toHaveBeenCalled();
     });
 
+    it('audits a schedule change with the before and after values', async () => {
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
+
+      expect(auditService.record).toHaveBeenCalledTimes(1);
+      const [action, details] = auditService.record.mock.calls[0];
+      expect(action.name).toBe('client-secret-rotation.schedule-updated');
+      expect(details).toEqual(
+        expect.objectContaining({
+          tenantId,
+          resource: { type: 'client-secret-rotation-realm', id: 'test', name: 'test' },
+          changeSet: {
+            before: expect.objectContaining({ expirationPeriod: 7776000 }),
+            after: expect.objectContaining({ expirationPeriod: 10000000 }),
+          },
+        }),
+      );
+      expect(details.actor).toEqual(expect.objectContaining({ id: 'u', name: 'admin' }));
+    });
+
+    it('audits turning rotation on and off', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+      keycloak.isPolicyEnabled.mockResolvedValue(true);
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'off' }).expect(200);
+
+      expect(auditService.record.mock.calls.map(([action]) => action.name)).toEqual([
+        'client-secret-rotation.realm-enabled',
+        'client-secret-rotation.realm-disabled',
+      ]);
+    });
+
+    it('does not audit a save that changes nothing', async () => {
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 7776000 }).expect(200);
+      expect(auditService.record).not.toHaveBeenCalled();
+    });
+
+    it('still succeeds when the audit event is not recorded', async () => {
+      auditService.record.mockResolvedValue({
+        status: 'failed',
+        eventId: 'e',
+        reason: 'retries_exhausted',
+        error: 'x',
+      });
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
+    });
+
     it('refuses an unsupported mode', async () => {
       await request(createApp(admin, tenant)).put('/realm').send({ mode: 'all' }).expect(400);
       expect(settingsStore.update).not.toHaveBeenCalled();
@@ -305,7 +356,7 @@ describe('rotation router', () => {
     const flush = () => new Promise((resolve) => setImmediate(resolve));
 
     it('clears client expiries in the background when turning rotation off', async () => {
-      keycloak.listClients.mockResolvedValue([
+      keycloak.listClientIds.mockResolvedValue([
         client(),
         client({ id: 'kc-2', clientId: 'b', state: {} }),
         client({ id: 'kc-3', clientId: 'c', state: { rotatedExpiry: overlap } }),
@@ -314,7 +365,7 @@ describe('rotation router', () => {
       await flush();
 
       const cleared = { 'client.secret.expiration.time': null, 'client.secret.rotated.expiration.time': null };
-      expect(keycloak.listClients).toHaveBeenCalledWith('test', ['job']);
+      expect(keycloak.listClientIds).toHaveBeenCalledWith('test', ['job']);
       expect(keycloak.setAttributes).toHaveBeenCalledTimes(2);
       expect(keycloak.setAttributes).toHaveBeenCalledWith('test', 'kc-1', cleared);
       expect(keycloak.setAttributes).toHaveBeenCalledWith('test', 'kc-3', cleared);
@@ -328,7 +379,7 @@ describe('rotation router', () => {
     });
 
     it('still saves when listing the clients to clear fails', async () => {
-      keycloak.listClients.mockRejectedValue(new Error('boom'));
+      keycloak.listClientIds.mockRejectedValue(new Error('boom'));
       await request(createApp(admin, tenant)).put('/realm').send({ mode: 'off' }).expect(200);
       await flush();
       expect(logger.warn).toHaveBeenCalled();
@@ -337,6 +388,67 @@ describe('rotation router', () => {
     it('does not clear expiries for other modes', async () => {
       await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
       expect(keycloak.setAttributes).not.toHaveBeenCalled();
+    });
+
+    it('opts in every client that is not yet enabled when rotation is turned on', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      keycloak.listClientIds.mockResolvedValue([
+        client({ id: 'kc-1', clientId: 'a' }),
+        client({ id: 'kc-2', clientId: 'b' }),
+      ]);
+
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+
+      expect(keycloak.listClientIds).toHaveBeenCalledWith('test', ['job']);
+      expect(keycloak.addOptInRole).toHaveBeenCalledTimes(2);
+      expect(keycloak.addOptInRole).toHaveBeenCalledWith('test', 'kc-1');
+      expect(keycloak.addOptInRole).toHaveBeenCalledWith('test', 'kc-2');
+    });
+
+    it('opts in more clients than the concurrency limit', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      keycloak.listClientIds.mockResolvedValue(
+        Array.from({ length: 12 }, (_, i) => client({ id: `kc-${i}`, clientId: `c${i}` })),
+      );
+
+      await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+
+      expect(keycloak.addOptInRole).toHaveBeenCalledTimes(12);
+    });
+
+    it('does not change client opt-ins when rotation is already on', async () => {
+      await request(createApp(admin, tenant)).put('/realm').send({ expirationPeriod: 10000000 }).expect(200);
+      expect(keycloak.addOptInRole).not.toHaveBeenCalled();
+    });
+
+    it('still turns rotation on and reports the clients that cannot be opted in', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      keycloak.listClientIds.mockResolvedValue([
+        client({ id: 'kc-1', clientId: 'a' }),
+        client({ id: 'kc-2', clientId: 'b' }),
+      ]);
+      keycloak.addOptInRole.mockRejectedValueOnce(new Error('boom'));
+
+      const { body } = await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('boom'));
+      expect(keycloak.addOptInRole).toHaveBeenCalledTimes(2);
+      expect(body.optIn).toEqual({ failed: ['a'], listFailed: false });
+    });
+
+    it('reports when the clients cannot be listed', async () => {
+      keycloak.isPolicyEnabled.mockResolvedValue(false);
+      keycloak.listClientIds.mockRejectedValue(new Error('boom'));
+
+      const { body } = await request(createApp(admin, tenant)).put('/realm').send({ mode: 'selected' }).expect(200);
+
+      expect(logger.error).toHaveBeenCalled();
+      expect(body.optIn).toEqual({ failed: [], listFailed: true });
+    });
+
+    it('does not report an opt-in when rotation is not turned on', async () => {
+      const { body } = await request(createApp(admin, tenant)).put('/realm').send({ mode: 'off' }).expect(200);
+      expect(body.optIn).toBeUndefined();
     });
   });
 
@@ -404,7 +516,7 @@ describe('rotation router', () => {
       const res = await request(createApp(admin, tenant)).get('/users').query({ search: ' joe ' }).expect(200);
 
       expect(res.body).toEqual(users);
-      expect(keycloak.searchUsers).toHaveBeenCalledWith('test', 'joe', 10);
+      expect(keycloak.searchUsers).toHaveBeenCalledWith('test', 'joe');
     });
 
     it('rejects a search that is too short', async () => {
@@ -445,7 +557,7 @@ describe('rotation router', () => {
     });
 
     it('syncs notification subscriptions with the admin token', async () => {
-      keycloak.listClients.mockResolvedValue([
+      keycloak.listClientIds.mockResolvedValue([
         client({ clientId: 'c', contacts: ['a@example.com'] }),
         client({ clientId: 'x', contacts: [] }),
       ]);
@@ -514,6 +626,23 @@ describe('rotation router', () => {
           }),
         }),
       );
+    });
+
+    it('audits the rotation without recording a secret', async () => {
+      keycloak.getClient
+        .mockResolvedValueOnce(client())
+        .mockResolvedValueOnce(client({ state: { expiry: future, rotatedExpiry: overlap } }))
+        .mockResolvedValueOnce(client({ state: { expiry: future, rotatedExpiry: overlap } }));
+
+      await request(createApp(admin, tenant)).post('/clients/c/rotate').expect(200);
+
+      const [action, details] = auditService.record.mock.calls[0];
+      expect(action.name).toBe('client-secret-rotation.secret-rotated');
+      expect(details.resource).toEqual({
+        type: 'client-secret-rotation-client',
+        id: 'test/urn:ads:test:client',
+        name: 'urn:ads:test:client',
+      });
     });
 
     it('refuses a client that is not covered', async () => {

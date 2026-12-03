@@ -35,7 +35,7 @@ components:
           schema:
             $ref: '#/components/schemas/StatusError'
           example:
-            errorMessage: 'User Test User (ID: tester) not permitted to modify status applications.'
+            errorMessage: 'User (ID: tester) not permitted to modify status applications.'
     StatusNotFound:
       description: >
         The resource was not found in the tenant of the request. Resources of other tenants also respond 404.

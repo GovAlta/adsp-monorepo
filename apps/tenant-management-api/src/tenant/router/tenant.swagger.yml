@@ -496,7 +496,7 @@ components:
             schema:
               $ref: '#/components/schemas/TenantError'
             example:
-              errorMessage: 'User Test User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to find user.'
+              errorMessage: 'User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to find user.'
       429:
         $ref: '#/components/responses/TenantTooManyRequests'
 
@@ -625,7 +625,7 @@ components:
             schema:
               $ref: '#/components/schemas/TenantError'
             example:
-              errorMessage: 'User Test User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to delete user identity provider link.'
+              errorMessage: 'User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to delete user identity provider link.'
       429:
         $ref: '#/components/responses/TenantTooManyRequests'
 
@@ -967,7 +967,7 @@ components:
             schema:
               $ref: '#/components/schemas/TenantError'
             example:
-              errorMessage: 'User Test User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to purge tenant.'
+              errorMessage: 'User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to purge tenant.'
       404:
         $ref: '#/components/responses/TenantNotFound'
 

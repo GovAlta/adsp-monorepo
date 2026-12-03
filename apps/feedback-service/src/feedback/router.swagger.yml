@@ -274,7 +274,7 @@ components:
             schema:
               $ref: '#/components/schemas/FeedbackError'
             example:
-              errorMessage: 'User Test User (ID: 1234) not permitted to provide feedback.'
+              errorMessage: 'User (ID: 1234) not permitted to provide feedback.'
       429:
         description: Too many anonymous requests from the client; limited to 5 requests per 5 minutes.
   get:

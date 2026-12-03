@@ -36,7 +36,8 @@ export default [
       '@nx/dependency-checks': [
         'error',
         {
-          ignoredDependencies: ['@abgov/adsp-cli'],
+          // redis5 is an npm alias (npm:redis@^5); the rule compares specifiers literally and cannot match one.
+          ignoredDependencies: ['@abgov/adsp-cli', 'redis5'],
           // Build-time scripts use workspace dev dependencies; they aren't part of the published package.
           ignoredFiles: ['{projectRoot}/scripts/**'],
         },

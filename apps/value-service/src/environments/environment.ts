@@ -26,6 +26,8 @@ export const environment = envalid.cleanEnv(
     SERVICE_METRIC_ROLLUP_JOB_ENABLED: envalid.bool({ default: false }),
     SERVICE_METRIC_ROLLUP_BACKFILL_ON_STARTUP: envalid.bool({ default: false }),
     SERVICE_METRIC_ROLLUP_TRAILING_DAYS: envalid.num({ default: 3 }),
+    // An on-demand rollup job still queued or running after this long is taken to be interrupted and marked failed.
+    SERVICE_METRIC_ROLLUP_RUN_TIMEOUT_MINUTES: envalid.num({ default: 60 }),
     METRIC_INTERVAL_ROLLUP_JOB_ENABLED: envalid.bool({ default: true }),
     // clean-code-ignore: RULE-19 — envalid declarations, exercised through the modules that read them.
     METRIC_INTERVAL_ROLLUP_MAX_CHUNK_HOURS: envalid.num({ default: 7 * 24 }),

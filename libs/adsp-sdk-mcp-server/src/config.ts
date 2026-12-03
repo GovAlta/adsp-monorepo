@@ -16,9 +16,22 @@ export interface McpServerConfig {
 /** HTTP mode, where every request signs in. */
 export interface HostedMcpServerConfig extends McpServerConfig {
   auth: HostedAuthConfig;
+  signInStore: SignInStoreConfig;
   /** Local development only: POST /mcp skips sign-in and every request runs as one fixed caller. */
   offlineMode?: boolean;
 }
+
+/** Where sign-in state lives. Redis is what lets the server run more than one replica. */
+export type SignInStoreConfig =
+  | { kind: 'memory' }
+  | {
+      kind: 'redis';
+      url: string;
+      password?: string;
+      /** Path to the PEM for the in-cluster service CA; read where the client is built, not here. */
+      caCertificateFile?: string;
+      keyPrefix: string;
+    };
 
 export interface HostedAuthConfig {
   /** This server's external origin, used in sign-in metadata and redirects; never taken from request headers. */
@@ -102,6 +115,46 @@ function readCoreRealm(env: NodeJS.ProcessEnv): string {
   return realm;
 }
 
+const REDIS_SETTINGS = { url: 'REDIS_URL' } as const;
+
+/** Like readUrl, but for Redis: rediss is TLS, so plain redis is only allowed where nothing leaves the host. */
+function readRedisUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`REDIS_URL must be an absolute URL, but is "${raw}".`);
+  }
+  const allowed = url.protocol === 'rediss:' || (url.protocol === 'redis:' && LOOPBACK_HOSTS.has(url.hostname));
+  if (!allowed) {
+    throw new Error(`REDIS_URL must use rediss (plain redis only on 127.0.0.1 or localhost), but is "${raw}".`);
+  }
+  return raw;
+}
+
+function readSignInStore(env: NodeJS.ProcessEnv): SignInStoreConfig {
+  const kind = env['SIGNIN_STORE']?.trim() || 'memory';
+  if (kind === 'memory') {
+    return { kind: 'memory' };
+  }
+  if (kind !== 'redis') {
+    throw new Error(`SIGNIN_STORE must be memory or redis, but is "${kind}".`);
+  }
+  const missing = Object.values(REDIS_SETTINGS).filter((name) => !env[name]?.trim());
+  if (missing.length > 0) {
+    throw new Error(
+      `The redis sign-in store needs ${Object.values(REDIS_SETTINGS).join(', ')}; missing ${missing.join(', ')}.`,
+    );
+  }
+  return {
+    kind: 'redis',
+    url: readRedisUrl((env[REDIS_SETTINGS.url] as string).trim()),
+    ...(env['REDIS_PASSWORD']?.trim() ? { password: env['REDIS_PASSWORD'].trim() } : {}),
+    ...(env['REDIS_CA_FILE']?.trim() ? { caCertificateFile: env['REDIS_CA_FILE'].trim() } : {}),
+    keyPrefix: env['REDIS_KEY_PREFIX']?.trim() || 'mcp:signin:',
+  };
+}
+
 function readHostedAuth(env: NodeJS.ProcessEnv): HostedAuthConfig {
   const entries = Object.entries(AUTH_SETTINGS).map(([key, name]) => [key, name, env[name]?.trim()] as const);
   const missing = entries.filter(([, , value]) => !value).map(([, name]) => name);
@@ -157,5 +210,10 @@ function readOfflineMode(env: NodeJS.ProcessEnv, publicUrl: string): boolean {
 /** HTTP mode only: stdio users may set ADSP_ACCESS_SERVICE_URL or ADSP_DIRECTORY_SERVICE_URL as adsp-cli overrides. */
 export function readHostedConfig(env: NodeJS.ProcessEnv = runtimeEnv()): HostedMcpServerConfig {
   const auth = readHostedAuth(env);
-  return { ...readConfig(env), auth, offlineMode: readOfflineMode(env, auth.publicUrl) };
+  return {
+    ...readConfig(env),
+    auth,
+    signInStore: readSignInStore(env),
+    offlineMode: readOfflineMode(env, auth.publicUrl),
+  };
 }

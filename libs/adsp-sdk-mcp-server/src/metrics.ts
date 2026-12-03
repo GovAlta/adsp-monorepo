@@ -12,6 +12,8 @@ export type UpstreamErrorType =
   | 'network'
   | 'not_in_directory'
   | 'not_authenticated'
+  /** This server's own shared sign-in store could not be reached; not a fault of the platform upstream. */
+  | 'store_unavailable'
   | 'other';
 
 export interface McpMetrics {

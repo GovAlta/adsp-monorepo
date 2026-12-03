@@ -1,5 +1,6 @@
 export {
   addTraceFormat,
+  safeErrorFormat,
   adspId,
   AdspId,
   AdspIdFormatError,
@@ -13,7 +14,15 @@ export {
   createValidationHandler,
   ValidationFailedError,
 } from './utils';
-export { AssertCoreRole, AssertRole, isAllowedUser, UnauthorizedUserError, hasRequiredRole, authorize } from './access';
+export {
+  AssertCoreRole,
+  AssertRole,
+  isAllowedUser,
+  UnauthorizedUserError,
+  hasRequiredRole,
+  authorize,
+  formatUserForLog,
+} from './access';
 export type { TokenProvider, User } from './access';
 export {
   auditDefinitions,

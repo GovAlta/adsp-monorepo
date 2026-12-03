@@ -37,4 +37,15 @@ describe('readEnv', () => {
 
     expect(readEnv(file, { PORT: '3000' })).toEqual({ PORT: '3000' });
   });
+
+  it('writes nothing to stdout, which carries the stdio transport', () => {
+    const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    readEnv(undefined, { EXISTING: 'value' });
+
+    expect([stdout.mock.calls.length, log.mock.calls.length]).toEqual([0, 0]);
+    stdout.mockRestore();
+    log.mockRestore();
+  });
 });

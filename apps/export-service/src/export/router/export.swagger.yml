@@ -35,7 +35,7 @@ components:
           schema:
             $ref: '#/components/schemas/ExportError'
           example:
-            errorMessage: 'User Test User (ID: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d) not permitted to create export job.'
+            errorMessage: 'User (ID: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d) not permitted to create export job.'
     ExportNotFound:
       description: The export job does not exist, has expired, or belongs to another tenant.
       content:
@@ -322,6 +322,6 @@ components:
             schema:
               $ref: '#/components/schemas/ExportError'
             example:
-              errorMessage: 'User Test User (ID: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d) not permitted to get export job.'
+              errorMessage: 'User (ID: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d) not permitted to get export job.'
       404:
         $ref: '#/components/responses/ExportNotFound'

@@ -18,10 +18,10 @@ Platform services integrate into the foundational capabilities via a Software De
 
 Note that the SDK provides friendly interfaces on top of APIs. It is intended to speed up service development but is not the only way to access platform capabilities.
 
-Install the ADSP SDK for Django wheel from release artifacts in the repository.
+Install the ADSP SDK for Django wheel from the latest `adsp-service-django-sdk-v*` release in the repository.
 
 ```bash
-poetry add https://github.com/GovAlta/adsp-monorepo/releases/download/adsp-service-django-sdk-v1.0.2/adsp_service_django_sdk-1.0.0-py3-none-any.whl
+poetry add https://github.com/GovAlta/adsp-monorepo/releases/download/adsp-service-django-sdk-v1.5.6/adsp_service_django_sdk-1.0.0-py3-none-any.whl
 ```
 
 ## Setting up a service account
@@ -53,15 +53,19 @@ The SDK includes Django Middleware, View and utility functions. Configure SDK se
   ADSP_DIRECTORY_URL = env.get("ADSP_DIRECTORY_URL")
   ADSP_SERVICE_ID = env.get("ADSP_SERVICE_ID", "urn:ads:demo:hello-world-service")
   ADSP_CLIENT_SECRET = env.get("ADSP_CLIENT_SECRET")
+  # Optional: accept tokens from the core realm.
+  ADSP_ALLOW_CORE = False
 ```
 
-Register service configuration in a registration module, and identify the module with the `ADSP_REGISTRATION_MODULE` environment variable.
+`ADSP_ACCESS_SERVICE_URL`, `ADSP_DIRECTORY_URL`, `ADSP_SERVICE_ID` and `ADSP_CLIENT_SECRET` are required; the SDK raises a `ValueError` when one is missing. `ADSP_REALM` defaults to `core`; set it to the tenant realm for a tenant service.
+
+Register service configuration in a registration module, and identify the module with the `ADSP_REGISTRATION_MODULE` environment variable. The SDK uses the `AdspRegistration` instance it finds in that module.
 ```python
   os.environ.setdefault('ADSP_REGISTRATION_MODULE', 'hello_world_django.registration')
 ```
 
 ```python
-  from adsp_service_django_sdk AdspRegistration
+  from adsp_service_django_sdk import AdspRegistration
 
 
   registration = AdspRegistration(
@@ -91,17 +95,18 @@ The SDK provides `get_user` function for retrieving the user from a request and 
 Require ADSP user for request:
 ```python
   from adsp_service_django_sdk import get_user, require_user, User
+  from django.http import HttpResponse
   ...
 
   @require_user()
   def hello_world(request):
-    return f"hello {get_user(request).name}"
+    return HttpResponse(f"hello {get_user(request).name}")
 ```
 
 ### Role-based authorization
 The SDK maps Keycloak access token `realm_access` and `resource_access` roles to the request user.
 
-Keycloak issued tokens contain client roles nested under `realm_access`. SDK claim mapping flatten service specific roles from the token and qualifies roles related to other service clients with the client ID.
+Keycloak issued tokens contain realm roles under `realm_access` and client roles under `resource_access`. SDK claim mapping flattens the service's own client roles and qualifies roles of other clients with the client ID.
 
 For example:
 ```json
@@ -119,14 +124,17 @@ For my-service, the roles are mapped to role claims:
 - my-user
 - other-service:other-user
 
+`require_user` returns 401 when there is no user, and raises `PermissionDenied` (403) when the user has none of the listed roles. Listing several roles allows any one of them. Users from the core realm are rejected with 403 unless the decorator is given `allow_core=True` (and `ADSP_ALLOW_CORE` is set).
+
 Authorize based on a role:
 ```python
   from adsp_service_django_sdk import get_user, require_user, User
+  from django.http import HttpResponse
   ...
 
   @require_user("other-service:other-user")
   def hello_world(request):
-    return f"hello {get_user(request).name}"
+    return HttpResponse(f"hello {get_user(request).name}")
 ```
 
 Accessing user information directly and checking for role:
@@ -142,16 +150,17 @@ Accessing user information directly and checking for role:
 ## Determining tenancy
 Requests to platform services are in the context of a specific tenant with few exceptions. The context is implicit when a request is made with a tenant bearer token. It can be explicit in cases where an endpoint allows anonymous access or when a platform service makes a request to another platform service under a core service account.
 
-The SDK `TenantRequestMiddleware` resolves implicit tenancy from user tenancy and explicit from a `tenantId` query parameter. Resolved tenant is set on the request object; no value is set if tenancy cannot be resolved.
+The SDK `TenantRequestMiddleware` resolves implicit tenancy from user tenancy, and explicit tenancy from a `tenantId` query parameter. The `tenantId` parameter is only used for core users; for a tenant user it is ignored. Resolved tenant is set on the request object; no value is set if tenancy cannot be resolved.
 
 Getting tenancy from the context:
 ```python
-  from adsp_service_django_sdk import get_tenant
+  from adsp_service_django_sdk import get_tenant, require_user
+  from django.http import HttpResponse
   ...
 
   @require_user()
   def hello_world(request):
-    return f"hello {get_tenant(request).name}"
+    return HttpResponse(f"hello {get_tenant(request).name}")
 ```
 
 The handler uses the tenant service client to retrieve tenant information. This is also available from the SDK for direct use. The tenant service is available on the `adsp` variable that can be imported from SDK package.
@@ -206,7 +215,7 @@ Defining the configuration json schema:
   )
 ```
 
-Each service can have core configuration that applies across tenants and configuration specific to each tenant. The SDK provides a `get_configuration` function that uses the current service and context tenant.
+Each service can have core configuration that applies across tenants and configuration specific to each tenant. The SDK provides a `get_configuration` function that takes the request and uses the current service and the request tenant. Without a conversion function it returns a `(tenant_config, core_config)` tuple.
 
 Getting configuration via the context:
 ```python
@@ -215,22 +224,22 @@ Getting configuration via the context:
 
   @require_user()
   def hello_world(request):
-    tenant_config, core_config = adsp.get_configuration()
+    tenant_config, core_config = adsp.get_configuration(request)
     ...
 ```
 
-The function uses a configuration service client to retrieve configuration. This is also available from the SDK via dependency injection for direct use.
+The function uses a configuration service client to retrieve configuration. The configuration service is also available on `adsp` for direct use.
 
 Getting configuration using the configuration service:
 ```python
-  from adsp_service_django_sdk import adsp
+  from adsp_service_django_sdk import adsp, get_tenant
 
 
 
   @require_user()
-  def hello_world() -> str:
+  def hello_world(request):
     tenant_config, core_config = adsp.configuration_service.get_configuration(
-      service_id, request_tenant.id
+      adsp.service_id, get_tenant(request).id
     )
     ...
 ```
@@ -252,7 +261,7 @@ Provide conversion functions:
     "Hello world example for Django",
     configuration=ConfigurationDefinition(
       "Configuration of the hello world sample service.",
-        {"type": "object", "properties":{"responses":{"type":"object"}}}
+      {"type": "object", "properties":{"responses":{"type":"object"}}},
       convert_config,
     )
   )
@@ -311,8 +320,8 @@ Domain events can be sent using the event service.
         HELLO_WORLD_EVENT,
         datetime.utcnow(),
         {
-            "fromUserId": get_user.id,
-            "fromUser": get_user.name,
+            "fromUserId": get_user(request).id,
+            "fromUser": get_user(request).name,
             "message": message,
             "response": response,
         },
@@ -325,5 +334,14 @@ Domain events can be sent using the event service.
 The SDK provides several other useful utilities.
 
 ### ADSP ID
-Utilities for handling ADSP URNs.
+`AdspId` parses and represents ADSP URNs, in the format `urn:ads:{namespace}:{service}:{api}:{resource}`.
+
+```python
+  from adsp_service_django_sdk import AdspId
+
+  service_id = AdspId.parse("urn:ads:platform:tenant-service:v2")
+  service_id.namespace  # "platform"
+  service_id.service    # "tenant-service"
+  service_id.api        # "v2"
+```
 

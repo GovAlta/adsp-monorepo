@@ -25,7 +25,7 @@ Some endpoints also accept roles of other platform services, so that existing ac
 
 ## Tenancy
 
-- **Tenant users and service accounts** always act on the tenant of their token. A `tenantId` query parameter, or a `tenantId` property in a sent event, is ignored.
+- **Tenant users and service accounts** always act on the tenant of their token. A `tenantId` query parameter is ignored. A `tenantId` property in a sent event is optional, but it must be the tenant of the token; another tenant's `tenantId` responds `403`.
 - **Core (platform) service accounts** have no tenant of their own. To send an event on behalf of a tenant, they set `tenantId` to the tenant URN, either in the event body (`"tenantId": "urn:ads:platform:tenant-service:v2:/tenants/{id}"`) or as the `tenantId` query parameter; the query parameter takes precedence. Without either, sending an event responds `400`. Platform services such as form service use this to send their events in the tenant they act for.
 - **Other endpoints** take the tenant from the `tenantId` query parameter for core users. Counting events and changing event definitions respond `400` without it. Reading event definitions without it returns only core definitions.
 - **Event definitions** combine _core_ definitions (registered by platform services for all tenants) with the tenant's own definitions. The definitions API lists both, marked with `isCore`, and can only create, update, or delete tenant definitions. When an event is sent, a core namespace replaces a tenant namespace with the same name, so tenants should use their own namespace names.
@@ -140,7 +140,7 @@ const response = await fetch(`${eventServiceUrl}/event/v1/definitions`, {
 const { namespace, name, isCore } = await response.json();
 ```
 
-Send `description: null` when there is no description. A definition that already exists responds `409`; use `PATCH /event/v1/definitions/{namespace}/{name}` to change it.
+Send `description: null` when there is no description. Properties other than `namespace`, `name`, `description` and `payloadSchema` (for example `interval` or `log`) respond `400`. A definition that already exists responds `409`; use `PATCH /event/v1/definitions/{namespace}/{name}` to change it.
 
 ### Configure an event definition
 
@@ -217,7 +217,9 @@ const sent = response.ok;
 
 The response is sent only after the event is published to the message broker, so a 200 means the event
 was accepted for routing. A publish failure responds 503 rather than 200, so a dropped event is never
-reported as a success.
+reported as a success. The publish is bounded, 10 seconds by default and configurable per environment with
+`AMQP_PUBLISH_TIMEOUT_MS`: if the broker is unreachable the request responds 503 rather than waiting for it
+to return, so allow a longer client timeout than the bound configured for the environment.
 
 ### Send an event on behalf of a tenant
 

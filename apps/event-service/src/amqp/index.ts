@@ -9,6 +9,7 @@ interface AmqpEventServiceProps {
   amqpPassword: string;
   amqpUrl?: string;
   amqpConsumerPriority: number;
+  amqpPublishTimeoutMs?: number;
   logger: Logger;
 }
 
@@ -21,7 +22,12 @@ export const createEventService = async (props: AmqpEventServiceProps): Promise<
     try {
       const connection = await connect(getConnectionParameters(props));
 
-      const service = new AmqpDomainEventService(props.logger, connection, { priority: props.amqpConsumerPriority });
+      const service = new AmqpDomainEventService(
+        props.logger,
+        connection,
+        { priority: props.amqpConsumerPriority },
+        props.amqpPublishTimeoutMs
+      );
       await service.connect();
 
       return service;

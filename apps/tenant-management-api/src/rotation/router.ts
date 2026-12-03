@@ -1,4 +1,12 @@
-import { AdspId, DomainEvent, hasRequiredRole, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  AuditAction,
+  DomainEvent,
+  formatUserForLog,
+  hasRequiredRole,
+  UnauthorizedUserError,
+  User,
+} from '@abgov/adsp-service-sdk';
 import {
   ATTRIBUTES,
   ClientSecretRotationConfiguration,
@@ -15,6 +23,19 @@ import {
 import { InvalidOperationError, NotFoundError } from '@core-services/core-common';
 import { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import type { Logger } from 'winston';
+import {
+  RotationClientDisabledAuditAction,
+  RotationClientEnabledAuditAction,
+  RotationContactsUpdatedAuditAction,
+  RotationNotificationSentAuditAction,
+  RotationPreviousSecretInvalidatedAuditAction,
+  RotationRealmDisabledAuditAction,
+  RotationRealmEnabledAuditAction,
+  RotationScheduleUpdatedAuditAction,
+  RotationSecretRotatedAuditAction,
+  RotationAuditRecorder,
+  toRotationAuditDetails,
+} from './audit';
 import { getClientCredentialsUrl } from './links';
 import { ClientSecretRotationRoles } from './roles';
 import type { SubscriptionSync } from './subscriptions';
@@ -26,9 +47,15 @@ const EMAIL = /^[^\s@,]+@[^\s@,.]+(?:\.[^\s@,.]+)+$/;
 // Keycloak limits the length of a client attribute value.
 const MAX_CONTACTS_LENGTH = 255;
 const MIN_USER_SEARCH_LENGTH = 3;
-const USER_SEARCH_LIMIT = 10;
 const TENANT_ROTATION_MODES: RotationMode[] = ['off', 'selected'];
 
+/** Outcome of opting in every client when rotation is turned on. */
+interface OptInResult {
+  /** Client ids that could not be opted in. */
+  failed: string[];
+  /** The clients could not be listed, so none were attempted. */
+  listFailed: boolean;
+}
 export interface RealmSettingsStore {
   get(tenantId: AdspId): Promise<TenantRotationConfiguration>;
   update(tenantId: AdspId, values: TenantRotationConfiguration): Promise<void>;
@@ -47,6 +74,8 @@ export interface RotationRouterProps {
   createKeycloak: (realm: string, bearer: string) => RotationKeycloakClient;
   settingsStore: RealmSettingsStore;
   eventService: RotationEventSender;
+  /** Records who changed what, in the audit service. */
+  auditService: RotationAuditRecorder;
   getConfiguration: () => Promise<ClientSecretRotationConfiguration>;
   /** Links added to every event. keycloakUrl is the Keycloak root; events get the client's Credentials page. */
   links?: { portalUrl?: string; runbookUrl?: string; keycloakUrl?: string };
@@ -63,6 +92,7 @@ interface RealmContext {
   bearer: string;
   /** The signed-in admin, recorded on every event as the audit trail of who made the change. */
   actor: { id: string; name: string };
+  user: User;
   keycloak: RotationKeycloakClient;
 }
 
@@ -81,6 +111,12 @@ const hasScheduleChanged = (before: RealmSettings, after: RealmSettings) =>
   before.expirationPeriod !== after.expirationPeriod ||
   before.rotatedExpirationPeriod !== after.rotatedExpirationPeriod ||
   before.noticePeriod !== after.noticePeriod;
+
+const toSchedule = ({ expirationPeriod, rotatedExpirationPeriod, noticePeriod }: RealmSettings) => ({
+  expirationPeriod,
+  rotatedExpirationPeriod,
+  noticePeriod,
+});
 
 const rotationContext = Symbol('rotationContext');
 type RotationRequest = Request & { [rotationContext]?: RealmContext };
@@ -104,6 +140,7 @@ export function createRotationRouter({
   createKeycloak,
   settingsStore,
   eventService,
+  auditService,
   getConfiguration,
   links,
   subscriptions,
@@ -129,6 +166,7 @@ export function createRotationRouter({
         tenantId: tenant.id,
         bearer: user.token.bearer,
         actor: { id: user.id, name: user.name },
+        user,
         keycloak: createKeycloak(tenant.realm, user.token.bearer),
       };
       next();
@@ -232,6 +270,16 @@ export function createRotationRouter({
     }
   };
 
+  // Not awaited to avoid adding latency; pending events are flushed on shutdown. record() never rejects and the SDK
+  // logs any event it could not store, so a failed audit record never fails the request.
+  const audit = (
+    { user, tenantId, realm }: RealmContext,
+    action: AuditAction,
+    { clientId, ...details }: { clientId?: string } & Parameters<typeof toRotationAuditDetails>[2] = {},
+  ) => {
+    void auditService.record(action, toRotationAuditDetails(user, { tenantId, realm, clientId }, details));
+  };
+
   const getClient = async ({ keycloak, realm }: RealmContext, clientId: string) => {
     const client = await keycloak.getClient(realm, clientId);
     if (!client || skipClientIds.includes(client.clientId)) {
@@ -281,7 +329,7 @@ export function createRotationRouter({
   // in realms whose policy is off or missing.
   const clearAttributes = { [ATTRIBUTES.expiry]: null, [ATTRIBUTES.rotatedExpiry]: null };
   const clearExpiries = async ({ keycloak, realm }: RealmContext) => {
-    const clients = await keycloak.listClients(realm, skipClientIds);
+    const clients = await keycloak.listClientIds(realm, skipClientIds);
     for (const client of clients) {
       if (!client.state.expiry && !client.state.rotatedExpiry) {
         continue;
@@ -294,6 +342,32 @@ export function createRotationRouter({
     }
   };
 
+  // Turning rotation on opts in every client, so expiry applies realm-wide by default. The mode change is already
+  // made, so a failure does not fail the request: it is logged with its stack and reported back in the response.
+  const OPT_IN_CONCURRENCY = 5;
+  const errorDetail = (err: unknown) => (err instanceof Error ? (err.stack ?? err.message) : String(err));
+  const optInAllClients = async ({ keycloak, realm }: RealmContext): Promise<OptInResult> => {
+    const failed: string[] = [];
+    try {
+      const pending = await keycloak.listClientIds(realm, skipClientIds);
+      const worker = async () => {
+        for (let client = pending.shift(); client; client = pending.shift()) {
+          try {
+            await keycloak.addOptInRole(realm, client.id);
+          } catch (err) {
+            failed.push(client.clientId);
+            logger.error(`Failed to enable rotation for ${realm}/${client.clientId}: ${errorDetail(err)}`);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: OPT_IN_CONCURRENCY }, worker));
+      return { failed, listFailed: false };
+    } catch (err) {
+      logger.error(`Failed to list the clients of realm ${realm} to enable rotation: ${errorDetail(err)}`);
+      return { failed, listFailed: true };
+    }
+  };
+
   // Runs after the response, like clearExpiries: the change is already made, so a failure is logged, not returned.
   const syncSubscriptions = ({ keycloak, realm, tenantId, bearer }: RealmContext) => {
     if (!subscriptions) {
@@ -303,7 +377,7 @@ export function createRotationRouter({
       .then(async () => {
         const [admins, clients] = await Promise.all([
           keycloak.listRealmAdmins(realm),
-          keycloak.listClients(realm, skipClientIds),
+          keycloak.listClientIds(realm, skipClientIds),
         ]);
         await subscriptions.sync(
           tenantId,
@@ -371,23 +445,25 @@ export function createRotationRouter({
         clearExpiries(context).catch((err) => logger.warn(`Failed to clear expiries in realm ${realm}: ${err}`));
       }
       logger.info(`Rotation settings changed for realm ${realm} (mode ${settings.mode}).`);
+      let optIn: OptInResult | undefined;
       if (settings.mode !== current.mode) {
-        await raiseRealmAfterChange(
-          context,
-          settings.mode === 'off' ? EventNames.realmDisabled : EventNames.realmEnabled,
-        );
+        const enabling = settings.mode !== 'off';
+        if (enabling) {
+          optIn = await optInAllClients(context);
+        }
+        audit(context, enabling ? RotationRealmEnabledAuditAction : RotationRealmDisabledAuditAction);
+        await raiseRealmAfterChange(context, enabling ? EventNames.realmEnabled : EventNames.realmDisabled);
       }
       if (hasScheduleChanged(current, settings)) {
-        await raiseRealmAfterChange(context, EventNames.scheduleUpdated, {
-          expirationPeriod: settings.expirationPeriod,
-          rotatedExpirationPeriod: settings.rotatedExpirationPeriod,
-          noticePeriod: settings.noticePeriod,
+        audit(context, RotationScheduleUpdatedAuditAction, {
+          changeSet: { before: toSchedule(current), after: toSchedule(settings) },
         });
+        await raiseRealmAfterChange(context, EventNames.scheduleUpdated, toSchedule(settings));
       }
       if (settings.mode === 'selected') {
         syncSubscriptions(context);
       }
-      res.json(toRealmResponse(settings, config));
+      res.json({ ...toRealmResponse(settings, config), ...(optIn ? { optIn } : {}) });
     }),
   );
 
@@ -408,7 +484,7 @@ export function createRotationRouter({
       if (search.length < MIN_USER_SEARCH_LENGTH) {
         throw new InvalidOperationError(`search must be at least ${MIN_USER_SEARCH_LENGTH} characters.`);
       }
-      res.json(await context.keycloak.searchUsers(context.realm, search, USER_SEARCH_LIMIT));
+      res.json(await context.keycloak.searchUsers(context.realm, search));
     }),
   );
 
@@ -434,6 +510,9 @@ export function createRotationRouter({
       }
       logger.info(`Rotation ${enabled ? 'enabled' : 'disabled'} for ${context.realm}/${client.clientId}.`);
       await raiseAfterChange(context, enabled ? EventNames.enabled : EventNames.disabled, client);
+      audit(context, enabled ? RotationClientEnabledAuditAction : RotationClientDisabledAuditAction, {
+        clientId: client.clientId,
+      });
       syncSubscriptions(context);
       res.json(toClientResponse(await getClient(context, client.clientId), settings.mode, now()));
     }),
@@ -459,6 +538,10 @@ export function createRotationRouter({
         clientId: client.clientId,
         contactCount: contacts.length,
       });
+      audit(context, RotationContactsUpdatedAuditAction, {
+        clientId: client.clientId,
+        metadata: { contactCount: contacts.length },
+      });
       const { settings } = await getSettings(context);
       syncSubscriptions(context);
       res.json(toClientResponse(await getClient(context, client.clientId), settings.mode, now()));
@@ -477,7 +560,11 @@ export function createRotationRouter({
         newExpiry: expiry?.toISOString(),
         overlapEndsAt: overlapEndsAt?.toISOString(),
       });
-      logger.info(`Secret rotated for ${context.realm}/${client.clientId} by ${(req.user as User)?.name}.`);
+      audit(context, RotationSecretRotatedAuditAction, {
+        clientId: client.clientId,
+        metadata: { newExpiry: expiry?.toISOString(), overlapEndsAt: overlapEndsAt?.toISOString() },
+      });
+      logger.info(`Secret rotated for ${context.realm}/${client.clientId} by ${formatUserForLog(req.user as User)}.`);
       // The new secret is never returned; the client's owner reads it in Keycloak.
       res.json(toClientResponse(await getClient(context, client.clientId), settings.mode, now()));
     }),
@@ -493,8 +580,12 @@ export function createRotationRouter({
       }
       await revokePreviousSecret(context.keycloak, context.realm, client, at);
       await raiseAfterChange(context, EventNames.revoked, client, { revokedAt: at.toISOString() });
+      audit(context, RotationPreviousSecretInvalidatedAuditAction, {
+        clientId: client.clientId,
+        metadata: { revokedAt: at.toISOString() },
+      });
       logger.info(
-        `Previous secret invalidated for ${context.realm}/${client.clientId} by ${(req.user as User)?.name}.`,
+        `Previous secret invalidated for ${context.realm}/${client.clientId} by ${formatUserForLog(req.user as User)}.`,
       );
       const { settings } = await getSettings(context);
       res.json(toClientResponse(await getClient(context, client.clientId), settings.mode, now()));
@@ -519,6 +610,10 @@ export function createRotationRouter({
       await context.keycloak.setAttributes(context.realm, client.id, {
         [ATTRIBUTES.noticeSentFor]: expiry.toISOString(),
         [ATTRIBUTES.noticeSentAt]: at.toISOString(),
+      });
+      audit(context, RotationNotificationSentAuditAction, {
+        clientId: client.clientId,
+        metadata: { expiry: expiry.toISOString(), contactCount: client.contacts.length },
       });
       res.json({ notifiedAt: at.toISOString() });
     }),

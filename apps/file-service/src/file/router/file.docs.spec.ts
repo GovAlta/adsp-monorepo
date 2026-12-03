@@ -1,6 +1,6 @@
 import { adspId, AdspId, User } from '@abgov/adsp-service-sdk';
 import { createErrorHandler } from '@core-services/core-common';
-import { createDocumentedResponseRecorder } from '@core-services/core-common/testing';
+import { assertRolesDocumented, createDocumentedResponseRecorder } from '@core-services/core-common/testing';
 import * as express from 'express';
 import { Express } from 'express';
 import { join } from 'path';
@@ -671,5 +671,9 @@ describe('file router documented behaviour', () => {
       const res = await request(createApp(admin)).post(`/file/v1/files/${fileIds.private}`).send({ operation: 'move' });
       expect(res.status).toBe(400);
     });
+  });
+
+  it('documents x-adsp-roles in the agreed format', () => {
+    expect(() => assertRolesDocumented(join(__dirname, 'file.swagger.yml'))).not.toThrow();
   });
 });

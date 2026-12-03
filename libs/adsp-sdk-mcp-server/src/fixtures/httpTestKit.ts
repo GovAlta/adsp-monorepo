@@ -56,7 +56,7 @@ export async function stop({ httpServer }: RunningApp): Promise<void> {
 }
 
 export function testConfig(overrides: Partial<HostedMcpServerConfig> = {}): HostedMcpServerConfig {
-  return { ...readConfig({}), auth: testAuth().hostedAuth(), ...overrides };
+  return { ...readConfig({}), auth: testAuth().hostedAuth(), signInStore: { kind: 'memory' }, ...overrides };
 }
 
 export const TOOLS_LIST_REQUEST = { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} };

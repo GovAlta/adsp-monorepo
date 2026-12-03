@@ -305,14 +305,37 @@ describe('HTTP methods other than POST', () => {
 
   afterAll(() => stop(running));
 
-  it.each(['GET', 'DELETE'])('%s /mcp returns 405 with Allow: POST and a JSON-RPC error', async (method) => {
-    const response = await fetch(running.endpoint, { method });
+  it('DELETE /mcp returns 405 with Allow: GET, POST and a JSON-RPC error', async () => {
+    const response = await fetch(running.endpoint, { method: 'DELETE' });
 
     expect({ status: response.status, allow: response.headers.get('allow'), body: await response.json() }).toEqual({
       status: 405,
-      allow: 'POST',
+      allow: 'GET, POST',
       body: { jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null },
     });
+  });
+
+  it('GET /mcp opens an event stream for a signed-in caller', async () => {
+    const abort = new AbortController();
+    try {
+      const response = await fetch(running.endpoint, {
+        headers: { accept: 'text/event-stream', ...authHeaders() },
+        signal: abort.signal,
+      });
+
+      expect({ status: response.status, type: response.headers.get('content-type') }).toEqual({
+        status: 200,
+        type: 'text/event-stream',
+      });
+    } finally {
+      abort.abort();
+    }
+  });
+
+  it('GET /mcp returns 406 when the client does not accept an event stream', async () => {
+    const response = await fetch(running.endpoint, { headers: { accept: 'application/json', ...authHeaders() } });
+
+    expect(response.status).toBe(406);
   });
 });
 

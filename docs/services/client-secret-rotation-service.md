@@ -47,11 +47,11 @@ All endpoints need the `client-secret-admin` role (or the tenant admin role for 
 
 ### Realm mode
 
-Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. While On, only opted-in clients rotate.
+Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. Turning it on also opts in all clients of the realm. A failure is logged and does not block the change; the portal shows a warning listing the clients that were not enabled, and they can be enabled from the client list. While On, only opted-in clients rotate, and an admin can turn individual clients off with the switch on each client.
 
 ### Schedule
 
-The schedule is set in seconds. `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant-scoped `tenant-service:client-secret-rotation` configuration. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
+The schedule is set in seconds. In the portal each field takes a number and a unit (days, hours, minutes or seconds). `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant-scoped `tenant-service:client-secret-rotation` configuration. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
 
 ### Contacts
 
@@ -86,6 +86,24 @@ Events are sent in the tenant of the realm, and never contain a secret.
 | client-secret-rotation-contacts-updated    | The contacts of a client changed. Only the number of contacts is recorded. Audit only.         |
 
 Events that follow a user action carry `updatedBy`, the user who made the change.
+
+## Audit log
+
+Every change an admin makes is also recorded in the [audit service](https://govalta.github.io/adsp-monorepo/services/audit-service.html) in the tenant of the realm, with the user as the actor and the realm or client as the resource. Audit records never contain a secret or an email address.
+
+| action                                              | recorded when                                                                                        |
+| :-------------------------------------------------- | :--------------------------------------------------------------------------------------------------- |
+| client-secret-rotation.realm-enabled                | Secret expiry was turned on for the realm.                                                           |
+| client-secret-rotation.realm-disabled               | Secret expiry was turned off for the realm.                                                          |
+| client-secret-rotation.schedule-updated             | The secret expiration, previous-secret expiration or notice period changed. Keeps the before and after values. |
+| client-secret-rotation.client-enabled               | Secret expiry was turned on for a client.                                                            |
+| client-secret-rotation.client-disabled              | Secret expiry was turned off for a client.                                                           |
+| client-secret-rotation.contacts-updated             | The contacts of a client changed. Only the number of contacts is recorded.                           |
+| client-secret-rotation.secret-rotated               | A client secret was rotated.                                                                         |
+| client-secret-rotation.previous-secret-invalidated  | The previous secret of a client was invalidated before the end of its grace period.                  |
+| client-secret-rotation.notification-sent            | An expiry notification was sent to the contacts of a client.                                         |
+
+A change that makes no difference, such as saving the same schedule again, is not recorded. The notices the scheduled notifier sends are not audited.
 
 ## Operations
 

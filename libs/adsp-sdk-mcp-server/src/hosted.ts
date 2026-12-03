@@ -4,9 +4,10 @@ import { HostedMcpServerConfig, readHostedConfig } from './config';
 import { runtimeEnv } from './env';
 import { createMcpHttpApp, createMcpHttpServer, McpHttpAppOptions } from './http';
 import { createGracefulShutdown, createLifecycle } from './lifecycle';
+import { createSignInStore } from './signIn/createSignInStore';
 import { startMetricsFromEnv } from './metrics';
 
-export interface StartMcpHttpServerOptions extends Omit<McpHttpAppOptions, 'config' | 'lifecycle'> {
+export interface StartMcpHttpServerOptions extends Omit<McpHttpAppOptions, 'config' | 'lifecycle' | 'signInStore'> {
   /** Defaults to `PORT`, then 3000. */
   port?: number;
   host?: string;
@@ -21,6 +22,8 @@ export interface StartMcpHttpServerOptions extends Omit<McpHttpAppOptions, 'conf
 export interface StartedMcpHttpServer {
   httpServer: HttpServer;
   port: number;
+  /** Stops listening and releases the sign-in store. Without it a reconnecting client keeps the process alive. */
+  close(): Promise<void>;
 }
 
 /** Runs the hosted HTTP server: metrics, the app, request deadlines, readiness and the graceful drain on signals. */
@@ -36,7 +39,10 @@ export async function startMcpHttpServer({
   // Started before the app so the docs index build, which the app triggers, is recorded.
   const metrics = await startMetricsFromEnv(env);
   const lifecycle = createLifecycle();
-  const app = createMcpHttpApp({ ...serverOptions, config, lifecycle });
+  // Started, not awaited: a Redis that is down must not hold up startup, because the knowledge tools need no store.
+  const signInStore = createSignInStore(config.signInStore);
+  signInStore.connect();
+  const app = createMcpHttpApp({ ...serverOptions, config, lifecycle, signInStore: signInStore.store });
   const httpServer = createMcpHttpServer(app);
 
   await new Promise<void>((resolveListening) =>
@@ -50,11 +56,22 @@ export async function startMcpHttpServer({
     lifecycle,
     delayMs: config.shutdownDelayMs,
     timeoutMs: config.shutdownTimeoutMs,
-    flush: () => metrics?.shutdown() ?? Promise.resolve(),
+    flush: async () => {
+      await signInStore.close();
+      await metrics?.shutdown();
+    },
     exit,
   });
   signals.on('SIGTERM', shutdown);
   signals.on('SIGINT', shutdown);
 
-  return { httpServer, port: listeningPort };
+  return {
+    httpServer,
+    port: listeningPort,
+    close: async () => {
+      httpServer.closeAllConnections();
+      await new Promise<void>((resolveClosed) => httpServer.close(() => resolveClosed()));
+      await signInStore.close();
+    },
+  };
 }

@@ -97,7 +97,7 @@ components:
           schema:
             $ref: '#/components/schemas/PlannerError'
           example:
-            errorMessage: 'User Test User (ID: 0d7c3f5e-1b2a-4c6d-8e9f-0a1b2c3d4e5f) not permitted to access planner.'
+            errorMessage: 'User (ID: 0d7c3f5e-1b2a-4c6d-8e9f-0a1b2c3d4e5f) not permitted to access planner.'
     PlannerNotFound:
       description: Resource not found, or it belongs to another tenant.
       content:

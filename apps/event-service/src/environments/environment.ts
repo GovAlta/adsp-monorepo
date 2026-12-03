@@ -18,6 +18,10 @@ export const environment = envalid.cleanEnv(
     AMQP_PASSWORD: envalid.str({ default: 'guest' }),
     AMQP_URL: envalid.str({ default: '' }),
     AMQP_CONSUMER_PRIORITY: envalid.num({ default: 0 }),
+    // Bounds a domain event publish. The channel wrapper otherwise queues it until the broker
+    // returns, which would hang the awaited send in POST /events. Must stay below the client
+    // timeouts of event senders.
+    AMQP_PUBLISH_TIMEOUT_MS: envalid.num({ default: 10000 }),
     PORT: envalid.num({ default: 3334 }),
     TRUSTED_PROXY: envalid.str({ default: 'uniquelocal' }),
     ACCESS_AUDIT_LOGIN_FAILURES_PER_MINUTE: envalid.num({ default: 60 }),

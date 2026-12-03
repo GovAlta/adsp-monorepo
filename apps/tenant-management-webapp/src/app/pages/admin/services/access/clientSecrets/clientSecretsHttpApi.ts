@@ -2,6 +2,7 @@ import axios from 'axios';
 import type {
   ClientSecretClient,
   ClientSecretsApi,
+  OptInResult,
   RealmUser,
   RealmRotationMode,
   RotationSchedule,
@@ -62,7 +63,8 @@ export function createClientSecretsApi(
       return { mode, expirationPeriod, rotatedExpirationPeriod, noticePeriod, minNoticeGapDays };
     },
     async setMode(mode: RealmRotationMode) {
-      await request('put', REALM_PATH, { mode });
+      const { optIn } = await request<{ optIn?: OptInResult }>('put', REALM_PATH, { mode });
+      return optIn;
     },
     async saveSchedule(schedule: RotationSchedule) {
       await request('put', REALM_PATH, schedule);

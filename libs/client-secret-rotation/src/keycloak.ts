@@ -6,6 +6,7 @@ import {
   ATTRIBUTES,
   CONDITION_ACCESS_TYPE,
   CONDITION_CLIENT_ROLES,
+  KEYCLOAK_PAGE_SIZE,
   ROTATION_EXECUTOR,
   ROTATION_POLICY,
   ROTATION_PROFILE,
@@ -193,16 +194,26 @@ export class RotationKeycloakClient {
 
   /** Confidential clients, with whether each holds the opt-in role. Skips the named clients. */
   async listClients(realm: string, skip: string[] = []): Promise<(RotationClient & { optedIn: boolean })[]> {
-    const clients = await this.client.clients.find({ realm, max: 1000 });
+    const clients = await this.findConfidentialClients(realm, skip);
     const results: (RotationClient & { optedIn: boolean })[] = [];
     for (const client of clients) {
-      if (client.publicClient || client.bearerOnly || skip.includes(client.clientId) || !client.id) {
-        continue;
-      }
       const optedIn = await this.hasRole(realm, client);
       results.push({ ...this.toRotationClient(client), optedIn });
     }
     return results;
+  }
+
+  /** Confidential clients without the opt-in lookup, for callers that don't need to know who holds the role. */
+  async listClientIds(realm: string, skip: string[] = []): Promise<RotationClient[]> {
+    const clients = await this.findConfidentialClients(realm, skip);
+    return clients.map((client) => this.toRotationClient(client));
+  }
+
+  private async findConfidentialClients(realm: string, skip: string[]): Promise<ClientRepresentation[]> {
+    const clients = await this.fetchAll((first, max) => this.client.clients.find({ realm, first, max }));
+    return clients.filter(
+      (client) => !client.publicClient && !client.bearerOnly && !skip.includes(client.clientId) && !!client.id,
+    );
   }
 
   async getClient(realm: string, clientId: string): Promise<(RotationClient & { optedIn: boolean }) | undefined> {
@@ -220,6 +231,17 @@ export class RotationKeycloakClient {
       await this.client.clients.createRole({ realm, id: client.id, name: ROTATION_ROLE });
     } else if (!enabled && existing) {
       await this.client.clients.delRole({ realm, id: client.id, roleName: ROTATION_ROLE });
+    }
+  }
+
+  /** Adds the opt-in role by Keycloak id in one call. A client that already holds it (409) is left as is. */
+  async addOptInRole(realm: string, id: string): Promise<void> {
+    try {
+      await this.client.clients.createRole({ realm, id, name: ROTATION_ROLE });
+    } catch (err) {
+      if ((err as { response?: { status?: number } })?.response?.status !== 409) {
+        throw err;
+      }
     }
   }
 
@@ -258,12 +280,15 @@ export class RotationKeycloakClient {
     if (!tenantService?.id) {
       return [];
     }
-    const admins = await this.client.clients.findUsersWithRole({
-      realm,
-      id: tenantService.id,
-      roleName: TENANT_ADMIN_ROLE,
-      max: 1000,
-    });
+    const admins = await this.fetchAll((first, max) =>
+      this.client.clients.findUsersWithRole({
+        realm,
+        id: tenantService.id as string,
+        roleName: TENANT_ADMIN_ROLE,
+        first,
+        max,
+      }),
+    );
     return admins
       .filter(({ email, enabled }) => !!email && enabled !== false)
       .map(({ id, firstName, lastName, email }) => ({
@@ -274,8 +299,10 @@ export class RotationKeycloakClient {
   }
 
   /** Enabled users of the realm with an email address whose name, username or email matches the text. */
-  async searchUsers(realm: string, search: string, max = 10): Promise<RealmUser[]> {
-    const users = await this.client.users.find({ realm, search, max, briefRepresentation: true });
+  async searchUsers(realm: string, search: string): Promise<RealmUser[]> {
+    const users = await this.fetchAll((first, max) =>
+      this.client.users.find({ realm, search, first, max, briefRepresentation: true }),
+    );
     return users
       .filter(({ email, enabled }) => !!email && enabled !== false)
       .map(({ id, username, firstName, lastName, email }) => ({
@@ -284,6 +311,18 @@ export class RotationKeycloakClient {
         name: [firstName, lastName].filter((part) => !!part).join(' ') || undefined,
         email: email as string,
       }));
+  }
+
+  /** Reads every page of a Keycloak list endpoint, so large realms are not cut off. */
+  private async fetchAll<T>(fetchPage: (first: number, max: number) => Promise<T[]>): Promise<T[]> {
+    const results: T[] = [];
+    for (let first = 0; ; first += KEYCLOAK_PAGE_SIZE) {
+      const page = await fetchPage(first, KEYCLOAK_PAGE_SIZE);
+      results.push(...page);
+      if (page.length < KEYCLOAK_PAGE_SIZE) {
+        return results;
+      }
+    }
   }
 
   private async hasRole(realm: string, client: ClientRepresentation): Promise<boolean> {

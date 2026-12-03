@@ -7,7 +7,8 @@
       "post": {
         "tags": ["File"],
         "summary": "Upload a file.",
-        "description": "Uploads a file to the tenant. Requires the demo-admin role, held in the tenant or as a Core role.",
+        "description": "Uploads a file to the tenant. Requires the demo-admin role, held in the tenant or as a Core role. Example: ```<img src=\"https://demo.example/public\"/>```",
+        "x-adsp-roles": { "anyOf": ["urn:ads:platform:demo-service:demo-admin"], "core": true },
         "requestBody": {
           "content": { "multipart/form-data": { "schema": { "$ref": "#/components/schemas/Upload" } } }
         },

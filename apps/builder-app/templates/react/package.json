@@ -69,15 +69,18 @@
     "form-data": "4.0.6",
     "follow-redirects": "^1.16.2",
     "react-router": "^7.18.4",
-    "ws": "8.21.1",
+    "ws": "8.23.1",
     "postcss": "8.5.23",
     "axios": "1.20.0",
     "js-yaml": "4.3.2",
-    "websocket-driver": "0.7.5",
+    "websocket-driver": "0.8.3",
     "browserslist": "4.28.9",
     "@abgov/jsonforms-components": {
       "@abgov/react-components": "$@abgov/react-components"
     },
-    "serialize-javascript": "7.1.4"
+    "serialize-javascript": "7.1.4",
+    "cross-spawn@7": "7.1.2",
+    "terser@5": "5.51.4",
+    "http-proxy-middleware@4": "4.2.2"
   }
 }

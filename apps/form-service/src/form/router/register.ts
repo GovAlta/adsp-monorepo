@@ -1,4 +1,11 @@
-import { AdspId, AuditService, isAllowedUser, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  AuditService,
+  isAllowedUser,
+  UnauthorizedUserError,
+  User,
+  formatUserForLog,
+} from '@abgov/adsp-service-sdk';
 import { assertAuthenticatedHandler, createValidationHandler } from '@core-services/core-common';
 import { RequestHandler, Router } from 'express';
 import { body, param } from 'express-validator';
@@ -27,10 +34,10 @@ const assertCanManageRegisters = (user: User, tenantId: AdspId, operation: strin
 };
 
 const logRegisterAction = (logger: Logger, action: string, name: string, tenantId: AdspId, user: User): void => {
-  logger.info(`Data register '${name}' ${action} by ${user.name} (ID: ${user.id}).`, {
+  logger.info(`Data register '${name}' ${action} by ${formatUserForLog(user)}.`, {
     context: 'register-router',
     tenant: tenantId.toString(),
-    user: `${user.name} (ID: ${user.id})`,
+    user: formatUserForLog(user),
   });
 };
 
