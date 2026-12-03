@@ -1,0 +1,99 @@
+# DEV Loki verified the collector JSON wrapper, explicit message extraction, ANSI Winston Error
+# matching and the complete Error metric expression across API and job pods. A seven-day DEV, UAT
+# and PROD baseline (2026-11-25 to 2026-12-02) found no Critical or Alert logs; the Error rule
+# excludes the request-caused 4xx outcomes that baseline classified as business errors. Critical
+# positive matching, Ruler evaluation and notification delivery are verified after deployment.
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: tenant-management-api-log-alerts
+  annotations:
+    description: >-
+      Loki log alerts for actual tenant-management-api Winston Critical, Alert and Error severity.
+      Collector-generated severity is not used because it may disagree with application severity.
+parameters:
+  - name: NAMESPACE
+    description: Target namespace, e.g. adsp-dev.
+    required: true
+objects:
+  - apiVersion: loki.grafana.com/v1
+    kind: AlertingRule
+    metadata:
+      name: tenant-management-api-log-alerts
+      namespace: ${NAMESPACE}
+      labels:
+        # LokiStack only loads AlertingRules carrying this label.
+        loki.grafana.com/rules: 'true'
+    spec:
+      tenantID: application
+      groups:
+        - name: tenant-management-api-log-alerts
+          interval: 30s
+          rules:
+            - alert: ADSPLogCritical
+              expr: |
+                sum by (kubernetes_pod_name, kubernetes_container_name) (
+                  count_over_time(
+                    {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="tenant-management-api"}
+                      | json app_message="message"
+                      | __error__=""
+                      | line_format "{{.app_message}}"
+                      |~ `^(\x1b\[[0-9;]*m)?(critical|alert)(\x1b\[[0-9;]*m)?:[[:space:]]`
+                      [1m]
+                  )
+                ) > 0
+              for: 0s
+              labels:
+                service: tenant-management-api
+                namespace: ${NAMESPACE}
+                severity: critical
+              annotations:
+                summary: Critical tenant-management-api application log detected
+                description: >-
+                  Tenant Management API emitted {{ $value }} Winston critical- or alert-severity
+                  log(s) in the last minute for pod {{ $labels.kubernetes_pod_name }} and container
+                  {{ $labels.kubernetes_container_name }}.
+                impact: >-
+                  Tenant resolution, tenant provisioning, realm administration or lifecycle
+                  operations may be unavailable or severely disrupted, potentially affecting
+                  authentication and downstream tenant-scoped services.
+                first_steps: |
+                  1. Confirm the application message begins with critical: or alert: and identify whether the affected pod belongs to the API or job (purge, provisioning recovery and client secret rotation notices) deployment.
+                  2. Check pod health and the dependency named in the log, especially MongoDB, Keycloak, Directory, Configuration, Event or Audit Service.
+                  3. Do not retry provisioning or purge, or manually alter MongoDB or Keycloak, until partial-state and duplicate-resource risks are understood.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5234754912
+            - alert: ADSPLogError
+              expr: |
+                sum by (kubernetes_pod_name, kubernetes_container_name) (
+                  count_over_time(
+                    {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="tenant-management-api"}
+                      | json app_message="message"
+                      | __error__=""
+                      | line_format "{{.app_message}}"
+                      |~ `^(\x1b\[[0-9;]*m)?error(\x1b\[[0-9;]*m)?:[[:space:]]`
+                      !~ `Failed to get tenants? with error: (Tenant with ID '[^']*' could not be found\.|Request must include (realm id or )?name criteria\.|tenant-service-admin role needed!)|Error creating new tenant Value not valid for Tenant name: This tenant name has already been used\.|Cannot find tenant associated with iss: https://[^ ]+/auth/realms/core( |$)`
+                      [3m]
+                  )
+                ) > 0
+              for: 30s
+              labels:
+                service: tenant-management-api
+                namespace: ${NAMESPACE}
+                severity: warning
+              annotations:
+                summary: Recent tenant-management-api application error logs detected
+                description: >-
+                  Tenant Management API emitted {{ $value }} Winston error-severity log(s) in the
+                  last three minutes for pod {{ $labels.kubernetes_pod_name }} and container
+                  {{ $labels.kubernetes_container_name }}; the condition persisted for at least 30
+                  seconds. Known request-caused 4xx outcomes are excluded.
+                impact: >-
+                  The log may represent an operational failure affecting MongoDB, Keycloak, tenant
+                  lifecycle processing, client secret rotation notices or downstream coordination,
+                  or a business outcome not yet excluded. An isolated Error does not establish an
+                  after-hours outage.
+                first_steps: |
+                  1. Confirm the application message begins with error: and classify it as expected business validation, operational failure, dependency failure or tenant lifecycle partial failure.
+                  2. Identify whether the affected pod belongs to the API or job (purge, provisioning recovery and client secret rotation notices) deployment, then check MongoDB, Keycloak and any named platform dependency.
+                  3. For provisioning, archive, restore or purge failures, compare persisted tenant state with Keycloak state before any approved retry or recovery action.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5234492384
