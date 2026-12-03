@@ -1,224 +1,147 @@
-const SERVICES = [
-  { name: 'Form Service', desc: 'Build and deploy digital forms with workflow routing', icon: '📋', color: '#0070C4' },
-  { name: 'File Service', desc: 'Secure file storage, virus scanning, and retrieval', icon: '📁', color: '#7C3AED' },
-  { name: 'Notification Service', desc: 'Email, SMS and push notifications at scale', icon: '🔔', color: '#059669' },
-  { name: 'PDF Service', desc: 'Generate PDFs from templates and form data', icon: '📄', color: '#DC2626' },
-  { name: 'Event Service', desc: 'Domain event routing and audit logging', icon: '⚡', color: '#D97706' },
-  { name: 'Status Service', desc: 'Monitor application and service health', icon: '📊', color: '#0891B2' },
+import {
+  GoabAppFooter,
+  GoabAppFooterMetaSection,
+  GoabAppHeader,
+  GoabBlock,
+  GoabButton,
+  GoabContainer,
+  GoabGrid,
+  GoabIcon,
+  GoabText,
+} from '@abgov/react-components';
+import type { GoabIconType } from '@abgov/ui-components-common';
+
+const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
+const DEPLOYMENT_GUIDE_URL = 'https://govalta.github.io/adsp-monorepo/platform/deployment.html';
+
+type ServiceTone = 'info' | 'brand' | 'success' | 'emergency' | 'warning' | 'accent';
+
+const SERVICES: Array<{ name: string; description: string; icon: GoabIconType; tone: ServiceTone }> = [
+  {
+    name: 'Form Service',
+    description: 'Build and deploy digital forms with workflow routing',
+    icon: 'document-text',
+    tone: 'info',
+  },
+  {
+    name: 'File Service',
+    description: 'Secure file storage, virus scanning, and retrieval',
+    icon: 'folder',
+    tone: 'warning',
+  },
+  {
+    name: 'Notification Service',
+    description: 'Email, SMS and push notifications at scale',
+    icon: 'notifications',
+    tone: 'success',
+  },
+  {
+    name: 'PDF Service',
+    description: 'Generate PDFs from templates and form data',
+    icon: 'document',
+    tone: 'emergency',
+  },
+  { name: 'Event Service', description: 'Domain event routing and audit logging', icon: 'flash', tone: 'accent' },
+  {
+    name: 'Status Service',
+    description: 'Monitor application and service health',
+    icon: 'stats-chart',
+    tone: 'brand',
+  },
 ];
+
+const STATS = [
+  { value: '31+', label: 'Government Tenants' },
+  { value: '9', label: 'Platform Services' },
+  { value: '100%', label: 'Tenant Isolation' },
+  { value: '99.9%', label: 'Platform Uptime' },
+];
+
+const signIn = () => window.location.assign('/api/auth/login');
+const openDocumentation = () => window.open(DOCUMENTATION_URL, '_blank', 'noopener,noreferrer');
 
 export function PublicShell() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
-      <header style={{ background: '#00305A', color: '#fff', padding: '0 24px' }}>
-        <div
-          style={{
-            maxWidth: '1200px',
-            margin: '0 auto',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            height: '64px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                background: '#0070C4',
-                borderRadius: '6px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '16px',
-                fontWeight: 700,
-                color: '#fff',
-              }}
-            >
-              A
-            </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '16px' }}>ADSP Unified Workspace</div>
-              <div style={{ fontSize: '11px', opacity: 0.75 }}>Alberta Digital Service Platform</div>
-            </div>
-          </div>
-          <button
-            onClick={() => window.location.assign('/api/auth/login')}
-            style={{
-              padding: '8px 20px',
-              background: '#0070C4',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '6px',
-              fontSize: '14px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Sign In
-          </button>
-        </div>
-      </header>
+    <div className="public-shell">
+      <div className="public-banner">
+        <GoabAppHeader
+          url="https://www.alberta.ca/"
+          heading="ADSP Unified Workspace"
+          secondaryText="Alberta Digital Service Platform"
+        />
 
-      {/* Hero */}
-      <div
-        style={{ background: 'linear-gradient(135deg, #00305A 0%, #0070C4 100%)', color: '#fff', padding: '64px 24px' }}
-      >
-        <div style={{ maxWidth: '900px', margin: '0 auto', textAlign: 'center' }}>
-          <h1 style={{ fontSize: '36px', fontWeight: 700, margin: '0 0 16px', lineHeight: 1.2 }}>
-            One Platform. Every GoA Digital Service.
-          </h1>
-          <p style={{ fontSize: '18px', opacity: 0.9, margin: '0 0 32px', lineHeight: 1.6 }}>
-            ADSP Unified Workspace is your single front door to discover, access and manage Alberta Digital Service
-            Platform capabilities across all your tenants.
-          </p>
-          <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button
-              onClick={() => window.location.assign('/api/auth/login')}
-              style={{
-                padding: '12px 28px',
-                background: '#fff',
-                color: '#00305A',
-                border: 'none',
-                borderRadius: '8px',
-                fontSize: '15px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Sign In with GoA Account
-            </button>
-            <a
-              href="https://govalta.github.io/adsp-monorepo"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                padding: '12px 28px',
-                background: 'transparent',
-                color: '#fff',
-                border: '2px solid rgba(255,255,255,0.6)',
-                borderRadius: '8px',
-                fontSize: '15px',
-                fontWeight: 600,
-                textDecoration: 'none',
-                display: 'inline-block',
-              }}
-            >
-              View Documentation
-            </a>
+        <section className="public-hero">
+          <div className="public-hero__content">
+            <h1 className="public-hero__title">One Platform. Every GoA Digital Service.</h1>
+            <p className="public-hero__text">
+              ADSP Unified Workspace is your single front door to discover, access and manage Alberta Digital Service
+              Platform capabilities across all your tenants.
+            </p>
+            <div className="public-hero__actions">
+              <GoabButton variant="inverse" onClick={signIn}>
+                Sign In with GoA Account
+              </GoabButton>
+              <GoabButton type="secondary" variant="inverse" trailingIcon="open" onClick={openDocumentation}>
+                View Documentation
+              </GoabButton>
+            </div>
           </div>
-        </div>
+        </section>
       </div>
 
-      {/* Stats bar */}
-      <div style={{ background: '#fff', borderBottom: '1px solid #e5e7eb', padding: '20px 24px' }}>
-        <div
-          style={{
-            maxWidth: '1200px',
-            margin: '0 auto',
-            display: 'flex',
-            justifyContent: 'center',
-            gap: '48px',
-            flexWrap: 'wrap',
-          }}
-        >
-          {[
-            ['31+', 'Government Tenants'],
-            ['9', 'Platform Services'],
-            ['100%', 'Tenant Isolation'],
-            ['99.9%', 'Platform Uptime'],
-          ].map(([v, l]) => (
-            <div key={l} style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '24px', fontWeight: 700, color: '#0070C4' }}>{v}</div>
-              <div style={{ fontSize: '13px', color: '#6B7280' }}>{l}</div>
+      <main className="public-shell__main">
+        <section className="public-stats" aria-label="Platform at a glance">
+          {STATS.map((stat) => (
+            <div key={stat.label} className="public-stat">
+              <div className="public-stat__value">{stat.value}</div>
+              <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                {stat.label}
+              </GoabText>
             </div>
           ))}
-        </div>
-      </div>
+        </section>
 
-      {/* Service Catalogue */}
-      <div style={{ flex: 1, padding: '48px 24px', background: '#f8f9fa' }}>
-        <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-          <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#111827', marginBottom: '8px' }}>
+        <section className="public-services">
+          <GoabText tag="h2" size="heading-s" mt="none" mb="xs">
             Platform Services
-          </h2>
-          <p style={{ color: '#6B7280', marginBottom: '32px', fontSize: '15px' }}>
+          </GoabText>
+          <GoabText tag="div" size="body-s" color="secondary" mt="none" mb="xl">
             Reusable capabilities available to all Alberta government product teams
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
-            {SERVICES.map((svc) => (
-              <div
-                key={svc.name}
-                style={{
-                  background: '#fff',
-                  borderRadius: '8px',
-                  padding: '20px',
-                  border: '1px solid #e5e7eb',
-                  display: 'flex',
-                  gap: '16px',
-                  alignItems: 'flex-start',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-                }}
-              >
-                <div
-                  style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '10px',
-                    background: `${svc.color}18`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '20px',
-                    flexShrink: 0,
-                  }}
-                >
-                  {svc.icon}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '15px', color: '#111827' }}>{svc.name}</div>
-                  <div style={{ fontSize: '13px', color: '#6B7280', marginTop: '4px', lineHeight: 1.5 }}>
-                    {svc.desc}
+          </GoabText>
+          <GoabGrid minChildWidth="300px" gap="m">
+            {SERVICES.map((service) => (
+              <GoabContainer key={service.name} type="non-interactive" padding="compact">
+                <GoabBlock gap="m" alignment="start" width="100%">
+                  <div className={`public-service__icon public-service__icon--${service.tone}`}>
+                    <GoabIcon type={service.icon} size="large" theme="filled" />
                   </div>
-                </div>
-              </div>
+                  <div className="public-service__body">
+                    <GoabBlock direction="column" gap="2xs" width="100%">
+                      <GoabText tag="h3" size="heading-2xs" mt="none" mb="none">
+                        {service.name}
+                      </GoabText>
+                      <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                        {service.description}
+                      </GoabText>
+                    </GoabBlock>
+                  </div>
+                </GoabBlock>
+              </GoabContainer>
             ))}
-          </div>
-        </div>
-      </div>
+          </GoabGrid>
+        </section>
+      </main>
 
-      {/* Footer */}
-      <footer
-        style={{
-          background: '#00305A',
-          color: 'rgba(255,255,255,0.7)',
-          padding: '24px',
-          textAlign: 'center',
-          fontSize: '13px',
-        }}
-      >
-        <div>© {new Date().getFullYear()} Government of Alberta · Alberta Digital Service Platform</div>
-        <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'center', gap: '24px', flexWrap: 'wrap' }}>
-          <a
-            href="https://govalta.github.io/adsp-monorepo"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'rgba(255,255,255,0.7)', textDecoration: 'none' }}
-          >
+      <GoabAppFooter>
+        <GoabAppFooterMetaSection>
+          <a href={DOCUMENTATION_URL} target="_blank" rel="noopener noreferrer">
             Documentation
           </a>
-          <a
-            href="https://govalta.github.io/adsp-monorepo/platform/deployment.html"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'rgba(255,255,255,0.7)', textDecoration: 'none' }}
-          >
+          <a href={DEPLOYMENT_GUIDE_URL} target="_blank" rel="noopener noreferrer">
             Deployment Guide
           </a>
-        </div>
-      </footer>
+        </GoabAppFooterMetaSection>
+      </GoabAppFooter>
     </div>
   );
 }

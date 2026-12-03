@@ -1,3 +1,4 @@
+import '@abgov/web-components';
 import '@abgov/web-components/index.css';
 import '@abgov/design-tokens/dist/tokens.css';
 import { StrictMode } from 'react';

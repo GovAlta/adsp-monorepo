@@ -16,6 +16,7 @@
         "main": "apps/unified-workspace-app/src/main.tsx",
         "tsConfig": "apps/unified-workspace-app/tsconfig.app.json",
         "assets": [
+          "apps/unified-workspace-app/src/favicon.ico",
           {
             "glob": "api.conf",
             "input": "apps/unified-workspace-app/",
