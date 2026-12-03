@@ -113,6 +113,8 @@ Tenant service records audit events in the `tenant-service` namespace of the [au
 | tenant.restored | administrative | warning  | compliance      | An archived tenant is restored and its realm enabled.                                                                                      |
 | tenant.updated  | administrative | info     | compliance      | A tenant is renamed. The change set captures the name before and after.                                                                    |
 
+`tenant.created` also records `clientId` in the metadata: the client the caller signed in through (the `azp` of their token). A tenant created through the MCP server has `urn:ads:platform:adsp-mcp-server`, and one created in the tenant admin app has `urn:ads:platform:tenant-admin-app`. A failure recorded by the service itself, such as by the provisioning recovery job, has no `clientId`.
+
 Because the audit service resolves the tenant of each event, `tenant.deleted` is recorded before the realm and tenant are removed. If the removal does not fully succeed, a further `tenant.deleted` event is recorded with `failure` or `error` status; it cannot be stored if the tenant record itself was already removed.
 
 Audit failures are logged by the SDK and do not roll back the tenant operation. The tenant service account requires the `audit-writer` role of `urn:ads:platform:audit-service`. Set `AUDIT_ENABLED=false` on tenant service to turn recording off; see [turn audit recording off](audit-service.md#turn-audit-recording-off).

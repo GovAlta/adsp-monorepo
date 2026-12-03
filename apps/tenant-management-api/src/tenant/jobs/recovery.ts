@@ -2,7 +2,7 @@ import { AdspId, AuditService, instrumentJob } from '@abgov/adsp-service-sdk';
 import { NotFoundError } from '@core-services/core-common';
 import * as schedule from 'node-schedule';
 import { Logger } from 'winston';
-import { TenantCreatedAuditAction, toTenantAuditDetails } from '../audit';
+import { TenantCreatedAuditAction, toTenantCreatedAuditDetails } from '../audit';
 import { TenantEntity } from '../models';
 import { TenantRepository } from '../repository';
 import { mapTenant } from '../router/mappers';
@@ -71,7 +71,7 @@ export function createTenantProvisioningRecoveryJob({
 
         await auditService.record(
           TenantCreatedAuditAction,
-          toTenantAuditDetails(user, mapTenant(entity), {
+          toTenantCreatedAuditDetails(user, mapTenant(entity), {
             status: 'failure',
             metadata: {
               realmProvisioning: 'new',

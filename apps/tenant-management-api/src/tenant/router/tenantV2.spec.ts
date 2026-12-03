@@ -960,7 +960,12 @@ describe('createTenantV2Router', () => {
         body: {
           name: tenant.name,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        user: {
+          isCore: true,
+          roles: [TenantServiceRoles.BetaTester],
+          email: 'beta-tester@test.co',
+          token: { azp: 'urn:ads:platform:adsp-mcp-server' },
+        },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -991,7 +996,57 @@ describe('createTenantV2Router', () => {
         expect.objectContaining({ name: 'tenant.created' }),
         tenantAudit(
           { id: tenantUrn },
-          { metadata: expect.objectContaining({ realmProvisioning: 'new', serviceClientCount: 0 }) },
+          {
+            metadata: expect.objectContaining({
+              realmProvisioning: 'new',
+              serviceClientCount: 0,
+              clientId: 'urn:ads:platform:adsp-mcp-server',
+            }),
+          },
+        ),
+      );
+    });
+
+    it('can record the client of the caller in the audit of a failed provisioning', async () => {
+      const req = {
+        body: {
+          name: tenant.name,
+        },
+        user: {
+          isCore: true,
+          roles: [TenantServiceRoles.BetaTester],
+          email: 'beta-tester@test.co',
+          token: { azp: 'urn:ads:platform:tenant-admin-app' },
+        },
+        getConfiguration: jest.fn(),
+      };
+      const res = {
+        send: jest.fn(),
+        status: jest.fn().mockReturnThis(),
+      };
+      const next = jest.fn();
+      const handler = createTenant(loggerMock, repositoryMock, realmServiceMock, eventServiceMock, auditServiceMock);
+
+      repositoryMock.find.mockResolvedValueOnce([]);
+      repositoryMock.find.mockResolvedValueOnce([]);
+      req.getConfiguration.mockResolvedValueOnce([[], []]);
+      repositoryMock.save.mockResolvedValueOnce(
+        new TenantEntity(repositoryMock, { ...tenant, status: 'provisioning' }),
+      );
+      realmServiceMock.createRealm.mockRejectedValueOnce(new Error('Keycloak unavailable'));
+      realmServiceMock.deleteRealm.mockResolvedValueOnce(true);
+      repositoryMock.delete.mockResolvedValueOnce(true);
+
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      // Flush pending promises so the detached provisionRealm task completes
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(auditServiceMock.record).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'tenant.created' }),
+        tenantAudit(
+          { id: tenantUrn },
+          { status: 'failure', metadata: expect.objectContaining({ clientId: 'urn:ads:platform:tenant-admin-app' }) },
         ),
       );
     });
@@ -1239,7 +1294,11 @@ describe('createTenantV2Router', () => {
           adminEmail: 'tester@test.co',
           realm: 'test-realm',
         },
-        user: { isCore: true, roles: [TenantServiceRoles.TenantServiceAdmin] },
+        user: {
+          isCore: true,
+          roles: [TenantServiceRoles.TenantServiceAdmin],
+          token: { azp: 'urn:ads:platform:tenant-admin-app' },
+        },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1261,7 +1320,13 @@ describe('createTenantV2Router', () => {
         expect.objectContaining({ name: 'tenant.created' }),
         tenantAudit(
           { id: tenantUrn },
-          { metadata: expect.objectContaining({ realmProvisioning: 'existing', realm: tenant.realm }) },
+          {
+            metadata: expect.objectContaining({
+              realmProvisioning: 'existing',
+              realm: tenant.realm,
+              clientId: 'urn:ads:platform:tenant-admin-app',
+            }),
+          },
         ),
       );
       expect(realmServiceMock.createRealm).not.toHaveBeenCalled();
