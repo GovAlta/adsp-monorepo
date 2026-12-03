@@ -162,7 +162,8 @@ Feature: Tenant admin
     And the user clicks Save button on Definition modal
     Then the user "views" an event definition of "Autotest-eventDef<$ph>" and "event log testing" under "Autotest"
     # Test event log
-    When the user selects the "Event log" menu item
+    When the user waits "30" seconds
+    And the user selects the "Event log" menu item
     Then the "Event log" landing page is displayed
     When the user clicks Filters button on event log page
     And the user searches with "configuration-service" as Namespace, "configuration-updated" as Event name
@@ -182,9 +183,7 @@ Feature: Tenant admin
     When the user resets event log views
     And the user searches with "configuration-service" as Namespace, "configuration-updated" as Event name, "now-50mins" as minimum timestamp, "now+2mins" as maximum timestamp
     Then the user views events with "configuration-service" as Namespace, "configuration-updated" as Event name within the selected date range
-    # Test Event log
-    When the user waits "30" seconds
-    And the user selects the "Event log" menu item
+    When the user resets event log views
     Then the user views the default event log filters
     When the user clicks Close button on event log filters pane
     # The user deletes the event at the end of the test
