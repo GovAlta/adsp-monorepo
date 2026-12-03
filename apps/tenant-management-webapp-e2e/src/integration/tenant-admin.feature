@@ -182,7 +182,8 @@ Feature: Tenant admin
     When the user resets event log views
     And the user searches with "configuration-service" as Namespace, "configuration-updated" as Event name, "now-50mins" as minimum timestamp, "now+2mins" as maximum timestamp
     Then the user views events with "configuration-service" as Namespace, "configuration-updated" as Event name within the selected date range
-    When the user resets event log views
+    When the user waits "30" seconds
+    And the user selects the "Event log" menu item
     Then the user views the default event log filters
     When the user clicks Close button on event log filters pane
     # The user deletes the event at the end of the test
