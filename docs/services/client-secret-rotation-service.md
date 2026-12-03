@@ -47,7 +47,7 @@ All endpoints need the `client-secret-admin` role (or the tenant admin role for 
 
 ### Realm mode
 
-Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. Turning it on also opts in all clients of the realm (best effort, so a failure is logged and does not block the change). While On, only opted-in clients rotate, and an admin can turn individual clients off with the switch on each client.
+Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. Turning it on also opts in all clients of the realm. A failure is logged and does not block the change; the portal shows a warning listing the clients that were not enabled, and they can be enabled from the client list. While On, only opted-in clients rotate, and an admin can turn individual clients off with the switch on each client.
 
 ### Schedule
 

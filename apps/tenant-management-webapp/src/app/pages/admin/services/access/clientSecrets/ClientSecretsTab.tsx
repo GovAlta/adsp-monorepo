@@ -45,6 +45,7 @@ import {
   ROTATION_POLICY_NAME,
   ROTATION_PROFILE_NAME,
   VISIBLE_CONTACTS,
+  optInWarning,
 } from './constants';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -206,6 +207,7 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
   const [draft, setDraft] = useState<Record<keyof RotationSchedule, string> | null>(null);
   const [draftMode, setDraftMode] = useState<RealmRotationMode | null>(null);
   const [error, setError] = useState<SectionError | null>(null);
+  const [warning, setWarning] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -341,7 +343,10 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
         next === 'off'
           ? 'Secret expiry was turned off. Client secrets no longer expire and their expiry dates were removed.'
           : 'Secret expiry was turned on. Enable the clients that should have expiring secrets in the table below.',
-      run: () => api.setMode(next),
+      run: async () => {
+        setWarning('');
+        setWarning(optInWarning(await api.setMode(next)));
+      },
     });
   };
 
@@ -538,6 +543,18 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
               </GoabCallout>
             </BannerSpacing>
           )}
+          {warning && mode !== 'off' && (
+            <BannerSpacing>
+              <GoabCallout
+                type="important"
+                heading="Some clients were not enabled"
+                size="medium"
+                testId="opt-in-warning"
+              >
+                {warning}
+              </GoabCallout>
+            </BannerSpacing>
+          )}
           <GoabRadioGroup
             name="rotation-switch"
             value={selectedMode === 'off' ? 'off' : 'on'}
@@ -700,10 +717,10 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
               const actionsHint = !covered
                 ? 'Turn secret expiry on for this client to rotate its secret or send notifications.'
                 : !client.expiresAt
-                ? 'No expiry date is recorded yet, so a notification cannot be sent.'
-                : client.contacts.length === 0
-                ? 'Add a contact to send a notification.'
-                : undefined;
+                  ? 'No expiry date is recorded yet, so a notification cannot be sent.'
+                  : client.contacts.length === 0
+                    ? 'Add a contact to send a notification.'
+                    : undefined;
               const previousValid =
                 !!client.rotatedSecretExpiresAt && new Date(client.rotatedSecretExpiresAt) > new Date();
               return (
@@ -786,8 +803,8 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
                               mode !== 'selected'
                                 ? 'Turn secret expiry on for the realm first'
                                 : enabled
-                                ? 'Turn off: stop expiry and notices for this client'
-                                : 'Turn on: give this client a secret expiry and notices'
+                                  ? 'Turn off: stop expiry and notices for this client'
+                                  : 'Turn on: give this client a secret expiry and notices'
                             }
                             position="top"
                           >
@@ -808,7 +825,9 @@ const ClientSecretsView: FunctionComponent<{ api: ClientSecretsApi; keycloakClie
                           </GoabTooltip>
                         </Fact>
                       </Facts>
-                      {actionsHint && <ActionsHint data-testid={`actions-hint-${client.id}`}>{actionsHint}</ActionsHint>}
+                      {actionsHint && (
+                        <ActionsHint data-testid={`actions-hint-${client.id}`}>{actionsHint}</ActionsHint>
+                      )}
                       <PanelActions>
                         <GoabTooltip
                           content={covered ? 'Rotate secret now' : 'Requires secret expiry to be enabled'}

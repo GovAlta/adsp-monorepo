@@ -107,6 +107,32 @@ describe('ClientSecretsTab', () => {
     await expectNotified('turned on');
   });
 
+  it('warns when some clients could not be enabled after turning expiry on', async () => {
+    const api = createApi([client()], { mode: 'off' });
+    api.setMode.mockResolvedValue({ failed: ['a', 'b'], listFailed: false });
+    api.settings.mockResolvedValueOnce({ ...(await api.settings()), mode: 'off' });
+    render(<ClientSecretsTab api={api} />);
+    await waitFor(() => expect(goaElement('rotation-switch-group')).toBeTruthy());
+    expect(screen.queryByTestId('opt-in-warning')).toBeNull();
+
+    fireEvent(
+      goaElement('rotation-switch-group'),
+      new CustomEvent('_change', { detail: { name: 'rotation-switch', value: 'on' } }),
+    );
+    api.settings.mockResolvedValue({
+      mode: 'selected',
+      expirationPeriod: 7776000,
+      rotatedExpirationPeriod: 604800,
+      noticePeriod: 5184000,
+      minNoticeGapDays: 7,
+    });
+    click('mode-save');
+    click('confirm-ok');
+
+    await waitFor(() => expect(goaElement('opt-in-warning').textContent).toContain('2 client(s)'));
+    expect(goaElement('opt-in-warning').textContent).toContain('a, b');
+  });
+
   it('saves the schedule only after confirmation', async () => {
     const api = createApi();
     render(<ClientSecretsTab api={api} />);
@@ -183,9 +209,7 @@ describe('ClientSecretsTab', () => {
     click('schedule-save');
     click('confirm-ok');
 
-    await waitFor(() =>
-      expect(api.saveSchedule).toHaveBeenCalledWith(expect.objectContaining({ noticePeriod: 5400 })),
-    );
+    await waitFor(() => expect(api.saveSchedule).toHaveBeenCalledWith(expect.objectContaining({ noticePeriod: 5400 })));
   });
 
   it('enables the opt-in switch while rotation is on', async () => {
