@@ -20,6 +20,7 @@ export class FormRegistrationEntity implements FormRegistration {
   reviewedAt?: Date;
   reviewedBy?: RegistrationReviewer;
   reviewComment?: string;
+  reviewCommentShared?: boolean;
 
   static create(
     tenantId: AdspId,
@@ -56,6 +57,13 @@ export class FormRegistrationEntity implements FormRegistration {
     this.reviewedAt = new Date();
     this.reviewedBy = { id: user.id, name: user.name };
     this.reviewComment = comment?.trim() || undefined;
+    // Reviewers are told that the applicant sees the comment of a rejection, and not of an approval.
+    this.reviewCommentShared = status === RegistrationStatus.Denied && !!this.reviewComment ? true : undefined;
     return this;
+  }
+
+  // The review comment the applicant may see: only of a rejection, and only if it was written to be shared.
+  get applicantComment(): string | undefined {
+    return this.status === RegistrationStatus.Denied && this.reviewCommentShared ? this.reviewComment : undefined;
   }
 }

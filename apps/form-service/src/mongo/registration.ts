@@ -153,6 +153,7 @@ export class MongoFormRegistrationRepository implements FormRegistrationReposito
             reviewedAt: entity.reviewedAt,
             reviewedBy: entity.reviewedBy,
             reviewComment: entity.reviewComment,
+            reviewCommentShared: entity.reviewCommentShared,
           },
           $unset: { reviewLock: '' },
         },
@@ -184,6 +185,7 @@ export class MongoFormRegistrationRepository implements FormRegistrationReposito
       reviewedAt: entity.reviewedAt,
       reviewedBy: entity.reviewedBy,
       reviewComment: entity.reviewComment,
+      reviewCommentShared: entity.reviewCommentShared,
     };
   }
 
@@ -202,6 +204,7 @@ export class MongoFormRegistrationRepository implements FormRegistrationReposito
       reviewedAt: doc.reviewedAt,
       reviewedBy: doc.reviewedBy ? { id: doc.reviewedBy.id, name: doc.reviewedBy.name } : undefined,
       reviewComment: doc.reviewComment,
+      reviewCommentShared: doc.reviewCommentShared,
     });
   }
 }

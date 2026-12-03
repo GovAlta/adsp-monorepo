@@ -28,6 +28,9 @@ export interface FormRegistration {
   reviewedAt?: Date;
   reviewedBy?: RegistrationReviewer;
   reviewComment?: string;
+  // Set when the comment was written knowing the applicant sees it (rejections since that was shown to reviewers).
+  // Comments without it were written as private to reviewers and stay private.
+  reviewCommentShared?: boolean;
 }
 
 export interface FormRegistrationCriteria {

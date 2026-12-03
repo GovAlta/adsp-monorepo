@@ -69,6 +69,7 @@ export const AccessRequestFieldModal: FunctionComponent<AccessRequestFieldModalP
       name: draft.name.trim(),
       label: draft.label.trim(),
       options: draft.type === 'selection' ? draft.options : [],
+      checkboxText: draft.type === 'checkbox' ? draft.checkboxText.trim() : '',
     });
   };
 
@@ -103,7 +104,12 @@ export const AccessRequestFieldModal: FunctionComponent<AccessRequestFieldModalP
           onChange={(detail: GoabInputOnChangeDetail) => setDraft({ ...draft, name: detail.value })}
         />
       </GoabFormItem>
-      <GoabFormItem label="Label" error={shownErrors.label} helpText="What the applicant sees." mt="m">
+      <GoabFormItem
+        label="Label"
+        error={shownErrors.label}
+        helpText={draft.type === 'checkbox' ? 'The question, shown above the checkbox.' : 'What the applicant sees.'}
+        mt="m"
+      >
         <GoabInput
           name="access-request-field-label"
           testId="access-request-field-label"
@@ -141,6 +147,23 @@ export const AccessRequestFieldModal: FunctionComponent<AccessRequestFieldModalP
               setOptionsText(detail.value);
               setDraft({ ...draft, options: parseOptions(detail.value) });
             }}
+          />
+        </GoabFormItem>
+      )}
+      {draft.type === 'checkbox' && (
+        <GoabFormItem
+          label="Checkbox text"
+          error={shownErrors.checkboxText}
+          helpText="Shown next to the checkbox, for example: I agree to a background check."
+          mt="m"
+        >
+          <GoabInput
+            name="access-request-field-checkbox-text"
+            testId="access-request-field-checkbox-text"
+            size="compact"
+            width="100%"
+            value={draft.checkboxText}
+            onChange={(detail: GoabInputOnChangeDetail) => setDraft({ ...draft, checkboxText: detail.value })}
           />
         </GoabFormItem>
       )}

@@ -77,6 +77,26 @@ describe('FormRegistrationEntity', () => {
       expect(createRegistration().review(reviewer, RegistrationStatus.Denied, '   ').reviewComment).toBeUndefined();
     });
 
+    it.each([
+      [RegistrationStatus.Denied, 'Licence not found.'],
+      [RegistrationStatus.Approved, undefined],
+    ])('shares the review comment of a %s request with the applicant: %s', (status, expected) => {
+      const entity = createRegistration().review(reviewer, status, 'Licence not found.');
+
+      expect(entity.applicantComment).toBe(expected);
+    });
+
+    // Rejections stored before reviewers were told the applicant sees the comment don't have the flag.
+    it('keeps the comment of an earlier rejection private', () => {
+      const { reviewCommentShared: _shared, ...earlier } = createRegistration().review(
+        reviewer,
+        RegistrationStatus.Denied,
+        'Licence not found.',
+      );
+
+      expect(new FormRegistrationEntity(earlier).applicantComment).toBeUndefined();
+    });
+
     it.each([RegistrationStatus.Approved, RegistrationStatus.Denied])(
       'throws a conflict when the registration is already %s',
       (status) => {

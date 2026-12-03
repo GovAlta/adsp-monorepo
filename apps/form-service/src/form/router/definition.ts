@@ -36,6 +36,7 @@ import {
   toRegistrationAuditDetails,
 } from '../audit';
 import { registrationReviewed, registrationSubmitted } from '../events';
+import { getFormAdminUrl } from '../formAdminUrl';
 import { FormDefinitionEntity, FormRegistrationEntity, normalizeEmail } from '../model';
 import { mapAdminFormDefinition, mapFormDefinition, mapRegistration } from '../mapper';
 import { FormRegistrationRepository } from '../repository';
@@ -827,6 +828,7 @@ export function submitRegistration(
   directory: ServiceDirectory,
   tokenProvider: TokenProvider,
   configurationService: ConfigurationService,
+  tenantService: TenantService,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -869,7 +871,16 @@ export function submitRegistration(
         submittedAt: registration.submittedAt,
       });
 
-      eventService.send(registrationSubmitted(registration, definition));
+      // The form's notification email, when set, is told about the new request, with a link to the form's requests.
+      const notificationEmail = definition.registration?.notificationEmail;
+      const formAdminUrl = notificationEmail
+        ? await getFormAdminUrl(
+            { logger, directory, tenantService },
+            tenantId,
+            `/definitions/${definition.id}/access-requests`,
+          )
+        : undefined;
+      eventService.send(registrationSubmitted(registration, definition, { notificationEmail, formAdminUrl }));
       recordFormAudit(auditService, logger, RegistrationSubmittedAuditAction, () =>
         toRegistrationAuditDetails(user, registration),
       );
@@ -970,7 +981,8 @@ export function getRegistrations(
 }
 
 // The ID is either a request ID, for reviewers, or an email address, for the latest request of that address. Users
-// can read their own latest request, without the review comment, which is kept for reviewers.
+// can read their own latest request. They see the review comment only of a rejection, so they know what to fix before
+// asking again, and only if the reviewer was told the applicant would see it; other comments are kept for reviewers.
 export function getRegistration(
   repository: FormRegistrationRepository,
   accessGroups: AccessGroupService,
@@ -999,7 +1011,12 @@ export function getRegistration(
       }
 
       const { reviewComment, ...mapped } = mapRegistration(registration);
-      res.send(isOwnRegistration ? mapped : { ...mapped, reviewComment });
+      if (!isOwnRegistration) {
+        res.send({ ...mapped, reviewComment });
+      } else {
+        const applicantComment = registration.applicantComment;
+        res.send(applicantComment ? { ...mapped, reviewComment: applicantComment } : mapped);
+      }
     } catch (err) {
       next(err);
     }
@@ -1309,6 +1326,7 @@ export function createFormDefinitionRouter({
       directory,
       tokenProvider,
       configurationService,
+      tenantService,
     ),
   );
 

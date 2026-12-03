@@ -88,8 +88,12 @@ export const NavigationMenu: FunctionComponent<NavigationMenuProps> = ({ type })
           </a>
           {definition && (
             <>
+              {/*
+                goa-side-menu marks the link whose address is the longest prefix of the page's. Linking to the
+                definition, which opens its responses, keeps Responses current on the access requests tab as well.
+              */}
               <a
-                href={`/${tenantName}/definitions/${definition.id}/responses`}
+                href={`/${tenantName}/definitions/${definition.id}`}
                 onClick={(e) => {
                   navigate(`/${tenantName}/definitions/${definition.id}/responses`);
                   e.preventDefault();

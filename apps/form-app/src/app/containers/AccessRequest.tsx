@@ -75,6 +75,13 @@ const Applicant = styled.p`
   margin-bottom: var(--goa-space-l);
 `;
 
+const ReviewComment = styled.blockquote`
+  margin: var(--goa-space-xs) 0 var(--goa-space-s);
+  padding-left: var(--goa-space-s);
+  border-left: 4px solid var(--goa-color-greyscale-200);
+  white-space: pre-line;
+`;
+
 interface AccessRequestProps {
   definitionId: string;
 }
@@ -203,6 +210,12 @@ export const AccessRequest: FunctionComponent<AccessRequestProps> = ({ definitio
     >
       {request?.status === 'denied' && (
         <GoabCallout type="important" heading="Your previous request wasn't approved" testId="access-request-denied">
+          {request.reviewComment && (
+            <>
+              Comment from the reviewer:
+              <ReviewComment data-testid="access-request-denied-comment">{request.reviewComment}</ReviewComment>
+            </>
+          )}
           You can submit a new request.
         </GoabCallout>
       )}

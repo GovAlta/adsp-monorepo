@@ -43,7 +43,10 @@ const formatDate = (value: string) => DateTime.fromISO(value).toFormat('LLL d, y
 
 type Decision = 'approved' | 'denied';
 
-const DECISIONS: Record<Decision, { heading: string; action: string; busy: string; consequence: string }> = {
+const DECISIONS: Record<
+  Decision,
+  { heading: string; action: string; busy: string; consequence: string; commentHelp: string }
+> = {
   approved: {
     heading: 'Approve this access request?',
     action: 'Approve',
@@ -51,12 +54,16 @@ const DECISIONS: Record<Decision, { heading: string; action: string; busy: strin
     consequence:
       "will be added to the form's user group and can use the form after they sign in again. They'll get an email " +
       'about the decision.',
+    commentHelp: "Kept with the request for other reviewers. It isn't sent to the applicant.",
   },
   denied: {
     heading: 'Reject this access request?',
     action: 'Reject',
     busy: 'Rejecting...',
     consequence: "won't get access to the form. They'll get an email about the decision, and can submit a new request.",
+    commentHelp:
+      "The applicant sees this in the email and in the form app, so they know what to fix. Don't include private " +
+      'information.',
   },
 };
 
@@ -78,18 +85,14 @@ const ReviewModal: FunctionComponent<ReviewModalProps> = ({
   onClose,
 }) => {
   const [comment, setComment] = useState('');
-  const { heading, action, busy, consequence } = DECISIONS[decision];
+  const { heading, action, busy, consequence, commentHelp } = DECISIONS[decision];
 
   return (
     <GoabModal heading={heading} open={true} onClose={reviewing ? undefined : onClose} testId="access-request-review">
       <p>
         {request.firstName} {request.lastName} {consequence}
       </p>
-      <GoabFormItem
-        label="Comment"
-        requirement="optional"
-        helpText="Kept with the request for other reviewers. It isn't sent to the applicant."
-      >
+      <GoabFormItem label="Comment" requirement="optional" helpText={commentHelp}>
         <GoabTextArea
           name="review-comment"
           testId="access-request-comment"
