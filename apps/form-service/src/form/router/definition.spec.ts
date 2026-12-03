@@ -2493,6 +2493,12 @@ describe('definition router registrations', () => {
   describe('submitRegistration', () => {
     const directoryMock = { getServiceUrl: jest.fn(), getResourceUrl: jest.fn() };
     const tokenProviderMock = { getAccessToken: jest.fn() };
+    const tenantServiceMock = {
+      getTenants: jest.fn(),
+      getTenant: jest.fn(),
+      getTenantByName: jest.fn(),
+      getTenantByRealm: jest.fn(),
+    };
     const configurationServiceMock = {
       getConfiguration: jest.fn(),
       getServiceConfiguration: jest.fn(),
@@ -2508,6 +2514,7 @@ describe('definition router registrations', () => {
         directoryMock,
         tokenProviderMock,
         configurationServiceMock,
+        tenantServiceMock,
       );
     const body = { firstName: 'Test', lastName: 'User', email: 'Test.User@gov.ab.ca', data: { profession: 'nurse' } };
     // The applicant submits their own request, so the token's email matches the request's.
@@ -2554,6 +2561,40 @@ describe('definition router registrations', () => {
 
       expect(next).not.toHaveBeenCalled();
       expect(registrationRepositoryMock.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }));
+    });
+
+    it("addresses the event to the form's notification email, with a link to the form's access requests", async () => {
+      registrationRepositoryMock.create.mockImplementationOnce((entity) => Promise.resolve(entity));
+      definitionMock.registration = { notificationEmail: 'reviewers@gov.ab.ca' };
+      directoryMock.getServiceUrl.mockImplementation(async (id) =>
+        id.toString() === 'urn:ads:platform:form-admin-app'
+          ? new URL('https://form-admin.adsp.alberta.ca')
+          : new URL('http://configuration-service'),
+      );
+      tenantServiceMock.getTenant.mockResolvedValueOnce({ realm: 'test-realm' });
+
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), jest.fn());
+
+      expect(tenantServiceMock.getTenant).toHaveBeenCalledWith(tenantId);
+      expect(eventServiceMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'registration-submitted',
+          payload: expect.objectContaining({
+            notificationEmail: 'reviewers@gov.ab.ca',
+            formAdminUrl: `https://form-admin.adsp.alberta.ca/test-realm/definitions/${definitionId}/access-requests`,
+          }),
+        }),
+      );
+    });
+
+    it('sends the event without an address when the form has no notification email', async () => {
+      registrationRepositoryMock.create.mockImplementationOnce((entity) => Promise.resolve(entity));
+
+      await handler()(applicantReq([FormServiceRoles.RegistrationRequester], { body }), createRes(), jest.fn());
+
+      const [event] = eventServiceMock.send.mock.calls[0];
+      expect(event.payload).not.toHaveProperty('notificationEmail');
+      expect(event.payload).not.toHaveProperty('formAdminUrl');
     });
 
     it('rejects a request for an email other than the sign-in email', async () => {
@@ -2923,10 +2964,13 @@ describe('definition router registrations', () => {
       expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ reviewComment: 'Licence not found.' }));
     });
 
-    it('leaves the review comment out of the caller own request', async () => {
+    it.each([
+      [RegistrationStatus.Denied, true],
+      [RegistrationStatus.Approved, false],
+    ])('returns the review comment of the caller own %s request: %s', async (status, shown) => {
       const reviewed = createRegistration().review(
         createUser([FormServiceRoles.RegistrationWriter]) as unknown as User,
-        RegistrationStatus.Denied,
+        status,
         'Licence not found.',
       );
       registrationRepositoryMock.getLatestByEmail.mockResolvedValueOnce(reviewed);
@@ -2939,7 +2983,11 @@ describe('definition router registrations', () => {
 
       await getRegistration(registrationRepositoryMock, accessGroupServiceMock)(req, res, jest.fn());
 
-      expect(res.send.mock.calls[0][0]).not.toHaveProperty('reviewComment');
+      if (shown) {
+        expect(res.send.mock.calls[0][0]).toHaveProperty('reviewComment', 'Licence not found.');
+      } else {
+        expect(res.send.mock.calls[0][0]).not.toHaveProperty('reviewComment');
+      }
       expect(accessGroupServiceMock.isMember).not.toHaveBeenCalled();
     });
 

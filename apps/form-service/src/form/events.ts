@@ -239,7 +239,13 @@ export const RegistrationSubmittedDefinition: DomainEventDefinition = {
   description: 'Signalled when a registration requesting access to a restricted form is submitted.',
   payloadSchema: {
     type: 'object',
-    properties: { registration: registrationSchema, definition: registrationDefinitionSchema },
+    properties: {
+      registration: registrationSchema,
+      definition: registrationDefinitionSchema,
+      // The form's reviewers mailbox, which the reviewer notification is addressed to, and a link to the requests.
+      notificationEmail: { type: 'string' },
+      formAdminUrl: { type: 'string' },
+    },
   },
 };
 
@@ -253,6 +259,8 @@ export const RegistrationReviewedDefinition: DomainEventDefinition = {
       definition: registrationDefinitionSchema,
       // Notification templates can only test whether a value is set, so the decision is also a flag.
       approved: { type: 'boolean' },
+      // Only for denied requests: the applicant is told why. Comments on approvals are kept for reviewers.
+      reviewComment: { type: 'string' },
     },
   },
 };
@@ -292,16 +300,22 @@ function toRegistrationEvent(
 export function registrationSubmitted(
   registration: FormRegistrationEntity,
   definition: RegistrationDefinition,
+  reviewers: { notificationEmail?: string; formAdminUrl?: string } = {},
 ): DomainEvent {
-  return toRegistrationEvent(REGISTRATION_SUBMITTED, registration, definition);
+  return toRegistrationEvent(REGISTRATION_SUBMITTED, registration, definition, {
+    ...(reviewers.notificationEmail ? { notificationEmail: reviewers.notificationEmail } : {}),
+    ...(reviewers.formAdminUrl ? { formAdminUrl: reviewers.formAdminUrl } : {}),
+  });
 }
 
 export function registrationReviewed(
   registration: FormRegistrationEntity,
   definition: RegistrationDefinition,
 ): DomainEvent {
+  const denied = registration.status === RegistrationStatus.Denied;
   return toRegistrationEvent(REGISTRATION_REVIEWED, registration, definition, {
     approved: registration.status === RegistrationStatus.Approved,
+    ...(denied && registration.reviewComment ? { reviewComment: registration.reviewComment } : {}),
   });
 }
 

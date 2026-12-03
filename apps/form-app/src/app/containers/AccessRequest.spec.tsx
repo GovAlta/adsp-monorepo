@@ -231,7 +231,25 @@ describe('AccessRequest', () => {
     renderPage();
 
     expect(document.querySelector("goa-callout[testid='access-request-denied']")).toBeInTheDocument();
+    expect(screen.queryByTestId('access-request-denied-comment')).not.toBeInTheDocument();
     expect(screen.getByTestId('questions')).toBeInTheDocument();
+  });
+
+  it("shows the reviewer's comment on a denied request", () => {
+    setState({
+      request: {
+        id: 'request-1',
+        status: 'denied',
+        submittedAt: '2026-11-25T16:00:00Z',
+        reviewComment: 'Licence not found.\nPlease check the number.',
+      },
+    });
+
+    renderPage();
+
+    expect(screen.getByTestId('access-request-denied-comment').textContent).toBe(
+      'Licence not found.\nPlease check the number.',
+    );
   });
 
   describe('after an approved request', () => {

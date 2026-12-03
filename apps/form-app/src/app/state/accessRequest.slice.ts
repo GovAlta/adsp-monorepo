@@ -23,6 +23,8 @@ export interface AccessRequest {
   status: AccessRequestStatus;
   submittedAt: string;
   reviewedAt?: string | null;
+  // Only returned for a denied request.
+  reviewComment?: string | null;
 }
 
 export interface AccessRequestState {

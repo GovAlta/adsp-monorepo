@@ -896,8 +896,9 @@ components:
           nullable: true
           readOnly: true
           description: >
-            Optional comment of the administrator who approved or denied the request. Returned to reviewers only; it
-            is not included when applicants read their own request, nor in events or notifications.
+            Optional comment of the administrator who approved or denied the request. Returned to reviewers, and to
+            applicants reading their own request only when it was denied. The comment of a denied request is also in
+            the `registration-reviewed` event and the decision email.
       example:
         id: 6f1c2a9e-3b4d-4c8e-9a2f-1d5e7b8c9a01
         formDefinitionId: medical-intake
@@ -1766,10 +1767,10 @@ components:
       - Form registration
     description: >
       Retrieves an access request by its ID, or the latest access request of an email address. Users can retrieve
-      their own latest request (matching the email of their token), without the review comment. Retrieving a request
-      by ID, or the request of another email address, requires the `form-access-reader`, `form-access-writer` or
-      `form-admin` role and, when the definition has an approver group, membership of that group (see the list
-      endpoint). Core users must set `tenantId`.
+      their own latest request (matching the email of their token), with the review comment only if it was denied.
+      Retrieving a request by ID, or the request of another email address, requires the `form-access-reader`,
+      `form-access-writer` or `form-admin` role and, when the definition has an approver group, membership of that
+      group (see the list endpoint). Core users must set `tenantId`.
     parameters:
       - $ref: '#/components/parameters/FormDefinitionIdPath'
       - name: id

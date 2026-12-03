@@ -1,8 +1,9 @@
-import { adspId, AdspId, Channel, EventService, ServiceDirectory, TenantService } from '@abgov/adsp-service-sdk';
+import { AdspId, Channel, EventService, ServiceDirectory, TenantService } from '@abgov/adsp-service-sdk';
 import { DomainEvent } from '@core-services/core-common';
 import { Logger } from 'winston';
 import { CommentService, SUPPORT_COMMENT_TOPIC_TYPE_ID } from '../comment';
 import { formMessageForwarded, formMessageToApplicant, formMessageToReviewer } from '../events';
+import { FormAdminUrlProps, getFormAdminUrl } from '../formAdminUrl';
 import { FormRepository } from '../repository';
 import { NotificationService } from '../../notification';
 
@@ -24,36 +25,9 @@ export interface MessageNotificationJobProps {
   eventService: EventService;
 }
 
-/**
- * Link to the response record in the form admin app, which reviewers read the message in.
- *
- * The admin app route is tenant scoped and resolves its tenant segment by realm id as well as by
- * name (see form-admin-app user.slice.ts), so the realm is used: it is a uuid and needs no
- * escaping, unlike a name with spaces in it.
- *
- * Returns undefined when the app is not in the directory or the tenant cannot be read, which
- * leaves the notification without a link rather than failing to send it.
- */
-async function getFormAdminUrl(
-  { logger, directory, tenantService }: Pick<MessageNotificationJobProps, 'logger' | 'directory' | 'tenantService'>,
-  form: Form,
-): Promise<string> {
-  try {
-    const adminAppUrl = await directory.getServiceUrl(adspId`urn:ads:platform:form-admin-app`);
-    if (!adminAppUrl) {
-      return undefined;
-    }
-
-    const tenant = await tenantService.getTenant(form.tenantId);
-    if (!tenant?.realm) {
-      return undefined;
-    }
-
-    return new URL(`/${tenant.realm}/definitions/${form.definition?.id}/responses/${form.id}`, adminAppUrl).href;
-  } catch (err) {
-    logger.warn(`Unable to resolve form admin app link for form ${form.id}; notifying without it. ${err}`);
-    return undefined;
-  }
+// Link to the response record in the form admin app, which reviewers read the message in.
+function getResponseAdminUrl(props: FormAdminUrlProps, form: Form): Promise<string> {
+  return getFormAdminUrl(props, form.tenantId, `/definitions/${form.definition?.id}/responses/${form.id}`);
 }
 
 function getFormId(resourceId: string): string {
@@ -162,7 +136,7 @@ async function notifyReviewer(
     correlationId,
   );
   if (hasReviewer) {
-    const formAdminUrl = await getFormAdminUrl({ logger, directory, tenantService }, form);
+    const formAdminUrl = await getResponseAdminUrl({ logger, directory, tenantService }, form);
     eventService.send(formMessageToReviewer(apiId, form, event.timestamp, formAdminUrl));
     return;
   }
@@ -186,6 +160,6 @@ async function notifyReviewer(
     return;
   }
 
-  const formAdminUrl = await getFormAdminUrl({ logger, directory, tenantService }, form);
+  const formAdminUrl = await getResponseAdminUrl({ logger, directory, tenantService }, form);
   eventService.send(formMessageForwarded(apiId, form, address, comment.content, event.timestamp, formAdminUrl));
 }

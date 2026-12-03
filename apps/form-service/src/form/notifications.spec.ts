@@ -2,6 +2,7 @@ import { Channel } from '@abgov/adsp-service-sdk';
 import { compile } from 'handlebars';
 import {
   FormAccessRequestNotificationType,
+  FormAccessRequestReviewerNotificationType,
   FormMessageNotificationType,
   FormMessageReviewerNotificationType,
 } from './notifications';
@@ -11,6 +12,7 @@ import {
   FORM_MESSAGE_FORWARDED,
   FORM_MESSAGE_TO_APPLICANT,
   FORM_MESSAGE_TO_REVIEWER,
+  REGISTRATION_SUBMITTED,
 } from './events';
 import { adspId } from '@abgov/adsp-service-sdk';
 import { FormServiceRoles } from './roles';
@@ -141,8 +143,10 @@ describe('form message notification types', () => {
 
 describe('FormAccessRequestNotificationType', () => {
   const [event] = FormAccessRequestNotificationType.events;
-  const render = (template: unknown, approved: boolean) =>
-    compile(template as string)({ event: { payload: { approved, definition: { name: 'Medical intake' } } } });
+  const render = (template: unknown, approved: boolean, reviewComment?: string) =>
+    compile(template as string)({
+      event: { payload: { approved, definition: { name: 'Medical intake' }, reviewComment } },
+    });
 
   it.each([
     [true, 'Access to Medical intake approved', 'was approved'],
@@ -150,5 +154,37 @@ describe('FormAccessRequestNotificationType', () => {
   ])('tells the applicant the decision when approved is %s', (approved, subject, body) => {
     expect(render(event.templates.email.subject, approved)).toBe(subject);
     expect(render(event.templates.email.body, approved)).toContain(body);
+  });
+
+  it("tells the rejected applicant the reviewer's comment, as text", () => {
+    const body = render(event.templates.email.body, false, 'Licence <b>RN-1</b> not found.\nPlease check it.');
+
+    expect(body).toContain('Comment from the reviewer');
+    expect(body).toContain('Licence &lt;b&gt;RN-1&lt;/b&gt; not found.\nPlease check it.');
+  });
+
+  it('leaves the comment section out when the reviewer added no comment', () => {
+    expect(render(event.templates.email.body, false)).not.toContain('Comment from the reviewer');
+  });
+});
+
+describe('FormAccessRequestReviewerNotificationType', () => {
+  const [event] = FormAccessRequestReviewerNotificationType.events;
+  const definition = { id: 'medical-intake', name: 'Medical intake' };
+  const render = (template: unknown, payload: Record<string, unknown>) =>
+    compile(template as string)({ event: { payload: { definition, ...payload } } });
+
+  // Notification service sends direct types to the address at addressPath; a mismatch silently sends nothing.
+  it("is sent to the form's notification email of new requests", () => {
+    expect(event.name).toBe(REGISTRATION_SUBMITTED);
+    expect(FormAccessRequestReviewerNotificationType.addressPath).toBe('notificationEmail');
+  });
+
+  it('links the reviewers to the form access requests when the link is known', () => {
+    const adminUrl = 'https://form-admin.adsp.alberta.ca/realm/definitions/medical-intake/access-requests';
+
+    expect(render(event.templates.email.subject, {})).toBe('New request for access to Medical intake');
+    expect(render(event.templates.email.body, { formAdminUrl: adminUrl })).toContain(`href="${adminUrl}"`);
+    expect(render(event.templates.email.body, {})).not.toContain('<a href');
   });
 });
