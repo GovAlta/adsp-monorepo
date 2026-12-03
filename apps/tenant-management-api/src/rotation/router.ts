@@ -47,9 +47,15 @@ const EMAIL = /^[^\s@,]+@[^\s@,.]+(?:\.[^\s@,.]+)+$/;
 // Keycloak limits the length of a client attribute value.
 const MAX_CONTACTS_LENGTH = 255;
 const MIN_USER_SEARCH_LENGTH = 3;
-const USER_SEARCH_LIMIT = 10;
 const TENANT_ROTATION_MODES: RotationMode[] = ['off', 'selected'];
 
+/** Outcome of opting in every client when rotation is turned on. */
+interface OptInResult {
+  /** Client ids that could not be opted in. */
+  failed: string[];
+  /** The clients could not be listed, so none were attempted. */
+  listFailed: boolean;
+}
 export interface RealmSettingsStore {
   get(tenantId: AdspId): Promise<TenantRotationConfiguration>;
   update(tenantId: AdspId, values: TenantRotationConfiguration): Promise<void>;
@@ -323,7 +329,7 @@ export function createRotationRouter({
   // in realms whose policy is off or missing.
   const clearAttributes = { [ATTRIBUTES.expiry]: null, [ATTRIBUTES.rotatedExpiry]: null };
   const clearExpiries = async ({ keycloak, realm }: RealmContext) => {
-    const clients = await keycloak.listClients(realm, skipClientIds);
+    const clients = await keycloak.listClientIds(realm, skipClientIds);
     for (const client of clients) {
       if (!client.state.expiry && !client.state.rotatedExpiry) {
         continue;
@@ -336,6 +342,32 @@ export function createRotationRouter({
     }
   };
 
+  // Turning rotation on opts in every client, so expiry applies realm-wide by default. The mode change is already
+  // made, so a failure does not fail the request: it is logged with its stack and reported back in the response.
+  const OPT_IN_CONCURRENCY = 5;
+  const errorDetail = (err: unknown) => (err instanceof Error ? (err.stack ?? err.message) : String(err));
+  const optInAllClients = async ({ keycloak, realm }: RealmContext): Promise<OptInResult> => {
+    const failed: string[] = [];
+    try {
+      const pending = await keycloak.listClientIds(realm, skipClientIds);
+      const worker = async () => {
+        for (let client = pending.shift(); client; client = pending.shift()) {
+          try {
+            await keycloak.addOptInRole(realm, client.id);
+          } catch (err) {
+            failed.push(client.clientId);
+            logger.error(`Failed to enable rotation for ${realm}/${client.clientId}: ${errorDetail(err)}`);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: OPT_IN_CONCURRENCY }, worker));
+      return { failed, listFailed: false };
+    } catch (err) {
+      logger.error(`Failed to list the clients of realm ${realm} to enable rotation: ${errorDetail(err)}`);
+      return { failed, listFailed: true };
+    }
+  };
+
   // Runs after the response, like clearExpiries: the change is already made, so a failure is logged, not returned.
   const syncSubscriptions = ({ keycloak, realm, tenantId, bearer }: RealmContext) => {
     if (!subscriptions) {
@@ -345,7 +377,7 @@ export function createRotationRouter({
       .then(async () => {
         const [admins, clients] = await Promise.all([
           keycloak.listRealmAdmins(realm),
-          keycloak.listClients(realm, skipClientIds),
+          keycloak.listClientIds(realm, skipClientIds),
         ]);
         await subscriptions.sync(
           tenantId,
@@ -413,8 +445,12 @@ export function createRotationRouter({
         clearExpiries(context).catch((err) => logger.warn(`Failed to clear expiries in realm ${realm}: ${err}`));
       }
       logger.info(`Rotation settings changed for realm ${realm} (mode ${settings.mode}).`);
+      let optIn: OptInResult | undefined;
       if (settings.mode !== current.mode) {
         const enabling = settings.mode !== 'off';
+        if (enabling) {
+          optIn = await optInAllClients(context);
+        }
         audit(context, enabling ? RotationRealmEnabledAuditAction : RotationRealmDisabledAuditAction);
         await raiseRealmAfterChange(context, enabling ? EventNames.realmEnabled : EventNames.realmDisabled);
       }
@@ -427,7 +463,7 @@ export function createRotationRouter({
       if (settings.mode === 'selected') {
         syncSubscriptions(context);
       }
-      res.json(toRealmResponse(settings, config));
+      res.json({ ...toRealmResponse(settings, config), ...(optIn ? { optIn } : {}) });
     }),
   );
 
@@ -448,7 +484,7 @@ export function createRotationRouter({
       if (search.length < MIN_USER_SEARCH_LENGTH) {
         throw new InvalidOperationError(`search must be at least ${MIN_USER_SEARCH_LENGTH} characters.`);
       }
-      res.json(await context.keycloak.searchUsers(context.realm, search, USER_SEARCH_LIMIT));
+      res.json(await context.keycloak.searchUsers(context.realm, search));
     }),
   );
 

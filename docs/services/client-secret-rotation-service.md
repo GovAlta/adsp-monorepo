@@ -47,11 +47,11 @@ All endpoints need the `client-secret-admin` role (or the tenant admin role for 
 
 ### Realm mode
 
-Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. While On, only opted-in clients rotate.
+Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. Turning it on also opts in all clients of the realm. A failure is logged and does not block the change; the portal shows a warning listing the clients that were not enabled, and they can be enabled from the client list. While On, only opted-in clients rotate, and an admin can turn individual clients off with the switch on each client.
 
 ### Schedule
 
-The schedule is set in seconds. `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant-scoped `tenant-service:client-secret-rotation` configuration. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
+The schedule is set in seconds. In the portal each field takes a number and a unit (days, hours, minutes or seconds). `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant-scoped `tenant-service:client-secret-rotation` configuration. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
 
 ### Contacts
 
