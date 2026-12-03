@@ -1,5 +1,5 @@
 import { User, auditDefinitions } from '@abgov/adsp-service-sdk';
-import { TenantAuditActions, toTenantAuditDetails } from './audit';
+import { TenantAuditActions, toTenantAuditDetails, toTenantCreatedAuditDetails } from './audit';
 
 describe('tenant audit', () => {
   const tenant = {
@@ -47,6 +47,30 @@ describe('tenant audit', () => {
           retentionClass: 'compliance',
         }),
       });
+    });
+  });
+
+  describe('toTenantCreatedAuditDetails', () => {
+    it('can record the client the caller signed in through', () => {
+      const details = toTenantCreatedAuditDetails(
+        { ...user, token: { azp: 'urn:ads:platform:adsp-mcp-server' } } as User,
+        tenant,
+        { status: 'failure', metadata: { realmProvisioning: 'new' } },
+      );
+
+      expect(details.status).toBe('failure');
+      expect(details.metadata).toEqual({
+        realmProvisioning: 'new',
+        clientId: 'urn:ads:platform:adsp-mcp-server',
+        tenantName: tenant.name,
+        realm: tenant.realm,
+      });
+    });
+
+    it('can leave out the client when the caller has no token', () => {
+      const details = toTenantCreatedAuditDetails({ ...user, token: null } as User, tenant);
+
+      expect(details.metadata).not.toHaveProperty('clientId');
     });
   });
 
