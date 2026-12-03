@@ -32,7 +32,7 @@ Requests to a service are scoped to the tenant of the caller's access token. Pla
 | [Notification service](notification-service.md)                     | Send email, SMS and bot notifications to subscribers when domain events happen. |
 | [Task service](task-service.md)                                     | Queue work and assign it to workers.                                            |
 | [Comment service](comment-service.md)                               | Add topics and comments to application records.                                 |
-| [Calendar service](calendar-service.md)                             | Look up dates and holidays, and schedule calendar events.                       |
+| [Calendar service](calendar-service.md)                             | Book appointments in time slots, schedule events, and look up holidays.         |
 | [PDF service](pdf-service.md)                                       | Generate PDFs from templates.                                                   |
 | [Export service](export-service.md)                                 | Export another service's API resources to a file.                               |
 | [SharePoint service](sharepoint-service.md)                         | Push data and files to SharePoint lists and libraries owned by your team.       |
