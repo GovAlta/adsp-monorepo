@@ -45,6 +45,7 @@ const profession = {
   type: 'selection' as const,
   required: true,
   options: ['Physician', 'Nurse'],
+  checkboxText: '',
 };
 
 const byTestId = (container: HTMLElement, testId: string) => container.querySelector(`[testid="${testId}"]`);
@@ -187,6 +188,37 @@ describe('AccessRequestsTab', () => {
     click(container, 'access-request-field-save');
 
     expect(onChange).toHaveBeenCalledWith({ ...settings, ...toRegistrationSchemas([profession]) });
+  });
+
+  it('adds a checkbox question with its own text next to the checkbox', () => {
+    const { container, onChange } = renderTab({ registration: settings });
+
+    click(container, 'access-requests-add-question');
+    change(container.querySelector('goa-input[name="access-request-field-name"]'), { value: 'backgroundCheck' });
+    change(container.querySelector('goa-input[name="access-request-field-label"]'), { value: 'Background check' });
+    change(container.querySelector('goa-dropdown[name="access-request-field-type"]'), { value: 'checkbox' });
+    click(container, 'access-request-field-save');
+    expect(container.querySelector('goa-form-item[error="Checkbox text is required."]')).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+
+    change(container.querySelector('goa-input[name="access-request-field-checkbox-text"]'), {
+      value: ' I agree to a background check ',
+    });
+    click(container, 'access-request-field-save');
+
+    expect(onChange).toHaveBeenCalledWith({
+      ...settings,
+      ...toRegistrationSchemas([
+        {
+          name: 'backgroundCheck',
+          label: 'Background check',
+          type: 'checkbox',
+          required: false,
+          options: [],
+          checkboxText: 'I agree to a background check',
+        },
+      ]),
+    });
   });
 
   it('shows question errors and does not save an invalid question', () => {

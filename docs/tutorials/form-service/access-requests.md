@@ -90,8 +90,8 @@ In the tenant management webapp, open the form definition and go to the **Access
 1. Check **Users must request access to this form**.
 2. **User group**: pick the group from step 2.
 3. **Approver group**: pick the group from step 4.
-4. **Notification email**: the address to tell about new requests, for example your reviewers' shared mailbox. Each new request sends it an email with a link to the form's access requests in Form Admin. The email doesn't include the person's name or answers. Leave it empty if reviewers will check Form Admin themselves.
-5. Add the questions reviewers need answered, for example the person's profession and licence number. Their name and email address are always included.
+4. **Notification email**: the address to tell about new requests, for example your reviewers' shared mailbox. Each new request sends it an email with a link to the form's access requests in Form Admin. The email doesn't include the person's name or answers.
+5. Add the questions reviewers need answered, for example the person's profession and licence number. Their name and email address are always included. For a **Checkbox** question, the **Label** is the question and the **Checkbox text** is the statement next to the box, for example _Background check_ and _I agree that the Government of Alberta may do a background check on me_.
 6. Save the form definition.
 
 ### Step 6: Review requests
