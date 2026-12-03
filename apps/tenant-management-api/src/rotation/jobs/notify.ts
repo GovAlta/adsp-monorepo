@@ -55,6 +55,19 @@ interface SendContext {
   logger: Logger;
 }
 
+/** Keycloak admin client errors only say "Network response was not OK."; include the status, url and body. */
+export function describeError(err: unknown): string {
+  const { response, responseData } = (err ?? {}) as {
+    response?: { status?: number; url?: string };
+    responseData?: unknown;
+  };
+  if (!response) {
+    return `${err}`;
+  }
+  const body = typeof responseData === 'string' ? responseData : JSON.stringify(responseData);
+  return `${err} (status: ${response.status}, url: ${response.url}, response: ${body})`;
+}
+
 type NoticeClient = Awaited<ReturnType<RotationKeycloakClient['listClients']>>[number];
 
 /** Sends the per-client notices a client is due, and records them (with their markers) in `notices`. */
@@ -92,7 +105,7 @@ async function sendClientNotices(
         });
       }
     } catch (err) {
-      logger.error(`Failed to notify about ${realm}/${client.clientId}: ${err}`, LOG_CONTEXT);
+      logger.error(`Failed to notify about ${realm}/${client.clientId}: ${describeError(err)}`, LOG_CONTEXT);
     }
   }
 }
@@ -169,7 +182,7 @@ export function createClientSecretNotifyJob({
       try {
         await keycloak.setAttributes(realm, id, values);
       } catch (err) {
-        logger.error(`Failed to record notice for ${realm}/${clientId}: ${err}`, LOG_CONTEXT);
+        logger.error(`Failed to record notice for ${realm}/${clientId}: ${describeError(err)}`, LOG_CONTEXT);
       }
     }
 
@@ -192,7 +205,7 @@ export function createClientSecretNotifyJob({
           // A token per realm, so it carries only that realm's roles.
           notices += await notifyRealm(await createKeycloak(tenant.realm), tenant);
         } catch (err) {
-          logger.error(`Failed to process realm ${tenant.realm}: ${err}`, LOG_CONTEXT);
+          logger.error(`Failed to process realm ${tenant.realm}: ${describeError(err)}`, LOG_CONTEXT);
         }
       }
       logger.info(`Sent ${notices} client secret rotation notice(s) across ${tenants.length} tenant(s).`, LOG_CONTEXT);

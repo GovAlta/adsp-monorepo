@@ -180,6 +180,49 @@ describe('RotationKeycloakClient', () => {
       ]);
       expect(result[0].contacts).toEqual(['a@x.ca', 'b@x.ca']);
     });
+
+    it('reads every page of clients', async () => {
+      const page = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => ({ id: `${from + i}`, clientId: `c${from + i}` }));
+      kc.clients.find.mockResolvedValueOnce(page(0, 500)).mockResolvedValueOnce(page(500, 20));
+      kc.clients.findRole.mockResolvedValue(null);
+
+      const result = await client.listClients(realm);
+
+      expect(result).toHaveLength(520);
+      expect(kc.clients.find).toHaveBeenNthCalledWith(1, { realm, first: 0, max: 500 });
+      expect(kc.clients.find).toHaveBeenNthCalledWith(2, { realm, first: 500, max: 500 });
+    });
+  });
+
+  describe('listClientIds', () => {
+    it('skips filtered clients without looking up the role', async () => {
+      kc.clients.find.mockResolvedValueOnce([
+        { id: '1', clientId: 'pub', publicClient: true },
+        { id: '3', clientId: 'self' },
+        { id: '5', clientId: 'out' },
+      ]);
+      const result = await client.listClientIds(realm, ['self']);
+      expect(result.map((c) => c.clientId)).toEqual(['out']);
+      expect(kc.clients.findRole).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('addOptInRole', () => {
+    it('creates the role', async () => {
+      await client.addOptInRole(realm, '1');
+      expect(kc.clients.createRole).toHaveBeenCalledWith({ realm, id: '1', name: 'rotation-enabled' });
+    });
+
+    it('treats a conflict as already opted in', async () => {
+      kc.clients.createRole.mockRejectedValueOnce({ response: { status: 409 } });
+      await expect(client.addOptInRole(realm, '1')).resolves.toBeUndefined();
+    });
+
+    it('rethrows other failures', async () => {
+      kc.clients.createRole.mockRejectedValueOnce({ response: { status: 500 } });
+      await expect(client.addOptInRole(realm, '1')).rejects.toBeDefined();
+    });
   });
 
   describe('setOptIn', () => {
@@ -243,10 +286,22 @@ describe('RotationKeycloakClient', () => {
         { id: 'u3', username: 'off', email: 'off@x.ca', enabled: false },
       ]);
 
-      expect(await client.searchUsers(realm, 'jo', 5)).toEqual([
+      expect(await client.searchUsers(realm, 'jo')).toEqual([
         { id: 'u1', username: 'jo', name: 'Jo', email: 'jo@x.ca' },
       ]);
-      expect(kc.users.find).toHaveBeenCalledWith(expect.objectContaining({ realm, search: 'jo', max: 5 }));
+      expect(kc.users.find).toHaveBeenCalledWith(expect.objectContaining({ realm, search: 'jo', first: 0, max: 500 }));
+    });
+
+    it('reads every page of matches', async () => {
+      const page = (from: number, count: number) =>
+        Array.from({ length: count }, (_, i) => ({
+          id: `${from + i}`,
+          username: `u${from + i}`,
+          email: `u${from + i}@x.ca`,
+        }));
+      kc.users.find.mockResolvedValueOnce(page(0, 500)).mockResolvedValueOnce(page(500, 3));
+
+      expect(await client.searchUsers(realm, 'u')).toHaveLength(503);
     });
   });
 

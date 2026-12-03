@@ -12,6 +12,8 @@ export const CONDITION_CLIENT_ROLES = 'client-roles';
 
 export const TENANT_SERVICE_CLIENT_ID = 'urn:ads:platform:tenant-service';
 export const TENANT_ADMIN_ROLE = 'tenant-admin';
+// Page size when reading Keycloak lists in full.
+export const KEYCLOAK_PAGE_SIZE = 500;
 
 // Namespace of the rotation domain events, which is the service name of the tenant service ID that hosts the API.
 export const ROTATION_NAMESPACE = 'tenant-service';
