@@ -104,6 +104,15 @@ components:
             description: An accepted file extension.
             example: .pdf
             type: string
+        maxFileSize:
+          description: >
+            Maximum size in bytes of files uploaded to the collection, from 1 byte up to 1 GB (1073741824). A larger
+            upload is rejected with 413. Only the service-wide 3 GB limit applies when not set.
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 1073741824
+          example: 5242880
         rules:
           description: Rules applied to files of the type, such as retention.
           type: object
@@ -129,6 +138,7 @@ components:
         readRoles: [assessor]
         updateRoles: [applicant]
         allowedFileTypes: [.pdf, .jpg]
+        maxFileSize: 5242880
         rules:
           retention:
             active: true
@@ -287,6 +297,7 @@ components:
       platform types are returned.
     parameters:
       - $ref: '#/components/parameters/FileTenantId'
+    x-adsp-roles: {}
     responses:
       200:
         description: Request successful.
@@ -330,6 +341,13 @@ components:
         schema:
           type: string
       - $ref: '#/components/parameters/FileTenantId'
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.readRoles
+        - fileType.updateRoles
+      core: true
     responses:
       200:
         description: Request successful.
@@ -433,6 +451,12 @@ components:
           encoding:
             file:
               contentType: application/octet-stream
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.updateRoles
+      core: true
     responses:
       200:
         description: File successfully uploaded. The file is scanned for malware after upload.
@@ -477,7 +501,7 @@ components:
       404:
         $ref: '#/components/responses/FileNotFound'
       413:
-        description: The uploaded file exceeds the 3 GB limit.
+        description: The uploaded file exceeds the maxFileSize of its file type, or the service-wide 3 GB limit.
         content:
           application/json:
             schema:
@@ -555,6 +579,7 @@ components:
               typeEquals: supporting-documents
               filenameContains: income
 
+    x-adsp-roles: {}
     responses:
       200:
         description: Request successful.
@@ -636,6 +661,13 @@ components:
         required: true
         schema:
           type: string
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.updateRoles
+      owner: true
+      core: true
     responses:
       200:
         description: Delete result.
@@ -687,6 +719,13 @@ components:
       authenticated user who can read the file (see GET), otherwise 403. Users with the file-service-admin role can
       delete any file of their tenant; other users can only delete files they uploaded and still have one of the
       file type's updateRoles for, otherwise 401.
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.updateRoles
+      owner: true
+      core: true
     responses:
       200:
         description: Delete result
@@ -722,6 +761,15 @@ components:
     security:
       - {}
       - accessToken: []
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+        - urn:ads:platform:directory-service:resource-resolver
+      configured:
+        - fileType.readRoles
+        - fileType.anonymousRead
+      owner: true
+      core: true
     responses:
       200:
         description: File metadata
@@ -762,6 +810,14 @@ components:
             type: supporting-documents
             filename: proof-of-income-copy.pdf
             recordId: 864f975b-8d57-450b-b581-72ff42299bdf
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.readRoles
+        - fileType.updateRoles
+      owner: true
+      core: true
     responses:
       200:
         description: Result of the operation. For copy, the new file, which is scanned for malware after the copy.
@@ -859,6 +915,14 @@ components:
         required: false
         schema:
           type: string
+    x-adsp-roles:
+      anyOf:
+        - urn:ads:platform:file-service:file-service-admin
+      configured:
+        - fileType.readRoles
+        - fileType.anonymousRead
+      owner: true
+      core: true
     responses:
       200:
         description: Request successful. The body is the file content.

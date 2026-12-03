@@ -1,3 +1,4 @@
+import { StoreUnavailableError } from '../signIn/store';
 import { getServiceUrls, HttpRequestError, ServiceNotInDirectoryError } from '@abgov/adsp-cli';
 import { CallToolResult, UrlElicitationRequiredError } from '@modelcontextprotocol/sdk/types.js';
 import { getMetrics } from '../metrics';
@@ -40,6 +41,9 @@ async function fetchActiveTenants(caller: CallerSignIn, accessToken: string, ema
 }
 
 function describeError(err: unknown): string {
+  if (err instanceof StoreUnavailableError) {
+    return `This server's sign-in store is unavailable, so it can't read your sign-in. Call ${TOOL_NAME} again shortly.`;
+  }
   if (err instanceof ServiceNotInDirectoryError) {
     return "This server can't find tenant-service in the ADSP directory, so it can't list tenants. Try again later.";
   }
@@ -112,7 +116,7 @@ export function createListMyTenantsTools(): LiveToolDefinition[] {
               throw err;
             }
             if (err instanceof HttpRequestError && err.status === 401) {
-              caller.forgetCoreToken();
+              await caller.forgetCoreToken();
             }
             getMetrics().recordUpstreamError(TOOL_NAME, classifyUpstreamError(err));
             return errorResult(describeError(err));

@@ -27,8 +27,7 @@ describe('startMcpHttpServer', () => {
 
   afterEach(async () => {
     if (started) {
-      started.httpServer.closeAllConnections();
-      await new Promise((resolveClosed) => started?.httpServer.close(() => resolveClosed(undefined)));
+      await started.close();
       started = undefined;
     }
     consoleError.mockRestore();
@@ -57,6 +56,44 @@ describe('startMcpHttpServer', () => {
     expect((await fetch(`${base}/ready`)).status).toBe(200);
     expect(response.status).toBe(200);
     expect(body.result.content[0].text).toContain('services/event-service.md');
+  });
+
+  it('starts and keeps answering the knowledge tools when the configured Redis is unreachable', async () => {
+    const base = await start({
+      config: testConfig({
+        rateLimitPerMinute: 0,
+        shutdownDelayMs: 300,
+        shutdownTimeoutMs: 3000,
+        signInStore: { kind: 'redis', url: 'redis://127.0.0.1:1', keyPrefix: 'mcp:signin:' },
+      }),
+    });
+
+    const body = await (await postMcp(endpointFor(base), SEARCH_CALL)).json();
+
+    expect((await fetch(`${base}/ready`)).status).toBe(200);
+    expect(body.result.content[0].text).toContain('services/event-service.md');
+  });
+
+  it('tells a signed-in caller the store is unavailable, rather than prompting a sign-in it cannot record', async () => {
+    const base = await start({
+      config: testConfig({
+        rateLimitPerMinute: 0,
+        shutdownDelayMs: 300,
+        shutdownTimeoutMs: 3000,
+        signInStore: { kind: 'redis', url: 'redis://127.0.0.1:1', keyPrefix: 'mcp:signin:' },
+      }),
+    });
+
+    const body = await (
+      await postMcp(endpointFor(base), {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'list_my_tenants', arguments: {} },
+      })
+    ).json();
+
+    expect(JSON.stringify(body)).toContain("sign-in store is unavailable");
   });
 
   it('drains and exits 0 on SIGTERM', async () => {

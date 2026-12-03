@@ -39,7 +39,7 @@ describe('createOAuthRouter', () => {
   const get = (path: string) => fetch(`${base}${path}`, { redirect: 'manual' });
 
   it('sends the browser on to Keycloak for a pending sign-in', async () => {
-    signIn.authorizationUrl.mockReturnValue(AUTHORIZATION_URL);
+    signIn.authorizationUrl.mockResolvedValue(AUTHORIZATION_URL);
 
     const response = await get(`/oauth/start?state=${STATE}`);
 
@@ -54,7 +54,7 @@ describe('createOAuthRouter', () => {
     '/oauth/start?state=short',
     `/oauth/start?state=${STATE}&state=${STATE}`,
   ])('answers %s with an expired-link page when there is no pending sign-in for it', async (path) => {
-    signIn.authorizationUrl.mockReturnValue(undefined);
+    signIn.authorizationUrl.mockResolvedValue(undefined);
 
     const response = await get(path);
 

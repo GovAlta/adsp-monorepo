@@ -23,7 +23,9 @@ export const createServiceMetricRollupJob =
   async (
     range = getTrailingCompletedDayRange(3),
     criteria?: ServiceMetricRollupCriteria,
-    onTenantRollups?: (rollupsByTenant: Record<string, number>) => void
+    onTenantRollups?: (rollupsByTenant: Record<string, number>) => void,
+    // Checked just before the single write; returning false skips it, for a run that was given up on meanwhile.
+    beforeWrite?: () => Promise<boolean>
   ): Promise<number> => {
     const knownTenantServices = await repository.getKnownTenantServices(mappings, criteria);
 
@@ -42,6 +44,11 @@ export const createServiceMetricRollupJob =
           rollupsByTenant[tenant] = (rollupsByTenant[tenant] ?? 0) + 1;
         }
       }
+    }
+
+    if (beforeWrite && !(await beforeWrite())) {
+      logger.warn('Skipped storing service metric rollups for a run that is no longer active.');
+      return 0;
     }
 
     await repository.upsertRollups(rollups);

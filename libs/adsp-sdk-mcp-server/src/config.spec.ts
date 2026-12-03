@@ -101,6 +101,56 @@ describe('readConfig', () => {
       ADSP_DIRECTORY_SERVICE_URL: 'https://directory.example.test/',
     };
 
+    describe('sign-in store settings', () => {
+      it('keeps sign-ins in memory when nothing is set, so stdio and local HTTP need no Redis', () => {
+        expect(readHostedConfig(AUTH_ENV).signInStore).toEqual({ kind: 'memory' });
+      });
+
+      it.each(['Redis', 'redis-cluster', 'none'])('refuses SIGNIN_STORE "%s"', (value) => {
+        expect(() => readHostedConfig({ ...AUTH_ENV, SIGNIN_STORE: value })).toThrow(/SIGNIN_STORE/);
+      });
+
+      it('names every missing Redis setting in one error', () => {
+        expect(() => readHostedConfig({ ...AUTH_ENV, SIGNIN_STORE: 'redis' })).toThrow(
+          'The redis sign-in store needs REDIS_URL; missing REDIS_URL.',
+        );
+      });
+
+      it('reads a rediss url, the password and the ca file', () => {
+        const config = readHostedConfig({
+          ...AUTH_ENV,
+          SIGNIN_STORE: 'redis',
+          REDIS_URL: 'rediss://adsp-sdk-mcp-server-redis:6379',
+          REDIS_PASSWORD: 'from-the-secret',
+          REDIS_CA_FILE: '/etc/redis-ca/service-ca.crt',
+        });
+
+        expect(config.signInStore).toEqual({
+          kind: 'redis',
+          url: 'rediss://adsp-sdk-mcp-server-redis:6379',
+          password: 'from-the-secret',
+          caCertificateFile: '/etc/redis-ca/service-ca.crt',
+          keyPrefix: 'mcp:signin:',
+        });
+      });
+
+      it('refuses a plaintext redis url off loopback, so a token never crosses the network in the clear', () => {
+        expect(() =>
+          readHostedConfig({ ...AUTH_ENV, SIGNIN_STORE: 'redis', REDIS_URL: 'redis://some-redis:6379' }),
+        ).toThrow(/REDIS_URL/);
+      });
+
+      it('allows a plaintext redis url on loopback, for a developer running Redis locally', () => {
+        const config = readHostedConfig({
+          ...AUTH_ENV,
+          SIGNIN_STORE: 'redis',
+          REDIS_URL: 'redis://127.0.0.1:6379',
+        });
+
+        expect(config.signInStore).toMatchObject({ kind: 'redis', url: 'redis://127.0.0.1:6379' });
+      });
+    });
+
     it('stops HTTP mode at startup when none of the three is set, since every request signs in', () => {
       expect(() => readHostedConfig({})).toThrow(
         /MCP_PUBLIC_URL, ADSP_ACCESS_SERVICE_URL, ADSP_DIRECTORY_SERVICE_URL; missing MCP_PUBLIC_URL, ADSP_ACCESS_SERVICE_URL, ADSP_DIRECTORY_SERVICE_URL/,

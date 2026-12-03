@@ -183,7 +183,11 @@ paths:
         stored in the tenant configuration. Expirations
         must be above zero (the rotated secret expiration may be 0), the rotated secret expiration and the notice
         period must be shorter than the secret expiration, and turning rotation on needs at least one realm admin with
-        an email address. The rotation policy in Keycloak is updated right away. Requires the client-secret-admin role.
+        an email address. The rotation policy in Keycloak is updated right away. When the mode changes to selected, all
+        clients of the realm are opted in. A failure does not fail the request: it is logged, and the response carries
+        an optIn object with the client ids that could not be opted in (failed) and whether the clients could not be
+        listed at all (listFailed).
+        Requires the client-secret-admin role.
       operationId: setRealmRotation
       requestBody:
         required: true
@@ -209,7 +213,22 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RealmRotation'
+                allOf:
+                  - $ref: '#/components/schemas/RealmRotation'
+                  - type: object
+                    properties:
+                      optIn:
+                        type: object
+                        description: Present only when the request turned rotation on.
+                        properties:
+                          failed:
+                            type: array
+                            description: Client ids that could not be opted in.
+                            items:
+                              type: string
+                          listFailed:
+                            type: boolean
+                            description: The clients could not be listed, so none were opted in.
         '400':
           $ref: '#/components/responses/RotationBadRequest'
         '401':

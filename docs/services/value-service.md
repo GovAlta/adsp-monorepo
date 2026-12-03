@@ -47,7 +47,8 @@ All endpoints are under `https://value-service.adsp.alberta.ca/value/v1`. See th
 | `GET /value/v1/{namespace}/values/{name}/metrics`          | Read interval aggregates of a value's metrics.               | `value-reader`                                    |
 | `GET /value/v1/{namespace}/values/{name}/metrics/{metric}` | Read interval aggregates of one metric.                      | `value-reader`                                    |
 | `GET /value/v1/{namespace}/values/{name}/platform-metrics` | Read a value's metrics across all tenants.                   | `value-platform-metrics-reader` (core users only) |
-| `POST /value/v1/service-metric-rollups/run`                | Run the service metric rollup for completed days.            | `value-writer`                                    |
+| `POST /value/v1/service-metric-rollups/run`                | Start a service metric rollup job for completed days.        | `value-writer`                                    |
+| `GET /value/v1/service-metric-rollups/jobs/{jobId}`        | Read the status and result of a rollup job.                  | `value-writer`, or the job's creator              |
 | `GET /value/v1/event-resources/distinct-count`             | Count the distinct resources events named over a period.     | `value-reader`                                    |
 | `GET /value/v1/definitions`                                | List tenant and core value definitions.                      | `value-reader` or `value-writer`                  |
 | `POST /value/v1/definitions`                               | Create a tenant value definition.                            | `value-writer`                                    |
@@ -149,6 +150,12 @@ A daily job summarises tenant activity for `pdf-service`, `form-service` and `no
 The job is off by default. Set `SERVICE_METRIC_ROLLUP_JOB_ENABLED=true` to run it daily at 02:00, recomputing the last `SERVICE_METRIC_ROLLUP_TRAILING_DAYS` completed days (default 3). Set `SERVICE_METRIC_ROLLUP_BACKFILL_ON_STARTUP=true` to roll up the full history once when the table is empty.
 
 A rollup can also be run on demand with `POST /value/v1/service-metric-rollups/run` and the `value-writer` role. The body can set `start` and `end` dates, which default to the trailing days. Core users can set `tenantId` or leave it out to roll up all tenants; tenant users always roll up their own tenant. The current partial day and future days are rejected.
+
+The run happens in the background. The request responds `202 Accepted` straight away with a job `id` and a `Location` header pointing at `GET /value/v1/service-metric-rollups/jobs/{jobId}`. Poll that until `status` moves from `queued` and `running` to `completed`, with `result.rollups` set to the number of rows written, or to `failed`, with `error` saying why. A run whose range overlaps one that is still queued or running, for the same tenant or across all tenants, responds `409`.
+
+For callers written against the original synchronous endpoint, `?wait=true` keeps that behaviour: the request waits for the run and responds `200` with `{ start, end, tenant, rollups }`, or `500` if it fails. The run is still recorded as a job, so the overlap check applies. Long runs can outlast gateway timeouts, so new callers should poll the job instead.
+
+Jobs are kept in the `service_metric_rollup_jobs` table. A job still queued or running after `SERVICE_METRIC_ROLLUP_RUN_TIMEOUT_MINUTES` (default 60), for example because the service restarted, is marked `failed`; the rollup writes nothing until it finishes and is safe to run again. Finished jobs are deleted after 30 days, when the service starts.
 
 ## Events
 

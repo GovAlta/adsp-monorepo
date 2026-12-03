@@ -1,7 +1,8 @@
 import { AdspId } from '@abgov/adsp-service-sdk';
 import { Readable } from 'stream';
 
-export type JobStatus = 'queued' | 'completed' | 'failed';
+// 'running' lets a poller tell work that has not started from work in flight.
+export type JobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 export interface JobState<T> {
   tenantId: AdspId;
@@ -9,6 +10,7 @@ export interface JobState<T> {
   createdBy: { id: string; name: string };
   status: JobStatus;
   result?: T;
+  error?: string;
 }
 
 export interface FileService {

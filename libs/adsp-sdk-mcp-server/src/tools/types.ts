@@ -15,7 +15,7 @@ export interface CallerSignIn {
   /** This server's own core-realm token for the caller; throws UrlElicitationRequiredError until they sign in. */
   getCoreToken(): Promise<ServerToken>;
   /** Drops the core-realm token, after ADSP rejected it, so the next call asks the caller to sign in again. */
-  forgetCoreToken(): void;
+  forgetCoreToken(): Promise<void>;
 }
 
 export interface ToolCallContext {

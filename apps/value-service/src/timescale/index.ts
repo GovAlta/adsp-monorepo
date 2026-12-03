@@ -4,6 +4,7 @@ import { Logger } from 'winston';
 import {
   EventResourceRollupRepository,
   MetricIntervalRollupRepository,
+  ServiceMetricRollupJobRepository,
   ServiceMetricRollupRepository,
   ValuesRepository,
 } from '../values';
@@ -11,6 +12,7 @@ import { TimescaleValuesRepository } from './value';
 import {
   TimescaleEventResourceRollupRepository,
   TimescaleMetricIntervalRollupRepository,
+  TimescaleServiceMetricRollupJobRepository,
   TimescaleServiceMetricRollupRepository,
 } from '../values/repository';
 
@@ -31,6 +33,7 @@ interface Repositories {
   isConnected: () => Promise<boolean>;
   valueRepository: ValuesRepository;
   serviceMetricRollupRepository: ServiceMetricRollupRepository;
+  serviceMetricRollupJobRepository: ServiceMetricRollupJobRepository;
   metricIntervalRollupRepository: MetricIntervalRollupRepository;
   eventResourceRollupRepository: EventResourceRollupRepository;
 }
@@ -102,6 +105,7 @@ export const createRepositories = async ({
     },
     valueRepository: new TimescaleValuesRepository(knex, logger),
     serviceMetricRollupRepository: new TimescaleServiceMetricRollupRepository(knex),
+    serviceMetricRollupJobRepository: new TimescaleServiceMetricRollupJobRepository(knex),
     metricIntervalRollupRepository: new TimescaleMetricIntervalRollupRepository(
       knex,
       METRIC_INTERVAL_ROLLUP_STATEMENT_TIMEOUT_MS,

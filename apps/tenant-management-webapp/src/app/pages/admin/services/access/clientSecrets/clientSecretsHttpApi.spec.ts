@@ -85,6 +85,11 @@ describe('createClientSecretsApi', () => {
     );
   });
 
+  it('returns the opt-in outcome when the mode is changed', async () => {
+    axiosMock.request.mockResolvedValueOnce({ data: { optIn: { failed: ['a'], listFailed: false } } });
+    await expect(api.setMode('selected')).resolves.toEqual({ failed: ['a'], listFailed: false });
+  });
+
   it('surfaces the message from the API', async () => {
     axiosMock.request.mockRejectedValueOnce({ response: { data: { errorMessage: 'expiryDays must be above zero.' } } });
     await expect(api.setMode('selected')).rejects.toThrow('expiryDays must be above zero.');

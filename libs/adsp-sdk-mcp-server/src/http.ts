@@ -1,3 +1,4 @@
+import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import * as express from 'express';
 import { createServer, Server as HttpServer } from 'http';
@@ -15,8 +16,10 @@ import { createLifecycle, ServerLifecycle } from './lifecycle';
 import { bucketMcpMethod, getMetrics } from './metrics';
 import { Semaphore } from './semaphore';
 import { createAdspMcpServer, CreateAdspMcpServerOptions, HostedAuthOptions, loadAdspMcpTools } from './server';
+import { createSignInCompletions, SignInCompletions } from './signIn/completions';
 import { createOAuthRouter } from './signIn/oauthRoutes';
 import { createServerSignIn } from './signIn/serverSignIn';
+import { SignInStore } from './signIn/store';
 import { configureLiveToolLimit } from './tools/liveToolLimit';
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
@@ -26,6 +29,8 @@ export interface McpHttpAppOptions extends Omit<CreateAdspMcpServerOptions, 'hos
   config?: HostedMcpServerConfig;
   /** Drives `/ready`; shutdown flips it. */
   lifecycle?: ServerLifecycle;
+  /** Where sign-in state lives. Defaults to this process's memory; the hosted server passes the configured one. */
+  signInStore?: SignInStore;
 }
 
 function createStatelessPostHandler(options: CreateAdspMcpServerOptions): express.RequestHandler {
@@ -78,19 +83,45 @@ function sendInternalError(res: express.Response): void {
 function methodNotAllowed(_req: express.Request, res: express.Response): void {
   res
     .status(405)
-    .set('Allow', 'POST')
+    .set('Allow', 'GET, POST')
     .json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null });
+}
+
+/** The stream only carries sign-in completions, so VS Code can retry the tool call that asked the caller to sign in. */
+function createEventStreamHandler(completions: SignInCompletions): express.RequestHandler {
+  return (req, res) => {
+    if (!req.accepts('text/event-stream')) {
+      res
+        .status(406)
+        .json({ jsonrpc: '2.0', error: { code: -32000, message: 'Client must accept text/event-stream.' }, id: null });
+      return;
+    }
+    const sub = (req as express.Request & { auth?: AuthInfo }).auth?.extra?.['sub'];
+    if (typeof sub !== 'string' || !sub) {
+      methodNotAllowed(req, res);
+      return;
+    }
+    completions.subscribe(sub, res);
+  };
 }
 
 export function createMcpHttpApp({
   config = readHostedConfig(),
   lifecycle = createLifecycle(),
+  signInStore,
   ...serverOptions
 }: McpHttpAppOptions = {}): express.Express {
   const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId } = config.auth;
   const verifier = createTokenVerifier({ accessServiceUrl });
-  // One per process, and in memory: sign-ins don't survive a restart and aren't shared between replicas.
-  const signIn = createServerSignIn({ accessServiceUrl, publicUrl, verifier });
+  // In this process only: a sign-in finished on another replica doesn't reach streams held here.
+  const completions = createSignInCompletions({ isDraining: () => lifecycle.draining });
+  const signIn = createServerSignIn({
+    accessServiceUrl,
+    publicUrl,
+    verifier,
+    store: signInStore,
+    onSignedIn: completions.notify,
+  });
   const hostedAuth: HostedAuthOptions = { directoryServiceUrl, coreRealm, serverClientId, signIn };
   loadAdspMcpTools({ ...serverOptions, hostedAuth });
   configureLiveToolLimit({ maxConcurrent: config.liveToolMaxConcurrent, waitMs: config.inFlightWaitMs });
@@ -152,7 +183,8 @@ export function createMcpHttpApp({
     createInFlightGate(new Semaphore(config.maxInFlight, { maxWaiters: config.maxInFlight }), config.inFlightWaitMs),
     createStatelessPostHandler({ ...serverOptions, hostedAuth }),
   );
-  app.get('/mcp', methodNotAllowed);
+  // No in-flight gate: the stream stays open, so it would hold a slot for as long as the client is connected.
+  app.get('/mcp', rateLimit, authenticate, createEventStreamHandler(completions));
   app.delete('/mcp', methodNotAllowed);
 
   app.use(metadataPath, corsAndOrigin);

@@ -65,8 +65,11 @@ components:
             errorMessage: "event definition with ID 'application-events:user-registration' could not be found."
     EventSendUnavailable:
       description: >
-        The event could not be published to the message broker, for example because the broker connection is down or
-        the broker rejected the publish. The event was not sent; the caller should retry.
+        The event could not be published to the message broker, for example because the broker connection is down,
+        the broker rejected the publish, or the publish did not complete within the service's publish timeout
+        (10 seconds by default, set per environment). The event was not sent; the caller should retry. Allow a
+        client timeout longer than that, so an unreachable broker returns this response rather than timing out
+        the client.
       content:
         application/json:
           schema:

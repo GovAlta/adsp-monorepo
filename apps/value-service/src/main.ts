@@ -22,6 +22,7 @@ import { adspId, AdspId, initializePlatform, instrumentAxios } from '@abgov/adsp
 import { AjvValueValidationService } from './ajv';
 import type { User } from '@abgov/adsp-service-sdk';
 import { scheduleServiceMetricRollupJob } from './values/jobs/serviceMetricRollup';
+import { deleteOldServiceMetricRollupJobs, failInterruptedServiceMetricRollupJobs } from './values/jobs/serviceMetricRollupRun';
 import { scheduleMetricIntervalRollupJob } from './values/jobs/metricIntervalRollup';
 import { scheduleEventResourceRollupJob } from './values/jobs/eventResourceRollup'; // clean-code-ignore: RULE-19 — app bootstrap; the job is covered in values/jobs/eventResourceRollup.spec.ts.
 
@@ -30,7 +31,8 @@ const initializeApp = async () => {
 
   app.use(compression());
   app.use(helmet());
-  app.use(cors());
+  // Location is exposed so a browser client can follow a 202 to the job it should poll.
+  app.use(cors({ exposedHeaders: ['Location'] }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ limit: '1mb', extended: true }));
 
@@ -158,6 +160,8 @@ const initializeApp = async () => {
     repository: repositories.valueRepository,
     serviceMetricRollupRepository: repositories.serviceMetricRollupRepository,
     serviceMetricRollupTrailingDays: environment.SERVICE_METRIC_ROLLUP_TRAILING_DAYS,
+    serviceMetricRollupJobRepository: repositories.serviceMetricRollupJobRepository,
+    serviceMetricRollupJobTimeoutMinutes: environment.SERVICE_METRIC_ROLLUP_RUN_TIMEOUT_MINUTES,
     eventResourceRollupRepository: repositories.eventResourceRollupRepository,
     eventService,
     auditService,
@@ -165,6 +169,16 @@ const initializeApp = async () => {
     tokenProvider,
     validationService: new AjvValueValidationService(logger),
   });
+
+  // On-demand rollup jobs left running by a stopped replica would otherwise stay queued or running for good,
+  // and finished ones would pile up; both are tidied at startup.
+  await failInterruptedServiceMetricRollupJobs(
+    repositories.serviceMetricRollupJobRepository,
+    logger,
+    environment.SERVICE_METRIC_ROLLUP_RUN_TIMEOUT_MINUTES,
+  )
+    .then(() => deleteOldServiceMetricRollupJobs(repositories.serviceMetricRollupJobRepository, logger))
+    .catch((err) => logger.warn(`Could not tidy service metric rollup jobs. ${err}`, { context: 'main' }));
 
   if (environment.SERVICE_METRIC_ROLLUP_JOB_ENABLED) {
     await scheduleServiceMetricRollupJob({
