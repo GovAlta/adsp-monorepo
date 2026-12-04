@@ -5,6 +5,7 @@ import { EventService, TenantService, ConfigurationService } from '@abgov/adsp-s
 import { FileDeletedAuditAction, FileServiceJobAuditActor, toFileAuditDetails } from '../audit';
 import { ServiceConfiguration } from '../configuration';
 import { fileDeleted } from '../events';
+import { disabledFileMetrics, FileMetrics } from '../metrics';
 
 import { jobUser } from './user';
 
@@ -18,6 +19,7 @@ interface DeleteJobProps {
   auditService: AuditService;
   tenantService: TenantService;
   configurationService: ConfigurationService;
+  metrics?: FileMetrics;
 }
 
 export function getBeforeLastAccessed(retention: number) {
@@ -38,6 +40,7 @@ export function createDeleteOldFilesJob({
   tokenProvider,
   eventService,
   auditService,
+  metrics = disabledFileMetrics,
 }: DeleteJobProps) {
   return async (): Promise<void> => {
     try {
@@ -88,6 +91,7 @@ export function createDeleteOldFilesJob({
                         const result = await file.markForDeletion(jobUser);
                         if (result.deleted) {
                           numberDeleted++;
+                          metrics.recordDeletion(result, 'retention');
                           eventService.send(fileDeleted(apiId, jobUser, result));
                           void auditService.record(
                             FileDeletedAuditAction,
