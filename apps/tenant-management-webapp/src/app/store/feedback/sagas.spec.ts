@@ -12,6 +12,7 @@ import { UpdateIndicator } from '@store/session/actions';
 import { ERROR_NOTIFICATION } from '@store/notifications/actions';
 import {
   exportFeedbacks as exportFeedbacksAction,
+  EXPORT_FEEDBACKS_SUCCESS_ACTION,
   FETCH_FEEDBACK_METRICS_SUCCESS_ACTION,
   FETCH_FEEDBACKS_SUCCESS_ACTION,
   FETCH_FEEDBACK_SUMMARY_SUCCESS_ACTION,
@@ -113,8 +114,8 @@ describe('fetchFeedbacks', () => {
   const filterParams = {
     context: JSON.stringify({ site: site.url }),
     timestampMin: searchCriteria.startDate,
-    // The selected end day is extended so feedback received on that day is included.
-    timestampMax: '2025-07-01T01:59:59.999Z',
+    // The selected end day is included up to its last millisecond, and no further.
+    timestampMax: '2025-06-30T23:59:59.999Z',
   };
   const pageResponse = (ratingValues: number[]) => ({
     data: {
@@ -255,30 +256,52 @@ describe('fetchFeedbackSummary', () => {
       .run();
   });
 
-  it('normalizes the end date to the end of the selected UTC day', () => {
+  // The jest preset runs in UTC, so local and UTC days coincide here; the expectations are written in
+  // local time to state that the selected calendar days are read in the browser's time zone.
+  it('spans the selected days from the start of the start date to the end of the end date', () => {
     const range = normalizeFeedbackDateRange({
-      startDate: '2026-10-01T00:00:00.000Z',
-      endDate: '2026-10-31T00:00:00.000Z',
+      startDate: '2026-11-01T00:00:00.000Z',
+      endDate: '2026-12-01T00:00:00.000Z',
     });
 
     expect(range).toEqual({
-      start: '2026-10-01T00:00:00.000Z',
-      end: '2026-10-31T23:59:59.999Z',
+      start: new Date(2026, 10, 1).toISOString(),
+      end: new Date(2026, 11, 1, 23, 59, 59, 999).toISOString(),
+    });
+  });
+
+  it('reads the calendar day shown in the date input, whatever time of day is stored', () => {
+    // The default criteria store local midnight, which is not midnight UTC.
+    const range = normalizeFeedbackDateRange({
+      startDate: '2025-12-05T07:00:00.000Z',
+      endDate: '2026-12-05T07:00:00.000Z',
+    });
+
+    expect(range).toEqual({
+      start: new Date(2025, 11, 5).toISOString(),
+      end: new Date(2026, 11, 5, 23, 59, 59, 999).toISOString(),
     });
   });
 });
 
 describe('exportFeedbacks', () => {
-  it('exports up to the end of the selected end day, matching the listed feedback', async () => {
-    const axiosGet = jest.fn().mockResolvedValue({ data: { 'feedback-service': { feedback: [] }, page: {} } });
-
-    await expectSaga(
-      exportFeedbacks,
-      exportFeedbacksAction(
-        { site: 'https://site.example' },
-        { startDate: '2025-01-01T00:00:00.000Z', endDate: '2025-06-30T00:00:00.000Z' },
-      ),
-    )
+  const site = 'https://site.example';
+  const searchCriteria = { startDate: '2026-11-01T00:00:00.000Z', endDate: '2026-12-01T00:00:00.000Z' };
+  const feedbackUrl = 'http://mock-value-service.com/value/v1/feedback-service/values/feedback';
+  const filterParams = {
+    context: JSON.stringify({ site }),
+    timestampMin: '2026-11-01T00:00:00.000Z',
+    timestampMax: '2026-12-01T23:59:59.999Z',
+  };
+  const exportPage = (ratingValues: number[], next?: string) => ({
+    data: {
+      'feedback-service': { feedback: ratingValues.map((ratingValue) => ({ value: { rating: 'good', ratingValue } })) },
+      page: { next },
+    },
+  });
+  const axiosGet = jest.fn();
+  const run = () =>
+    expectSaga(exportFeedbacks, exportFeedbacksAction({ site }, { ...searchCriteria }))
       .withState(storeState)
       .provide({
         call(effect, next) {
@@ -292,7 +315,42 @@ describe('exportFeedbacks', () => {
         },
       })
       .run();
+  const exported = (effects) =>
+    effects.put.map((e) => e.payload.action).find((a) => a.type === EXPORT_FEEDBACKS_SUCCESS_ACTION)?.exportData;
 
-    expect(axiosGet.mock.calls[0][0]).toContain('&timestampMax=2025-07-01T01:59:59.999Z');
+  afterEach(() => {
+    axiosGet.mockReset();
+  });
+
+  it('exports every page of feedback matching the same filters as the list', async () => {
+    axiosGet.mockResolvedValueOnce(exportPage([0, 1], 'NTAwMA==')).mockResolvedValueOnce(exportPage([2]));
+
+    const { effects } = await run();
+
+    expect(axiosGet.mock.calls.map(([url, config]) => [url, config.params])).toEqual([
+      [feedbackUrl, { ...filterParams, top: 5000 }],
+      [feedbackUrl, { ...filterParams, top: 5000, after: 'NTAwMA==' }],
+    ]);
+    // Ratings are stored 0-based and exported 1-based.
+    expect(exported(effects).map((f) => f.value.ratingValue)).toEqual([1, 2, 3]);
+  });
+
+  it('exports an empty result when nothing matches', async () => {
+    axiosGet.mockResolvedValue(exportPage([]));
+
+    const { effects } = await run();
+
+    expect(exported(effects)).toEqual([]);
+  });
+
+  it('notifies of the failure and clears the loading indicator when feedback cannot be read', async () => {
+    axiosGet.mockRejectedValue(new Error('request failed'));
+
+    const { effects } = await run();
+
+    const actions = effects.put.map((e) => e.payload.action);
+    expect(exported(effects)).toBeUndefined();
+    expect(actions).toContainEqual(expect.objectContaining({ type: ERROR_NOTIFICATION }));
+    expect(actions[actions.length - 1]).toEqual(UpdateIndicator({ show: false }));
   });
 });
