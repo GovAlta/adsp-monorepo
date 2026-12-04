@@ -153,7 +153,7 @@ oc project adsp-$ENV
 
 ### 4. Load test
 
-Tell CloudOps the date, the environment and the expected load before you start. The test has two parts. Run each part before cutover, when traffic goes directly to file-service, and again after cutover. Then compare the results.
+The test has two parts. Run each part before cutover, when traffic goes directly to file-service, and again after cutover. Then compare the results.
 
 #### Part A: many connections with small files
 
