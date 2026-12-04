@@ -142,7 +142,14 @@ oc project adsp-$ENV
    oc logs -l app=adsp-proxy --since=10m | grep -c -E 'Upstream request failed|Upstream response ended early'
    ```
    Expected: `0`.
-6. Run the newman collections for the environment.
+6. Run the file-service and pdf-service regression scenarios of the Cypress suite (`apps/tenant-management-webapp-e2e`). The `e2e` workflow runs them against the environment. Use `ENVIRONMENT=staging` for UAT:
+   ```sh
+   E2E_ENV=$([ "$ENV" = uat ] && echo staging || echo $ENV)
+   gh workflow run e2e.yml --repo GovAlta/adsp-monorepo -f APP=tenant-management-webapp -f ENVIRONMENT=$E2E_ENV \
+     -f TAGS='(@file-service or @pdf-service) and @regression and not @ignore'
+   gh run watch --repo GovAlta/adsp-monorepo $(gh run list --repo GovAlta/adsp-monorepo --workflow e2e.yml --limit 1 --json databaseId -q '.[0].databaseId')
+   ```
+   Expected: the run passes. Run it once before cutover too, so that a failure that also occurs without the proxy is not counted against it.
 
 ### 4. Load test
 
