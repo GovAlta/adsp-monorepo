@@ -60,6 +60,10 @@ Changes under `.openshift/` do not start a deploy. The runbook uses `oc` command
 
 ## Runbook
 
+Use this runbook after the team merges the change that adds the proxy, and after Delivery CI deploys `adsp-proxy` to dev and UAT. Do not do these steps from a branch that is not merged.
+
+Each step changes the cluster with `oc`, and the change takes effect immediately. Some steps also need a small follow-up pull request that changes one line in `.openshift/environments/$ENV/file-service.env`. That pull request records the change, so that the next file-service deploy keeps it. Merging it does not start a deploy. Always make the `oc` change first and merge the pull request after it. If the pull request merges first, the next file-service deploy makes the change at a time that nobody chose.
+
 Do these steps for one environment at a time: dev first, then UAT. Set the environment before you start:
 
 ```sh
@@ -105,19 +109,19 @@ oc project adsp-$ENV
 
 ### 2. Cut over
 
-1. Add this line to `.openshift/environments/$ENV/file-service.env`, then merge the change to `main`:
-   ```sh
-   SERVICE_TARGET=adsp-proxy
-   ```
-2. Point the `file-service` Service at the proxy:
+1. Point the `file-service` Service at the proxy:
    ```sh
    oc patch svc file-service --type merge -p '{"spec":{"selector":{"app":"adsp-proxy","component":"api"}}}'
    ```
-3. Make sure that the Service now uses the proxy pods:
+2. Make sure that the Service now uses the proxy pods:
    ```sh
    oc get endpoints file-service -o jsonpath='{.subsets[*].addresses[*].targetRef.name}'
    ```
    Expected: every name starts with `adsp-proxy-`.
+3. Record the change: open a pull request that adds this line to `.openshift/environments/$ENV/file-service.env`, and merge it. Until it merges, the next file-service deploy points the Service back at the file-service pods.
+   ```sh
+   SERVICE_TARGET=adsp-proxy
+   ```
 
 ### 3. Check after cutover
 
@@ -218,12 +222,12 @@ Do this only after file-service runs through the proxy without errors for the so
    ```sh
    oc apply -f .openshift/network/adsp-proxy-lock.yml
    ```
-3. Add `PROXY_LOCK=on` to `.openshift/environments/$ENV/file-service.env`, then merge the change to `main`.
-4. Add the label to the pod template. This replaces the file-service API pods one at a time:
+3. Add the label to the pod template. This replaces the file-service API pods one at a time:
    ```sh
    oc patch deployment file-service --type merge -p '{"spec":{"template":{"metadata":{"labels":{"adsp-proxy-lock":"on"}}}}}'
    oc rollout status deployment/file-service
    ```
+4. Record the change: open a pull request that adds `PROXY_LOCK=on` to `.openshift/environments/$ENV/file-service.env`, and merge it. Until it merges, the next file-service deploy starts the pods without the lock.
 5. Make sure that a pod other than the proxy cannot connect to file-service directly. This command runs in a `verify-service` pod:
    ```sh
    oc exec deploy/verify-service -- node -e "require('http').get('http://file-service-direct:3333/', (r) => console.log(r.statusCode)).on('error', (e) => console.log(e.code)).setTimeout(5000, function () { console.log('timeout'); this.destroy(); })"
@@ -257,7 +261,7 @@ Make sure that no file-service deploy runs while you roll back. Do the steps in 
    ```sh
    oc get endpoints file-service -o jsonpath='{.subsets[*].addresses[*].targetRef.name}'
    ```
-5. Delete the `SERVICE_TARGET` and `PROXY_LOCK` lines from `.openshift/environments/$ENV/file-service.env`, then merge the change to `main`. Until you do this, the next file-service deploy points the Service at the proxy again.
+5. Record the change: open a pull request that deletes the `SERVICE_TARGET` and `PROXY_LOCK` lines from `.openshift/environments/$ENV/file-service.env`, and merge it. Until it merges, the next file-service deploy points the Service at the proxy again.
 
 The `adsp-proxy-lock` policy has no effect on pods without the label. Delete it only when no service uses it:
 
