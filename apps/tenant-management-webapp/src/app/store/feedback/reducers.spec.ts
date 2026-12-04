@@ -1,5 +1,11 @@
 import reducer, { initialState } from './reducers';
-import { getFeedbacksSuccess, getFeedbackSummary, getFeedbackSummarySuccess } from './actions';
+import {
+  exportFeedbacks,
+  exportFeedbacksSuccess,
+  getFeedbacksSuccess,
+  getFeedbackSummary,
+  getFeedbackSummarySuccess,
+} from './actions';
 import { Feedback } from './models';
 
 const feedbackAt = (timestamp: string) => ({ timestamp, correlationId: timestamp }) as unknown as Feedback;
@@ -64,5 +70,20 @@ describe('feedback reducer', () => {
     );
 
     expect(state.summary).toBeNull();
+  });
+
+  it('clears the previous export when a new export starts, so a stale result is never downloaded', () => {
+    const previousExport = reducer(initialState, exportFeedbacksSuccess([feedbackAt('a')]));
+
+    const state = reducer(
+      previousExport,
+      exportFeedbacks(
+        { site: 'https://service.alberta.ca' },
+        { startDate: '2026-11-01T00:00:00.000Z', endDate: '2026-12-01T00:00:00.000Z' },
+      ),
+    );
+
+    expect(state.exportData).toBeNull();
+    expect(reducer(state, exportFeedbacksSuccess([feedbackAt('b')])).exportData).toEqual([feedbackAt('b')]);
   });
 });
