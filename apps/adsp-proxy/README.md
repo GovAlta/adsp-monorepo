@@ -224,27 +224,32 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
 
 Do this only after file-service runs through the proxy without errors for the soak period that the team agrees.
 
-1. Apply the policy. It has no effect until a pod has the lock label:
+1. Make sure that no NetworkPolicy in the namespace selects every pod. Allow rules from all policies that select a pod add together, so such a policy would also let other callers reach the file-service pods:
+   ```sh
+   oc get networkpolicy -n adsp-$ENV -o json | jq -r '.items[] | select(.spec.podSelector == {}) | .metadata.name'
+   ```
+   Expected: no output. If the command prints a name, do not continue until the team decides what to do with that policy.
+2. Apply the policy. It has no effect until a pod has the lock label. If you applied the policy before, this command changes nothing:
    ```sh
    oc apply -f .openshift/network/adsp-proxy-lock.yml
    ```
-2. Add the label to the pod template. This replaces the file-service API pods one at a time:
+3. Add the label to the pod template. This replaces the file-service API pods one at a time:
    ```sh
    oc patch deployment file-service --type merge -p '{"spec":{"template":{"metadata":{"labels":{"adsp-proxy-lock":"on"}}}}}'
    oc rollout status deployment/file-service
    ```
-3. Record the change: open a pull request that adds `PROXY_LOCK=on` to `.openshift/environments/$ENV/file-service.env`, and merge it. Until it merges, the next file-service deploy starts the pods without the lock.
-4. Make sure that a pod other than the proxy cannot connect to file-service directly. This command runs in a `verify-service` pod:
+4. Record the change: open a pull request that adds `PROXY_LOCK=on` to `.openshift/environments/$ENV/file-service.env`, and merge it. Until it merges, the next file-service deploy starts the pods without the lock.
+5. Make sure that a pod other than the proxy cannot connect to file-service directly. This command runs in a `verify-service` pod:
    ```sh
    oc exec deploy/verify-service -- node -e "require('http').get('http://file-service-direct:3333/', (r) => console.log(r.statusCode)).on('error', (e) => console.log(e.code)).setTimeout(5000, function () { console.log('timeout'); this.destroy(); })"
    ```
    Expected: the first line is `timeout`. The policy drops the connection. It does not return 403.
-5. Make sure that the same pod can connect through the proxy:
+6. Make sure that the same pod can connect through the proxy:
    ```sh
    oc exec deploy/verify-service -- node -e "require('http').get('http://file-service:3333/', (r) => console.log(r.statusCode)).on('error', (e) => console.log(e.code))"
    ```
    Expected: `200`.
-6. Do the checks in section 3 again.
+7. Do the checks in section 3 again.
 
 ### 6. Roll back
 
