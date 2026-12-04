@@ -276,6 +276,46 @@ These lines show a problem:
 - `Upstream response ended early.` shows a service that stopped in the middle of a response.
 - `Client connection failed during an upgrade.` shows a client that left during a WebSocket upgrade.
 
+## Test locally
+
+`compose.local.yml` runs the built proxy in Docker, on the same base image as production. Two test services stand in for real ones:
+
+- `file-service-direct` echoes each request back, with its request line, headers and body. It also accepts WebSocket upgrades.
+- `push-service-direct` is a socket.io server. It uses the `socket.io` package from this repository.
+
+The stack does not include the OpenShift parts: the Service swap and the lockdown NetworkPolicy.
+
+1. Build the proxy, then start the stack from the repository root:
+   ```sh
+   npx nx build adsp-proxy
+   docker compose -f apps/adsp-proxy/compose.local.yml up -d
+   ```
+2. Send a request through the proxy. The response shows the request that the service received:
+   ```sh
+   curl -s -H 'Host: file-service.local' -H 'Authorization: Bearer test-token' 'localhost:3333/file/v1/files?x=1'
+   ```
+   Expected: the same `Host` and `Authorization`, plus `X-Forwarded-For`, `X-Forwarded-Port` and `X-Forwarded-Proto`.
+3. Send a request for a host that is not in the table:
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: other.example' localhost:3333/
+   ```
+   Expected: `421`.
+4. Upload 1 GiB through the proxy, and record the proxy memory while it runs:
+   ```sh
+   head -c 1G /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' -T - -H 'Host: file-service.local' localhost:3333/upload &
+   sleep 2; docker stats --no-stream adsp-proxy-local-proxy-1; wait
+   ```
+   Expected: `200`. The memory stays near its idle value, because the proxy streams the body.
+5. Do the socket.io checks:
+   ```sh
+   NODE_PATH=$PWD/node_modules node apps/adsp-proxy/local/socketio-client.js
+   ```
+   Expected: 3 lines without `error`. The first line shows `"first":"polling"` and `"transport":"websocket"`, so the connection upgraded. Each line shows `"token":"test-token"`, so the handshake auth payload arrived unchanged.
+6. Stop the stack:
+   ```sh
+   docker compose -f apps/adsp-proxy/compose.local.yml down
+   ```
+
 ## Development
 
 ```sh
