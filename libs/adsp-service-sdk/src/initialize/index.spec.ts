@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { MeterProvider } from '@opentelemetry/sdk-metrics';
+import { hostname } from 'os';
 import { createLogger, transports } from 'winston';
 import type { AuditAction } from '../audit';
 import { createServiceRegistrar } from '../registration';
@@ -6,6 +8,10 @@ import { adspId } from '../utils';
 import { initializePlatform, initializeService } from './index';
 
 jest.mock('axios');
+jest.mock('@opentelemetry/sdk-metrics', () => ({
+  ...jest.requireActual('@opentelemetry/sdk-metrics'),
+  MeterProvider: jest.fn(() => ({ getMeter: () => jest.requireActual('@opentelemetry/api').createNoopMeter() })),
+}));
 jest.mock('../access', () => ({
   createTokenProvider: () => ({ getAccessToken: async () => 'service-token' }),
   createRealmStrategy: jest.fn(),
@@ -23,7 +29,12 @@ jest.mock('../configuration', () => ({
 jest.mock('../configuration/configurationHandler', () => ({ createTenantConfigurationHandler: jest.fn() }));
 jest.mock('../event', () => ({ createEventService: jest.fn() }));
 jest.mock('../healthCheck', () => ({ createHealthCheck: jest.fn() }));
-jest.mock('../metrics', () => ({ createMetricsHandler: jest.fn() }));
+jest.mock('../metrics', () => ({
+  createMetricsHandler: jest.fn(),
+  initializeBenchmarkMetrics: jest.fn(),
+  initializeCacheMetrics: jest.fn(),
+}));
+jest.mock('./telemetryShutdown', () => ({ registerTelemetryShutdown: jest.fn() }));
 jest.mock('../registration', () => ({
   createServiceRegistrar: jest.fn(() => ({ register: jest.fn().mockResolvedValue(undefined) })),
 }));
@@ -134,5 +145,60 @@ describe.each([
 
     const registrar = jest.mocked(createServiceRegistrar).mock.results[0].value;
     expect(registrar.register).toHaveBeenCalledWith(expect.not.objectContaining({ audit: expect.anything() }));
+  });
+});
+
+describe('initializePlatform telemetry resource', () => {
+  const logger = createLogger({ transports: [new transports.Console({ silent: true })] });
+  const options = {
+    serviceId: adspId`urn:ads:platform:case-service`,
+    displayName: 'Case service',
+    description: 'Case management',
+    realm: 'case-team',
+    clientSecret: 'test-secret',
+    directoryUrl: new URL('https://directory.example.test'),
+    accessServiceUrl: new URL('https://access.example.test'),
+    metrics: 'https://collector.example.test',
+  };
+  const originalInstanceId = process.env.OTEL_SERVICE_INSTANCE_ID;
+
+  async function getResourceAttributes() {
+    await initializePlatform(options, { logger });
+    return jest.mocked(MeterProvider).mock.calls[0][0].resource.attributes;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete process.env.OTEL_SERVICE_INSTANCE_ID;
+  });
+
+  afterAll(() => {
+    if (originalInstanceId === undefined) {
+      delete process.env.OTEL_SERVICE_INSTANCE_ID;
+    } else {
+      process.env.OTEL_SERVICE_INSTANCE_ID = originalInstanceId;
+    }
+  });
+
+  it('identifies the replica by host name so replicas export separate series', async () => {
+    const attributes = await getResourceAttributes();
+
+    expect(attributes).toMatchObject({ 'service.name': 'case-service', 'service.instance.id': hostname() });
+  });
+
+  it('uses OTEL_SERVICE_INSTANCE_ID when it is set', async () => {
+    process.env.OTEL_SERVICE_INSTANCE_ID = 'case-service-7d9f8-abcde';
+
+    const attributes = await getResourceAttributes();
+
+    expect(attributes['service.instance.id']).toBe('case-service-7d9f8-abcde');
+  });
+
+  it('falls back to the host name when OTEL_SERVICE_INSTANCE_ID is blank', async () => {
+    process.env.OTEL_SERVICE_INSTANCE_ID = '  ';
+
+    const attributes = await getResourceAttributes();
+
+    expect(attributes['service.instance.id']).toBe(hostname());
   });
 });

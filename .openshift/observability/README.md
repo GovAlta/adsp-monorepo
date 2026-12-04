@@ -256,6 +256,36 @@ the request path, and tenants appear as a single `adsp_tenant` label combining n
 as a raw URN -- a URN contains regex metacharacters that Grafana's `:regex` formatter escapes into
 PromQL that will not parse.
 
+### Replicas and collector replicas
+
+Every series also carries the resource labels, among them `service_name` and `service_instance_id`.
+The SDK sets `service.instance.id` to `OTEL_SERVICE_INSTANCE_ID`, or else the host name, which is the
+pod name. The collector's Prometheus exporter also copies it into `instance`, which Prometheus stores
+as `exported_instance` because `instance` is the scrape target. Without a per-replica id, replicas of
+a service produced identical label sets and the exporter kept only the last writer, so counters read
+low and `increase()` mistook the drops for resets.
+
+A pod's series is not pinned to one collector replica. OTLP goes through the load-balanced service, so
+successive exports from one pod land on different collectors and each collector keeps the last value
+it received; measured in dev on 2026-12-04, 155 of 195 `http_server_request_count_total` series were
+on both collector targets, 110 of them with different values. Counters are cumulative, so the larger
+value is the current one. Totals for reports therefore take the max across collector targets first,
+then sum the pods:
+
+```promql
+sum without (service_instance_id, exported_instance) (
+  max without (instance) (http_server_request_count_total{service_name="form-service"})
+)
+```
+
+Dashboard panels aggregate with `sum by (...)` or `histogram_quantile(... sum by (le) ...)`, which
+drops the per-pod labels, so this change does not alter them.
+
+Per-pod series raise the series count by at most the replica count. In dev on 2026-12-04 the SDK and
+span metrics were 12,131 distinct series across 3-replica services; the upper bound with per-pod
+series is about 35,000, below the scrape's `sample_limit` of 150,000 per collector target. The two
+added labels take the largest series (span metrics, 16 labels with `__name__`) to 18, under `label_limit` 40.
+
 Hit ratio per cache:
 
 ```promql
