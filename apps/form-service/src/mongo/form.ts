@@ -2,8 +2,16 @@ import { AdspId } from '@abgov/adsp-service-sdk';
 import { decodeAfter, encodeNext, InvalidOperationError, Results } from '@core-services/core-common';
 import { Model, model } from 'mongoose';
 import { Logger } from 'winston';
-import { FormCriteria, FormEntity, FormRepository, ResultsSort } from '../form';
-import { FormDefinitionRepository } from '../form';
+import {
+  FormCriteria,
+  FormEntity,
+  FormRepository,
+  FormStatus,
+  OUTSTANDING_DRAFT_STATUSES,
+  OutstandingDraftCount,
+  ResultsSort,
+} from '../form';
+import { FormDefinitionRepository, OutstandingDraftRepository } from '../form';
 import { NotificationService, Subscriber } from '../notification';
 import { toDataCriteriaQuery } from './criteria';
 import { toSortError, toSortQuery } from './sort';
@@ -15,7 +23,7 @@ const SORT_FIELDS = {
   status: 'status',
 };
 
-export class MongoFormRepository implements FormRepository {
+export class MongoFormRepository implements FormRepository, OutstandingDraftRepository {
   private model: Model<Document & FormDoc>;
 
   constructor(
@@ -143,6 +151,33 @@ export class MongoFormRepository implements FormRepository {
         .findOneAndDelete({ tenantId: entity.tenantId.toString(), id: entity.id })
         .exec((err, doc) => (err ? reject(err) : resolve(!!doc)));
     });
+  }
+
+  async countOutstandingDrafts(inactiveBefore: Date): Promise<OutstandingDraftCount[]> {
+    const rows = await this.model
+      .aggregate<{ _id: Omit<OutstandingDraftCount, 'count'>; count: number }>([
+        { $match: { status: { $in: OUTSTANDING_DRAFT_STATUSES }, dryRun: { $ne: true } } },
+        {
+          $group: {
+            _id: {
+              tenantId: '$tenantId',
+              // Older records may not have the flag; the schema default treats them as not anonymous.
+              anonymousApplicant: { $eq: ['$anonymousApplicant', true] },
+              state: {
+                $cond: [
+                  { $eq: ['$status', FormStatus.Locked] },
+                  'locked',
+                  { $cond: [{ $lt: ['$lastAccessed', inactiveBefore] }, 'inactive_90d', 'active'] },
+                ],
+              },
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ])
+      .exec();
+
+    return rows.map(({ _id, count }) => ({ ..._id, count }));
   }
 
   private toDoc(entity: FormEntity): FormDoc {

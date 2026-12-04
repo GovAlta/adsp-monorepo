@@ -80,6 +80,9 @@ formSchema.index({ tenantId: 1, definitionId: 1, applicantId: 1 }, { unique: tru
 // fields only, which is why those columns are sorted on one key.
 formSchema.index({ status: 1, created: 1 });
 formSchema.index({ 'data.$**': 1 });
+// Serves the outstanding drafts gauge aggregate, which matches on status across all tenants, and the
+// per tenant counts used to check it. Status leads since the aggregate has no tenant equality.
+formSchema.index({ status: 1, tenantId: 1, anonymousApplicant: 1, lastAccessed: 1 });
 
 export const createdBy = {
   id: {
