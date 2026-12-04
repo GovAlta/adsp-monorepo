@@ -22,6 +22,7 @@ import { installMetrics } from './metrics';
 import { HTTP_INSTRUCTIONS, STDIO_INSTRUCTIONS } from './instructions';
 import { createAdspMcpServer, HostedAuthOptions } from './server';
 import type { ServerSignIn } from './signIn/serverSignIn';
+import type { CreationConfirmations } from './tenants/creationConfirmations';
 import * as quickstartModule from './tools/registerQuickstartTool';
 import { OFFLINE_TOOL_ANNOTATIONS } from './tools/types';
 
@@ -30,6 +31,11 @@ const HOSTED_AUTH: HostedAuthOptions = {
   coreRealm: 'core',
   serverClientId: 'urn:ads:platform:adsp-mcp-server',
   signIn: {} as ServerSignIn,
+  tenantCreation: {
+    confirmations: {} as CreationConfirmations,
+    confirmUrl: 'https://mcp.example.test/tenants/confirm',
+    environment: 'Dev',
+  },
 };
 
 class StreamClientTransport implements Transport {
@@ -246,6 +252,17 @@ describe('server instructions', () => {
   it.each([STDIO_INSTRUCTIONS, HTTP_INSTRUCTIONS])('explain next and related', (instructions) => {
     expect(instructions).toContain('next.suggested_calls');
     expect(instructions).toContain('related');
+  });
+
+  it('over HTTP, say that create_tenant waits for the user to approve in the browser, and stdio never offers it', () => {
+    expect(HTTP_INSTRUCTIONS).toContain('create_tenant');
+    expect(HTTP_INSTRUCTIONS).toContain('approve');
+    expect(STDIO_INSTRUCTIONS).not.toContain('create_tenant');
+  });
+
+  it('over HTTP, send a new tenant straight to create_tenant, so listing tenants first adds no extra sign-in', () => {
+    expect(HTTP_INSTRUCTIONS).toContain('For a new tenant, call create_tenant directly');
+    expect(HTTP_INSTRUCTIONS).not.toContain('first for tenant work');
   });
 
   it('over stdio, name the login the live tools need, and where to check content freshness', () => {
