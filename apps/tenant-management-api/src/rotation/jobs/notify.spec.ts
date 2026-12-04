@@ -161,6 +161,11 @@ describe('client secret rotation notify job', () => {
       expect(createKeycloak).toHaveBeenCalledTimes(2);
       expect(keycloak.listClients).toHaveBeenCalledTimes(2);
       expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledTimes(2);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining(`Retrying keycloak call for realm ${tenant.realm} (attempt 1/3)`),
+        expect.anything(),
+      );
     });
 
     it('logs an error when the failure persists', async () => {
