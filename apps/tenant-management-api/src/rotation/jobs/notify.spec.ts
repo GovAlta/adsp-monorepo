@@ -37,6 +37,7 @@ describe('client secret rotation notify job', () => {
       getConfiguration: async () => resolveConfiguration(undefined),
       links: { runbookUrl: 'https://runbook.test', keycloakUrl: 'https://kc.test/auth' },
       now: () => now,
+      retryDelayMs: 0,
     });
 
   beforeEach(() => {
@@ -145,6 +146,40 @@ describe('client secret rotation notify job', () => {
 
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('bad'), expect.anything());
     expect(eventService.send).toHaveBeenCalledTimes(2);
+  });
+
+  describe('transient Keycloak errors', () => {
+    const httpError = (status: number) =>
+      Object.assign(new Error('Network response was not OK.'), { response: { status, url: 'https://kc.test' } });
+
+    it('retries a 520 and processes the realm without logging an error', async () => {
+      createKeycloak.mockRejectedValueOnce(httpError(520)).mockResolvedValue(keycloak);
+      keycloak.listClients.mockRejectedValueOnce(httpError(520)).mockResolvedValue([]);
+
+      await run()();
+
+      expect(createKeycloak).toHaveBeenCalledTimes(2);
+      expect(keycloak.listClients).toHaveBeenCalledTimes(2);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('logs an error when the failure persists', async () => {
+      keycloak.isPolicyEnabled.mockRejectedValue(httpError(520));
+
+      await run()();
+
+      expect(keycloak.isPolicyEnabled).toHaveBeenCalledTimes(3);
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('status: 520'), expect.anything());
+    });
+
+    it('does not retry client errors', async () => {
+      keycloak.isPolicyEnabled.mockRejectedValue(httpError(403));
+
+      await run()();
+
+      expect(keycloak.isPolicyEnabled).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('leaves the marker unset when the digest fails so the next run retries', async () => {
