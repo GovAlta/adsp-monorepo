@@ -177,5 +177,64 @@ describe('createSendNotificationJob', () => {
       expect(logger.warn).toHaveBeenCalledTimes(1);
       expect(logger.error).not.toHaveBeenCalled();
     });
+
+    describe('metrics', () => {
+      const metrics = {
+        recordRequested: jest.fn(),
+        recordSent: jest.fn(),
+        recordSendFailure: jest.fn(),
+      };
+      const notification = {
+        generationId: 'test',
+        generatedAt: '2026-12-04T12:00:00.000Z',
+        tenantId: 'urn:ads:platform:tenant-service:v2:/tenants/test',
+        to: 'test@test.co',
+        type: { id: 'test', name: 'test' },
+        event: { namespace: 'test', name: 'test', timestamp: new Date() },
+        message: { subject: 'testing', body: '123' },
+        channel: Channel.email,
+      };
+
+      beforeEach(() => {
+        metrics.recordSent.mockReset();
+        metrics.recordSendFailure.mockReset();
+      });
+
+      it('records a send once the provider accepts the notification', async () => {
+        const job = createSendNotificationJob({
+          logger,
+          eventService,
+          auditor,
+          providers: { [Channel.email]: providerMock },
+          metrics,
+        });
+
+        await job(notification, true, jest.fn());
+
+        expect(metrics.recordSent).toHaveBeenCalledTimes(1);
+        expect(metrics.recordSent).toHaveBeenCalledWith(notification);
+        expect(metrics.recordSendFailure).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [true, false],
+        [false, true],
+      ])('records a failed attempt with retryOnError %s as terminal %s', async (retryOnError, terminal) => {
+        providerMock.send.mockRejectedValue(new Error('Something is wrong.'));
+        const job = createSendNotificationJob({
+          logger,
+          eventService,
+          auditor,
+          providers: { [Channel.email]: providerMock },
+          metrics,
+        });
+
+        await job(notification, retryOnError, jest.fn());
+
+        expect(metrics.recordSendFailure).toHaveBeenCalledTimes(1);
+        expect(metrics.recordSendFailure).toHaveBeenCalledWith(notification, terminal);
+        expect(metrics.recordSent).not.toHaveBeenCalled();
+      });
+    });
   });
 });

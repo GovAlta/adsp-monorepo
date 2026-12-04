@@ -14,11 +14,13 @@ import { createSendNotificationJob } from './sendNotification';
 import { createJobs } from './index';
 import { SubscriptionRepository } from '../repository';
 import { NotificationWorkItem, Providers } from '../types';
+import { NotificationMetrics } from '../metrics';
 
 jest.mock('./processEvent');
 jest.mock('./sendNotification');
 
 describe('createJobs', () => {
+  const metrics = {} as NotificationMetrics;
   let serviceId: AdspId;
   let logger: Logger;
   let tokenProvider: TokenProvider;
@@ -69,6 +71,7 @@ describe('createJobs', () => {
       queueService,
       subscriptionRepository,
       providers,
+      metrics,
     });
 
     expect(createProcessEventJob).toHaveBeenCalledWith({
@@ -81,6 +84,7 @@ describe('createJobs', () => {
       eventService,
       subscriptionRepository,
       queueService,
+      metrics,
     });
 
     const processEventJob = (createProcessEventJob as jest.Mock).mock.results[0].value;
@@ -105,6 +109,7 @@ describe('createJobs', () => {
       queueService,
       subscriptionRepository,
       providers,
+      metrics,
     });
 
     expect(createSendNotificationJob).toHaveBeenCalledWith({
@@ -112,6 +117,7 @@ describe('createJobs', () => {
       eventService,
       auditor,
       providers,
+      metrics,
     });
 
     const sendNotificationJob = (createSendNotificationJob as jest.Mock).mock.results[0].value;
