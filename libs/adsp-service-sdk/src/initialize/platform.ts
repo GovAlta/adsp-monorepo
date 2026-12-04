@@ -17,7 +17,12 @@ import { createMetricsHandler, initializeBenchmarkMetrics, initializeCacheMetric
 import { initializeJobMetrics } from '../jobs';
 import { createServiceRegistrar } from '../registration';
 import { createTenantHandler, createTenantService } from '../tenant';
-import { createTraceHandler } from '../trace';
+import {
+  configureAutoInstrumentation,
+  createTraceHandler,
+  disableAutoInstrumentation,
+  StatementRedactionSpanProcessor,
+} from '../trace';
 import { LogOptions, PlatformCapabilities, PlatformOptions, PlatformServices } from './types';
 import { AdspId, assertAdspId, createLogger } from '../utils';
 
@@ -238,11 +243,12 @@ export async function initializePlatform(
         headers: tracingOptions.headers,
       });
 
-      // Create tracer provider with semantic attributes and its span processor.
+      // Create tracer provider with semantic attributes and its span processors.
       tracerProvider = new NodeTracerProvider({
         sampler: new TraceIdRatioBasedSampler(sampleRate),
         resource,
         spanProcessors: [
+          new StatementRedactionSpanProcessor(),
           new BatchSpanProcessor(exporter, {
             maxQueueSize: 2048,
             maxExportBatchSize: 512,
@@ -254,13 +260,23 @@ export async function initializePlatform(
 
       tracerProvider.register();
 
-      logger.info(`OpenTelemetry tracing initialized: ${serviceName} → ${endpoint}`);
+      const instrumentations = configureAutoInstrumentation(tracingOptions.autoInstrumentation);
+
+      logger.info(
+        `OpenTelemetry tracing initialized: ${serviceName} → ${endpoint} ` +
+          `(auto-instrumentation: ${instrumentations.join(', ') || 'none'})`,
+      );
     } catch (err) {
       logger.warn(
         `Failed to initialize OpenTelemetry tracing: ${err instanceof Error ? err.message : String(err)}. Tracing disabled.`,
       );
       tracerProvider = undefined;
     }
+  }
+
+  if (!tracerProvider) {
+    // Instrumentation may have been enabled on import (see trace/register.ts); unpatch if tracing is off.
+    disableAutoInstrumentation();
   }
 
   // Note: Sample rate is not currently used in the SDK.

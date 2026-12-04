@@ -487,3 +487,29 @@ thing a duration alone will not tell you:
     span.setAttribute('adsp.job.items', locked);
   });
 ```
+
+### Tracing
+Pass the OTLP collector endpoint as `tracing` to export spans:
+```typescript
+  const capabilities = await initializePlatform(
+    { ...parameters, tracing: environment.OTEL_EXPORTER_OTLP_ENDPOINT },
+    { logger }
+  );
+  app.use(capabilities.traceHandler);
+```
+
+With tracing on, auto-instrumentation records HTTP, Express request handler, Mongoose, PostgreSQL, Redis and
+amqplib spans without any code in the service. Request spans are named by route template, such as
+`GET /form/v1/forms/:id`, and carry the tenant as `adsp.tenant.id` and `adsp.tenant.name`. Database statements are
+removed before spans are exported, so query values never reach the trace store.
+
+Instrumentation has to be in place before the instrumented modules load, so the SDK enables it when it is first
+imported if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Import `@abgov/adsp-service-sdk` in `main.ts` before any module
+that loads mongoose, pg, redis or amqplib, and supply the endpoint through that environment variable.
+
+To opt out of an instrumentation, use the object form of the option:
+```typescript
+  tracing: { endpoint: environment.OTEL_EXPORTER_OTLP_ENDPOINT, autoInstrumentation: { redis: false } }
+```
+`autoInstrumentation: false` turns all of them off. `OTEL_NODE_DISABLED_INSTRUMENTATIONS=redis,express` does the
+same without a code change, and also keeps the modules from being patched on import.

@@ -1,17 +1,19 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
-import type { Request, RequestHandler } from 'express';
+import type { RequestHandler } from 'express';
 import type { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { Logger } from 'winston';
 import { context as otelContext, propagation, trace as otelTrace, SpanStatusCode, SpanKind } from '@opentelemetry/api';
-import { getRouteTemplate } from '../utils/route';
+import { getRPCMetadata, RPCType } from '@opentelemetry/core';
+import { captureRouteLabel, getRouteTemplate } from '../utils/route';
+import { applyServerRouteAttributes, getTenantAttributes } from './attributes';
 
-function getTenantId(req: Request): string | undefined {
-  const tenantId = req.tenant?.id || req.user?.tenantId;
-  return tenantId ? tenantId.toString() : undefined;
-}
-
-function getTenantName(req: Request): string | undefined {
-  return req.tenant?.name;
+/**
+ * True when the HTTP auto-instrumentation already started the server span for this request. It
+ * then owns the span, and the SDK names it and adds tenant attributes when the response closes.
+ */
+function hasInstrumentedServerSpan(): boolean {
+  const rpcMetadata = getRPCMetadata(otelContext.active());
+  return rpcMetadata?.type === RPCType.HTTP && !!rpcMetadata.span;
 }
 
 export function instrumentAxios(logger: Logger) {
@@ -79,9 +81,15 @@ export function createHttpServerTraceHandler(tracerProvider: NodeTracerProvider)
   const tracer = tracerProvider.getTracer('adsp-service-sdk');
 
   return function (req, res, next) {
+    if (hasInstrumentedServerSpan()) {
+      // Express matches the route after this middleware; capture it so the span can be named from
+      // the template when it closes, after Express has restored req.baseUrl.
+      captureRouteLabel(req);
+      next();
+      return;
+    }
+
     const parentContext = propagation.extract(otelContext.active(), req.headers);
-    const tenantId = getTenantId(req);
-    const tenantName = getTenantName(req);
 
     // This middleware runs before Express matches a route, so req.route is not populated yet and
     // the span starts named by method alone. It is renamed to the route template on completion.
@@ -100,8 +108,7 @@ export function createHttpServerTraceHandler(tracerProvider: NodeTracerProvider)
           'http.flavor': `${req.httpVersion}`,
           'http.client_ip': req.ip,
           'http.user_agent': req.get('user-agent'),
-          ...(tenantId ? { 'adsp.tenant.id': tenantId } : {}),
-          ...(tenantName ? { 'adsp.tenant.name': tenantName } : {}),
+          ...getTenantAttributes(req),
         },
       },
       parentContext,
@@ -112,25 +119,7 @@ export function createHttpServerTraceHandler(tracerProvider: NodeTracerProvider)
     const originalSend = res.send.bind(res);
 
     const recordSpanCompletion = () => {
-      const route = getRouteTemplate(req);
-      span.updateName(route ? `${req.method} ${route}` : `${req.method} <unmatched>`);
-
-      const completionAttributes: Record<string, string | number> = {
-        'http.status_code': res.statusCode,
-      };
-      if (route) {
-        completionAttributes['http.route'] = route;
-      }
-      const completionTenantId = getTenantId(req);
-      if (completionTenantId) {
-        completionAttributes['adsp.tenant.id'] = completionTenantId;
-      }
-      const completionTenantName = getTenantName(req);
-      if (completionTenantName) {
-        completionAttributes['adsp.tenant.name'] = completionTenantName;
-      }
-
-      span.setAttributes(completionAttributes);
+      applyServerRouteAttributes(span, req, getRouteTemplate(req), { 'http.status_code': res.statusCode });
 
       // Per the OTel HTTP semantic conventions, 4xx leaves a SERVER span's status unset: the
       // server did its job by rejecting the request, and the failure belongs to the caller. Only
