@@ -44,6 +44,8 @@ export interface HostedAuthConfig {
   mcpClientId: string;
   /** The client this server signs the caller in with, to call tenant-service as them. */
   serverClientId: string;
+  /** The ADSP environment this server creates tenants in, as the tenant confirmation page names it. */
+  environmentName: string;
 }
 
 /** New realms are UUIDs; older ones are simple names. Anything else never reaches a URL. */
@@ -169,6 +171,8 @@ function readHostedAuth(env: NodeJS.ProcessEnv): HostedAuthConfig {
     coreRealm: readCoreRealm(env) || 'core',
     mcpClientId: env['MCP_CLIENT_ID']?.trim() || 'urn:ads:platform:adsp-mcp',
     serverClientId: env['MCP_SERVER_CLIENT_ID']?.trim() || 'urn:ads:platform:adsp-mcp-server',
+    // The directory's host tells environments apart even when no name is set.
+    environmentName: env['ADSP_ENVIRONMENT_NAME']?.trim() || new URL(urls['directoryServiceUrl']).hostname,
   };
 }
 
