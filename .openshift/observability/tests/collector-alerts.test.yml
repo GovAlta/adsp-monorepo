@@ -1,0 +1,94 @@
+# promtool unit tests for the collector telemetry alerts (CS-6047). The rules live in the
+# collector-alerts.yml key of the ${PROMETHEUS_NAME} ConfigMap in observability-stack.yml; the
+# Observability stack workflow extracts them next to this file and runs `promtool test rules`.
+# See ../README.md, Network access.
+#
+# Values are one sample per 30s, starting at 0s. In promtool, `_xN` is N missing samples and `axN` or
+# `a+bxN` is N+1 samples.
+rule_files:
+  - collector-alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  # A forged write from 1m to 6m, seen by both collector replicas and on two metrics: one alert.
+  # The collector's exporter then drops the series and Prometheus marks it stale, but the alert keeps
+  # firing until an hour after the last evaluation that matched (6m + 1h). Allowed services, series
+  # without service_name and the collector's own telemetry never alert.
+  - name: forged service name fires once and keeps firing for an hour
+    interval: 30s
+    input_series:
+      - series: 'http_server_request_count_total{job="otel-collector", instance="c1:8889", service_name="form-service", deployment_environment="dev", adsp_tenant_id="t1"}'
+        values: '1+1x150'
+      - series: 'traces_span_metrics_calls_total{job="otel-collector", instance="c2:8889", service_name="project-planner-service", deployment_environment="dev"}'
+        values: '1+1x150'
+      - series: 'up{job="otel-collector", instance="c1:8889"}'
+        values: '1x150'
+      - series: 'traces_service_graph_request_total{job="otel-collector", instance="c1:8889", client="form-service", server="unknown"}'
+        values: '1+1x150'
+      - series: 'otelcol_receiver_accepted_spans_total{job="otel-collector-internal", instance="c1:8888", service_name="otelcol-contrib"}'
+        values: '1+1x150'
+      - series: 'http_server_request_count_total{job="otel-collector", instance="c1:8889", service_name="tgp-forgery-probe", deployment_environment="dev", adsp_tenant_id="t2"}'
+        values: '_x2 1x10 stale'
+      - series: 'traces_span_metrics_calls_total{job="otel-collector", instance="c2:8889", service_name="tgp-forgery-probe", deployment_environment="dev"}'
+        values: '_x2 1x10 stale'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: CollectorUnexpectedServiceName
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: CollectorUnexpectedServiceName
+        exp_alerts: &forged
+          - exp_labels:
+              severity: warning
+              service_name: tgp-forgery-probe
+              deployment_environment: dev
+            exp_annotations:
+              summary: 'The collector received telemetry from unexpected service "tgp-forgery-probe".'
+              description: >-
+                service.name "tgp-forgery-probe" is not an ADSP service in collector-alerts.yml. It is a
+                new service missing from the allowlist, a test client, or a workload sending forged telemetry,
+                possibly with another tenant's adsp_tenant_id. Find the sender before trusting its series; see
+                the observability README, Network access.
+      - eval_time: 60m
+        alertname: CollectorUnexpectedServiceName
+        exp_alerts: *forged
+      - eval_time: 70m
+        alertname: CollectorUnexpectedServiceName
+        exp_alerts: []
+
+  # Regex matchers are anchored, so a name that only starts with an allowed one still alerts, as does
+  # the OpenTelemetry SDK default for a sender that sets no service.name.
+  - name: names outside the allowlist
+    interval: 30s
+    input_series:
+      - series: 'http_server_request_count_total{job="otel-collector", instance="c1:8889", service_name="unknown_service:node", deployment_environment="uat"}'
+        values: '1x10'
+      - series: 'http_server_request_count_total{job="otel-collector", instance="c1:8889", service_name="form-service-test", deployment_environment="uat"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CollectorUnexpectedServiceName
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service_name: unknown_service:node
+              deployment_environment: uat
+            exp_annotations:
+              summary: 'The collector received telemetry from unexpected service "unknown_service:node".'
+              description: >-
+                service.name "unknown_service:node" is not an ADSP service in collector-alerts.yml. It is a
+                new service missing from the allowlist, a test client, or a workload sending forged telemetry,
+                possibly with another tenant's adsp_tenant_id. Find the sender before trusting its series; see
+                the observability README, Network access.
+          - exp_labels:
+              severity: warning
+              service_name: form-service-test
+              deployment_environment: uat
+            exp_annotations:
+              summary: 'The collector received telemetry from unexpected service "form-service-test".'
+              description: >-
+                service.name "form-service-test" is not an ADSP service in collector-alerts.yml. It is a
+                new service missing from the allowlist, a test client, or a workload sending forged telemetry,
+                possibly with another tenant's adsp_tenant_id. Find the sender before trusting its series; see
+                the observability README, Network access.

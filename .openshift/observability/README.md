@@ -26,6 +26,8 @@ Run one stack per environment, owned by the platform team.
 - Grafana with a pre-provisioned Tempo datasource and route
 - A Cluster Prometheus datasource for OpenShift cluster monitoring, scoped to the namespace; see
   [Cluster metrics](#cluster-metrics)
+- NetworkPolicies that limit who can reach the collector and Prometheus; see
+  [Network access](#network-access)
 
 Application services should target the collector service, not Tempo directly.
 
@@ -181,9 +183,119 @@ Application services should export traces to:
 - OTLP gRPC: `http://otel-collector:4317`
 - OTLP HTTP: `http://otel-collector:4318`
 
+Only ADSP platform workloads in the same namespace can reach these; see [Network access](#network-access).
+
 Grafana reaches Tempo internally at:
 
 - `http://tempo:3200`
+
+## Network access
+
+Before these policies, any pod in the cluster could write to the collector without credentials,
+including series carrying another tenant's `adsp_tenant_id`, and could query the unfiltered stack
+Prometheus. The template now adds three ingress NetworkPolicies. Each selects only its own pods, so
+nothing else in the namespace becomes isolated, and there is no namespace-wide default deny.
+
+| Policy | Pods | Allowed from (same namespace only) | Ports |
+|---|---|---|---|
+| `otel-collector-ingress` | `app=otel-collector` | Pods labelled `component=api` or `component=job` | 4317, 4318 (OTLP); 14250, 14268, 6831/UDP (Jaeger, CS-6049) |
+| | | `app=prometheus` (scrape) | 8889, 8888 |
+| `prometheus-ingress` | `app=prometheus` | `app=grafana` (platform Grafana); `app=tenant-metrics-filter` (CS-6052) | 9090 |
+| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write and scrape); `app=tenant-management-gateway` (tenant reports, CS-6038) | 9090 |
+
+Why these sources:
+
+- Every Deployment in `.openshift/managed/` labels its pods `component: api` (services and gateways)
+  or `component: job` (the `*-job` Deployments), and in dev, uat and prod on 2026-12-04 every pod that
+  exports telemetry had one of the two. Frontends (`component: app`), databases, RabbitMQ
+  (`component: queue`), the observability components and unmanaged pods do not. Reusing the label means
+  no service has to be redeployed before the policy is applied.
+- Prometheus scrapes the collector; the collector never connects to Prometheus. The tenant usage
+  rollups (CS-6037) are recording rules evaluated inside Prometheus and sent out over `remote_write`, so
+  they need no ingress. Prometheus scrapes itself over `127.0.0.1`, which a policy does not affect.
+- The long-term Prometheus runs a remote write receiver that accepts any series. Without its policy,
+  any pod could add or overwrite tenant usage rollups kept for 13 months. The policy and the
+  `tenant-metrics-filter` rule select nothing until CS-6037 and CS-6052 are deployed.
+- Not affected: kubelet liveness and readiness probes (they come from the node and are always
+  allowed), `oc port-forward` and `oc exec` (they do not cross the pod network), the Grafana Route
+  (Grafana and Tempo are not selected) and cluster monitoring (it reads the kubelet and
+  kube-state-metrics, and user workload monitoring scrapes nothing in `adsp-<env>`: `up` returned no
+  series on 2026-12-04). If a ServiceMonitor or PodMonitor is ever pointed at these pods, add a rule
+  with `namespaceSelector: {matchLabels: {network.openshift.io/policy-group: monitoring}}`.
+- Workloads in other namespaces cannot send telemetry. Authenticated ingestion for them is the
+  Phase 2 ingestion gateway.
+
+The deploy account has `edit` in `adsp-<env>`, which includes `networking.k8s.io/networkpolicies`,
+so the workflow applies the policies with everything else; unlike RoleBindings, they need no
+namespace admin.
+
+### Allowing a new workload
+
+- **To send telemetry:** give the pod template `component: api` or `component: job`, the ADSP
+  convention for services and jobs. A workload that does not fit either adds its own `podSelector`
+  entry to `otel-collector-ingress`, by `app`, in review. Add its `service.name` to the allowlist in
+  the `collector-alerts.yml` key of the `prometheus` ConfigMap at the same time, or
+  `CollectorUnexpectedServiceName` fires; see [Collector alerts](#collector-alerts).
+- **To query the stack Prometheus or the long-term Prometheus:** add a `podSelector` for the
+  workload's `app` label to the `from` list of `prometheus-ingress` or `prometheus-long-term-ingress`.
+  Only readers that filter by tenant, or that are platform-only, belong there.
+- Labels are not a security boundary against someone who can edit the namespace; the policies keep
+  out pods that were not deployed as ADSP workloads and everything in other namespaces.
+
+For a one-off query from a workstation, use `oc port-forward deployment/prometheus 9090` rather than
+changing a policy.
+
+### Verifying in an environment
+
+From a pod without the allowed labels, an OTLP write and a Prometheus query time out; with
+`component=api` they succeed (`ENV=dev`):
+
+```sh
+ENV=dev
+ns=adsp-$ENV
+body='{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"netpol-probe"}}]},"scopeMetrics":[{"metrics":[{"name":"netpol_probe","gauge":{"dataPoints":[{"asInt":"1"}]}}]}]}]}'
+probe() {  # probe <name> [labels]
+  oc run "$1" -n $ns --rm -i --restart=Never --image=registry.access.redhat.com/ubi9/ubi-minimal \
+    ${2:+--labels="$2"} --command -- sh -c "
+      curl -s -m 5 -o /dev/null -w 'otlp %{http_code}\n' -H 'Content-Type: application/json' \
+        -d '$body' http://otel-collector:4318/v1/metrics || echo 'otlp blocked'
+      curl -s -m 5 -o /dev/null -w 'prometheus %{http_code}\n' 'http://prometheus:9090/api/v1/query?query=up' \
+        || echo 'prometheus blocked'"
+}
+probe netpol-denied                     # otlp blocked, prometheus blocked
+probe netpol-allowed component=api      # otlp 200, prometheus blocked (only Grafana may query)
+oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://prometheus:9090/api/v1/query?query=up' | head -c 80   # {"status":"success"...
+```
+
+Then check that every service still exports: in Grafana Explore, `count by (service_name)
+(http_server_request_count_total)` on Prometheus and the Tempo service list show the same services as
+before, and the `otel-collector` and `otel-collector-internal` targets are up on the Prometheus
+targets page. The allowed probe writes `service.name` `netpol-probe`, so `CollectorUnexpectedServiceName`
+fires for an hour; that also verifies the alert.
+
+## Collector alerts
+
+The `collector-alerts.yml` key of the `prometheus` ConfigMap holds rules evaluated by the stack
+Prometheus, like `audit-alerts.yml`. They are not routed to email or Slack: see them on the Prometheus
+Alerts page or with `ALERTS{alertname="CollectorUnexpectedServiceName"}` in Grafana.
+
+`CollectorUnexpectedServiceName` (warning) fires when a collector series carries a `service_name` that
+is not an ADSP service in its allowlist. The network policy limits who can send, but a sender sets its
+own `service.name`, so a name outside the list is a service missing from the list, a test client, or a
+forged write. It keeps firing for an hour after the series disappears, because the collector stops
+exporting a series 5 minutes after its last write. Series without `service_name` and the collector's
+own telemetry are not checked.
+
+`tests/collector-alerts.test.yml` is a promtool unit test of the rules as rendered; the workflow runs it
+on every pull request. To run it locally, extract the key next to the test:
+
+```sh
+.openshift/observability/render-stack.sh dev \
+  | jq -r '.items[] | select(.kind == "ConfigMap" and .metadata.name == "prometheus") | .data["collector-alerts.yml"]' \
+  > .openshift/observability/tests/collector-alerts.yml
+promtool test rules .openshift/observability/tests/collector-alerts.test.yml
+rm .openshift/observability/tests/collector-alerts.yml
+```
 
 ## Cluster metrics
 

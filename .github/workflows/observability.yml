@@ -9,6 +9,7 @@ on:
     paths:
       - '.openshift/observability/observability-stack.yml'
       - '.openshift/observability/render-stack.sh'
+      - '.openshift/observability/tests/**'
       - '.openshift/environments/*/observability-stack.env'
       - '.github/workflows/observability.yml'
   push:
@@ -32,7 +33,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       dev: ${{ steps.select.outputs.dev }}
       uat: ${{ steps.select.outputs.uat }}
@@ -48,6 +49,20 @@ jobs:
             .openshift/observability/render-stack.sh "$target" > "$RUNNER_TEMP/stack.$target.json"
             echo "$target rendered"
           done
+      # CS-6047. Runs promtool from the Prometheus image the stack deploys, against the collector
+      # alert rules as rendered, so the test exercises exactly what is applied.
+      - name: Test the collector alert rules
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/promtool-collector-alerts"
+          mkdir -p "$work"
+          image=$(jq -r '.items[] | select(.kind == "ImageStream" and .metadata.name == "prometheus") | .spec.tags[0].from.name' "$RUNNER_TEMP/stack.dev.json")
+          jq -er '.items[] | select(.kind == "ConfigMap" and .metadata.name == "prometheus") | .data["collector-alerts.yml"]' \
+            "$RUNNER_TEMP/stack.dev.json" > "$work/collector-alerts.yml"
+          cp .openshift/observability/tests/collector-alerts.test.yml "$work/"
+          promtool() { docker run --rm -v "$work:/work:ro" -w /work --entrypoint promtool "$image" "$@"; }
+          promtool check rules collector-alerts.yml
+          promtool test rules collector-alerts.test.yml
       - name: Check mirrored images are listed
         run: |
           set -euo pipefail
