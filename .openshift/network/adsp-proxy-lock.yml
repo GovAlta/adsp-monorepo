@@ -1,0 +1,24 @@
+# Applied by hand per namespace (see apps/adsp-proxy/README.md); Delivery CI does not apply this file.
+# Isolates only pods labelled adsp-proxy-lock: "on". Those pods accept connections from the ADSP proxy pods and
+# from kubelet health probes, and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: adsp-proxy-lock
+  labels:
+    app: adsp-proxy
+spec:
+  podSelector:
+    matchLabels:
+      adsp-proxy-lock: "on"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: adsp-proxy
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ""
