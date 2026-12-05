@@ -27,7 +27,7 @@ interface ConfigurationServiceConfiguration {
 export async function getServiceConfigurationSchemas(
   accessToken: string,
   directoryServiceUrl: string,
-  serviceId?: string
+  serviceId?: string,
 ): Promise<ServiceConfigurationSchema[]> {
   const serviceUrls = await getServiceUrls(directoryServiceUrl);
   const configurationServiceUrl = serviceUrls[CONFIGURATION_SERVICE_URN];
@@ -39,7 +39,8 @@ export async function getServiceConfigurationSchemas(
     accessToken,
     configurationServiceUrl,
     'platform',
-    'configuration-service'
+    'configuration-service',
+    true,
   );
 
   const entries = Object.entries(configuration ?? {})
