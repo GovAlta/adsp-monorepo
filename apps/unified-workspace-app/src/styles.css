@@ -1,0 +1,92 @@
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--goa-font-family-sans, 'acumin-pro-semi-condensed', system-ui, sans-serif);
+  background: var(--goa-color-greyscale-50, #f8f9fa);
+  color: var(--goa-color-text-default, #333333);
+}
+:root {
+  --alberta-blue: var(--goa-color-interactive-default, #006dcc);
+  --alberta-navy: var(--goa-color-interactive-hover, #045092);
+  --alberta-brand: var(--goa-color-brand-default, #0081a2);
+  --alberta-blue-light: var(--goa-color-interactive-secondary, #e0f1ff);
+  --text-primary: var(--goa-color-text-default, #333333);
+  --text-secondary: var(--goa-color-text-secondary, #6f6f6f);
+  --border: var(--goa-color-greyscale-200, #cdcdcd);
+  --bg-card: #ffffff;
+  --bg-page: var(--goa-color-greyscale-50, #f8f8f8);
+  --success: var(--goa-color-success-default, #2e8540);
+  --warning: var(--goa-color-warning-default, #f5a623);
+  --error: var(--goa-color-emergency-default, #d93f21);
+  --radius: var(--goa-border-radius-m, 4px);
+}
+a { color: var(--alberta-blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { cursor: pointer; font-family: inherit; }
+
+.public-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.public-shell__main { flex: 1; }
+.public-banner {
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, var(--goa-color-info-dark) 65%, black) 0%,
+    var(--goa-color-interactive-default) 100%
+  );
+  color: var(--goa-color-text-light);
+  --goa-button-primary-inverse-hover-color-bg: color-mix(in srgb, var(--goa-color-interactive-default) 75%, white);
+}
+.public-banner goa-app-header {
+  --goa-app-header-color-bg: transparent;
+  --goa-app-header-border-bottom: 1px solid color-mix(in srgb, var(--goa-color-text-light) 25%, transparent);
+  --goa-app-header-color-service-name: var(--goa-color-text-light);
+  --goa-app-header-secondary-text-color: var(--goa-color-text-light);
+  --goa-app-header-logo-desktop: url('./assets/alberta-logo-inverse.svg');
+  --goa-app-header-padding-v: var(--goa-space-m);
+  --goa-app-header-typography-service-name: var(--goa-typography-heading-s);
+  --goa-app-header-secondary-text-typography-desktop: var(--goa-typography-body-xs);
+}
+.public-hero {
+  padding: var(--goa-space-xl) var(--goa-space-l) var(--goa-space-2xl);
+}
+.public-hero__content { max-width: 900px; margin: 0 auto; text-align: center; }
+.public-hero__title {
+  font: var(--goa-typography-heading-l);
+  margin: 0 0 var(--goa-space-m);
+}
+.public-hero__text {
+  font: var(--goa-typography-body-m);
+  margin: 0 0 var(--goa-space-xl);
+}
+.public-hero__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--goa-space-s); }
+.public-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--goa-space-m) var(--goa-space-2xl);
+  padding: var(--goa-space-m) var(--goa-space-l);
+  background: var(--goa-color-greyscale-white);
+  border-bottom: 1px solid var(--goa-color-greyscale-200);
+}
+.public-stat { text-align: center; }
+.public-stat__value { font: var(--goa-typography-heading-s); color: var(--goa-color-interactive-default); }
+.public-services { max-width: 1200px; margin: 0 auto; padding: var(--goa-space-2xl) var(--goa-space-l); }
+.public-service__body { flex: 1; min-width: 0; }
+.public-service__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--goa-border-radius-m);
+  background: var(--goa-color-interactive-secondary);
+}
+.public-service__icon--info { background: var(--goa-color-interactive-secondary); color: var(--goa-color-interactive-default); }
+.public-service__icon--brand { background: var(--goa-color-brand-light); color: var(--goa-color-brand-dark); }
+.public-service__icon--success { background: var(--goa-color-success-light); color: var(--goa-color-success-dark); }
+.public-service__icon--emergency { background: var(--goa-color-emergency-light); color: var(--goa-color-emergency-dark); }
+.public-service__icon--warning { background: var(--goa-color-warning-light); color: var(--goa-color-warning-dark); }
+.public-service__icon--accent {
+  background: color-mix(in srgb, var(--goa-color-interactive-visited) 18%, white);
+  color: var(--goa-color-interactive-visited);
+}
