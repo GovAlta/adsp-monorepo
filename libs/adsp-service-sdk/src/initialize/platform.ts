@@ -1,3 +1,4 @@
+import { hostname } from 'os';
 import type { Logger } from 'winston';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -154,6 +155,9 @@ export async function initializePlatform(
     resourceFromAttributes({
       'service.name': serviceName,
       'service.version': serviceVersion,
+      // Without it, replicas send identical label sets and their series overwrite each other in the collector.
+      // On OpenShift the host name is the pod name.
+      'service.instance.id': process.env.OTEL_SERVICE_INSTANCE_ID?.trim() || hostname(),
     }),
   );
   const tracingOptions = normalizeTelemetryOptions(tracing);

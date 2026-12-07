@@ -8,9 +8,14 @@ export async function getConfiguration<C = unknown>(
   accessToken: string,
   configurationServiceUrl: string,
   namespace: string,
-  name: string
+  name: string,
+  core = false,
 ): Promise<C> {
   const url = new URL(`/configuration/v2/configuration/${namespace}/${name}/latest`, configurationServiceUrl);
+
+  if (core) {
+    url.searchParams.set('core', '');
+  }
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });

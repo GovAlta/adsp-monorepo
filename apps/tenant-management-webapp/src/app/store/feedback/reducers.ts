@@ -6,6 +6,7 @@ import {
   FETCH_FEEDBACK_SITES_SUCCESS_ACTION,
   FeedbackActionTypes,
   UPDATE_FEEDBACK_SITE_SUCCESS_ACTION,
+  EXPORT_FEEDBACKS_ACTION,
   EXPORT_FEEDBACKS_SUCCESS_ACTION,
   FETCH_FEEDBACK_METRICS_SUCCESS_ACTION,
   FETCH_FEEDBACK_METRICS_MONTHLY_CHANGE_SUCCESS_ACTION,
@@ -17,7 +18,7 @@ import {
 export const initialState: FeedbackState = {
   feedbacks: [],
   sites: [],
-  exportData: [],
+  exportData: null,
   isLoading: false,
   page: null,
   metrics: {},
@@ -35,6 +36,13 @@ function feedbackReducer(state: FeedbackState = initialState, action: FeedbackAc
           pageSize: action.pageSize,
           total: action.total ?? state.page?.total ?? 0,
         },
+      };
+    }
+    // Cleared when an export starts, so only the result of the latest export is downloaded.
+    case EXPORT_FEEDBACKS_ACTION: {
+      return {
+        ...state,
+        exportData: null,
       };
     }
     case EXPORT_FEEDBACKS_SUCCESS_ACTION: {
