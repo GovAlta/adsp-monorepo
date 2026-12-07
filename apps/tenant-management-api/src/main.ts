@@ -32,7 +32,7 @@ import {
   scheduleTenantProvisioningRecoveryJob,
   ProvisioningTracker,
 } from './tenant';
-import { createKeycloakRealmService } from './keycloak';
+import { createKeycloakMembershipReader, createKeycloakRealmService } from './keycloak';
 import {
   ACCESS_PAGE_PATH,
   applyRotationMiddleware,
@@ -147,7 +147,19 @@ async function initializeApp() {
       scopeAdminClientId: environment.CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID,
       scopeAdminClientSecret: environment.CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET,
     },
+    membershipReader: {
+      clientId: environment.TENANT_MEMBERSHIP_READER_CLIENT_ID,
+      scopePrefix: environment.TENANT_MEMBERSHIP_READER_SCOPE_PREFIX,
+    },
   });
+  const membershipReader = environment.TENANT_MEMBERSHIP_READER_CLIENT_SECRET
+    ? createKeycloakMembershipReader({
+        logger,
+        clientId: environment.TENANT_MEMBERSHIP_READER_CLIENT_ID,
+        clientSecret: environment.TENANT_MEMBERSHIP_READER_CLIENT_SECRET,
+        scopePrefix: environment.TENANT_MEMBERSHIP_READER_SCOPE_PREFIX,
+      })
+    : undefined;
   applyTenantMiddleware(app, {
     ...repositories,
     logger,
@@ -156,6 +168,7 @@ async function initializeApp() {
     realmService,
     configurationHandler,
     provisioning,
+    membershipReader,
   });
 
   const rotationLinks = {
