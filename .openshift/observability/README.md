@@ -201,7 +201,7 @@ nothing else in the namespace becomes isolated, and there is no namespace-wide d
 | `otel-collector-ingress` | `app=otel-collector` | Pods labelled `component=api` or `component=job` | 4317, 4318 (OTLP); 14250, 14268, 6831/UDP (Jaeger, CS-6049) |
 | | | `app=prometheus` (scrape) | 8889, 8888 |
 | `prometheus-ingress` | `app=prometheus` | `app=grafana` (platform Grafana); `app=tenant-metrics-filter` (CS-6052) | 9090 |
-| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write and scrape); `app=tenant-management-gateway` (tenant reports, CS-6038) | 9090 |
+| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write and scrape); `app=tenant-management-gateway` (tenant reports, CS-6038); `app=tenant-metrics-filter` (tenant Grafana, CS-6052) | 9090 |
 
 Why these sources:
 
@@ -214,8 +214,10 @@ Why these sources:
   rollups (CS-6037) are recording rules evaluated inside Prometheus and sent out over `remote_write`, so
   they need no ingress. Prometheus scrapes itself over `127.0.0.1`, which a policy does not affect.
 - The long-term Prometheus runs a remote write receiver that accepts any series. Without its policy,
-  any pod could add or overwrite tenant usage rollups kept for 13 months. The policy and the
-  `tenant-metrics-filter` rule select nothing until CS-6037 and CS-6052 are deployed.
+  any pod could add or overwrite tenant usage rollups kept for 13 months. Tenant Grafana reads that
+  history through the same tenant metrics filter as recent data, so the filter is allowed on both
+  Prometheus instances. The policy and the `tenant-metrics-filter` rules select nothing until CS-6037
+  and CS-6052 are deployed.
 - Not affected: kubelet liveness and readiness probes (they come from the node and are always
   allowed), `oc port-forward` and `oc exec` (they do not cross the pod network), the Grafana Route
   (Grafana and Tempo are not selected) and cluster monitoring (it reads the kubelet and

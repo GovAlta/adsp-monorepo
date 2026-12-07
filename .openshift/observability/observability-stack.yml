@@ -1469,7 +1469,9 @@ objects:
             - port: 9090
               protocol: TCP
   # Long-term Prometheus (CS-6037). Its remote write receiver accepts any series, so without this
-  # any pod could add or overwrite tenant usage rollups. Selects nothing until CS-6037 is deployed;
+  # any pod could add or overwrite tenant usage rollups. Readers are the tenant reports in
+  # tenant-management-gateway and tenant Grafana through the tenant metrics filter. Selects nothing
+  # until CS-6037 is deployed;
   # app matches its default PROMETHEUS_LONG_TERM_NAME. Use ${PROMETHEUS_LONG_TERM_NAME} once that
   # parameter exists in this template.
   - apiVersion: networking.k8s.io/v1
@@ -1496,6 +1498,11 @@ objects:
             - podSelector:
                 matchLabels:
                   app: tenant-management-gateway
+            # Tenant metrics filter (CS-6052): tenant Grafana reads long-term history through the same
+            # filter as recent data. Nothing carries this label until it is deployed.
+            - podSelector:
+                matchLabels:
+                  app: tenant-metrics-filter
           ports:
             - port: 9090
               protocol: TCP
