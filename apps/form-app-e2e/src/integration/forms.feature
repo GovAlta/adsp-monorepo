@@ -353,6 +353,86 @@ Feature: Form app
     And the user enters "Jones" in a text field labelled "Affected person last name"
     And the user "selects" a checkbox labelled "I certify that I have obtained the appropriate consent and/or legal authority to submit this complaint on behalf of the affected person."
     Then the user views the submit button is "enabled" on the form page
-# Due to ReCAPTCHA validation, the test cannot submit the form successfully. The following steps are commented out to avoid test failure.
-# When the user clicks submit button on the form page
-# Then the user views a callout with a message of "We're processing your application"
+  # Due to ReCAPTCHA validation, the test cannot submit the form successfully. The following steps are commented out to avoid test failure.
+  # When the user clicks submit button on the form page
+  # Then the user views a callout with a message of "We're processing your application"
+
+  # TEST DATA: UAT form definition: autotest-form-request-access with license number, profession and consent questions
+  # TEST DATA: Applicant: auto.test2@gov.ab.ca; is removed from "autotest-user-group" in keycloak in the beginning of the test
+  # TEST DATA: Approver: auto.test@gov.ab.ca in "autotest-approver-group" in keycloak
+  # TEST DATA: Unauthorized reviewer: auto.test3@gov.ab.ca is not in "autotest-approver-group" in keycloak
+  # TEST DATA: All existing access requests for "autotest-form-request-access" are deleted in the beginning of the test
+  @TEST_CS-5946 @REQ_CS-5569 @REQ_CS-5626 @regression
+  Scenario: As a form applicant, I can submit and resubmit an access request and access the form after approval
+    Given Any existing access requests for "autotest-form-request-access" are deleted via API
+    And the user of "{email2}" is removed from "autotest-user-group" in keycloak via API
+    # Submit an access request as the applicant
+    When the applicant user of "{email2}" signs in and opens the "autotest-form-request-access" form
+    Then the user views the access request page for "autotest-form-request-access"
+    And the user views "License Number" and "I agree that Government of Alberta may do background check on me" as required and "Are you a doctor or nurse?" as optional on access request page
+    When the user submits the access request on access request page
+    When the user waits "1" seconds
+    Then the user views "Some answers are missing" and "License Number, I agree that Government of Alberta may do background check on me" validation message on access request page
+    When the user clicks Cancel button on access request page
+    Then the user views the access request page is cancelled
+    When the user clicks the "Request Access" button on access request page
+    And the user enters "TEST-12345" in the "License Number" field on access request page
+    And the user selects the "Doctor" option for the "Are you a doctor or nurse?" dropdown on access request page
+    And the user selects the "I agree" checkbox on access request page
+    And the user submits the access request on access request page
+    Then the user views the submit button is "disabled" on access request page
+    And the user views confirmation that the request is waiting for review on access request page
+    When the applicant user of "{email2}" logs out
+    And the applicant user of "{email2}" signs in and opens the "autotest-form-request-access" form
+    Then the user views confirmation that the request is waiting for review on access request page
+    # Verify unauthorized reviewer access
+    When the unauthorized reviewer user of "{email3}" signs in to Form Admin
+    And the user filters form definitions by the "autotest" tag
+    And the user selects "autotest-form-request-access" from the definitions list
+    Then the user cannot view the access requests for "autotest-form-request-access"
+    # Reject the access request as an authorized approver
+    When the approver user of "{email}" signs in to Form Admin
+    And the user filters form definitions by the "autotest" tag
+    And the user selects "autotest-form-request-access" from the definitions list
+    Then the user views the responses page for "autotest-form-request-access"
+    When the user selects the "Access requests" tab
+    Then the user views the filter being "Pending" as selected by default
+    When the user clicks the pending access request from "{email2}"
+    Then the user views the applicant name "Auto Test2", email "{email2}", submitted date, and answers for "TEST-12345", "Doctor", "I agree" in the access request detail view
+    And the user enters "Invalid license number", selects "Reject" and confirms the rejection
+    Then the user views the request status as "Rejected" for "{email2}"
+    # Verify rejection notification
+    When the user waits "5" seconds
+    And the user selects the "Event log" menu item
+    And the user searches with "notification-service:notification-sent", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    Then the user views a notification sent event for "{email2}" for the "rejection" of "autotest-form-request-access"
+    # Resubmit the access request as the applicant after rejection
+    When the applicant user of "{email2}" signs in and opens the "autotest-form-request-access" form
+    Then the user views that the previous access request was rejected with the comment of "Invalid license number" and can submit a new request on access request page
+    When the user enters "TEST-123456" in the "License Number" field on access request page
+    And the user selects the "Doctor" option for the "Are you a doctor or nurse?" dropdown on access request page
+    And the user selects the "I agree" checkbox on access request page
+    And the user submits the access request on access request page
+    Then the user views confirmation that the request is waiting for review on access request page
+    # Approve the new access request as the approver
+    When the approver user of "{email}" signs in to Form Admin
+    And the user filters form definitions by the "autotest" tag
+    And the user selects "autotest-form-request-access" from the definitions list
+    Then the user views the responses page for "autotest-form-request-access"
+    When the user selects the "Access requests" tab
+    And the user selects "Rejected" as the access request status filter
+    And the user opens the rejected access request for "{email2}"
+    Then the user views the previous rejection record with reason "Invalid license number", reviewer "Auto Test", review date and comment "Invalid license number"
+    When the user selects "Pending" as the access request status filter
+    And the user opens the pending access request for "{email2}"
+    And the user selects "Approve" and confirms the approval
+    Then the user views the request status as "Approved" for "{email2}"
+    And the user of "{email2}" is in "autotest-user-group" in keycloak via API
+    # Verify approval notification
+    When the user waits "5" seconds
+    And the user selects the "Event log" menu item
+    And the user searches with "notification-service:notification-sent", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    Then the user views a notification sent event for "{email2}" for the "approval" of "autotest-form-request-access"
+    # Access the form as the applicant after approval
+    When the applicant user of "{email2}" signs in and opens the "autotest-form-request-access" form
+    Then the user can access the "autotest-form-request-access" form
