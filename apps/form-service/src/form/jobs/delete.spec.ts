@@ -166,6 +166,27 @@ describe('delete', () => {
     );
   });
 
+  it('counts deleted forms with the lock expired reason', async () => {
+    const metrics = { recordFormCreated: jest.fn(), recordSubmission: jest.fn(), recordDraftDeleted: jest.fn() };
+    const job = createDeleteJob({
+      apiId,
+      logger: loggerMock,
+      repository: repositoryMock,
+      eventService: eventServiceMock,
+      auditService: auditServiceMock,
+      fileService: fileServiceMock,
+      notificationService: notificationServiceMock,
+      metrics,
+    });
+
+    repositoryMock.find.mockResolvedValueOnce({ results: [form, form], page: {} });
+    repositoryMock.delete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await job();
+    expect(metrics.recordDraftDeleted).toHaveBeenCalledTimes(1);
+    expect(metrics.recordDraftDeleted).toHaveBeenCalledWith(form, 'lock_expired');
+  });
+
   it('can handle repository error', async () => {
     const job = createDeleteJob({
       apiId,

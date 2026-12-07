@@ -27,8 +27,9 @@ import { TenantRepository } from '../repository';
 import { TenantServiceRoles } from '../roles';
 import { RealmService } from '../services/realm';
 import { ProvisioningTracker } from '../provisioning';
-import { ServiceClient, TenantCriteria } from '../types';
+import { MembershipReader, ServiceClient, TenantCriteria } from '../types';
 import { mapTenant } from './mappers';
+import { getMemberships } from './memberships';
 import { normalizeTenantName, validateEmailInDB, validateName } from './utils';
 import { rateLimit } from 'express-rate-limit';
 
@@ -39,6 +40,7 @@ interface TenantRouterProps {
   eventService: EventService;
   auditService: AuditService;
   provisioning?: ProvisioningTracker;
+  membershipReader?: MembershipReader;
 }
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
@@ -477,8 +479,13 @@ export const createTenantV2Router = ({
   eventService,
   auditService,
   provisioning,
+  membershipReader,
 }: TenantRouterProps): Router => {
   const router: Router = Router();
+
+  if (membershipReader) {
+    router.get('/memberships', assertAuthenticatedHandler, getMemberships(logger, tenantRepository, membershipReader));
+  }
 
   router.get(
     '/tenants',

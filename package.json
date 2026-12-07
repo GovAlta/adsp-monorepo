@@ -147,6 +147,7 @@
     "react-components": "npm:@abgov/react-components@^6.11.0",
     "react-error-boundary": "4.0.12",
     "redis": "^3.1.2",
+    "redis5": "npm:redis@^5.12.4",
     "rehype-raw": "^6.1.1",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^3.0.1",
@@ -168,10 +169,10 @@
     "winston": "^3.3.3",
     "worker-timers": "^8.0.0",
     "xss": "^1.0.10",
-    "zod": "^4.6.7",
-    "redis5": "npm:redis@^5.12.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@abgov/adsp-cli": "^1.12.2",
     "@abgov/design-tokens": "2.8.1",
     "@abgov/design-tokens-ds1": "npm:@abgov/design-tokens@1.10.0",
     "@abgov/maven-semantic-release": "^2.1.0",

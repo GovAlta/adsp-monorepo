@@ -5,6 +5,7 @@ import { FileService } from '../../file';
 import { NotificationService } from '../../notification';
 import { FormDeletedAuditAction, FormServiceJobAuditActor, recordFormAudit, toFormAuditDetails } from '../audit';
 import { formDeleted } from '../events';
+import { FormMetrics, noopFormMetrics } from '../metrics';
 import { FormRepository } from '../repository';
 import { FormStatus } from '../types';
 import { jobUser } from './user';
@@ -17,6 +18,7 @@ interface DeleteJobProps {
   auditService: AuditService;
   fileService: FileService;
   notificationService: NotificationService;
+  metrics?: FormMetrics;
 }
 
 export const MAX_LOCKED_AGE = Duration.fromISO('P15D');
@@ -28,6 +30,7 @@ export function createDeleteJob({
   auditService,
   fileService,
   notificationService,
+  metrics = noopFormMetrics,
 }: DeleteJobProps) {
   return async (): Promise<void> => {
     try {
@@ -46,6 +49,7 @@ export function createDeleteJob({
             const deleted = await result.delete(jobUser, fileService, notificationService);
             if (deleted) {
               numberDeleted++;
+              metrics.recordDraftDeleted(result, 'lock_expired');
               eventService.send(formDeleted(apiId, jobUser, result));
               recordFormAudit(auditService, logger, FormDeletedAuditAction, () =>
                 toFormAuditDetails(FormServiceJobAuditActor, result, {
