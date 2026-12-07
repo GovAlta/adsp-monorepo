@@ -66,9 +66,15 @@ export const environment = envalid.cleanEnv(
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_ID: envalid.str({ default: 'tenant-client-secret-rotation-notifier' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX: envalid.str({ default: 'rotation-notice-' }),
-    // Small master client (manage-clients and view-clients on master-realm) that only creates the notice scope of a new realm.
+    // Small master client (manage-clients and view-clients on master-realm) that only creates the per-realm scopes of
+    // a new realm: the rotation notice scope and the membership reader scope.
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
+    // Master client with full scope off that reads tenant memberships through per-realm view-users scopes. Without a
+    // secret, GET /api/tenant/v2/memberships isn't served.
+    TENANT_MEMBERSHIP_READER_CLIENT_ID: envalid.str({ default: 'tenant-membership-reader' }),
+    TENANT_MEMBERSHIP_READER_CLIENT_SECRET: envalid.str({ default: '' }),
+    TENANT_MEMBERSHIP_READER_SCOPE_PREFIX: envalid.str({ default: 'membership-reader-' }),
   },
   {
     reporter: ({ errors }) => {
