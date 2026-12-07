@@ -91,7 +91,6 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
     buildLinkIndex({ docs, sdkSymbols: SDK_REFERENCE, apiServices: () => readApiServiceIndex(apiSpecsRoot) }),
   );
 
-  console.log('TRANSPORT ===', transport.toString());
   const tools = [
     ...createFindServicesTool(
       lazy(() => loadCapabilityCatalog(capabilitiesPath)),

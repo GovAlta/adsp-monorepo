@@ -7,7 +7,6 @@ import { StoreUnavailableError } from '../signIn/store';
 import { fetchActiveTenants } from './tenants';
 import type { CallerSignIn } from './types';
 import { classifyUpstreamError, SIGN_IN_AGAIN } from './upstreamErrors';
-import { access } from 'node:fs';
 
 /** The hosted server's `tenant` argument for tools that read one of the caller's tenants. */
 export const TENANT_ARGUMENT = {
@@ -131,7 +130,6 @@ export async function callWithTenantToken(
 
   try {
     const { accessToken } = await caller.getTenantToken(resolved.realm);
-    //console.log('TENANT Token === ', accessToken);
     return await call(accessToken);
   } catch (err) {
     return failed(toolName, caller, err, 'call', resolved);
