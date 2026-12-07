@@ -40,6 +40,9 @@ import { useValidators } from '@lib/validation/useValidators';
 import {
   allowedFileTypesCheck,
   badCharsCheck,
+  bytesToMegabytes,
+  maxFileSizeCheck,
+  megabytesToBytes,
   duplicateNameCheck,
   isNotEmptyCheck,
   wordMaxLengthCheck,
@@ -75,6 +78,7 @@ export const EditFileTypeDefinitionEditor = (): JSX.Element => {
   const [initialFileType, setInitialFileType] = useState<FileTypeItem>(FileTypeDefault);
   const [fileType, setFileType] = useState<FileTypeItem>(FileTypeDefaultOnEdit);
   const [allowedFileTypesText, setAllowedFileTypesText] = useState<string>('');
+  const [maxFileSizeText, setMaxFileSizeText] = useState<string>('');
   const { fetchKeycloakRolesState } = useSelector((state: RootState) => ({
     fetchKeycloakRolesState: state.session.indicator?.details[FETCH_KEYCLOAK_SERVICE_ROLES] || '',
   }));
@@ -117,6 +121,7 @@ export const EditFileTypeDefinitionEditor = (): JSX.Element => {
       setFileType(selectedFileType);
       setInitialFileType(selectedFileType);
       setAllowedFileTypesText((selectedFileType.allowedFileTypes || []).join(', '));
+      setMaxFileSizeText(bytesToMegabytes(selectedFileType.maxFileSize));
       //For backwards compatibility
       if (!foundFileType?.securityClassification || foundFileType?.securityClassification === undefined) {
         fileType.securityClassification = '';
@@ -140,6 +145,7 @@ export const EditFileTypeDefinitionEditor = (): JSX.Element => {
       const selectedFileType = foundFileType;
       setFileType(selectedFileType);
       setInitialFileType(selectedFileType);
+      setMaxFileSizeText(bytesToMegabytes(selectedFileType.maxFileSize));
       //For backwards compatibility
       if (!foundFileType?.securityClassification || foundFileType?.securityClassification === undefined) {
         fileType.securityClassification = '';
@@ -173,6 +179,7 @@ export const EditFileTypeDefinitionEditor = (): JSX.Element => {
   )
     .add('duplicated', 'name', duplicateNameCheck(fileTypeNames, 'File type'))
     .add('allowedFileTypes', 'allowedFileTypes', allowedFileTypesCheck)
+    .add('maxFileSize', 'maxFileSize', maxFileSizeCheck)
     .build();
 
   let elements = [{ roleNames: roleNames, clientId: '', currentElements: null }];
@@ -325,6 +332,30 @@ export const EditFileTypeDefinitionEditor = (): JSX.Element => {
                         .map((value) => value.trim())
                         .filter((value) => value.length > 0),
                     });
+                  }}
+                />
+              </GoabFormItem>
+              <GoabFormItem
+                mb={'m'}
+                label="Maximum file size"
+                error={errors?.['maxFileSize']}
+                helpText="Uploads larger than this are rejected. Leave empty for no limit beyond the service default. Up to 1024 MB (1 GB)."
+              >
+                <GoabInput
+                  size="compact"
+                  name="max-file-size"
+                  testId="max-file-size-input"
+                  aria-label="goa-input-max-file-size"
+                  type="number"
+                  value={maxFileSizeText}
+                  trailingContent="MB"
+                  width="25rem"
+                  onChange={(detail: GoabInputOnChangeDetail) => {
+                    setMaxFileSizeText(detail.value);
+                    if (!validators['maxFileSize'].check(detail.value)) {
+                      // null rather than omitted, since the configuration update merges into the saved type.
+                      setFileType({ ...fileType, maxFileSize: megabytesToBytes(detail.value) ?? null });
+                    }
                   }}
                 />
               </GoabFormItem>

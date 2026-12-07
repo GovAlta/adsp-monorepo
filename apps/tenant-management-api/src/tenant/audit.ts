@@ -104,3 +104,17 @@ export function toTenantAuditDetails(
     changeSet,
   };
 }
+
+/**
+ * Builds the details of a `tenant.created` audit event, adding the client the caller signed in through (`azp`), so a
+ * tenant created through the MCP server (`urn:ads:platform:adsp-mcp-server`) can be told apart from one created in
+ * the tenant admin app.
+ */
+export function toTenantCreatedAuditDetails(
+  user: User,
+  tenant: AuditedTenant,
+  { metadata, ...details }: TenantAuditDetails = {},
+): AuditRecordDetails {
+  const clientId = user.token?.azp;
+  return toTenantAuditDetails(user, tenant, { ...details, metadata: { ...metadata, ...(clientId && { clientId }) } });
+}

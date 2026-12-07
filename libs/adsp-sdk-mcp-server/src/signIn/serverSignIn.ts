@@ -7,6 +7,11 @@ const PENDING_TTL_MS = 10 * 60_000;
 // A token this close to expiry is refreshed first, so it can't run out during the upstream call.
 const ACCESS_TOKEN_MARGIN_MS = 30_000;
 const SIGN_IN_MESSAGE = 'Sign in to ADSP in your browser to continue.';
+// Longer than one token request, so a replica that dies mid-refresh releases the lock by expiry rather than at once.
+const REFRESH_LOCK_TTL_MS = 15_000;
+// Counted in steps, not against the clock, so an injected clock that does not advance still terminates.
+const REFRESH_WAIT_STEP_MS = 50;
+const REFRESH_WAIT_STEPS = 100;
 
 export interface ServerTokenRequest {
   /** From the caller's verified token, never from a request parameter. */
@@ -164,12 +169,60 @@ export function createServerSignIn({
     }
   }
 
+  /**
+   * Waits for whichever replica holds the lock to save its refreshed token. Keycloak rotates refresh tokens, so the
+   * loser must not refresh too: it reads the winner's result instead, and both callers get a usable token.
+   */
+  async function awaitRefreshElsewhere(key: string, staleRefreshToken: string): Promise<StoredToken | undefined> {
+    for (let step = 0; step < REFRESH_WAIT_STEPS; step++) {
+      await new Promise((resolveWaited) => setTimeout(resolveWaited, REFRESH_WAIT_STEP_MS));
+      const stored = await store.get<StoredToken>(key);
+      if (!stored) {
+        // The holder's refresh was refused and it dropped the token; the caller has to sign in again.
+        return undefined;
+      }
+      // The rotated refresh token is what marks the refresh as landed. Freshness cannot be the test, since the new
+      // access token's own lifetime may be shorter than the margin getToken refreshes on.
+      if (stored.refreshToken !== staleRefreshToken) {
+        return stored;
+      }
+    }
+    return undefined;
+  }
+
   function refresh(request: ServerTokenRequest, refreshToken: string): Promise<StoredToken | undefined> {
     const key = tokenKey(request);
     const inFlight = refreshing.get(key);
     if (inFlight) {
       return inFlight;
     }
+    // Guards this process; the store's lock guards the others.
+    const refreshing_ = locked(request, refreshToken, key);
+    refreshing.set(key, refreshing_);
+    return refreshing_;
+  }
+
+  async function locked(
+    request: ServerTokenRequest,
+    refreshToken: string,
+    key: string,
+  ): Promise<StoredToken | undefined> {
+    const lock = await store.acquire(`lock:refresh:${key}`, REFRESH_LOCK_TTL_MS);
+    if (!lock) {
+      return awaitRefreshElsewhere(key, refreshToken).finally(() => refreshing.delete(key));
+    }
+    try {
+      return await requestRefresh(request, refreshToken, key);
+    } finally {
+      await lock.release();
+    }
+  }
+
+  function requestRefresh(
+    request: ServerTokenRequest,
+    refreshToken: string,
+    key: string,
+  ): Promise<StoredToken | undefined> {
     const issuedAt = now();
     const refreshed = requestTokens(request.realm, {
       grant_type: 'refresh_token',
@@ -190,7 +243,6 @@ export function createServerSignIn({
         return undefined;
       })
       .finally(() => refreshing.delete(key));
-    refreshing.set(key, refreshed);
     return refreshed;
   }
 

@@ -29,6 +29,8 @@
         "{workspaceRoot}/apps/*/swagger.config.js",
         "{workspaceRoot}/apps/*/src/**/*.swagger.yml",
         "{workspaceRoot}/apps/pii-service/pii_service/resources/swagger.yml",
+        "{workspaceRoot}/apps/script-service/swagger.yml",
+        "{workspaceRoot}/.openshift/managed/*.yml",
         "{workspaceRoot}/apps/project-planner-service/src/planner/specialists.ts",
         "{workspaceRoot}/apps/project-planner-service/src/planner/patterns.ts",
         "{workspaceRoot}/libs/adsp-service-sdk/src/registration/registration.ts"

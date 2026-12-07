@@ -10,6 +10,8 @@ export interface AccessRequestField {
   type: AccessRequestFieldType;
   required: boolean;
   options: string[];
+  // The statement next to a checkbox, for example "I agree to a background check"; the label is the question above it.
+  checkboxText: string;
 }
 
 export interface AccessRequestSettingsErrors {
@@ -19,7 +21,7 @@ export interface AccessRequestSettingsErrors {
   notificationEmail?: string;
 }
 
-export type AccessRequestFieldErrors = Partial<Record<'name' | 'label' | 'options', string>>;
+export type AccessRequestFieldErrors = Partial<Record<'name' | 'label' | 'options' | 'checkboxText', string>>;
 
 export const ACCESS_REQUEST_FIELD_TYPES: { value: AccessRequestFieldType; label: string }[] = [
   { value: 'text', label: 'Text' },
@@ -45,6 +47,7 @@ interface Control {
   type?: string;
   scope?: string;
   label?: string;
+  options?: { text?: string };
 }
 
 export const emptyAccessRequestField = (): AccessRequestField => ({
@@ -53,6 +56,7 @@ export const emptyAccessRequestField = (): AccessRequestField => ({
   type: 'text',
   required: false,
   options: [],
+  checkboxText: '',
 });
 
 const toProperty = ({ label, type, required, options }: AccessRequestField): PropertySchema => {
@@ -77,19 +81,26 @@ export const toRegistrationSchemas = (
   },
   uiSchema: {
     type: 'VerticalLayout',
-    elements: fields.map(({ name, label }) => ({ type: 'Control', scope: `${SCOPE_PREFIX}${name}`, label })),
+    // The Form App shows options.text next to a checkbox; without it the checkbox repeats the label.
+    elements: fields.map(({ name, label, type, checkboxText }) => ({
+      type: 'Control',
+      scope: `${SCOPE_PREFIX}${name}`,
+      label,
+      ...(type === 'checkbox' && checkboxText ? { options: { text: checkboxText } } : {}),
+    })),
   },
 });
 
-const toField = (name: string, property: PropertySchema, required: boolean, label?: string): AccessRequestField => {
+const toField = (name: string, property: PropertySchema, required: boolean, control?: Control): AccessRequestField => {
   const type: AccessRequestFieldType =
     property.type === 'boolean' ? 'checkbox' : Array.isArray(property.enum) ? 'selection' : 'text';
   return {
     name,
-    label: label || property.title || name,
+    label: control?.label || property.title || name,
     type,
     required: required || (type === 'checkbox' && property.const === true),
     options: type === 'selection' ? property.enum.map(String) : [],
+    checkboxText: (type === 'checkbox' && control?.options?.text) || '',
   };
 };
 
@@ -101,11 +112,11 @@ export const fromRegistrationSchemas = (registration?: RegistrationConfiguration
     ({ type, scope }) => type === 'Control' && scope?.startsWith(SCOPE_PREFIX),
   );
 
-  const labels = new Map(controls.map(({ scope, label }) => [scope.substring(SCOPE_PREFIX.length), label]));
-  const orderedNames = [...labels.keys()].filter((name) => name in properties);
-  const names = [...orderedNames, ...Object.keys(properties).filter((name) => !labels.has(name))];
+  const controlsByName = new Map(controls.map((control) => [control.scope.substring(SCOPE_PREFIX.length), control]));
+  const orderedNames = [...controlsByName.keys()].filter((name) => name in properties);
+  const names = [...orderedNames, ...Object.keys(properties).filter((name) => !controlsByName.has(name))];
 
-  return names.map((name) => toField(name, properties[name] || {}, required.has(name), labels.get(name)));
+  return names.map((name) => toField(name, properties[name] || {}, required.has(name), controlsByName.get(name)));
 };
 
 export const validateAccessRequestField = (
@@ -126,6 +137,10 @@ export const validateAccessRequestField = (
 
   if (!field.label.trim()) {
     errors.label = 'Label is required.';
+  }
+
+  if (field.type === 'checkbox' && !field.checkboxText.trim()) {
+    errors.checkboxText = 'Checkbox text is required.';
   }
 
   if (field.type === 'selection') {

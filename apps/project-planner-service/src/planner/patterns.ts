@@ -626,6 +626,8 @@ const APPOINTMENT_BOOKING: BusinessPattern = {
     'availability',
     'cancel',
     'reminder',
+    'consultation',
+    'session',
   ],
   commonFeatures: [
     'Users see available times and request or book a slot.',
@@ -646,7 +648,7 @@ const APPOINTMENT_BOOKING: BusinessPattern = {
     sig('Staff have a list of upcoming work', 'upcoming'),
   ],
   serviceMappings: [
-    CALENDAR('Availability, slots, and scheduled appointments.'),
+    CALENDAR('Available time slots, and the appointments people book, reserve, reschedule, or cancel.'),
     FORM('Capturing the reason for and details of the appointment.'),
     NOTIFY('Confirmation, reschedule, and reminder messages.'),
   ],

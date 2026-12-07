@@ -93,8 +93,26 @@ describe('NavigationMenu', () => {
 
     expect(menuLinks(baseElement).map((link) => link.getAttribute('href'))).toEqual([
       `/${tenantName}/definitions`,
-      `/${tenantName}/definitions/${definitionId}/responses`,
+      `/${tenantName}/definitions/${definitionId}`,
       `/${tenantName}/definitions/${definitionId}/configuration`,
     ]);
+  });
+
+  // goa-side-menu highlights the link with the longest href that is a prefix of the page address.
+  it.each([
+    ['responses', 'Responses'],
+    ['responses/form-1', 'Responses'],
+    ['access-requests', 'Responses'],
+    ['access-requests/request-1', 'Responses'],
+    ['configuration', 'Configuration'],
+  ])('should make the %s page highlight %s', (page, expected) => {
+    const { baseElement } = renderMenu(definitionId);
+    const path = `/${tenantName}/definitions/${definitionId}/${page}`;
+
+    const [closest] = menuLinks(baseElement)
+      .filter((link) => `${path}/`.startsWith(`${link.getAttribute('href')}/`))
+      .sort((a, b) => b.getAttribute('href').length - a.getAttribute('href').length);
+
+    expect(closest.textContent).toBe(expected);
   });
 });

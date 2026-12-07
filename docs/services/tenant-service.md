@@ -79,9 +79,9 @@ These `/api/tenant/v1` endpoints are not deprecated. They are internal endpoints
 
 A tenant represents a team or program area using ADSP. Its ID is a URN, for example `urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7`; endpoints that take `{id}` use only the last segment. Other platform services store this ID on their records to isolate tenant data. Each tenant has a unique name (compared ignoring case), an administrator email, and a status:
 
-- `provisioning`: the tenant was created and its realm is still being set up. `POST /api/tenant/v2/tenants` responds `202` with this status. If provisioning fails, the tenant is removed. If it stops part way, for example because the service restarted, a recovery job removes the tenant and any partly created realm once it has been `provisioning` for 30 minutes, so the name can be used again.
+- `provisioning`: the tenant was created and its realm is still being set up. `POST /api/tenant/v2/tenants` responds `202` with this status. If provisioning fails, the tenant is removed. If it stops part way, for example because the service restarted, a recovery job removes the tenant and any partly created realm once it has been `provisioning` for 30 minutes, so the name can be used again. The same job removes a tenant whose provisioning failed but whose partly created realm couldn't be removed at the time.
 - `active`: the tenant and its realm are ready.
-- `archived`: the tenant was deleted with `DELETE /api/tenant/v2/tenants/{id}`. Its realm is disabled and it is excluded from searches (unless `status=archived` is requested). The tenant is retained until an archived tenant is purged with `DELETE /api/tenant/v2/tenants/{id}?purge=true`, or it can be restored.
+- `archived`: the tenant was deleted with `DELETE /api/tenant/v2/tenants/{id}`. Its realm is disabled and it is excluded from searches (unless `status=archived` is requested). The tenant is retained until an archived tenant is purged with `DELETE /api/tenant/v2/tenants/{id}?purge=true`, or it can be restored. If the realm can't be deleted during a purge, the tenant stays archived so the purge can be tried again.
 
 A user can be the administrator of only one tenant, unless a `tenant-service-admin` creates the tenant.
 
@@ -112,6 +112,8 @@ Tenant service records audit events in the `tenant-service` namespace of the [au
 | tenant.archived | administrative | warning  | compliance      | A tenant is archived and its realm disabled.                                                                                               |
 | tenant.restored | administrative | warning  | compliance      | An archived tenant is restored and its realm enabled.                                                                                      |
 | tenant.updated  | administrative | info     | compliance      | A tenant is renamed. The change set captures the name before and after.                                                                    |
+
+`tenant.created` also records `clientId` in the metadata: the client the caller signed in through (the `azp` of their token). A tenant created through the MCP server has `urn:ads:platform:adsp-mcp-server`, and one created in the tenant admin app has `urn:ads:platform:tenant-admin-app`. A failure recorded by the service itself, such as by the provisioning recovery job, has no `clientId`.
 
 Because the audit service resolves the tenant of each event, `tenant.deleted` is recorded before the realm and tenant are removed. If the removal does not fully succeed, a further `tenant.deleted` event is recorded with `failure` or `error` status; it cannot be stored if the tenant record itself was already removed.
 

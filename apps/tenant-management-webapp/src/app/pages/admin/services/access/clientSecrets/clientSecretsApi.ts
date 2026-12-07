@@ -23,6 +23,13 @@ export interface RotationSchedule {
   noticePeriod: number;
 }
 
+/** Clients that could not be opted in when expiry was turned on. */
+export interface OptInResult {
+  failed: string[];
+  /** The clients could not be listed, so none were opted in. */
+  listFailed: boolean;
+}
+
 export interface RotationSettings extends RotationSchedule {
   mode: RealmRotationMode;
   /** Set by platform administrators; not editable per realm. */
@@ -31,7 +38,8 @@ export interface RotationSettings extends RotationSchedule {
 
 export interface ClientSecretsApi {
   settings(): Promise<RotationSettings>;
-  setMode(mode: RealmRotationMode): Promise<void>;
+  /** Resolves with the opt-in outcome when turning expiry on; nothing when turning it off. */
+  setMode(mode: RealmRotationMode): Promise<OptInResult | void>;
   saveSchedule(schedule: RotationSchedule): Promise<void>;
   list(): Promise<ClientSecretClient[]>;
   /** The per-client calls return the updated client, so the page does not reload the whole list. */

@@ -34,6 +34,9 @@ const Visible = styled.div<{ visible: boolean }>`
   visibility: ${(props) => (props.visible ? 'visible' : 'hidden')};
 `;
 
+// Matches the columns written by flattenJSON.
+const FEEDBACK_CSV_HEADER = 'timestamp,site,view,correlationId,rating,ratingValue,comment,technicalIssue';
+
 export const FeedbacksList = (): JSX.Element => {
   const dispatch = useDispatch();
 
@@ -86,11 +89,18 @@ export const FeedbacksList = (): JSX.Element => {
   };
 
   useEffect(() => {
-    if (isExport) {
-      const transformData = transformedData(exportData);
-      const data = transformData && typeof transformData === 'object' ? flattenJSON(transformData) : {};
+    // Export data is cleared when an export starts, so this waits for the result of that export.
+    if (isExport && exportData) {
+      const data = flattenJSON(transformedData(exportData));
       const fileName = `${tenantName}-feedbacks`;
-      exportFromJSON({ data, fileName, exportType: exportFromJSON.types.csv });
+      exportFromJSON({
+        data,
+        fileName,
+        exportType: exportFromJSON.types.csv,
+        // The library writes an empty file when there are no rows; keep the header so the CSV stays valid.
+        processor: (content, type, name) =>
+          exportFromJSON.processors.downloadFile(content || FEEDBACK_CSV_HEADER, type, name),
+      });
       setIsExport(false);
     }
   }, [exportData, isExport, tenantName]);
