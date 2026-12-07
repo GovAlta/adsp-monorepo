@@ -1,9 +1,11 @@
 import axios from 'axios';
 import { MeterProvider } from '@opentelemetry/sdk-metrics';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { hostname } from 'os';
 import { createLogger, transports } from 'winston';
 import type { AuditAction } from '../audit';
 import { createServiceRegistrar } from '../registration';
+import { configureAutoInstrumentation, disableAutoInstrumentation } from '../trace';
 import { adspId } from '../utils';
 import { initializePlatform, initializeService } from './index';
 
@@ -42,7 +44,12 @@ jest.mock('../tenant', () => ({
   createTenantService: () => ({ getTenants: async () => [] }),
   createTenantHandler: jest.fn(),
 }));
-jest.mock('../trace', () => ({ createTraceHandler: jest.fn() }));
+jest.mock('../trace', () => ({
+  createTraceHandler: jest.fn(),
+  configureAutoInstrumentation: jest.fn(() => []),
+  disableAutoInstrumentation: jest.fn(),
+  StatementRedactionSpanProcessor: jest.requireActual('../trace/statementRedaction').StatementRedactionSpanProcessor,
+}));
 
 describe.each([
   { name: 'initializePlatform', initialize: initializePlatform },
@@ -200,5 +207,65 @@ describe('initializePlatform telemetry resource', () => {
     const attributes = await getResourceAttributes();
 
     expect(attributes['service.instance.id']).toBe(hostname());
+  });
+});
+
+describe('initializePlatform auto-instrumentation', () => {
+  const logger = createLogger({ transports: [new transports.Console({ silent: true })] });
+  const options = {
+    serviceId: adspId`urn:ads:platform:case-service`,
+    displayName: 'Case service',
+    description: 'Case management',
+    clientSecret: 'test-secret',
+    directoryUrl: new URL('https://directory.example.test'),
+    accessServiceUrl: new URL('https://access.example.test'),
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('enables auto-instrumentation when tracing is configured', async () => {
+    await initializePlatform({ ...options, tracing: 'https://collector.example.test' }, { logger });
+
+    expect(configureAutoInstrumentation).toHaveBeenCalledWith(undefined);
+    expect(disableAutoInstrumentation).not.toHaveBeenCalled();
+  });
+
+  it('passes the per-instrumentation opt-out through', async () => {
+    await initializePlatform(
+      { ...options, tracing: { endpoint: 'https://collector.example.test', autoInstrumentation: { redis: false } } },
+      { logger },
+    );
+
+    expect(configureAutoInstrumentation).toHaveBeenCalledWith({ redis: false });
+  });
+
+  it('unpatches instrumentation enabled on import when tracing is not configured', async () => {
+    await initializePlatform(options, { logger });
+
+    expect(configureAutoInstrumentation).not.toHaveBeenCalled();
+    expect(disableAutoInstrumentation).toHaveBeenCalled();
+  });
+
+  it('leaves no provider registered or running when auto-instrumentation fails', async () => {
+    const register = jest.spyOn(NodeTracerProvider.prototype, 'register');
+    const shutdown = jest.spyOn(NodeTracerProvider.prototype, 'shutdown');
+    jest.mocked(configureAutoInstrumentation).mockImplementationOnce(() => {
+      throw new Error('patch failed');
+    });
+
+    const { tracerProvider } = await initializePlatform(
+      { ...options, tracing: 'https://collector.example.test' },
+      { logger },
+    );
+
+    expect(tracerProvider).toBeUndefined();
+    expect(register).not.toHaveBeenCalled();
+    expect(shutdown).toHaveBeenCalled();
+    expect(disableAutoInstrumentation).toHaveBeenCalled();
+
+    register.mockRestore();
+    shutdown.mockRestore();
   });
 });

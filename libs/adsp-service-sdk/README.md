@@ -99,6 +99,41 @@ Telemetry carries the resource attributes `service.name`, `service.version` and 
 instance id is `OTEL_SERVICE_INSTANCE_ID` when set, otherwise the host name (the pod name on OpenShift), so each
 replica exports its own series instead of overwriting the others.
 
+### Tracing and auto-instrumentation
+
+`tracing` takes the OTLP endpoint, or `{ endpoint, sampleRate?, headers?, autoInstrumentation? }`. When tracing is
+enabled, OpenTelemetry auto-instrumentation records spans for HTTP (incoming and outgoing), Express request
+handlers, Mongoose, PostgreSQL (`pg`, including through knex), Redis (`redis` v2 to v5) and amqplib (including
+through amqp-connection-manager), with no service code.
+
+- Database statements are never exported: a span processor removes `db.statement` and `db.query.text`.
+- Server spans keep the SDK naming, `GET /form/v1/forms/:id` (or `GET <unmatched>`), with `http.route`,
+  `adsp.tenant.id` and `adsp.tenant.name`. They also carry `http.method`, `http.target` and `http.status_code`,
+  which the collector's filters and span metrics use.
+- Database spans are only recorded inside a trace, e.g. a request or an `instrumentJob` run.
+- Requests made with the default axios instance keep the SDK's own client spans; other HTTP clients get
+  `<method> <host>` client spans, but only inside a trace.
+
+Opt out of all auto-instrumentation, or of individual instrumentations (`http`, `express`, `mongoose`, `pg`,
+`redis`, `amqplib`):
+
+```typescript
+tracing: { endpoint: environment.OTEL_EXPORTER_OTLP_ENDPOINT, autoInstrumentation: { redis: false } },
+// or autoInstrumentation: false
+```
+
+Instrumentation patches a module when it is loaded, so it has to be enabled before the service loads mongoose, pg,
+redis or amqplib -- and `initializePlatform` runs after the service's imports. The SDK therefore enables it when it
+is first imported, if `OTEL_EXPORTER_OTLP_ENDPOINT` is set; `initializePlatform` then applies `autoInstrumentation`
+or, without `tracing`, turns everything off again. This means:
+
+- **Import `@abgov/adsp-service-sdk` before any module that imports mongoose, pg, redis or amqplib** (for example
+  your `./mongo` or `./amqp` modules). `http`, `https` and `express` may be imported first.
+- Set the endpoint through `OTEL_EXPORTER_OTLP_ENDPOINT`. A `tracing` endpoint that comes from anywhere else is
+  applied late, and modules loaded before `initializePlatform` are not instrumented.
+- `OTEL_NODE_DISABLED_INSTRUMENTATIONS` (comma separated, e.g. `redis,express`) keeps instrumentations from being
+  enabled at all, including on import.
+
 ### Capabilities
 
 | Capability                                     | Description                                                                  |

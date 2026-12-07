@@ -50,6 +50,7 @@
     "dashboard-metrics": "Internal metrics for the platform team's dashboard, not an API for product teams.",
     "form-gateway": "Backend for the form app; product teams call form-service directly.",
     "subscriber-gateway": "Backend for the subscriber app; product teams call notification-service directly.",
-    "tenant-management-gateway": "Backend for the tenant admin web app; its routes overlap tenant-service."
+    "tenant-management-gateway": "Backend for the tenant admin web app; its routes overlap tenant-service.",
+    "unified-workspace-service": "Backend for the ADSP Unified Workspace app; product teams call the platform services directly."
   }
 }

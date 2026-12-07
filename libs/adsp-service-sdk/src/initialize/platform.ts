@@ -17,7 +17,12 @@ import { createMetricsHandler, initializeBenchmarkMetrics, initializeCacheMetric
 import { initializeJobMetrics } from '../jobs';
 import { createServiceRegistrar } from '../registration';
 import { createTenantHandler, createTenantService } from '../tenant';
-import { createTraceHandler } from '../trace';
+import {
+  configureAutoInstrumentation,
+  createTraceHandler,
+  disableAutoInstrumentation,
+  StatementRedactionSpanProcessor,
+} from '../trace';
 import { LogOptions, PlatformCapabilities, PlatformOptions, PlatformServices } from './types';
 import { AdspId, assertAdspId, createLogger } from '../utils';
 
@@ -238,11 +243,12 @@ export async function initializePlatform(
         headers: tracingOptions.headers,
       });
 
-      // Create tracer provider with semantic attributes and its span processor.
+      // Create tracer provider with semantic attributes and its span processors.
       tracerProvider = new NodeTracerProvider({
         sampler: new TraceIdRatioBasedSampler(sampleRate),
         resource,
         spanProcessors: [
+          new StatementRedactionSpanProcessor(),
           new BatchSpanProcessor(exporter, {
             maxQueueSize: 2048,
             maxExportBatchSize: 512,
@@ -252,15 +258,30 @@ export async function initializePlatform(
         ],
       });
 
+      // Configure instrumentation before registering, so a failure leaves no provider exporting spans.
+      const instrumentations = configureAutoInstrumentation(tracingOptions.autoInstrumentation);
+
       tracerProvider.register();
 
-      logger.info(`OpenTelemetry tracing initialized: ${serviceName} → ${endpoint}`);
+      logger.info(
+        `OpenTelemetry tracing initialized: ${serviceName} → ${endpoint} ` +
+          `(auto-instrumentation: ${instrumentations.join(', ') || 'none'})`,
+      );
     } catch (err) {
       logger.warn(
         `Failed to initialize OpenTelemetry tracing: ${err instanceof Error ? err.message : String(err)}. Tracing disabled.`,
       );
+      // Not reachable through shutdownTelemetry once cleared, so shut it down here.
+      tracerProvider
+        ?.shutdown()
+        .catch((shutdownErr) => logger.warn(`Failed to shut down OpenTelemetry tracing. ${shutdownErr}`));
       tracerProvider = undefined;
     }
+  }
+
+  if (!tracerProvider) {
+    // Instrumentation may have been enabled on import (see trace/register.ts); unpatch if tracing is off.
+    disableAutoInstrumentation();
   }
 
   // Note: Sample rate is not currently used in the SDK.
