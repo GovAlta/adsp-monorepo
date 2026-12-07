@@ -118,8 +118,8 @@ describe('AuthenticatedShell', () => {
     expect(screen.queryByText('AuditLog view')).toBeNull();
   });
 
-  test('shows not found for an unknown page', () => {
-    window.location.hash = '#nowhere';
+  test.each(['nowhere', 'constructor', '__proto__'])('shows not found for the unknown page %s', (hash) => {
+    window.location.hash = `#${hash}`;
 
     render(<AuthenticatedShell session={adminSession} />);
 

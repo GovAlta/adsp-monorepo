@@ -43,7 +43,11 @@ export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
   const [activeHash, navigate] = useHashNavigation();
   const unreadAnnouncements = useUnreadAnnouncements(activeHash);
   const sections = visibleSections(session);
-  const isVisible = sections.some((section) => section.hash === activeHash);
+  // The hash comes from the URL, so only a visible section with its own view is rendered.
+  const view =
+    sections.some((section) => section.hash === activeHash) && Object.hasOwn(VIEWS, activeHash)
+      ? VIEWS[activeHash]
+      : undefined;
 
   return (
     <WorkspaceLayout
@@ -53,7 +57,7 @@ export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
       onNavigate={navigate}
       unreadAnnouncements={unreadAnnouncements}
     >
-      {isVisible ? VIEWS[activeHash](session) : <NotFound />}
+      {view ? view(session) : <NotFound />}
     </WorkspaceLayout>
   );
 }

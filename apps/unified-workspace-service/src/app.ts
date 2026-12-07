@@ -2,6 +2,7 @@ import * as express from 'express';
 import type { RequestHandler } from 'express';
 import * as cors from 'cors';
 import * as compression from 'compression';
+import { rateLimit } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import * as cookieParser from 'cookie-parser';
 import * as session from 'express-session';
@@ -39,17 +40,27 @@ const defaultSession = session({
 
 export function createApp(sessionMiddleware: RequestHandler = defaultSession): express.Express {
   const app = express();
+  // Same limit as the token handler's sign-in routes: 100 requests per 5 minutes per client.
+  const signInRateLimit = rateLimit({
+    windowMs: 5 * 60 * 1000,
+    limit: 100,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+  });
 
   app.set('trust proxy', 1);
   app.use(cors({ origin: process.env.APP_BASE_URL, credentials: true }));
   app.use(compression());
-  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(helmet());
+  // The API only returns JSON and redirects, so nothing may load from or frame its responses.
+  app.use(helmet.contentSecurityPolicy({ directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
   app.use(sessionMiddleware);
-  app.use('/api', refreshAccessToken);
 
-  app.use('/api/auth', createAuthRouter());
+  app.use('/api/auth', signInRateLimit, createAuthRouter());
+  // After the sign-in routes: they don't use the access token, and a refused refresh ends the session they work on.
+  app.use('/api', refreshAccessToken);
   app.use('/api/session', createSessionRouter());
 
   // Every route mounted below this line needs a signed-in user.
