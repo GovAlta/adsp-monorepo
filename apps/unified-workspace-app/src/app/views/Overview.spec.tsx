@@ -43,13 +43,22 @@ interface Data {
   events?: unknown[];
   announcements?: unknown[];
   services?: unknown[];
+  failing?: string[];
 }
 
 const jsonResponse = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+const errorResponse = (error: string) => ({ ok: false, status: 502, json: async () => ({ error }) });
 
 const renderOverview = async (session: SessionResponse, data: Data = {}) => {
-  const { tenants: t = tenants, events: e = events, announcements: a = announcements, services: s = [{}, {}] } = data;
+  const {
+    tenants: t = tenants,
+    events: e = events,
+    announcements: a = announcements,
+    services: s = [{}, {}],
+    failing = [],
+  } = data;
   const fetchMock = jest.fn((url: string) => {
+    if (failing.some((prefix) => url.startsWith(prefix))) return Promise.resolve(errorResponse('Request failed'));
     if (url.startsWith('/api/tenants')) return Promise.resolve(jsonResponse({ tenants: t }));
     if (url.startsWith('/api/audit')) return Promise.resolve(jsonResponse({ events: e }));
     if (url.startsWith('/api/discovery')) return Promise.resolve(jsonResponse({ services: s }));
@@ -57,10 +66,9 @@ const renderOverview = async (session: SessionResponse, data: Data = {}) => {
   });
   global.fetch = fetchMock as unknown as typeof fetch;
   const view = render(<Overview session={session} />);
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
   await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
   await act(async () => undefined);
-  return view;
+  return { ...view, fetchMock };
 };
 
 describe('Overview', () => {
@@ -122,7 +130,7 @@ describe('Overview', () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
     const { container } = await renderOverview(baseSession);
 
-    fireEvent(container.querySelector('goa-button[trailingicon="open"]') as Element, new CustomEvent('_click'));
+    fireEvent(container.querySelector('.tenant-card goa-button') as Element, new CustomEvent('_click'));
 
     expect(open).toHaveBeenCalledWith(
       'https://adsp-dev.gov.ab.ca/admin?realm=platform',
@@ -135,7 +143,7 @@ describe('Overview', () => {
     jest.mocked(useLinks).mockReturnValue({ environment: null, tenantAdminUrl: null, groups: [] });
     const { container } = await renderOverview(baseSession);
 
-    expect(container.querySelector('goa-button[trailingicon="open"]')).toBeNull();
+    expect(container.querySelector('.tenant-card goa-button')).toBeNull();
   });
 
   test('shows critical announcements as emergency notifications', async () => {
@@ -165,15 +173,45 @@ describe('Overview', () => {
   });
 
   test('shows recent activity events', async () => {
-    await renderOverview(baseSession);
+    await renderOverview(adminSession);
 
     expect(screen.getByText('dio-qa · form-service')).toBeTruthy();
   });
 
   test('shows the recent activity empty state when there are no events', async () => {
-    await renderOverview(baseSession, { events: [] });
+    await renderOverview(adminSession, { events: [] });
 
     expect(screen.getByText('No recent activity across your tenants')).toBeTruthy();
+  });
+
+  test('does not request the audit log for non-platform users', async () => {
+    const { fetchMock } = await renderOverview(baseSession);
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/audit'))).toBe(false);
+  });
+
+  test('shows the recent activity empty state to non-platform users', async () => {
+    await renderOverview(baseSession);
+
+    expect(screen.getByText('No recent activity across your tenants')).toBeTruthy();
+  });
+
+  test('shows an error instead of the empty tenant state when tenants fail to load', async () => {
+    await renderOverview(adminSession, { failing: ['/api/tenants'] });
+
+    expect(screen.queryByText('You are not linked to any ADSP tenants')).toBeNull();
+  });
+
+  test('shows the tenant load error message', async () => {
+    const { container } = await renderOverview(adminSession, { failing: ['/api/tenants'] });
+
+    expect(container.querySelector('goa-callout[type="emergency"]')?.textContent).toContain('Request failed');
+  });
+
+  test('shows a dash instead of a count when tenants fail to load', async () => {
+    const { container } = await renderOverview(adminSession, { failing: ['/api/tenants'] });
+
+    expect(container.querySelectorAll('.stat-tile__value goa-text')[0].textContent).toBe('–');
   });
 
   test('links to the full audit log for platform users', async () => {

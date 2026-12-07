@@ -1,4 +1,3 @@
-import { useState, useEffect } from 'react';
 import {
   GoabBadge,
   GoabButton,
@@ -6,14 +5,20 @@ import {
   GoabGrid,
   GoabLink,
   GoabNotification,
-  GoabSkeleton,
   GoabText,
 } from '@abgov/react-components';
-import type { GoabBadgeType, GoabNotificationType } from '@abgov/ui-components-common';
+import type { GoabNotificationType } from '@abgov/ui-components-common';
+import { isPlatformUser } from '../access';
 import { EmptyState } from '../components/EmptyState';
+import { LevelBadge } from '../components/LevelBadge';
+import { LoadState } from '../components/LoadState';
 import { StatTile } from '../components/StatTile';
+import { StatusBadge } from '../components/StatusBadge';
+import { formatRelativeTime } from '../format';
 import { useLinks } from '../links';
 import type { SessionResponse } from '../types';
+import type { ApiState } from '../useApi';
+import { useApi } from '../useApi';
 
 interface OverviewProps {
   session: SessionResponse;
@@ -56,26 +61,9 @@ const NOTIFICATION_TYPE: Record<Priority, GoabNotificationType> = {
   critical: 'emergency',
 };
 
-const PRIORITY_BADGE: Record<Priority, GoabBadgeType> = {
-  info: 'information',
-  warning: 'important',
-  critical: 'emergency',
-};
-
-const LEVEL_BADGE: Record<string, GoabBadgeType> = {
-  info: 'information',
-  warn: 'important',
-  error: 'emergency',
-};
-
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+function metric(api: ApiState<unknown>, value: number): string | number {
+  if (api.loading) return '…';
+  return api.error ? '–' : value;
 }
 
 function SectionHeader({
@@ -112,43 +100,20 @@ function SectionHeader({
 
 export function Overview({ session }: OverviewProps) {
   const { tenantAdminUrl } = useLinks();
-  const [tenants, setTenants] = useState<RealTenant[]>([]);
-  const [events, setEvents] = useState<AuditEvent[]>([]);
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [serviceCount, setServiceCount] = useState<number | null>(null);
-  const [loadingTenants, setLoadingTenants] = useState(true);
-  const [loadingEvents, setLoadingEvents] = useState(true);
-
-  const isPlatformUser = session.platformRole === 'admin' || session.platformRole === 'operator';
+  const platformUser = isPlatformUser(session);
   const firstName = (session.user?.name || session.user?.email || '').split(/[\s@]/)[0];
 
-  useEffect(() => {
-    fetch('/api/tenants?source=real')
-      .then((r) => r.json())
-      .then((d) => setTenants(d.tenants ?? []))
-      .catch(() => undefined)
-      .finally(() => setLoadingTenants(false));
+  const tenantsApi = useApi<{ tenants?: RealTenant[] }>('/api/tenants?source=real');
+  const eventsApi = useApi<{ events?: AuditEvent[] }>(platformUser ? '/api/audit?source=real&top=10' : null);
+  const servicesApi = useApi<{ services?: unknown[] }>('/api/discovery?source=real');
+  const announcementsApi = useApi<{ announcements?: Announcement[] }>('/api/announcements');
 
-    fetch('/api/audit?source=real&top=10')
-      .then((r) => r.json())
-      .then((d) => setEvents(d.events ?? []))
-      .catch(() => undefined)
-      .finally(() => setLoadingEvents(false));
-
-    fetch('/api/discovery?source=real')
-      .then((r) => r.json())
-      .then((d) => setServiceCount((d.services ?? []).length))
-      .catch(() => undefined);
-
-    fetch('/api/announcements')
-      .then((r) => r.json())
-      .then((d) => setAnnouncements(d.announcements ?? []))
-      .catch(() => undefined);
-  }, []);
-
+  const tenants = tenantsApi.data?.tenants ?? [];
+  const events = eventsApi.data?.events ?? [];
+  const announcements = announcementsApi.data?.announcements ?? [];
   const activeTenants = tenants.filter((t) => t.status === 'active').length;
   const alerts = announcements.filter((a) => a.priority === 'critical').slice(0, 2);
-  const tenantsLabel = isPlatformUser ? 'Total Tenants' : 'My Tenants';
+  const tenantsLabel = platformUser ? 'Total Tenants' : 'My Tenants';
 
   return (
     <div className="page">
@@ -167,26 +132,31 @@ export function Overview({ session }: OverviewProps) {
             Review activity across your authorized tenants and connected digital solutions.
           </GoabText>
         </div>
-        {isPlatformUser && (
+        {platformUser && (
           <GoabBadge type="success" emphasis="subtle" iconType="checkmark-circle" content="All Systems Operational" />
         )}
       </div>
 
       <GoabGrid minChildWidth="12rem" gap="m">
-        <StatTile label={tenantsLabel} value={loadingTenants ? '…' : tenants.length} icon="business" tone="info" />
+        <StatTile label={tenantsLabel} value={metric(tenantsApi, tenants.length)} icon="business" tone="info" />
         <StatTile
           label="Active Tenants"
-          value={loadingTenants ? '…' : activeTenants}
+          value={metric(tenantsApi, activeTenants)}
           icon="checkmark-circle"
           tone="success"
         />
         <StatTile
           label="Platform Services"
-          value={serviceCount === null ? '…' : serviceCount}
+          value={metric(servicesApi, servicesApi.data?.services?.length ?? 0)}
           icon="settings"
           tone="info"
         />
-        <StatTile label="Announcements" value={announcements.length} icon="megaphone" tone="info" />
+        <StatTile
+          label="Announcements"
+          value={metric(announcementsApi, announcements.length)}
+          icon="megaphone"
+          tone="info"
+        />
       </GoabGrid>
 
       <div className="overview__split">
@@ -194,155 +164,148 @@ export function Overview({ session }: OverviewProps) {
           <section>
             <SectionHeader
               title={tenantsLabel}
-              count={loadingTenants ? undefined : `${tenants.length} total`}
+              count={tenantsApi.loading || tenantsApi.error ? undefined : `${tenants.length} total`}
               href="#tenants"
               linkLabel="View all"
             />
-            {loadingTenants && <GoabSkeleton type="card" />}
-            {!loadingTenants && tenants.length === 0 && (
-              <GoabContainer type="non-interactive">
-                <EmptyState
-                  icon="business"
-                  heading="You are not linked to any ADSP tenants"
-                  description="Request tenant access or contact your administrator."
-                />
-              </GoabContainer>
-            )}
-            {!loadingTenants && tenants.length > 0 && (
-              <GoabGrid minChildWidth="16rem" gap="m">
-                {tenants.slice(0, TENANT_PREVIEW_COUNT).map((tenant) => (
-                  <GoabContainer key={tenant.id} type="non-interactive" padding="compact">
-                    <div className="tenant-card">
-                      <div className="tenant-card__header">
-                        <GoabText tag="h3" size="heading-xs" mt="none" mb="none">
-                          {tenant.name}
-                        </GoabText>
-                        <GoabBadge
-                          type={tenant.status === 'active' ? 'success' : 'archived'}
-                          emphasis="subtle"
-                          content={tenant.status}
-                        />
-                      </div>
-                      <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                        Realm: {tenant.realm}
-                      </GoabText>
-                      {tenant.adminEmail && (
+            <LoadState loading={tenantsApi.loading} error={tenantsApi.error} onRetry={tenantsApi.reload}>
+              {tenants.length === 0 ? (
+                <GoabContainer type="non-interactive">
+                  <EmptyState
+                    icon="business"
+                    heading="You are not linked to any ADSP tenants"
+                    description="Request tenant access or contact your administrator."
+                  />
+                </GoabContainer>
+              ) : (
+                <GoabGrid minChildWidth="16rem" gap="m">
+                  {tenants.slice(0, TENANT_PREVIEW_COUNT).map((tenant) => (
+                    <GoabContainer key={tenant.id} type="non-interactive" padding="compact">
+                      <div className="tenant-card">
+                        <div className="tenant-card__header">
+                          <GoabText tag="h3" size="heading-xs" mt="none" mb="none">
+                            {tenant.name}
+                          </GoabText>
+                          <StatusBadge status={tenant.status} />
+                        </div>
                         <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                          {tenant.adminEmail}
+                          Realm: {tenant.realm}
                         </GoabText>
-                      )}
-                      <div>
-                        {tenantAdminUrl && (
-                          <GoabButton
-                            size="compact"
-                            trailingIcon="open"
-                            onClick={() =>
-                              window.open(
-                                `${tenantAdminUrl}/admin?realm=${tenant.realm}`,
-                                '_blank',
-                                'noopener,noreferrer',
-                              )
-                            }
-                          >
-                            Open
-                          </GoabButton>
+                        {tenant.adminEmail && (
+                          <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                            {tenant.adminEmail}
+                          </GoabText>
                         )}
+                        <div>
+                          {tenantAdminUrl && (
+                            <GoabButton
+                              size="compact"
+                              trailingIcon="open"
+                              onClick={() =>
+                                window.open(
+                                  `${tenantAdminUrl}/admin?realm=${tenant.realm}`,
+                                  '_blank',
+                                  'noopener,noreferrer',
+                                )
+                              }
+                            >
+                              Open
+                            </GoabButton>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </GoabContainer>
-                ))}
-              </GoabGrid>
-            )}
+                    </GoabContainer>
+                  ))}
+                </GoabGrid>
+              )}
+            </LoadState>
           </section>
 
           <section>
             <SectionHeader
               title="Recent Activity"
-              href={isPlatformUser ? '#audit' : undefined}
+              href={platformUser ? '#audit' : undefined}
               linkLabel="Full audit log"
             />
-            {loadingEvents && <GoabSkeleton type="card" />}
-            {!loadingEvents && events.length === 0 && (
-              <GoabContainer type="non-interactive">
-                <EmptyState
-                  icon="pulse"
-                  heading="No recent activity across your tenants"
-                  description="Audit logs, form submissions, and feedback events will appear here once your tenant services are active."
-                  action={
-                    <GoabButton
-                      type="secondary"
-                      size="compact"
-                      trailingIcon="open"
-                      onClick={() => window.open(DOCUMENTATION_URL, '_blank', 'noopener,noreferrer')}
-                    >
-                      View Documentation
-                    </GoabButton>
-                  }
-                />
-              </GoabContainer>
-            )}
-            {!loadingEvents && events.length > 0 && (
-              <GoabContainer type="non-interactive" padding="compact">
-                <ul className="activity-list">
-                  {events.map((event) => (
-                    <li key={event.id} className="activity-list__item">
-                      <GoabBadge
-                        type={LEVEL_BADGE[event.level] ?? 'information'}
-                        emphasis="subtle"
-                        content={event.level.toUpperCase()}
-                      />
-                      <div className="activity-list__text">
-                        <GoabText tag="div" size="body-s" mt="none" mb="none">
-                          <strong>{event.tenantName}</strong> · {event.action}
+            <LoadState loading={eventsApi.loading} error={eventsApi.error} onRetry={eventsApi.reload}>
+              {events.length === 0 ? (
+                <GoabContainer type="non-interactive">
+                  <EmptyState
+                    icon="pulse"
+                    heading="No recent activity across your tenants"
+                    description="Audit logs, form submissions, and feedback events will appear here once your tenant services are active."
+                    action={
+                      <GoabButton
+                        type="secondary"
+                        size="compact"
+                        trailingIcon="open"
+                        onClick={() => window.open(DOCUMENTATION_URL, '_blank', 'noopener,noreferrer')}
+                      >
+                        View Documentation
+                      </GoabButton>
+                    }
+                  />
+                </GoabContainer>
+              ) : (
+                <GoabContainer type="non-interactive" padding="compact">
+                  <ul className="activity-list">
+                    {events.map((event) => (
+                      <li key={event.id} className="activity-list__item">
+                        <LevelBadge level={event.level} />
+                        <div className="activity-list__text">
+                          <GoabText tag="div" size="body-s" mt="none" mb="none">
+                            <strong>{event.tenantName}</strong> · {event.action}
+                          </GoabText>
+                          <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                            {event.actor} · {event.service}
+                          </GoabText>
+                        </div>
+                        <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
+                          {formatRelativeTime(event.timestamp)}
                         </GoabText>
-                        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                          {event.actor} · {event.service}
-                        </GoabText>
-                      </div>
-                      <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
-                        {formatRelativeTime(event.timestamp)}
-                      </GoabText>
-                    </li>
-                  ))}
-                </ul>
-              </GoabContainer>
-            )}
+                      </li>
+                    ))}
+                  </ul>
+                </GoabContainer>
+              )}
+            </LoadState>
           </section>
         </div>
 
         <aside className="overview__secondary">
           <section>
             <SectionHeader title="Platform Updates" href="#announcements" linkLabel="View all" />
-            <GoabContainer type="non-interactive" padding="compact">
-              {announcements.length === 0 && (
-                <EmptyState
-                  icon="megaphone"
-                  heading="No announcements"
-                  description="Platform updates will appear here."
-                />
-              )}
-              {announcements.length > 0 && (
-                <ul className="activity-list">
-                  {announcements.slice(0, ANNOUNCEMENT_PREVIEW_COUNT).map((announcement) => (
-                    <li key={announcement.id} className="activity-list__item">
-                      <GoabBadge
-                        type={PRIORITY_BADGE[announcement.priority] ?? 'information'}
-                        emphasis="subtle"
-                        content={announcement.priority.toUpperCase()}
-                      />
-                      <div className="activity-list__text">
-                        <GoabText tag="div" size="body-s" mt="none" mb="none">
-                          {announcement.title}
-                        </GoabText>
-                        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                          {formatRelativeTime(announcement.createdAt)}
-                        </GoabText>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </GoabContainer>
+            <LoadState
+              loading={announcementsApi.loading}
+              error={announcementsApi.error}
+              onRetry={announcementsApi.reload}
+            >
+              <GoabContainer type="non-interactive" padding="compact">
+                {announcements.length === 0 ? (
+                  <EmptyState
+                    icon="megaphone"
+                    heading="No announcements"
+                    description="Platform updates will appear here."
+                  />
+                ) : (
+                  <ul className="activity-list">
+                    {announcements.slice(0, ANNOUNCEMENT_PREVIEW_COUNT).map((announcement) => (
+                      <li key={announcement.id} className="activity-list__item">
+                        <LevelBadge level={announcement.priority} />
+                        <div className="activity-list__text">
+                          <GoabText tag="div" size="body-s" mt="none" mb="none">
+                            {announcement.title}
+                          </GoabText>
+                          <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                            {formatRelativeTime(announcement.createdAt)}
+                          </GoabText>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </GoabContainer>
+            </LoadState>
           </section>
         </aside>
       </div>

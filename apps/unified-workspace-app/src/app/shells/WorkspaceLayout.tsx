@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   GoabAppFooter,
@@ -17,6 +17,7 @@ import type { GoabIconType } from '@abgov/ui-components-common';
 import { useLinks } from '../links';
 import type { SessionResponse } from '../types';
 import type { WorkspaceSection } from './sections';
+import { SECTION_GROUPS } from './sections';
 
 const APP_NAME = 'ADSP Unified Workspace';
 const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
@@ -67,6 +68,7 @@ export function WorkspaceLayout({
   const { environment, groups: linkGroups } = useLinks();
   const roleLabel = platformRoleLabel(session);
   const displayName = session.user?.name || session.user?.email || 'User';
+  const hasNotifications = sections.some((section) => section.hash === 'notifications');
 
   useEffect(() => {
     setNavOpen(false);
@@ -106,6 +108,13 @@ export function WorkspaceLayout({
               </span>
             )}
           </span>
+          {hasNotifications && (
+            <GoabIconButton
+              icon="notifications"
+              ariaLabel="Notifications"
+              onClick={() => onNavigate('notifications')}
+            />
+          )}
           <div className="workspace__user">
             <span className="workspace__avatar" aria-hidden="true">
               {displayName.charAt(0).toUpperCase()}
@@ -124,18 +133,27 @@ export function WorkspaceLayout({
       <div className="workspace__main">
         <nav className={`workspace__nav${navOpen ? ' workspace__nav--open' : ''}`} aria-label="Workspace">
           <GoabSideMenu>
-            {sections.map((section) => (
-              <a key={section.hash} href={`#${section.hash}`} data-section={section.hash}>
-                <span aria-hidden="true">
-                  <GoabIcon
-                    type={section.icon}
-                    size="small"
-                    fillColor={section.hash === activeHash ? 'var(--goa-color-interactive-default)' : undefined}
-                  />
-                </span>
-                {section.label}
-              </a>
-            ))}
+            {SECTION_GROUPS.map((group) => {
+              const groupSections = sections.filter((section) => section.group === group.id);
+              if (groupSections.length === 0) return null;
+              return (
+                <Fragment key={group.id}>
+                  {group.label && <GoabSideMenuHeading>{group.label}</GoabSideMenuHeading>}
+                  {groupSections.map((section) => (
+                    <a key={section.hash} href={`#${section.hash}`} data-section={section.hash}>
+                      <span aria-hidden="true">
+                        <GoabIcon
+                          type={section.icon}
+                          size="small"
+                          fillColor={section.hash === activeHash ? 'var(--goa-color-interactive-default)' : undefined}
+                        />
+                      </span>
+                      {section.label}
+                    </a>
+                  ))}
+                </Fragment>
+              );
+            })}
             <GoabSideMenuHeading>Tools &amp; Portals</GoabSideMenuHeading>
             {linkGroups.map((group) => (
               <GoabSideMenuGroup key={group.id} heading={group.label} icon={LINK_GROUP_ICONS[group.id] ?? 'link'}>

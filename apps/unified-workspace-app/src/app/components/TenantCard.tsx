@@ -1,7 +1,9 @@
-import { GoabBadge, GoabButton, GoabContainer, GoabText } from '@abgov/react-components';
+import { GoabButton, GoabContainer, GoabText } from '@abgov/react-components';
+import { formatRelativeTime } from '../format';
 import type { TenantDetail } from '../types';
 import { RoleBadge } from './RoleBadge';
 import { ServiceChip } from './ServiceChip';
+import { StatusBadge } from './StatusBadge';
 
 interface TenantCardProps {
   tenant: TenantDetail;
@@ -9,15 +11,6 @@ interface TenantCardProps {
 }
 
 const VISIBLE_SERVICE_COUNT = 4;
-
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
 
 export function TenantCard({ tenant, compact = false }: TenantCardProps) {
   const visibleServices = tenant.services.slice(0, VISIBLE_SERVICE_COUNT);
@@ -30,11 +23,7 @@ export function TenantCard({ tenant, compact = false }: TenantCardProps) {
           <GoabText tag="h3" size="heading-xs" mt="none" mb="none">
             {tenant.name}
           </GoabText>
-          <GoabBadge
-            type={tenant.status === 'active' ? 'success' : 'archived'}
-            emphasis="subtle"
-            content={tenant.status}
-          />
+          <StatusBadge status={tenant.status} />
         </div>
         <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
           Realm: {tenant.realm}

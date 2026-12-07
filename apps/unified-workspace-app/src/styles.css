@@ -86,6 +86,10 @@ button { cursor: pointer; font-family: inherit; }
 .announcement__header { display: flex; align-items: center; justify-content: space-between; gap: var(--goa-space-s); margin-bottom: var(--goa-space-xs); }
 .announcement__title { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--goa-space-s); }
 .announcement__body { white-space: pre-wrap; }
+.filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--goa-space-m); }
+.filter-bar__search { flex: 1 1 16rem; min-width: 0; }
+.table-scroll { overflow-x: auto; }
+.load-state__retry { margin-top: var(--goa-space-s); }
 
 .public-shell { min-height: 100vh; display: flex; flex-direction: column; }
 .public-shell__main { flex: 1; }

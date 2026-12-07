@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  GoabBadge,
   GoabButton,
   GoabCallout,
   GoabContainer,
@@ -12,8 +11,10 @@ import {
   GoabText,
   GoabTextArea,
 } from '@abgov/react-components';
-import type { GoabBadgeType, GoabContainerType } from '@abgov/ui-components-common';
+import type { GoabContainerType } from '@abgov/ui-components-common';
+import { isPlatformUser } from '../access';
 import { EmptyState } from '../components/EmptyState';
+import { LevelBadge } from '../components/LevelBadge';
 import { PageHeader } from '../components/PageHeader';
 import type { SessionResponse } from '../types';
 
@@ -33,12 +34,6 @@ interface AnnouncementsProps {
 }
 
 const WELCOME_ANNOUNCEMENT_ID = 'ann-welcome';
-
-const PRIORITY_BADGE: Record<Priority, GoabBadgeType> = {
-  info: 'information',
-  warning: 'important',
-  critical: 'emergency',
-};
 
 const PRIORITY_CONTAINER: Record<Priority, GoabContainerType> = {
   info: 'info',
@@ -60,7 +55,7 @@ export function Announcements({ session }: AnnouncementsProps) {
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
 
-  const isOperator = session.platformRole === 'admin' || session.platformRole === 'operator';
+  const isOperator = isPlatformUser(session);
 
   const fetchAll = useCallback(() => {
     setLoading(true);
@@ -197,11 +192,7 @@ export function Announcements({ session }: AnnouncementsProps) {
           >
             <div className="announcement__header">
               <span className="announcement__title">
-                <GoabBadge
-                  type={PRIORITY_BADGE[item.priority] ?? 'information'}
-                  emphasis="subtle"
-                  content={item.priority.toUpperCase()}
-                />
+                <LevelBadge level={item.priority} />
                 <GoabText tag="h2" size="heading-xs" mt="none" mb="none">
                   {item.title}
                 </GoabText>

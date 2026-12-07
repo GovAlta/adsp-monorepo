@@ -2,7 +2,7 @@ import { fireEvent, render } from '@testing-library/react';
 import { useLinks } from '../links';
 import type { WorkspaceLinks } from '../links';
 import type { SessionResponse } from '../types';
-import { AUTHENTICATED_SECTIONS } from './sections';
+import { visibleSections } from './sections';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 jest.mock('../links');
@@ -47,7 +47,7 @@ const renderLayout = (overrides: Partial<React.ComponentProps<typeof WorkspaceLa
   const onNavigate = jest.fn();
   const props = {
     session,
-    sections: AUTHENTICATED_SECTIONS,
+    sections: visibleSections(session),
     activeHash: 'overview',
     onNavigate,
     children: <div>Page content</div>,
@@ -236,6 +236,51 @@ describe('WorkspaceLayout', () => {
     const { container } = renderLayout();
 
     expect(container.querySelector('.workspace__environment')).toBeNull();
+  });
+
+  test('shows no group headings for a user without a platform role', () => {
+    const { container } = renderLayout();
+
+    const headings = Array.from(container.querySelectorAll('goa-side-menu-heading')).map((h) => h.textContent);
+
+    expect(headings).toEqual(['Tools & Portals']);
+  });
+
+  test('groups the platform sections under Operations and Admin headings', () => {
+    const adminSession = { ...session, platformRole: 'admin' as const };
+    const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
+
+    const headings = Array.from(container.querySelectorAll('goa-side-menu-heading')).map((h) => h.textContent);
+
+    expect(headings).toEqual(['Operations', 'Admin', 'Tools & Portals']);
+  });
+
+  test('lists the platform sections for a platform admin', () => {
+    const adminSession = { ...session, platformRole: 'admin' as const };
+    const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
+
+    expect(container.querySelector('goa-side-menu > a[href="#audit"]')?.textContent).toBe('Audit Log');
+  });
+
+  test('shows no notifications bell without the notifications section', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('goa-icon-button[arialabel="Notifications"]')).toBeNull();
+  });
+
+  test('goes to notifications from the header bell', () => {
+    const adminSession = { ...session, platformRole: 'admin' as const };
+    const { container, onNavigate } = renderLayout({
+      session: adminSession,
+      sections: visibleSections(adminSession),
+    });
+
+    fireEvent(
+      container.querySelector('goa-icon-button[arialabel="Notifications"]') as HTMLElement,
+      new CustomEvent('_click'),
+    );
+
+    expect(onNavigate).toHaveBeenCalledWith('notifications');
   });
 
   test('goes to announcements from the header shortcut', () => {
