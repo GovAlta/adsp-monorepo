@@ -241,6 +241,21 @@ Draft data is saved frequently, so form service sends audit events in batches of
 
 Audit recording is on by default. Set the environment variable `FORM_AUDIT_ENABLED=false` on form service to turn it off, or `true` to turn it on regardless of the SDK `AUDIT_ENABLED` variable, which applies when `FORM_AUDIT_ENABLED` is not set. The action catalog is still registered while recording is off, so turning it back on needs only a restart.
 
+## Usage metrics
+
+When OpenTelemetry metrics export is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`), form service records these tenant usage metrics with the `form-service` meter. Each series has `adsp_tenant_id`, the bare tenant ID (the last segment of the tenant URN). `applicant` is `anonymous` or `authenticated`, from the form's `anonymousApplicant` flag (set when an intake application creates the form for an applicant other than itself), not from whether the caller signed in. Only completed operations are counted, and dry runs are not counted. Access request submissions are not form submissions and are not counted.
+
+| metric                       | type    | labels                                                                | recorded when                                                                                                                                                                                               |
+| :--------------------------- | :------ | :-------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| adsp.form.forms.created      | counter | `adsp_tenant_id`, `definition_id`, `applicant`, `submitted_on_create` | A form is created, once per form. `submitted_on_create` is `true` when the form is submitted in the same request (`submit: true`). Unlike the `form-created` event, it counts those forms too.              |
+| adsp.form.submissions        | counter | `adsp_tenant_id`, `definition_id`, `applicant`                        | A form is submitted, through the `submit` operation or on create. A failed submit is not counted.                                                                                                           |
+| adsp.form.drafts.deleted     | counter | `adsp_tenant_id`, `applicant`, `reason`                               | A draft or locked form is deleted, by a user through the API (`reason` is `user`) or by the draft expiry job after its lock expires (`lock_expired`). Deleting a submitted or archived form is not counted. |
+| adsp.form.drafts.outstanding | gauge   | `adsp_tenant_id`, `applicant`, `state`                                | The number of draft and locked forms. `state` is `locked`, `inactive_90d` for drafts not accessed in 90 days, or `active` for other drafts.                                                                 |
+
+`adsp.form.drafts.outstanding` is read from a database count that each service instance refreshes every 15 minutes, so collecting it does not query the database and it can lag by up to 15 minutes. Every instance reports the same shared count, so take the maximum across instances rather than the sum. A series that no longer has forms is reported as 0. If a refresh fails, the previous count is kept and the error is logged.
+
+The counters are per instance; sum them across instances. Labels never include user IDs, form IDs, email addresses or form data.
+
 ## Code examples
 
 ### Create a form definition

@@ -47,7 +47,10 @@ beforeEach(() => {
     getCoreToken: jest
       .fn()
       .mockResolvedValue({ accessToken: 'server-token', email: 'dev+mcp@example.test', emailVerified: true }),
+    findCoreToken: jest.fn(),
     forgetCoreToken: jest.fn(),
+    getTenantToken: jest.fn(),
+    forgetTenantToken: jest.fn(),
   };
   mockGetServiceUrls.mockResolvedValue({ 'urn:ads:platform:tenant-service:v2': TENANT_SERVICE_URL });
   fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(tenantsResponse([]));

@@ -34,27 +34,34 @@ import { ErrorNotification } from '@store/notifications/actions';
 // Mirrors the value service cursor (core-common encodeNext): a base64 encoded row offset.
 const toOffsetCursor = (offset: number): string => btoa(`${offset}`);
 
-// Extends the selected end date so feedback received on that day is included.
-const toTimestampMax = (endDate: string): string => {
-  const timestampMax = new Date(endDate);
-  timestampMax.setUTCHours(25, 59, 59, 999);
-  return timestampMax.toISOString();
+const EXPORT_PAGE_SIZE = 5000;
+
+// The date inputs show the date part of the stored ISO value; that calendar day is read in the
+// browser's time zone, the same zone the feedback timestamps are displayed and exported in.
+const toLocalTime = (date: string, hours: number, minutes: number, seconds: number, ms: number): Date => {
+  const [year, month, day] = new Date(date).toISOString().slice(0, 10).split('-').map(Number);
+  return new Date(year, month - 1, day, hours, minutes, seconds, ms);
 };
 
-// The value service count endpoint takes the same filters, so the total always matches the pages.
-const toFeedbackQuery = (site: string, { startDate, endDate }: FeedbackSearchCriteria): Record<string, string> => ({
-  context: JSON.stringify({ site }),
-  ...(startDate && endDate && { timestampMin: startDate, timestampMax: toTimestampMax(endDate) }),
-});
-
+// Spans the selected days inclusively: from the start of the start date to the end of the end date.
 export const normalizeFeedbackDateRange = ({ startDate, endDate }: FeedbackSearchCriteria) => {
   if (!startDate || !endDate) {
     return null;
   }
 
-  const normalizedEnd = new Date(endDate);
-  normalizedEnd.setUTCHours(23, 59, 59, 999);
-  return { start: new Date(startDate).toISOString(), end: normalizedEnd.toISOString() };
+  return {
+    start: toLocalTime(startDate, 0, 0, 0, 0).toISOString(),
+    end: toLocalTime(endDate, 23, 59, 59, 999).toISOString(),
+  };
+};
+
+// The list, its count and the export share these filters, so they always cover the same feedback.
+const toFeedbackQuery = (site: string, searchCriteria: FeedbackSearchCriteria): Record<string, string> => {
+  const dateRange = normalizeFeedbackDateRange(searchCriteria);
+  return {
+    context: JSON.stringify({ site }),
+    ...(dateRange && { timestampMin: dateRange.start, timestampMax: dateRange.end }),
+  };
 };
 
 export function* fetchFeedbacks({
@@ -114,7 +121,7 @@ export function* fetchFeedbackSummary({ site, searchCriteria }: FetchFeedbackSum
   }
 }
 
-export function* exportFeedbacks(payload: ExportFeedbacksAction) {
+export function* exportFeedbacks({ site, searchCriteria }: ExportFeedbacksAction): SagaIterator {
   yield put(
     UpdateIndicator({
       show: true,
@@ -124,49 +131,31 @@ export function* exportFeedbacks(payload: ExportFeedbacksAction) {
 
   const configBaseUrl: string = yield select((state: RootState) => state.config.serviceUrls?.valueServiceApiUrl);
   const token: string = yield call(getAccessToken);
-  const contextData = encodeURI(JSON.stringify(payload.site));
-  const headers = {
-    headers: { Authorization: `Bearer ${token}` },
-  };
 
   if (configBaseUrl && token) {
-    let allFeedbacks = [];
-
-    let nextPage: string = '';
-    let hasMoreData: boolean = true;
-    const pageSize = 5000;
+    const feedbackUrl = `${configBaseUrl}/value/v1/feedback-service/values/feedback`;
+    const query = toFeedbackQuery(site.site, searchCriteria);
+    const headers = { Authorization: `Bearer ${token}` };
 
     try {
-      while (hasMoreData) {
-        const url = `${configBaseUrl}/value/v1/feedback-service/values/feedback?context=${contextData}${
-          payload.searchCriteria.startDate && payload.searchCriteria.endDate
-            ? `&timestampMin=${payload.searchCriteria.startDate}&timestampMax=${toTimestampMax(
-                payload.searchCriteria.endDate,
-              )}`
-            : ''
-        }&top=${pageSize}${nextPage !== '' ? `&after=${nextPage}` : ''}`;
-
-        const response = yield call(axios.get, url, headers);
-        const feedbacks = response.data['feedback-service'].feedback;
-        nextPage = response.data?.page?.next ?? null;
-        if (!response.data.page.next) {
-          hasMoreData = false;
-        }
-
-        allFeedbacks = allFeedbacks.concat(feedbacks);
-      }
+      let allFeedbacks: Feedback[] = [];
+      let after: string | undefined;
+      do {
+        const { data } = yield call(axios.get, feedbackUrl, {
+          headers,
+          params: { ...query, top: EXPORT_PAGE_SIZE, ...(after && { after }) },
+        });
+        allFeedbacks = allFeedbacks.concat(data['feedback-service'].feedback);
+        after = data.page?.next;
+      } while (after);
 
       yield put(exportFeedbacksSuccess(incrementRatingValue(allFeedbacks)));
-      yield put(
-        UpdateIndicator({
-          show: false,
-        }),
-      );
     } catch (error) {
       yield put({ type: 'FETCH_FEEDBACKS_FAILURE', error });
-      yield put(UpdateIndicator({ show: false }));
+      yield put(ErrorNotification({ message: 'Failed to export feedback.', error }));
     }
   }
+  yield put(UpdateIndicator({ show: false }));
 }
 
 function* fetchFeedbackSites() {

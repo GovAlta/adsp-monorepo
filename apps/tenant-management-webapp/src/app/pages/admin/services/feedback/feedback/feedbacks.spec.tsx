@@ -5,7 +5,8 @@ import { FeedbacksList } from './feedbacks';
 import configureStore from 'redux-mock-store';
 import { Provider } from 'react-redux';
 import thunk from 'redux-thunk';
-import { getFeedbackSites, getFeedbacks } from '@store/feedback/actions';
+import { exportFeedbacks, getFeedbackSites, getFeedbacks } from '@store/feedback/actions';
+import exportFromJSON from 'export-from-json';
 
 jest.mock('@store/feedback/actions', () => ({
   getFeedbackSites: jest.fn(),
@@ -15,9 +16,15 @@ jest.mock('@store/feedback/actions', () => ({
   clearFeedbackSummary: jest.fn(),
 }));
 
+jest.mock('export-from-json', () => ({
+  __esModule: true,
+  default: Object.assign(jest.fn(), { types: { csv: 'csv' }, processors: { downloadFile: jest.fn() } }),
+}));
+
 const mockStore = configureStore([thunk]);
 const newSite = { url: 'http://newsite.com', allowAnonymous: true, views: [] };
 const getFeedbacksMock = getFeedbacks as jest.Mock;
+const exportFromJSONMock = exportFromJSON as unknown as jest.Mock;
 
 const selectSite = (baseElement: HTMLElement, url = newSite.url) =>
   fireEvent(
@@ -235,6 +242,75 @@ describe('Feedbacks Components', () => {
         1,
         20,
         true,
+      );
+    });
+  });
+
+  describe('export', () => {
+    const exportedFeedback = {
+      timestamp: '2026-11-15T18:00:00.000Z',
+      context: { site: newSite.url, view: '/apply', correlationId: 'c-1' },
+      value: { rating: 'good', ratingValue: 4, comment: 'Easy to apply' },
+    };
+    const storeWithExport = (exportData) => {
+      const state = store.getState();
+      const exportStore = mockStore({ ...state, feedback: { ...state.feedback, exportData } });
+      exportStore.dispatch = jest.fn();
+      return exportStore;
+    };
+    const list = (feedbackStore) => (
+      <Provider store={feedbackStore}>
+        <FeedbacksList />
+      </Provider>
+    );
+    const exportCsv = (baseElement: HTMLElement) => {
+      selectSite(baseElement);
+      fireEvent(screen.getByText('Export CSV'), new CustomEvent('_click'));
+    };
+
+    beforeEach(() => {
+      exportFromJSONMock.mockClear();
+    });
+
+    it('waits for the requested export instead of downloading data already in the store', () => {
+      // The store clears the export data when an export starts.
+      const { baseElement, rerender } = render(list(storeWithExport(null)));
+      exportCsv(baseElement);
+
+      expect(exportFeedbacks).toHaveBeenLastCalledWith({ site: newSite.url }, expect.any(Object));
+      expect(exportFromJSONMock).not.toHaveBeenCalled();
+
+      rerender(list(storeWithExport([exportedFeedback])));
+
+      expect(exportFromJSONMock).toHaveBeenCalledTimes(1);
+      expect(exportFromJSONMock.mock.calls[0][0].data).toEqual([
+        expect.objectContaining({ site: newSite.url, view: '/apply', correlationId: 'c-1', comment: 'Easy to apply' }),
+      ]);
+    });
+
+    it('downloads each export only once', () => {
+      const { baseElement, rerender } = render(list(storeWithExport(null)));
+      exportCsv(baseElement);
+      rerender(list(storeWithExport([exportedFeedback])));
+
+      rerender(list(storeWithExport([exportedFeedback, exportedFeedback])));
+
+      expect(exportFromJSONMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('downloads a CSV with only the header row when nothing matches', () => {
+      const { baseElement, rerender } = render(list(storeWithExport(null)));
+      exportCsv(baseElement);
+      rerender(list(storeWithExport([])));
+
+      const { data, processor } = exportFromJSONMock.mock.calls[0][0];
+      processor('', 'csv', 'autotest-feedbacks.csv');
+
+      expect(data).toEqual([]);
+      expect(exportFromJSON.processors.downloadFile).toHaveBeenCalledWith(
+        'timestamp,site,view,correlationId,rating,ratingValue,comment,technicalIssue',
+        'csv',
+        'autotest-feedbacks.csv',
       );
     });
   });

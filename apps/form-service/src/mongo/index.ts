@@ -56,6 +56,7 @@ export const createRepositories = ({
           );
           resolve({
             formRepository,
+            outstandingDraftRepository: formRepository,
             formSubmissionRepository,
             formRegistrationRepository: new MongoFormRegistrationRepository(logger),
             sharepointPushRepository: new MongoSharePointPushRepository(logger),

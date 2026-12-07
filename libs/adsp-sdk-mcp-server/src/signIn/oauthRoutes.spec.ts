@@ -1,7 +1,7 @@
 import * as express from 'express';
 import type { Server as HttpServer } from 'http';
 import type { AddressInfo } from 'net';
-import { createOAuthRouter } from './oauthRoutes';
+import { createOAuthRouter, SignInPages } from './oauthRoutes';
 import { ServerSignIn, SignInFailedError, SignInLinkExpiredError } from './serverSignIn';
 
 const STATE = 'a'.repeat(43);
@@ -9,6 +9,7 @@ const AUTHORIZATION_URL = 'https://access.example.test/auth/realms/core/protocol
 
 describe('createOAuthRouter', () => {
   let signIn: jest.Mocked<ServerSignIn>;
+  let showConfirmation: jest.MockedFunction<SignInPages['tenant-confirmation']>;
   let server: HttpServer;
   let base: string;
   let consoleError: jest.SpyInstance;
@@ -16,14 +17,19 @@ describe('createOAuthRouter', () => {
   beforeEach(async () => {
     signIn = {
       getToken: jest.fn(),
+      findToken: jest.fn(),
       forget: jest.fn(),
+      beginPageSignIn: jest.fn(),
       authorizationUrl: jest.fn(),
       completeSignIn: jest.fn(),
       cancelSignIn: jest.fn(),
     };
     consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const app = express();
-    app.use('/oauth', createOAuthRouter(signIn));
+    showConfirmation = jest.fn(async (_id, res) => {
+      res.status(200).type('html').send('<p>Confirm the tenant</p>');
+    });
+    app.use('/oauth', createOAuthRouter(signIn, { 'tenant-confirmation': showConfirmation }));
     server = await new Promise<HttpServer>((resolveListening) => {
       const listening = app.listen(0, '127.0.0.1', () => resolveListening(listening));
     });
@@ -68,6 +74,16 @@ describe('createOAuthRouter', () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toContain('Return to your AI client');
     expect(signIn.completeSignIn).toHaveBeenCalledWith(STATE, 'the-code');
+  });
+
+  it('hands a page sign-in back to the page it was started for', async () => {
+    signIn.completeSignIn.mockResolvedValue({ page: 'tenant-confirmation', id: 'confirmation-1' });
+
+    const response = await get(`/oauth/callback?code=the-code&state=${STATE}`);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('Confirm the tenant');
+    expect(showConfirmation).toHaveBeenCalledWith('confirmation-1', expect.anything());
   });
 
   it('ends the pending sign-in when Keycloak reports an error', async () => {
