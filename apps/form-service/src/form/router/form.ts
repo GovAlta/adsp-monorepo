@@ -60,7 +60,14 @@ import { mapForm, mapFormSubmission, mapFormWithFormSubmission } from '../mapper
 import { FormDefinitionEntity, FormEntity, FormSubmissionEntity } from '../model';
 import { FormRepository, FormSubmissionRepository } from '../repository';
 import { ExportServiceRoles, FormServiceRoles } from '../roles';
-import { Form, FormCriteria, FormStatus, FormSubmissionCriteria, ResultsSort } from '../types';
+import {
+  Form,
+  FormCriteria,
+  FormStatus,
+  FormSubmissionCriteria,
+  OUTSTANDING_DRAFT_STATUSES,
+  ResultsSort,
+} from '../types';
 import {
   ARCHIVE_FORM_OPERATION,
   FormOperations,
@@ -71,6 +78,7 @@ import {
 } from './types';
 import { PdfService } from '../pdf';
 import { SharePointService } from '../sharepoint';
+import { FormMetrics, noopFormMetrics } from '../metrics';
 import * as HttpStatusCodes from 'http-status-codes';
 
 const configurationApiId = adspId`urn:ads:platform:configuration-service:v2`;
@@ -337,6 +345,7 @@ export function createForm(
   pdfService: PdfService,
   auditService: AuditService,
   sharepointService?: SharePointService,
+  metrics: FormMetrics = noopFormMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -357,32 +366,41 @@ export function createForm(
         throw new NotFoundError('form definition', definitionId);
       }
 
-      let form = await definition.createForm(user, repository, notificationService, dryRun, applicantInfo);
+      const created = await definition.createForm(user, repository, notificationService, dryRun, applicantInfo);
+      let form = created;
       let formSubmission: FormSubmissionEntity = null;
       let event = formCreated(apiId, user, form, dryRun);
 
-      // If data is set, then update the form.
-      // File references are resolved from data in the model layer.
-      if (data) {
-        form = await form.update(user, fileService, data, dryRun);
-      }
-
       let jobId = null;
-      // If submit is true, then immediately submit the form.
-      if (submit === true) {
-        const [submittedForm, submission, pdfJobId] = await form.submit(
-          user,
-          queueTaskService,
-          submissionRepository,
-          pdfService,
-          dryRun,
-        );
-        jobId = pdfJobId;
-        form = submittedForm;
-        formSubmission = submission;
-        // The create event is replaced with the submitted even.
-        // This means that create events won't capture every new form creation.
-        event = formSubmitted(apiId, user, form, submission, dryRun);
+      let submittedOnCreate = false;
+      // The form is saved once created, so it is counted even if a later step of the request fails.
+      try {
+        // If data is set, then update the form.
+        // File references are resolved from data in the model layer.
+        if (data) {
+          form = await form.update(user, fileService, data, dryRun);
+        }
+
+        // If submit is true, then immediately submit the form.
+        if (submit === true) {
+          const [submittedForm, submission, pdfJobId] = await form.submit(
+            user,
+            queueTaskService,
+            submissionRepository,
+            pdfService,
+            dryRun,
+          );
+          submittedOnCreate = true;
+          metrics.recordSubmission(submittedForm);
+          jobId = pdfJobId;
+          form = submittedForm;
+          formSubmission = submission;
+          // The create event is replaced with the submitted even.
+          // This means that create events won't capture every new form creation.
+          event = formSubmitted(apiId, user, form, submission, dryRun);
+        }
+      } finally {
+        metrics.recordFormCreated(created, submittedOnCreate);
       }
 
       const formWithJobId: FormEntityWithJobId = form;
@@ -794,6 +812,7 @@ export function formOperation(
   pdfService: PdfService,
   auditService: AuditService,
   sharepointService?: SharePointService,
+  metrics: FormMetrics = noopFormMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -847,6 +866,7 @@ export function formOperation(
             pdfService,
             dryRun || false,
           );
+          metrics.recordSubmission(submittedForm);
           result = submittedForm;
           result.jobId = jobId;
           if (submission) {
@@ -926,6 +946,7 @@ export function deleteForm(
   fileService: FileService,
   notificationService: NotificationService,
   auditService: AuditService,
+  metrics: FormMetrics = noopFormMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -940,7 +961,12 @@ export function deleteForm(
         user: formatUserForLog(user),
       });
 
+      // Admins can also delete submitted and archived forms; only draft and locked forms count as deleted drafts.
+      const isDraft = OUTSTANDING_DRAFT_STATUSES.includes(form.status);
       const deleted = await form.delete(user, fileService, notificationService);
+      if (deleted && isDraft) {
+        metrics.recordDraftDeleted(form, 'user');
+      }
 
       end();
       res.send({ deleted });
@@ -1005,6 +1031,7 @@ interface FormRouterProps {
   submissionRepository: FormSubmissionRepository;
   pdfService: PdfService;
   sharepointService?: SharePointService;
+  metrics?: FormMetrics;
 }
 
 export function createFormRouter({
@@ -1022,6 +1049,7 @@ export function createFormRouter({
   submissionRepository,
   pdfService,
   sharepointService,
+  metrics,
 }: FormRouterProps): Router {
   const router = Router();
 
@@ -1071,6 +1099,7 @@ export function createFormRouter({
       pdfService,
       auditService,
       sharepointService,
+      metrics,
     ),
   );
 
@@ -1107,6 +1136,7 @@ export function createFormRouter({
       pdfService,
       auditService,
       sharepointService,
+      metrics,
     ),
   );
   router.delete(
@@ -1114,7 +1144,7 @@ export function createFormRouter({
     assertAuthenticatedHandler,
     createValidationHandler(param('formId').isUUID()),
     getForm(repository),
-    deleteForm(apiId, logger, eventService, fileService, notificationService, auditService),
+    deleteForm(apiId, logger, eventService, fileService, notificationService, auditService, metrics),
   );
 
   router.get(

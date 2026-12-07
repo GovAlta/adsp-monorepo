@@ -20,3 +20,8 @@ export interface TenantCriteria {
   deletedBefore?: Date;
   createdBefore?: Date;
 }
+
+export interface MembershipReader {
+  // Roles keyed by realm, for the realms where the core user has a linked account.
+  findMemberships(coreUserId: string, realms: string[]): Promise<Record<string, string[]>>;
+}

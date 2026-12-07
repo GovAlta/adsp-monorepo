@@ -8,6 +8,7 @@ import { AdspId, AuditService, EventService, instrumentJob } from '@abgov/adsp-s
 import { FileService } from '../../file';
 import { NotificationService } from '../../notification';
 import { SharePointRetryService } from '../sharepoint';
+import { FormMetrics } from '../metrics';
 
 interface FormJobProps {
   apiId: AdspId;
@@ -18,6 +19,7 @@ interface FormJobProps {
   fileService: FileService;
   notificationService: NotificationService;
   sharepointService?: SharePointRetryService;
+  metrics: FormMetrics;
 }
 
 // Retries are due no sooner than a minute apart, so this only sets how late a retry can run.
