@@ -1,162 +1,89 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken } from '../adsp/client';
+import { adspGet } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 
 interface TenantServiceResult {
   id: string;
   name: string;
   realm: string;
-  status: string;
+  status?: string;
   adminEmail?: string;
 }
 interface TenantServiceResponse {
   results: TenantServiceResult[];
   page?: { size: number };
 }
+interface Membership {
+  id: string;
+  name: string;
+  realm: string;
+  roles: string[];
+}
 
-const MOCK_TENANTS = [
-  {
-    id: 'urn:ads:platform:tenant-service:v2:/tenants/health-link',
-    name: 'Health Link Alberta',
-    realm: 'health-link',
-    status: 'active',
-    roles: ['tenant:admin'],
-    serviceCount: 6,
-    openUrl: 'https://adsp.alberta.ca/health-link',
-    createdAt: '2023-03-15T00:00:00Z',
-  },
-  {
-    id: 'urn:ads:platform:tenant-service:v2:/tenants/municipal-connect',
-    name: 'Municipal Connect',
-    realm: 'municipal-connect',
-    status: 'active',
-    roles: ['tenant:member'],
-    serviceCount: 4,
-    openUrl: 'https://adsp.alberta.ca/municipal-connect',
-    createdAt: '2023-07-20T00:00:00Z',
-  },
-  {
-    id: 'urn:ads:platform:tenant-service:v2:/tenants/land-titles',
-    name: 'Land Titles',
-    realm: 'land-titles',
-    status: 'active',
-    roles: ['tenant:admin'],
-    serviceCount: 7,
-    openUrl: 'https://adsp.alberta.ca/land-titles',
-    createdAt: '2022-11-10T00:00:00Z',
-  },
-  {
-    id: 'urn:ads:platform:tenant-service:v2:/tenants/revenue-services',
-    name: 'Revenue Services',
-    realm: 'revenue-services',
-    status: 'active',
-    roles: ['tenant:member'],
-    serviceCount: 3,
-    openUrl: 'https://adsp.alberta.ca/revenue-services',
-    createdAt: '2024-01-05T00:00:00Z',
-  },
-  {
-    id: 'urn:ads:platform:tenant-service:v2:/tenants/seniors-care',
-    name: 'Seniors and Care Facilities',
-    realm: 'seniors-care',
-    status: 'inactive',
-    roles: ['tenant:member'],
-    serviceCount: 2,
-    openUrl: 'https://adsp.alberta.ca/seniors-care',
-    createdAt: '2023-05-22T00:00:00Z',
-  },
-];
-
-const TENANT_SERVICES: Record<string, object[]> = {
-  'health-link': [
-    {
-      serviceId: 'urn:ads:platform:form-service:v1',
-      name: 'Form Service',
-      url: 'https://form-service.adsp.alberta.ca',
-    },
-    {
-      serviceId: 'urn:ads:platform:file-service:v1',
-      name: 'File Service',
-      url: 'https://file-service.adsp.alberta.ca',
-    },
-    {
-      serviceId: 'urn:ads:platform:notification-service:v1',
-      name: 'Notification Service',
-      url: 'https://notification-service.adsp.alberta.ca',
-    },
-  ],
-  'land-titles': [
-    {
-      serviceId: 'urn:ads:platform:form-service:v1',
-      name: 'Form Service',
-      url: 'https://form-service.adsp.alberta.ca',
-    },
-    { serviceId: 'urn:ads:platform:pdf-service:v1', name: 'PDF Service', url: 'https://pdf-service.adsp.alberta.ca' },
-  ],
-};
+// Read with the user's own token, so tenant-service returns only that user's memberships (CS-5975).
+async function getMemberships(accessToken?: string): Promise<Membership[] | null> {
+  if (!accessToken) {
+    return null;
+  }
+  try {
+    const { results } = await adspGet<{ results: Membership[] }>(
+      `${serviceUrl('tenant-service:v2')}/memberships`,
+      accessToken,
+    );
+    return results;
+  } catch (err) {
+    console.warn(`Tenant memberships unavailable: ${(err as Error).message}`);
+    return null;
+  }
+}
 
 export function createTenantsRouter(): Router {
   const router = Router();
 
   router.get('/', async (req, res) => {
-    const { search, status, page = '1', pageSize = '25', source } = req.query;
+    const { search, status, page = '1', pageSize = '25' } = req.query;
     const pageNum = parseInt(String(page), 10);
     const size = parseInt(String(pageSize), 10);
 
-    // Users only get tenants they belong to once the membership lookup exists (CS-5975).
-    if (req.session.user?.platformRole === 'none') {
-      return res.json({ tenants: [], total: 0, page: pageNum, pageSize: size });
+    try {
+      const memberships = await getMemberships(req.session.accessToken);
+      const rolesByRealm = new Map((memberships ?? []).map(({ realm, roles }) => [realm, roles]));
+
+      // Platform users see every tenant; everyone else sees only the tenants they're a member of. Both read with the
+      // user's own token, so AUW holds no credential for the full list.
+      const source: TenantServiceResult[] =
+        req.session.user?.platformRole === 'none'
+          ? (memberships ?? [])
+          : (
+              await adspGet<TenantServiceResponse>(
+                `${serviceUrl('tenant-service:v2')}/tenants`,
+                req.session.accessToken,
+              )
+            ).results;
+
+      let tenants = source.map((t) => ({
+        id: t.id,
+        name: t.name,
+        realm: t.realm,
+        status: (t.status || 'active').toLowerCase().trim(),
+        // null when the user isn't a member of the tenant.
+        roles: rolesByRealm.get(t.realm) ?? null,
+        openUrl: `${serviceUrl('tenant-app')}/admin?realm=${t.realm}`,
+      }));
+      if (search) tenants = tenants.filter((t) => t.name.toLowerCase().includes(String(search).toLowerCase()));
+      if (status && status !== 'all') tenants = tenants.filter((t) => t.status === status);
+      const start = (pageNum - 1) * size;
+      res.set('Cache-Control', 'no-store');
+      return res.json({
+        tenants: tenants.slice(start, start + size),
+        total: tenants.length,
+        page: pageNum,
+        pageSize: size,
+        membershipsAvailable: memberships !== null,
+      });
+    } catch (err) {
+      return res.status(502).json({ error: 'Failed to fetch tenants', detail: (err as Error).message });
     }
-
-    if (source === 'real') {
-      try {
-        const token = await getServiceToken();
-        const data = await adspGet<TenantServiceResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
-        const userRoles: string[] = req.session?.user?.roles ?? [];
-        let tenants = data.results.map((t) => ({
-          id: t.id,
-          name: t.name,
-          realm: t.realm,
-          status: (t.status || 'active').toLowerCase().trim(),
-          roles: userRoles,
-          serviceCount: 0,
-          openUrl: `${serviceUrl('tenant-app')}/admin?realm=${t.realm}`,
-          createdAt: '',
-          services: [],
-        }));
-        if (search) tenants = tenants.filter((t) => t.name.toLowerCase().includes(String(search).toLowerCase()));
-        if (status && status !== 'all') tenants = tenants.filter((t) => t.status === status);
-        const start = (pageNum - 1) * size;
-        res.set('Cache-Control', 'no-store');
-        return res.json({
-          tenants: tenants.slice(start, start + size),
-          total: tenants.length,
-          page: pageNum,
-          pageSize: size,
-        });
-      } catch (err) {
-        const msg = (err as Error).message;
-        return res.status(502).json({ error: 'Failed to fetch real tenants', detail: msg });
-      }
-    }
-
-    let tenants = [...MOCK_TENANTS];
-    if (search) tenants = tenants.filter((t) => t.name.toLowerCase().includes(String(search).toLowerCase()));
-    if (status && status !== 'all') tenants = tenants.filter((t) => t.status === status);
-    const start = (pageNum - 1) * size;
-    return res.json({
-      tenants: tenants.slice(start, start + size),
-      total: tenants.length,
-      page: pageNum,
-      pageSize: size,
-    });
-  });
-
-  router.get('/:id/services', (req, res) => {
-    const { id } = req.params;
-    const realm = id.split('/').pop() ?? id;
-    const services = TENANT_SERVICES[realm] ?? [];
-    res.json({ services });
   });
 
   return router;
