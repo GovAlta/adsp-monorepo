@@ -1,44 +1,14 @@
 import { StoreUnavailableError } from '../signIn/store';
-import { getServiceUrls, HttpRequestError, ServiceNotInDirectoryError } from '@abgov/adsp-cli';
+import { HttpRequestError, ServiceNotInDirectoryError } from '@abgov/adsp-cli';
 import { CallToolResult, UrlElicitationRequiredError } from '@modelcontextprotocol/sdk/types.js';
 import { getMetrics } from '../metrics';
 import { withLiveToolPermit } from './liveToolLimit';
-import { CallerSignIn, LIVE_TOOL_ANNOTATIONS, LiveToolDefinition } from './types';
+import { fetchActiveTenants, Tenant } from './tenants';
+import { LIVE_TOOL_ANNOTATIONS, LiveToolDefinition } from './types';
 import { classifyUpstreamError, SIGN_IN_AGAIN } from './upstreamErrors';
 
 const TOOL_NAME = 'list_my_tenants';
-const TENANT_SERVICE_URN = 'urn:ads:platform:tenant-service:v2';
 const CREATE_TENANT_NOTE = 'The user can also create a new tenant; ask them if they want one.';
-const REQUEST_TIMEOUT_MS = 10_000;
-
-interface Tenant {
-  id: string;
-  name: string;
-  realm: string;
-}
-
-interface TenantsResponse {
-  results?: (Tenant & { status?: string })[];
-}
-
-async function fetchActiveTenants(caller: CallerSignIn, accessToken: string, email: string): Promise<Tenant[]> {
-  const tenantServiceUrl = (await getServiceUrls(caller.directoryServiceUrl))[TENANT_SERVICE_URN];
-  if (!tenantServiceUrl) {
-    throw new ServiceNotInDirectoryError(TENANT_SERVICE_URN);
-  }
-  const url = new URL(`${tenantServiceUrl.replace(/\/+$/, '')}/tenants`);
-  url.searchParams.set('adminEmail', email);
-
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw new HttpRequestError(response.status, `tenant-service request failed with status ${response.status}.`);
-  }
-  const { results = [] } = (await response.json()) as TenantsResponse;
-  return results.filter((tenant) => tenant.status === 'active').map(({ id, name, realm }) => ({ id, name, realm }));
-}
 
 function describeError(err: unknown): string {
   if (err instanceof StoreUnavailableError) {

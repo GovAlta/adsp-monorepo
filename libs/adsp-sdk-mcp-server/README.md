@@ -34,6 +34,8 @@ It bundles the ADSP documentation site content, the OpenAPI specs of ADSP servic
   instead of defaulting to an admin role.
 - `get_service_configuration_schema` — **live.** Reads platform services' configuration schemas from
   configuration-service, for the shape of `serviceConfigurations` entries in `initializeService`.
+  On the hosted server both take a `tenant` and sign the user in to it; see
+  [Signing in for the server](#signing-in-for-the-server).
 - `list_my_tenants` — **live, hosted server only.** The active tenants the signed-in user administers (name, realm
   and id), read from tenant-service with the server's own sign-in for the user. Always says the user can also
   create a new tenant. See [Signing in for the server](#signing-in-for-the-server).
@@ -448,15 +450,6 @@ Add it to your MCP client's server config, run via `npx`:
 ### HTTP transport
 
 To host the server instead of running it per user, start it with `MCP_TRANSPORT=http`. It serves Streamable HTTP
-on two endpoints, with a liveness check at `GET /health` and a readiness check at `GET /ready`:
-
-| Endpoint                   | Sign-in                                                        | Tools                                                                                                                                                                                                       |
-| -------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /mcp`                | Never asked for; a token sent here is ignored                  | The 12 tools that answer from bundled content. `list_service_roles` and `get_service_configuration_schema` aren't listed, and calling them answers with an error saying to sign in at `/mcp/<tenant realm>` |
-| `POST /mcp/<tenant realm>` | Required for that tenant realm (see [Signing in](#signing-in)) | All 14                                                                                                                                                                                                      |
-
-Without the three sign-in settings below, the server serves only `/mcp`. There is no way to call the live tools
-without signing in: anyone who can't sign in, and needs them, runs the server locally over stdio, as in
 on one endpoint, `POST /mcp`, with a liveness check at `GET /health` and a readiness check at `GET /ready`. Every
 request to `/mcp` must be signed in to the core realm (see [Signing in](#signing-in)), including `tools/list` and the
 tools that answer from bundled content. A signed-in caller gets all 13 tools: the 12 above and `list_my_tenants`,
@@ -476,8 +469,9 @@ metadata have been removed (`404`). Anyone who can't sign in runs the server loc
 | `ADSP_CORE_REALM`              | `core`                             | The realm callers sign in to                                                                                                                                                                                                                                                                   |
 | `MCP_CLIENT_ID`                | `urn:ads:platform:adsp-mcp`        | The client callers' MCP clients sign in with. `/mcp` accepts tokens from no other client                                                                                                                                                                                                       |
 | `MCP_SERVER_CLIENT_ID`         | `urn:ads:platform:adsp-mcp-server` | The client the server signs callers in with, to call tenant-service                                                                                                                                                                                                                            |
+| `MCP_TENANT_CLIENT_ID`         | `urn:ads:platform:adsp-mcp`        | The client the server signs callers in to a tenant realm with. Each tenant realm's client must allow `<MCP_PUBLIC_URL>/oauth/callback` as a redirect URI                                                                                                                                       |
 | `MCP_OFFLINE_MODE`             | `false`                            | Local development only. `true` makes `POST /mcp` skip sign-in and run every request as one fixed local caller. Refused at startup unless `MCP_PUBLIC_URL` is on `localhost` or `127.0.0.1`                                                                                                     |
-| `SIGNIN_STORE`                 | `memory`                           | Where the server's own sign-ins live. `memory` keeps them in this process, which holds only for one replica. `redis` shares them, which is what lets the server run more than one. `stdio` and local HTTP need no Redis                                                                         |
+| `SIGNIN_STORE`                 | `memory`                           | Where the server's own sign-ins live. `memory` keeps them in this process, which holds only for one replica. `redis` shares them, which is what lets the server run more than one. `stdio` and local HTTP need no Redis                                                                        |
 | `REDIS_URL`                    | unset, required for `redis`        | For example `rediss://adsp-sdk-mcp-server-redis:6379`. `rediss` is TLS; a plain `redis` URL is refused anywhere but `127.0.0.1` or `localhost`, so a token cannot cross the network in the clear                                                                                               |
 | `REDIS_PASSWORD`               | unset                              | From a Secret, never from the image or a ConfigMap                                                                                                                                                                                                                                             |
 | `REDIS_CA_FILE`                | unset                              | PEM for the CA that signed Redis's serving certificate, for example `/etc/redis-ca/service-ca.crt`. A path that cannot be read stops startup, rather than connecting without verifying                                                                                                         |
@@ -573,9 +567,27 @@ and eviction policy, and a pending sign-in is consumed with `GETDEL` so one `sta
 `list_my_tenants` lists the active tenants whose administrator email is the email on the server's token, and always
 says the user can also create a new tenant. It uses the email only if the token's `email_verified` is `true`;
 otherwise it answers with an error and never calls tenant-service, because an unverified email could match someone
-else's tenants. `list_service_roles` and `get_service_configuration_schema` read a
-tenant's configuration, which needs a sign-in to that tenant's realm. The hosted server doesn't offer that yet
-(CS-5865), so over HTTP they answer with an error saying so, and suggest running the server locally.
+else's tenants.
+
+`list_service_roles` and `get_service_configuration_schema` take a `tenant` (a name or realm from `list_my_tenants`)
+and use the server's own sign-in to that tenant's realm, through the tenant-realm client `urn:ads:platform:adsp-mcp`:
+
+1. The server matches `tenant` against the caller's tenants by name or realm. Anything else is taken as a realm only
+   if it looks like one, so a tenant admin who isn't the tenant's recorded administrator can still name it. The core
+   realm is refused.
+2. Without a token for (caller, realm), the call answers with `-32042` as above. `/oauth/start` sends the browser to
+   the tenant realm with `kc_idp_hint=core`, so the realm's `core` identity provider usually completes it from the
+   existing core session.
+3. The tenant-realm user is a different record, so `sub` can't be compared. The callback keeps the token only if it
+   is signed by that realm, its `azp` is `urn:ads:platform:adsp-mcp`, its `email` matches the verified email on the
+   server's core token (ignoring case), and `resource_access["urn:ads:platform:tenant-service"].roles` includes
+   `tenant-admin`. The same checks run on every refresh.
+4. When the email doesn't match or the role is missing, nothing is stored, the client is still told the sign-in
+   finished, and its retry answers once with an error naming the tenant ("You are not a tenant admin of …").
+
+Tenant tokens carry the user's full role set in that realm (the client uses full scope), so the `tenant-admin` check
+is what limits their use. They live in the same store as core tokens, keyed by caller and realm, so a token is never
+used for another tenant or another caller.
 
 Over HTTP, the server instructions, tool descriptions and errors never mention `adsp-cli login`; over stdio they're
 unchanged.

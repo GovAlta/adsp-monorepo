@@ -12,12 +12,25 @@ const REFRESH_LOCK_TTL_MS = 15_000;
 // Counted in steps, not against the clock, so an injected clock that does not advance still terminates.
 const REFRESH_WAIT_STEP_MS = 50;
 const REFRESH_WAIT_STEPS = 100;
+// Long enough for the client's retry after the browser sign-in; read once, so the next call prompts again.
+const REJECTION_TTL_MS = 5 * 60_000;
+// The alias tenant-management-api gives the core realm's broker in every tenant realm.
+const CORE_IDENTITY_PROVIDER = 'core';
+const TENANT_SERVICE_ID = 'urn:ads:platform:tenant-service';
+const TENANT_ADMIN_ROLE = 'tenant-admin';
+
+export interface TenantIdentity {
+  /** The verified email of the caller's core sign-in. A tenant-realm user is another record, so `sub` can't match. */
+  email: string;
+}
 
 export interface ServerTokenRequest {
   /** From the caller's verified token, never from a request parameter. */
   callerSub: string;
   realm: string;
   clientId: string;
+  /** Set for a tenant realm: the token must carry this email and the tenant-admin role. */
+  tenant?: TenantIdentity;
 }
 
 export interface ServerToken {
@@ -33,6 +46,36 @@ export class SignInFailedError extends Error {}
 export class SignInLinkExpiredError extends SignInFailedError {
   constructor() {
     super('The sign-in link is unknown, expired or already used');
+  }
+}
+
+export type TenantRejection = 'email-mismatch' | 'not-tenant-admin';
+
+/** A tenant sign-in returned a token this server won't keep. Names the realm, never the user. */
+export class TenantSignInRejectedError extends SignInFailedError {
+  constructor(
+    readonly realm: string,
+    readonly reason: TenantRejection,
+  ) {
+    super(
+      reason === 'email-mismatch'
+        ? `The ${realm} sign-in was for another user than the core sign-in`
+        : `The ${realm} sign-in is not a tenant admin`,
+    );
+  }
+}
+
+/** Without a verified core email, a tenant token can't be matched to the caller. */
+export class CoreEmailUnverifiedError extends Error {
+  constructor() {
+    super("The caller's core sign-in has no verified email");
+  }
+}
+
+/** The core realm is signed in to through the core client, never as a tenant. */
+export class NotATenantRealmError extends Error {
+  constructor(readonly realm: string) {
+    super(`${realm} is not a tenant realm`);
   }
 }
 
@@ -55,7 +98,10 @@ export interface ServerSignInOptions {
   store?: SignInStore;
   fetchTimeoutMs?: number;
   now?: () => number;
-  /** Called once the caller's token is stored, with the elicitation their sign-in answered. */
+  /**
+   * Called once the caller's token is stored, or a tenant sign-in was rejected, with the elicitation it answered. Either
+   * way the client should retry: it gets the token or the rejection.
+   */
   onSignedIn?: (callerSub: string, elicitationId: string) => void;
 }
 
@@ -82,6 +128,19 @@ type CallerRealm = Pick<ServerTokenRequest, 'callerSub' | 'realm'>;
 const tokenKey = ({ callerSub, realm }: CallerRealm) => `token:${realm}:${callerSub}`;
 const pendingForKey = ({ callerSub, realm }: CallerRealm) => `pending-for:${realm}:${callerSub}`;
 const pendingKey = (state: string) => `pending:${state}`;
+const rejectedKey = ({ callerSub, realm }: CallerRealm) => `rejected:${realm}:${callerSub}`;
+
+const sameEmail = (a: unknown, b: string) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
+
+function assertTenantIdentity(realm: string, tenant: TenantIdentity, extra: Record<string, unknown>): void {
+  if (!sameEmail(extra['email'], tenant.email)) {
+    throw new TenantSignInRejectedError(realm, 'email-mismatch');
+  }
+  const resourceAccess = extra['resourceAccess'] as Record<string, string[]> | undefined;
+  if (!resourceAccess?.[TENANT_SERVICE_ID]?.includes(TENANT_ADMIN_ROLE)) {
+    throw new TenantSignInRejectedError(realm, 'not-tenant-admin');
+  }
+}
 
 const randomToken = () => randomBytes(32).toString('base64url');
 const challengeFor = (codeVerifier: string) => createHash('sha256').update(codeVerifier).digest('base64url');
@@ -142,7 +201,9 @@ export function createServerSignIn({
       }
       throw err;
     }
-    if (extra['sub'] !== request.callerSub) {
+    if (request.tenant) {
+      assertTenantIdentity(request.realm, request.tenant, extra);
+    } else if (extra['sub'] !== request.callerSub) {
       throw new SignInFailedError('Keycloak returned a token for another user');
     }
 
@@ -240,6 +301,9 @@ export function createServerSignIn({
           throw err;
         }
         await store.delete(key);
+        if (err instanceof TenantSignInRejectedError) {
+          await store.set(rejectedKey(request), err.reason, REJECTION_TTL_MS);
+        }
         return undefined;
       })
       .finally(() => refreshing.delete(key));
@@ -258,7 +322,12 @@ export function createServerSignIn({
   async function promptSignIn(request: ServerTokenRequest): Promise<never> {
     let state = await store.get<string>(pendingForKey(request));
     let pending = state === undefined ? undefined : await store.get<PendingSignIn>(pendingKey(state));
-    if (!state || !pending || pending.clientId !== request.clientId) {
+    if (
+      !state ||
+      !pending ||
+      pending.clientId !== request.clientId ||
+      pending.tenant?.email !== request.tenant?.email
+    ) {
       state = randomToken();
       pending = { ...request, elicitationId: randomUUID(), codeVerifier: randomToken() };
       await store.set(pendingKey(state), pending, PENDING_TTL_MS);
@@ -272,10 +341,22 @@ export function createServerSignIn({
     );
   }
 
+  async function throwIfRejected(request: ServerTokenRequest): Promise<void> {
+    if (!request.tenant) {
+      return;
+    }
+    const reason = await store.take<TenantRejection>(rejectedKey(request));
+    if (reason) {
+      throw new TenantSignInRejectedError(request.realm, reason);
+    }
+  }
+
   return {
     async getToken(request) {
       const stored = await store.get<StoredToken>(tokenKey(request));
-      if (stored?.clientId === request.clientId) {
+      // A tenant token kept for another core email is not this caller's, even under the same key.
+      const sameCaller = !request.tenant || sameEmail(stored?.email, request.tenant.email);
+      if (stored?.clientId === request.clientId && sameCaller) {
         if (stored.accessExpiresAt - ACCESS_TOKEN_MARGIN_MS > now()) {
           return toServerToken(stored);
         }
@@ -286,6 +367,7 @@ export function createServerSignIn({
           }
         }
       }
+      await throwIfRejected(request);
       return await promptSignIn(request);
     },
 
@@ -306,6 +388,7 @@ export function createServerSignIn({
         state,
         code_challenge: challengeFor(pending.codeVerifier),
         code_challenge_method: 'S256',
+        ...(pending.tenant && { kc_idp_hint: CORE_IDENTITY_PROVIDER }),
       });
 
       return `${endpoint(pending.realm, 'auth')}?${query}`;
@@ -325,7 +408,20 @@ export function createServerSignIn({
         redirect_uri: redirectUri,
         code_verifier: pending.codeVerifier,
       });
-      await save(pending, await toStoredToken(pending, body, issuedAt));
+      let token: StoredToken;
+      try {
+        token = await toStoredToken(pending, body, issuedAt);
+      } catch (err) {
+        if (err instanceof TenantSignInRejectedError) {
+          await store.set(rejectedKey(pending), err.reason, REJECTION_TTL_MS);
+          onSignedIn?.(pending.callerSub, pending.elicitationId);
+        }
+        throw err;
+      }
+      await save(pending, token);
+      if (pending.tenant) {
+        await store.delete(rejectedKey(pending));
+      }
       onSignedIn?.(pending.callerSub, pending.elicitationId);
     },
 

@@ -32,6 +32,6 @@ export const HTTP_INSTRUCTIONS = [
   ...TOOL_CHOICE,
   '- Which ADSP tenants the user administers: list_my_tenants. Call it first for tenant work; the first call asks the',
   '  user to sign in to ADSP in the browser, and when that expires they sign in again through their AI client.',
-  '  Not yet available here: list_service_roles, get_service_configuration_schema. Other tools answer offline.',
+  '  list_service_roles and get_service_configuration_schema read one of those tenants, each with its own browser sign-in.',
   ...CONTENT_FRESHNESS,
 ].join('\n');

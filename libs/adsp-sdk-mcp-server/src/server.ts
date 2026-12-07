@@ -13,7 +13,7 @@ import { DocsRepository } from './docs/docsRepository';
 import { SDK_REFERENCE } from './sdk-reference/reference';
 import { HTTP_INSTRUCTIONS, STDIO_INSTRUCTIONS } from './instructions';
 import { getMetrics, ToolErrorType } from './metrics';
-import type { ServerSignIn } from './signIn/serverSignIn';
+import { CoreEmailUnverifiedError, NotATenantRealmError, type ServerSignIn } from './signIn/serverSignIn';
 import { buildLinkIndex } from './tools/links';
 import { createApiTools, createEndpointQuery } from './tools/registerApiTools';
 import { createAppQuickstartTool } from './tools/registerAppQuickstartTool';
@@ -35,6 +35,8 @@ export interface HostedAuthOptions {
   coreRealm: string;
   /** The client the server signs callers in to the core realm with. */
   serverClientId: string;
+  /** The client the server signs callers in to a tenant realm with. */
+  tenantClientId: string;
   signIn: ServerSignIn;
 }
 
@@ -88,6 +90,8 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
   const links = lazy(() =>
     buildLinkIndex({ docs, sdkSymbols: SDK_REFERENCE, apiServices: () => readApiServiceIndex(apiSpecsRoot) }),
   );
+
+  console.log('TRANSPORT ===', transport.toString());
   const tools = [
     ...createFindServicesTool(
       lazy(() => loadCapabilityCatalog(capabilitiesPath)),
@@ -112,11 +116,27 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
 }
 
 function createCaller(hostedAuth: HostedAuthOptions, callerSub: string): CallerSignIn {
-  const { directoryServiceUrl, coreRealm, serverClientId, signIn } = hostedAuth;
+  const { directoryServiceUrl, coreRealm, serverClientId, tenantClientId, signIn } = hostedAuth;
+  const getCoreToken = () => signIn.getToken({ callerSub, realm: coreRealm, clientId: serverClientId });
   return {
     directoryServiceUrl,
-    getCoreToken: () => signIn.getToken({ callerSub, realm: coreRealm, clientId: serverClientId }),
+    getCoreToken,
     forgetCoreToken: () => signIn.forget(callerSub, coreRealm),
+    async getTenantToken(realm) {
+      if (realm === coreRealm) {
+        throw new NotATenantRealmError(realm);
+      }
+      const { email, emailVerified } = await getCoreToken();
+      if (!email || !emailVerified) {
+        throw new CoreEmailUnverifiedError();
+      }
+      return signIn.getToken({ callerSub, realm, clientId: tenantClientId, tenant: { email } });
+    },
+    async forgetTenantToken(realm) {
+      if (realm !== coreRealm) {
+        await signIn.forget(callerSub, realm);
+      }
+    },
   };
 }
 

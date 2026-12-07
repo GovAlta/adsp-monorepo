@@ -17,6 +17,8 @@ jest.mock('@abgov/adsp-cli', () => ({
   ServiceNotInDirectoryError: class extends Error {},
 }));
 
+jest.mock('./tools/tenants', () => ({ fetchActiveTenants: jest.fn() }));
+
 import {
   getAccessToken,
   getDirectoryServiceUrl,
@@ -32,9 +34,10 @@ import { createMetricsTestKit, histogramCount, MetricsTestKit } from './fixtures
 import { FIXTURE_DOCS_ROOT } from './fixtures/toolContract';
 import { installMetrics } from './metrics';
 import { createAdspMcpServer, CreateAdspMcpServerOptions, HostedAuthOptions } from './server';
-import type { ServerSignIn } from './signIn/serverSignIn';
+import { ServerSignIn, TenantSignInRejectedError } from './signIn/serverSignIn';
 import { createConfigurationSchemaTools } from './tools/registerConfigurationSchemaTool';
 import { createServiceRolesTools } from './tools/registerServiceRolesTool';
+import { fetchActiveTenants } from './tools/tenants';
 import type { CallerSignIn } from './tools/types';
 
 const mockGetAccessToken = getAccessToken as jest.Mock;
@@ -42,6 +45,10 @@ const mockGetDirectoryServiceUrl = getDirectoryServiceUrl as jest.Mock;
 const mockGetServiceRoles = getServiceRoles as jest.Mock;
 const mockGetSchemas = getServiceConfigurationSchemas as jest.Mock;
 const mockGetServiceUrls = getServiceUrls as jest.Mock;
+const mockFetchActiveTenants = fetchActiveTenants as jest.Mock;
+
+const AUTOTEST = { id: 'tenant-1', name: 'Autotest', realm: 'realm-1' };
+const CORE_TOKEN = { accessToken: 'server-token', email: 'dev@example.test', emailVerified: true };
 
 const SIGN_IN_PROMPT = new UrlElicitationRequiredError(
   [
@@ -74,11 +81,17 @@ function hostedAuth(signIn: ServerSignIn): HostedAuthOptions {
     directoryServiceUrl: 'https://directory.hosted.test',
     coreRealm: 'core',
     serverClientId: 'urn:ads:platform:adsp-mcp-server',
+    tenantClientId: 'urn:ads:platform:adsp-mcp',
     signIn,
   };
 }
 
-async function callTool(options: CreateAdspMcpServerOptions, name: string, authInfo?: AuthInfo) {
+async function callTool(
+  options: CreateAdspMcpServerOptions,
+  name: string,
+  authInfo?: AuthInfo,
+  args: Record<string, unknown> = {},
+) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const send = clientTransport.send.bind(clientTransport);
   clientTransport.send = (message, sendOptions) => send(message, { ...sendOptions, authInfo });
@@ -88,7 +101,7 @@ async function callTool(options: CreateAdspMcpServerOptions, name: string, authI
     client.connect(clientTransport),
   ]);
   try {
-    return (await client.callTool({ name, arguments: {} })) as CallToolResult;
+    return (await client.callTool({ name, arguments: args })) as CallToolResult;
   } finally {
     await client.close();
   }
@@ -107,6 +120,7 @@ beforeEach(() => {
   mockGetServiceRoles.mockResolvedValue([]);
   mockGetSchemas.mockResolvedValue([]);
   mockGetServiceUrls.mockResolvedValue({});
+  mockFetchActiveTenants.mockResolvedValue([AUTOTEST]);
 });
 
 afterEach(() => {
@@ -117,27 +131,121 @@ describe.each([
   ['list_service_roles', createServiceRolesTools('http')[0], mockGetServiceRoles],
   ['get_service_configuration_schema', createConfigurationSchemaTools('http')[0], mockGetSchemas],
 ] as const)('%s with a hosted caller', (name, tool, upstream) => {
-  const caller: CallerSignIn = {
-    directoryServiceUrl: 'https://directory.hosted.test',
-    getCoreToken: jest.fn(),
-    forgetCoreToken: jest.fn(),
-  };
+  let caller: jest.Mocked<CallerSignIn>;
 
-  it('calls nothing upstream and says tenant sign-in is not available yet', async () => {
-    const result = await tool.handler({}, { caller });
+  beforeEach(() => {
+    caller = {
+      directoryServiceUrl: 'https://directory.hosted.test',
+      getCoreToken: jest.fn().mockResolvedValue(CORE_TOKEN),
+      forgetCoreToken: jest.fn(),
+      getTenantToken: jest.fn().mockResolvedValue({ accessToken: 'tenant-token' }),
+      forgetTenantToken: jest.fn(),
+    };
+  });
+
+  it('requires a tenant over HTTP only', () => {
+    expect(tool.inputSchema.required).toEqual(['tenant']);
+    expect(tool.inputSchema.properties).toHaveProperty('tenant');
+  });
+
+  it("resolves a tenant name to its realm and calls upstream with the server's tenant token", async () => {
+    const result = await tool.handler({ tenant: ' autotest ' }, { caller });
+
+    expect(result.isError).toBeFalsy();
+    expect(mockFetchActiveTenants).toHaveBeenCalledWith(caller, 'server-token', 'dev@example.test');
+    expect(caller.getTenantToken).toHaveBeenCalledWith('realm-1');
+    expect(upstream.mock.calls[0].slice(0, 2)).toEqual(['tenant-token', 'https://directory.hosted.test']);
+    expect(mockGetAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("accepts a realm that isn't among the tenants the caller administers", async () => {
+    await tool.handler({ tenant: 'other-realm' }, { caller });
+
+    expect(caller.getTenantToken).toHaveBeenCalledWith('other-realm');
+  });
+
+  it.each([[{}], [{ tenant: '  ' }], [{ tenant: 7 }]])('asks for a tenant when given %p', async (args) => {
+    const result = await tool.handler(args, { caller });
 
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain(`${name} reads one of your tenants`);
-    expect(upstream).not.toHaveBeenCalled();
-    expect(mockGetAccessToken).not.toHaveBeenCalled();
+    expect(textOf(result)).toContain('`tenant`');
     expect(caller.getCoreToken).not.toHaveBeenCalled();
   });
 
+  it('refuses a tenant that is neither one of theirs nor a realm, without signing in to it', async () => {
+    const result = await tool.handler({ tenant: '../core' }, { caller });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('list_my_tenants');
+    expect(caller.getTenantToken).not.toHaveBeenCalled();
+  });
+
+  it('refuses to match tenants by an unverified core email', async () => {
+    caller.getCoreToken.mockResolvedValue({ ...CORE_TOKEN, emailVerified: false });
+
+    const result = await tool.handler({ tenant: 'Autotest' }, { caller });
+
+    expect(result.isError).toBe(true);
+    expect(mockFetchActiveTenants).not.toHaveBeenCalled();
+    expect(caller.getTenantToken).not.toHaveBeenCalled();
+  });
+
+  it('passes the sign-in prompt for the tenant on, so the client shows it', async () => {
+    caller.getTenantToken.mockRejectedValue(SIGN_IN_PROMPT);
+
+    await expect(tool.handler({ tenant: 'Autotest' }, { caller })).rejects.toBe(SIGN_IN_PROMPT);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not-tenant-admin', 'You are not a tenant admin of Autotest'],
+    ['email-mismatch', 'sign in to Autotest with the same account'],
+  ] as const)('names the tenant when its sign-in was rejected as %s', async (reason, text) => {
+    caller.getTenantToken.mockRejectedValue(new TenantSignInRejectedError('realm-1', reason));
+
+    const result = await tool.handler({ tenant: 'Autotest' }, { caller });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(text);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it('forgets only the tenant token when upstream rejects it', async () => {
+    upstream.mockRejectedValue(new MockHttpRequestError(401, 'Unauthorized'));
+
+    const result = await tool.handler({ tenant: 'Autotest' }, { caller });
+
+    expect(result.isError).toBe(true);
+    expect(caller.forgetTenantToken).toHaveBeenCalledWith('realm-1');
+    expect(caller.forgetCoreToken).not.toHaveBeenCalled();
+  });
+
+  it('forgets the core token when tenant-service rejects it', async () => {
+    mockFetchActiveTenants.mockRejectedValue(new MockHttpRequestError(401, 'Unauthorized'));
+
+    await tool.handler({ tenant: 'Autotest' }, { caller });
+
+    expect(caller.forgetCoreToken).toHaveBeenCalled();
+    expect(caller.forgetTenantToken).not.toHaveBeenCalled();
+  });
+
   it('never mentions the adsp-cli login, in its description or its answer', async () => {
-    const result = await tool.handler({}, { caller });
+    upstream.mockRejectedValue(new MockHttpRequestError(401, 'Unauthorized'));
+
+    const result = await tool.handler({ tenant: 'Autotest' }, { caller });
 
     expect(tool.description).not.toContain('adsp-cli login');
     expect(textOf(result)).not.toContain('adsp-cli login');
+  });
+});
+
+describe.each([
+  ['list_service_roles', createServiceRolesTools('stdio')[0]],
+  ['get_service_configuration_schema', createConfigurationSchemaTools('stdio')[0]],
+] as const)('%s over stdio', (_name, tool) => {
+  it('takes no tenant', () => {
+    expect(tool.inputSchema.properties).not.toHaveProperty('tenant');
+    expect(tool.inputSchema.required).toBeUndefined();
   });
 });
 
@@ -172,6 +280,38 @@ describe('createAdspMcpServer and the caller', () => {
     expect(result.isError).toBe(true);
     expect(signIn.getToken).not.toHaveBeenCalled();
     expect(mockGetAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("signs the verified caller in to the tenant through the tenant client, matched by the core token's email", async () => {
+    const signIn = fakeSignIn();
+    signIn.getToken.mockResolvedValueOnce(CORE_TOKEN).mockResolvedValueOnce(CORE_TOKEN);
+    signIn.getToken.mockResolvedValueOnce({ accessToken: 'tenant-token' });
+
+    const result = await callTool({ hostedAuth: hostedAuth(signIn) }, 'list_service_roles', SIGNED_IN, {
+      tenant: 'Autotest',
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(signIn.getToken).toHaveBeenLastCalledWith({
+      callerSub: 'user-42',
+      realm: 'realm-1',
+      clientId: 'urn:ads:platform:adsp-mcp',
+      tenant: { email: 'dev@example.test' },
+    });
+    expect(mockGetServiceRoles).toHaveBeenCalledWith('tenant-token', 'https://directory.hosted.test');
+  });
+
+  it('refuses the core realm as a tenant', async () => {
+    const signIn = fakeSignIn();
+    signIn.getToken.mockResolvedValue(CORE_TOKEN);
+
+    const result = await callTool({ hostedAuth: hostedAuth(signIn) }, 'list_service_roles', SIGNED_IN, {
+      tenant: 'core',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('core realm');
+    expect(signIn.getToken.mock.calls.every(([request]) => request.realm === 'core' && !request.tenant)).toBe(true);
   });
 
   describe('when the caller has to sign in', () => {

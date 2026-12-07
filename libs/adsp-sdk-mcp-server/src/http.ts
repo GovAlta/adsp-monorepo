@@ -111,7 +111,8 @@ export function createMcpHttpApp({
   signInStore,
   ...serverOptions
 }: McpHttpAppOptions = {}): express.Express {
-  const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId } = config.auth;
+  const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId, tenantClientId } =
+    config.auth;
   const verifier = createTokenVerifier({ accessServiceUrl });
   // In this process only: a sign-in finished on another replica doesn't reach streams held here.
   const completions = createSignInCompletions({ isDraining: () => lifecycle.draining });
@@ -122,7 +123,7 @@ export function createMcpHttpApp({
     store: signInStore,
     onSignedIn: completions.notify,
   });
-  const hostedAuth: HostedAuthOptions = { directoryServiceUrl, coreRealm, serverClientId, signIn };
+  const hostedAuth: HostedAuthOptions = { directoryServiceUrl, coreRealm, serverClientId, tenantClientId, signIn };
   loadAdspMcpTools({ ...serverOptions, hostedAuth });
   configureLiveToolLimit({ maxConcurrent: config.liveToolMaxConcurrent, waitMs: config.inFlightWaitMs });
 

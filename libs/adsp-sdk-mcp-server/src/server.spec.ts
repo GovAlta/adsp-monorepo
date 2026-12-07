@@ -29,6 +29,7 @@ const HOSTED_AUTH: HostedAuthOptions = {
   directoryServiceUrl: 'https://directory.example.test',
   coreRealm: 'core',
   serverClientId: 'urn:ads:platform:adsp-mcp-server',
+  tenantClientId: 'urn:ads:platform:adsp-mcp',
   signIn: {} as ServerSignIn,
 };
 

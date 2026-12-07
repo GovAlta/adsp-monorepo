@@ -14,6 +14,8 @@ export type UpstreamErrorType =
   | 'not_authenticated'
   /** This server's own shared sign-in store could not be reached; not a fault of the platform upstream. */
   | 'store_unavailable'
+  /** A tenant sign-in was refused: not a tenant admin there, or another user than the core sign-in. */
+  | 'sign_in_rejected'
   | 'other';
 
 export interface McpMetrics {

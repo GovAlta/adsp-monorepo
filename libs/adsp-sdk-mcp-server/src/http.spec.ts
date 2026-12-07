@@ -108,6 +108,7 @@ describe('HTTP transport', () => {
       directoryServiceUrl: 'http://127.0.0.1:9',
       coreRealm: 'core',
       serverClientId: 'server',
+      tenantClientId: 'tenant',
       signIn: {} as ServerSignIn,
     };
     hostedInMemoryClient = await connectInMemoryClient(
