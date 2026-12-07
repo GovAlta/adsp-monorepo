@@ -5,7 +5,7 @@ An MCP (Model Context Protocol) server that gives an AI coding assistant grounde
 (`@abgov/adsp-service-sdk`), instead of guessing.
 
 It bundles the ADSP documentation site content, the OpenAPI specs of ADSP services, and a curated reference of every
-`@abgov/adsp-service-sdk` export, and exposes them via fourteen tools, plus `list_my_tenants` and `create_tenant` on the hosted server
+`@abgov/adsp-service-sdk` export, and exposes them via fourteen tools, plus `list_my_tenants` and `create_tenant` and `create_tenant` on the hosted server
 ([HTTP transport](#http-transport)):
 
 - `find_adsp_services` — match a product need, in the user's own words, to the ADSP services that provide it, so an

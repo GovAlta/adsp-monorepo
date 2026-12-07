@@ -46,6 +46,12 @@ export interface PageSignInTarget {
   id: string;
 }
 
+/** Where a browser goes after a sign-in a page on this server started, rather than a tool call. */
+export interface PageSignInTarget {
+  page: 'tenant-confirmation';
+  id: string;
+}
+
 /** Safe to log: the message never contains a token, code, verifier or state. */
 export class SignInFailedError extends Error {}
 
