@@ -1,0 +1,260 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useLinks } from '../links';
+import type { SessionResponse } from '../types';
+import { Overview } from './Overview';
+
+jest.mock('../links');
+
+const baseSession: SessionResponse = {
+  authenticated: true,
+  user: { sub: 'user-1', email: 'najila.manzoor@gov.ab.ca', name: 'Najila Manzoor' },
+  platformRoles: [],
+  tenants: [],
+  shell: 'authenticated',
+  platformRole: 'none',
+};
+
+const adminSession: SessionResponse = { ...baseSession, platformRole: 'admin' };
+
+const tenants = [
+  {
+    id: 't1',
+    name: 'Platform',
+    realm: 'platform',
+    status: 'active',
+    roles: ['urn:ads:platform:tenant-service:tenant-admin'],
+  },
+  { id: 't2', name: 'Demo', realm: 'demo', status: 'inactive', roles: [] },
+  { id: 't3', name: 'Other', realm: 'other', status: 'active', roles: null },
+];
+
+const events = [
+  {
+    id: 'e1',
+    tenantName: 'autotest',
+    actor: 'dio-qa',
+    service: 'form-service',
+    action: 'form-submitted',
+    level: 'info',
+    timestamp: new Date().toISOString(),
+  },
+];
+
+const announcements = [
+  { id: 'a1', title: 'Scheduled Maintenance', priority: 'warning', createdAt: new Date().toISOString() },
+  { id: 'a2', title: 'Welcome to ADSP', priority: 'info', createdAt: new Date().toISOString() },
+];
+
+interface Data {
+  tenants?: unknown[];
+  events?: unknown[];
+  announcements?: unknown[];
+  services?: unknown[];
+  failing?: string[];
+}
+
+const jsonResponse = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+const errorResponse = (error: string) => ({ ok: false, status: 502, json: async () => ({ error }) });
+
+const renderOverview = async (session: SessionResponse, data: Data = {}) => {
+  const {
+    tenants: t = tenants,
+    events: e = events,
+    announcements: a = announcements,
+    services: s = [{}, {}],
+    failing = [],
+  } = data;
+  const fetchMock = jest.fn((url: string) => {
+    if (failing.some((prefix) => url.startsWith(prefix))) return Promise.resolve(errorResponse('Request failed'));
+    if (url.startsWith('/api/tenants')) return Promise.resolve(jsonResponse({ tenants: t }));
+    if (url.startsWith('/api/audit')) return Promise.resolve(jsonResponse({ events: e }));
+    if (url.startsWith('/api/discovery')) return Promise.resolve(jsonResponse({ services: s }));
+    return Promise.resolve(jsonResponse({ announcements: a }));
+  });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  const view = render(<Overview session={session} />);
+  await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
+  await act(async () => undefined);
+  return { ...view, fetchMock };
+};
+
+describe('Overview', () => {
+  beforeEach(() => {
+    jest.mocked(useLinks).mockReturnValue({
+      environment: 'adsp-dev',
+      tenantAdminUrl: 'https://adsp-dev.gov.ab.ca',
+      groups: [],
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('greets the user by first name', async () => {
+    await renderOverview(baseSession);
+
+    expect(screen.getByText('Welcome back, Najila')).toBeTruthy();
+  });
+
+  test('labels the tenant metric as My Tenants for non-platform users', async () => {
+    await renderOverview(baseSession);
+
+    expect(screen.getAllByText('My Tenants').length).toBeGreaterThan(0);
+  });
+
+  test('labels the tenant metric as Total Tenants for platform users', async () => {
+    await renderOverview(adminSession);
+
+    expect(screen.getAllByText('Total Tenants').length).toBeGreaterThan(0);
+  });
+
+  test('shows the system status chip for platform users', async () => {
+    const { container } = await renderOverview(adminSession);
+
+    expect(container.querySelector('goa-badge[content="All Systems Operational"]')).toBeTruthy();
+  });
+
+  test('hides the system status chip for non-platform users', async () => {
+    const { container } = await renderOverview(baseSession);
+
+    expect(container.querySelector('goa-badge[content="All Systems Operational"]')).toBeNull();
+  });
+
+  test('lists the tenants', async () => {
+    await renderOverview(baseSession);
+
+    expect(screen.getByText('Realm: demo')).toBeTruthy();
+  });
+
+  test('lists only the tenants the user is a member of, with their access', async () => {
+    await renderOverview(adminSession);
+
+    expect(screen.queryByText('Realm: other')).toBeNull();
+    expect(screen.getByText('Tenant admin')).toBeTruthy();
+    expect(screen.getByText('Member')).toBeTruthy();
+  });
+
+  test('counts every tenant under Total Tenants for platform users', async () => {
+    const { container } = await renderOverview(adminSession);
+
+    const values = Array.from(container.querySelectorAll('.stat-tile__value goa-text'), (v) => v.textContent);
+    expect(values.slice(0, 2)).toEqual(['2', '3']);
+  });
+
+  test('shows the onboarding empty state when the user has no tenants', async () => {
+    await renderOverview(baseSession, { tenants: [] });
+
+    expect(screen.getByText('You are not linked to any ADSP tenants')).toBeTruthy();
+  });
+
+  test('opens the tenant admin page in a new tab', async () => {
+    const open = jest.spyOn(window, 'open').mockReturnValue(null);
+    const { container } = await renderOverview(baseSession);
+
+    fireEvent(container.querySelector('.tenant-card goa-button') as Element, new CustomEvent('_click'));
+
+    expect(open).toHaveBeenCalledWith(
+      'https://adsp-dev.gov.ab.ca/admin?realm=platform',
+      '_blank',
+      'noopener,noreferrer',
+    );
+  });
+
+  test('hides the Open button when the tenant admin URL is unknown', async () => {
+    jest.mocked(useLinks).mockReturnValue({ environment: null, tenantAdminUrl: null, groups: [] });
+    const { container } = await renderOverview(baseSession);
+
+    expect(container.querySelector('.tenant-card goa-button')).toBeNull();
+  });
+
+  test('shows critical announcements as emergency notifications', async () => {
+    const { container } = await renderOverview(baseSession, {
+      announcements: [{ ...announcements[0], priority: 'critical' }],
+    });
+
+    expect(container.querySelector('goa-notification[type="emergency"]')).toBeTruthy();
+  });
+
+  test('does not show warning announcements as notifications', async () => {
+    const { container } = await renderOverview(baseSession, { announcements: [announcements[0]] });
+
+    expect(container.querySelector('goa-notification')).toBeNull();
+  });
+
+  test('does not show info announcements as notifications', async () => {
+    const { container } = await renderOverview(baseSession, { announcements: [announcements[1]] });
+
+    expect(container.querySelector('goa-notification')).toBeNull();
+  });
+
+  test('lists announcements under platform updates', async () => {
+    await renderOverview(baseSession);
+
+    expect(screen.getByText('Welcome to ADSP')).toBeTruthy();
+  });
+
+  test('shows recent activity events', async () => {
+    await renderOverview(adminSession);
+
+    expect(screen.getByText('dio-qa · form-service')).toBeTruthy();
+  });
+
+  test('shows the recent activity empty state when there are no events', async () => {
+    await renderOverview(adminSession, { events: [] });
+
+    expect(screen.getByText('No recent activity across your tenants')).toBeTruthy();
+  });
+
+  test('does not request the audit log for non-platform users', async () => {
+    const { fetchMock } = await renderOverview(baseSession);
+
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/audit'))).toBe(false);
+  });
+
+  test('shows the recent activity empty state to non-platform users', async () => {
+    await renderOverview(baseSession);
+
+    expect(screen.getByText('No recent activity across your tenants')).toBeTruthy();
+  });
+
+  test('shows an error instead of the empty tenant state when tenants fail to load', async () => {
+    await renderOverview(adminSession, { failing: ['/api/tenants'] });
+
+    expect(screen.queryByText('You are not linked to any ADSP tenants')).toBeNull();
+  });
+
+  test('shows the tenant load error message', async () => {
+    const { container } = await renderOverview(adminSession, { failing: ['/api/tenants'] });
+
+    expect(container.querySelector('goa-callout[type="emergency"]')?.textContent).toContain('Request failed');
+  });
+
+  test('shows a dash instead of a count when tenants fail to load', async () => {
+    const { container } = await renderOverview(adminSession, { failing: ['/api/tenants'] });
+
+    expect(container.querySelectorAll('.stat-tile__value goa-text')[0].textContent).toBe('–');
+  });
+
+  test('links to the full audit log for platform users', async () => {
+    await renderOverview(adminSession);
+
+    expect(screen.getByText('Full audit log')).toBeTruthy();
+  });
+
+  test('does not link to the audit log for non-platform users', async () => {
+    await renderOverview(baseSession);
+
+    expect(screen.queryByText('Full audit log')).toBeNull();
+  });
+
+  test('opens the documentation from the recent activity empty state', async () => {
+    const open = jest.spyOn(window, 'open').mockReturnValue(null);
+    await renderOverview(baseSession, { events: [] });
+    const button = screen.getByText('View Documentation').closest('goa-button') as Element;
+
+    fireEvent(button, new CustomEvent('_click'));
+
+    expect(open).toHaveBeenCalledWith('https://govalta.github.io/adsp-monorepo', '_blank', 'noopener,noreferrer');
+  });
+});
