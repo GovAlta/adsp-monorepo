@@ -30,6 +30,18 @@ export interface Form {
   registeredId?: string;
 }
 
+export type OutstandingDraftState = 'active' | 'inactive_90d' | 'locked';
+
+// Draft and locked forms have not been submitted; they are counted as outstanding and deleted drafts.
+export const OUTSTANDING_DRAFT_STATUSES = [FormStatus.Draft, FormStatus.Locked];
+
+export interface OutstandingDraftCount {
+  tenantId: string;
+  anonymousApplicant: boolean;
+  state: OutstandingDraftState;
+  count: number;
+}
+
 export interface FormCriteria {
   tenantIdEquals?: AdspId;
   definitionIdEquals?: string;

@@ -23,11 +23,13 @@ import { CommentService } from './comment';
 import { PdfService } from './pdf';
 import { SharePointRetryService } from './sharepoint';
 import { CalendarService } from './calendar';
+import { FormMetrics } from './metrics';
 
 export * from './roles';
 export * from './audit';
 export * from './comment';
 export * from './configuration';
+export * from './metrics';
 export * from './model';
 export * from './types';
 export * from './repository';
@@ -58,6 +60,7 @@ interface FormMiddlewareProps extends Repositories {
   pdfService: PdfService;
   sharepointService?: SharePointRetryService;
   calendarService: CalendarService;
+  metrics: FormMetrics;
 }
 
 export const applyFormMiddleware = (
@@ -82,6 +85,7 @@ export const applyFormMiddleware = (
     pdfService,
     sharepointService,
     calendarService,
+    metrics,
   }: FormMiddlewareProps,
 ): Application => {
   const apiId = adspId`${serviceId}:v1`;
@@ -94,6 +98,7 @@ export const applyFormMiddleware = (
     fileService,
     notificationService,
     sharepointService,
+    metrics,
   });
 
   const definitionRouter = createFormDefinitionRouter({
@@ -126,6 +131,7 @@ export const applyFormMiddleware = (
     submissionRepository,
     pdfService,
     sharepointService,
+    metrics,
   });
   app.use('/form/v1', router);
 
