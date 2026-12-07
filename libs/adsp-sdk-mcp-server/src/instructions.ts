@@ -30,8 +30,8 @@ export const STDIO_INSTRUCTIONS = [
 /** Over HTTP, where the user signs in through their AI client and the server signs them in to ADSP itself. */
 export const HTTP_INSTRUCTIONS = [
   ...TOOL_CHOICE,
-  '- Which ADSP tenants the user administers: list_my_tenants. Call it first for tenant work; the first call asks the',
-  '  user to sign in to ADSP in the browser, and when that expires they sign in again through their AI client.',
-  '  list_service_roles and get_service_configuration_schema read one of those tenants, each with its own browser sign-in.',
+  '- Which tenants the user administers: list_my_tenants, for work in an existing tenant. The user signs in to ADSP in',
+  '  the browser, and later has to sign in again through their AI client. For a new tenant, call create_tenant directly;',
+  '  the user approves it there. Not yet here: list_service_roles, get_service_configuration_schema. Others answer offline.',
   ...CONTENT_FRESHNESS,
 ].join('\n');

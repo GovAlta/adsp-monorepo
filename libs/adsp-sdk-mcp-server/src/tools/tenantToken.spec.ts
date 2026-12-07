@@ -45,6 +45,7 @@ describe('callWithTenantToken', () => {
         email: 'dev@example.test',
         emailVerified: true,
       }),
+      findCoreToken: jest.fn(),
       forgetCoreToken: jest.fn(),
       getTenantToken: jest.fn().mockResolvedValue({ accessToken: 'tenant-token' }),
       forgetTenantToken: jest.fn(),

@@ -62,6 +62,7 @@ describe('sign-in store boundary', () => {
   it('builds stores only in createSignInStore, with the in-memory default of the sign-in flow', () => {
     expect(importers('signIn/redisStore')).toEqual(['signIn/createSignInStore.ts']);
     expect(importers('signIn/store', 'createMemorySignInStore')).toEqual([
+      'http.ts',
       'signIn/createSignInStore.ts',
       'signIn/serverSignIn.ts',
     ]);

@@ -182,7 +182,12 @@ describe('readConfig', () => {
         mcpClientId: 'urn:ads:platform:adsp-mcp',
         serverClientId: 'urn:ads:platform:adsp-mcp-server',
         tenantClientId: 'urn:ads:platform:adsp-mcp',
+        environmentName: 'directory.example.test',
       });
+    });
+
+    it('reads the environment name that the tenant confirmation page shows', () => {
+      expect(readHostedConfig({ ...AUTH_ENV, ADSP_ENVIRONMENT_NAME: ' UAT ' }).auth.environmentName).toBe('UAT');
     });
 
     it('reads the core realm and client ids', () => {

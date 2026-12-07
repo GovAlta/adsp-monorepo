@@ -25,6 +25,7 @@ import * as quickstartModule from './tools/registerQuickstartTool';
 import { OFFLINE_TOOL_ANNOTATIONS } from './tools/types';
 import { createAdspMcpServer } from './server';
 import type { ServerSignIn } from './signIn/serverSignIn';
+import type { CreationConfirmations } from './tenants/creationConfirmations';
 
 beforeAll(startTestAuth);
 afterAll(stopTestAuth);
@@ -110,6 +111,11 @@ describe('HTTP transport', () => {
       serverClientId: 'server',
       tenantClientId: 'tenant',
       signIn: {} as ServerSignIn,
+      tenantCreation: {
+        confirmations: {} as CreationConfirmations,
+        confirmUrl: 'https://mcp.example.test/tenants/confirm',
+        environment: 'Dev',
+      },
     };
     hostedInMemoryClient = await connectInMemoryClient(
       createAdspMcpServer({ docsRoot: FIXTURE_DOCS_ROOT, hostedAuth }),
@@ -257,7 +263,7 @@ describe('stateless HTTP', () => {
     const response = await postMcp(running.endpoint, TOOLS_LIST_REQUEST);
     const body = await response.json();
 
-    expect({ status: response.status, toolCount: body.result?.tools.length }).toEqual({ status: 200, toolCount: 15 });
+    expect({ status: response.status, toolCount: body.result?.tools.length }).toEqual({ status: 200, toolCount: 16 });
   });
 
   it('ignores an Mcp-Session-Id header from an earlier stateful session', async () => {

@@ -222,6 +222,7 @@ export async function createAuthTestKit(): Promise<AuthTestKit> {
       mcpClientId: TEST_MCP_CLIENT_ID,
       serverClientId: TEST_SERVER_CLIENT_ID,
       tenantClientId: TEST_TENANT_CLIENT_ID,
+      environmentName: 'Dev',
     }),
     async close() {
       sockets.forEach((socket) => socket.destroy());
