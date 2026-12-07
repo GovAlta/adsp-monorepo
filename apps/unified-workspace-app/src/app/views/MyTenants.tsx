@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { GoabBadge, GoabTable, GoabInput } from '@abgov/react-components';
 import type { SessionResponse } from '../types';
 import { useLinks } from '../links';
+import { BackLink } from '../components/BackLink';
 
 interface ParsedRoles {
   platform: Array<{ service: string; role: string }>;
@@ -278,6 +279,7 @@ export function MyTenants({ session }: MyTenantsProps) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       {/* Header */}
       <div>
+        <BackLink />
         <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
           Tenants <GoabBadge type="success" content="Live" />
         </h2>

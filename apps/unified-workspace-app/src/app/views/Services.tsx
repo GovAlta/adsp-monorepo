@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { BackLink } from '../components/BackLink';
 
 interface RealService {
   id: string;
@@ -126,6 +127,7 @@ export function Services() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+      <BackLink />
       {/* ── Service Adoption Matrix ── */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div

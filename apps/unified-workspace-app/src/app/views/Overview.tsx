@@ -1,7 +1,19 @@
 import { useState, useEffect } from 'react';
-import type { SessionResponse } from '../types';
-import { useLinks } from '../links';
+import {
+  GoabBadge,
+  GoabButton,
+  GoabContainer,
+  GoabGrid,
+  GoabLink,
+  GoabNotification,
+  GoabSkeleton,
+  GoabText,
+} from '@abgov/react-components';
+import type { GoabBadgeType, GoabNotificationType } from '@abgov/ui-components-common';
+import { EmptyState } from '../components/EmptyState';
 import { StatTile } from '../components/StatTile';
+import { useLinks } from '../links';
+import type { SessionResponse } from '../types';
 
 interface OverviewProps {
   session: SessionResponse;
@@ -25,29 +37,35 @@ interface AuditEvent {
   timestamp: string;
 }
 
+type Priority = 'info' | 'warning' | 'critical';
+
 interface Announcement {
   id: string;
   title: string;
-  priority: 'info' | 'warning' | 'critical';
+  priority: Priority;
   createdAt: string;
 }
 
-const LEVEL_STYLES: Record<string, { bg: string; color: string }> = {
-  info: { bg: '#DBEAFE', color: '#1D4ED8' },
-  warn: { bg: '#FEF3C7', color: '#92400E' },
-  error: { bg: '#FEE2E2', color: '#991B1B' },
+const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
+const TENANT_PREVIEW_COUNT = 6;
+const ANNOUNCEMENT_PREVIEW_COUNT = 3;
+
+const NOTIFICATION_TYPE: Record<Priority, GoabNotificationType> = {
+  info: 'information',
+  warning: 'important',
+  critical: 'emergency',
 };
 
-const ANN_BORDER: Record<string, string> = {
-  info: '#3B82F6',
-  warning: '#F59E0B',
-  critical: '#EF4444',
+const PRIORITY_BADGE: Record<Priority, GoabBadgeType> = {
+  info: 'information',
+  warning: 'important',
+  critical: 'emergency',
 };
 
-const ANN_BG: Record<string, string> = {
-  info: '#EFF6FF',
-  warning: '#FFFBEB',
-  critical: '#FFF5F5',
+const LEVEL_BADGE: Record<string, GoabBadgeType> = {
+  info: 'information',
+  warn: 'important',
+  error: 'emergency',
 };
 
 function formatRelativeTime(isoString: string): string {
@@ -60,11 +78,40 @@ function formatRelativeTime(isoString: string): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-export function Overview({ session: _session }: OverviewProps) {
-  const { environment, tenantAdminUrl, groups } = useLinks();
-  // Platform tools for platform users; everyone else gets the app links.
-  const quickLinks =
-    (groups.find((group) => group.id === 'infra') ?? groups.find((group) => group.id === 'apps'))?.links ?? [];
+function SectionHeader({
+  title,
+  count,
+  href,
+  linkLabel,
+}: {
+  title: string;
+  count?: string;
+  href?: string;
+  linkLabel?: string;
+}) {
+  return (
+    <div className="section-header">
+      <GoabText tag="h2" size="heading-s" mt="none" mb="none">
+        {title}
+      </GoabText>
+      {count && (
+        <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
+          {count}
+        </GoabText>
+      )}
+      {href && (
+        <span className="section-header__link">
+          <GoabLink trailingIcon="arrow-forward">
+            <a href={href}>{linkLabel}</a>
+          </GoabLink>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function Overview({ session }: OverviewProps) {
+  const { tenantAdminUrl } = useLinks();
   const [tenants, setTenants] = useState<RealTenant[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -72,405 +119,232 @@ export function Overview({ session: _session }: OverviewProps) {
   const [loadingTenants, setLoadingTenants] = useState(true);
   const [loadingEvents, setLoadingEvents] = useState(true);
 
+  const isPlatformUser = session.platformRole === 'admin' || session.platformRole === 'operator';
+  const firstName = (session.user?.name || session.user?.email || '').split(/[\s@]/)[0];
+
   useEffect(() => {
     fetch('/api/tenants?source=real')
       .then((r) => r.json())
       .then((d) => setTenants(d.tenants ?? []))
-      .catch(() => {})
+      .catch(() => undefined)
       .finally(() => setLoadingTenants(false));
 
     fetch('/api/audit?source=real&top=10')
       .then((r) => r.json())
       .then((d) => setEvents(d.events ?? []))
-      .catch(() => {})
+      .catch(() => undefined)
       .finally(() => setLoadingEvents(false));
 
     fetch('/api/discovery?source=real')
       .then((r) => r.json())
       .then((d) => setServiceCount((d.services ?? []).length))
-      .catch(() => {});
+      .catch(() => undefined);
 
     fetch('/api/announcements')
       .then((r) => r.json())
       .then((d) => setAnnouncements(d.announcements ?? []))
-      .catch(() => {});
+      .catch(() => undefined);
   }, []);
 
   const activeTenants = tenants.filter((t) => t.status === 'active').length;
+  const alerts = announcements.filter((a) => a.priority === 'critical').slice(0, 2);
+  const tenantsLabel = isPlatformUser ? 'Total Tenants' : 'My Tenants';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Announcements banner — show all, style by priority */}
-      {announcements.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {announcements.slice(0, 3).map((a) => (
-            <div
-              key={a.id}
-              style={{
-                padding: '12px 16px',
-                background: ANN_BG[a.priority] ?? '#EFF6FF',
-                borderLeft: `4px solid ${ANN_BORDER[a.priority] ?? '#3B82F6'}`,
-                borderRadius: '8px',
-                fontSize: '13px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-              }}
-            >
-              <span style={{ fontWeight: 700, color: ANN_BORDER[a.priority] ?? '#3B82F6' }}>
-                {a.priority === 'critical' ? '🚨' : a.priority === 'warning' ? '⚠️' : 'ℹ️'}
-              </span>
-              <span style={{ color: '#374151' }}>
-                <strong>{a.title}</strong> · {formatRelativeTime(a.createdAt)}
-              </span>
-              <a
-                href="#announcements"
-                onClick={(e) => {
-                  e.preventDefault();
-                  window.location.hash = 'announcements';
-                }}
-                style={{ marginLeft: 'auto', color: '#0070C4', fontSize: '12px', textDecoration: 'none' }}
-              >
-                View all →
-              </a>
-            </div>
-          ))}
-        </div>
-      )}
+    <div className="page">
+      {alerts.map((alert) => (
+        <GoabNotification key={alert.id} type={NOTIFICATION_TYPE[alert.priority]} compact maxContentWidth="100%">
+          <strong>{alert.title}</strong> · {formatRelativeTime(alert.createdAt)} · <a href="#announcements">View all</a>
+        </GoabNotification>
+      ))}
 
-      {/* Stat tiles */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '16px' }}>
-        <StatTile label="Total Tenants" value={loadingTenants ? '…' : tenants.length} icon="🏢" color="#0070C4" />
-        <StatTile label="Active Tenants" value={loadingTenants ? '…' : activeTenants} icon="✅" color="#21A450" />
-        <StatTile
-          label="Platform Services"
-          value={serviceCount === null ? '…' : serviceCount}
-          icon="⚙️"
-          color="#7C3AED"
-        />
-        <StatTile label="Announcements" value={announcements.length} icon="📢" color="#D97706" />
-      </div>
-
-      {/* Tenant quick list */}
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: '#111827' }}>
-            Tenants
-            {!loadingTenants && (
-              <span style={{ marginLeft: '8px', fontSize: '13px', fontWeight: 400, color: '#6B7280' }}>
-                {tenants.length} total
-              </span>
-            )}
-          </h2>
-          <a
-            href="#tenants"
-            onClick={(e) => {
-              e.preventDefault();
-              window.location.hash = 'tenants';
-            }}
-            style={{ fontSize: '13px', color: '#0070C4', textDecoration: 'none' }}
-          >
-            View all →
-          </a>
+      <div className="overview__hero">
+        <div>
+          <GoabText tag="h1" size="heading-l" mt="none" mb="2xs">
+            {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
+          </GoabText>
+          <GoabText tag="div" size="body-m" color="secondary" mt="none" mb="none">
+            Review activity across your authorized tenants and connected digital solutions.
+          </GoabText>
         </div>
-        {loadingTenants ? (
-          <div
-            style={{
-              padding: '24px',
-              textAlign: 'center',
-              color: '#6B7280',
-              background: '#fff',
-              borderRadius: '8px',
-              border: '1px solid #e5e7eb',
-            }}
-          >
-            Loading tenants…
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
-            {tenants.slice(0, 6).map((t) => (
-              <div
-                key={t.id}
-                style={{
-                  background: '#fff',
-                  borderRadius: '8px',
-                  border: '1px solid #e5e7eb',
-                  padding: '16px',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div style={{ fontWeight: 600, fontSize: '14px', color: '#111827' }}>{t.name}</div>
-                  <span
-                    style={{
-                      padding: '2px 8px',
-                      borderRadius: '12px',
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      background: t.status === 'active' ? '#D1FAE5' : '#F3F4F6',
-                      color: t.status === 'active' ? '#065F46' : '#6B7280',
-                    }}
-                  >
-                    {t.status}
-                  </span>
-                </div>
-                <code
-                  style={{
-                    fontSize: '11px',
-                    background: '#f3f4f6',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    color: '#374151',
-                  }}
-                >
-                  {t.realm}
-                </code>
-                {t.adminEmail && <div style={{ fontSize: '12px', color: '#6B7280' }}>{t.adminEmail}</div>}
-                <a
-                  href={tenantAdminUrl ? `${tenantAdminUrl}/admin?realm=${t.realm}` : undefined}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    padding: '5px 12px',
-                    background: '#0070C4',
-                    color: '#fff',
-                    borderRadius: '6px',
-                    fontSize: '12px',
-                    fontWeight: 500,
-                    textDecoration: 'none',
-                    alignSelf: 'flex-start',
-                    marginTop: 'auto',
-                  }}
-                >
-                  Open →
-                </a>
-              </div>
-            ))}
-          </div>
+        {isPlatformUser && (
+          <GoabBadge type="success" emphasis="subtle" iconType="checkmark-circle" content="All Systems Operational" />
         )}
       </div>
 
-      {/* Recent Activity */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '16px' }}>
-        <div
-          style={{
-            background: '#fff',
-            borderRadius: '8px',
-            border: '1px solid #e5e7eb',
-            padding: '20px',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#111827' }}>Recent Activity</h3>
-            <a
-              href="#audit"
-              onClick={(e) => {
-                e.preventDefault();
-                window.location.hash = 'audit';
-              }}
-              style={{ fontSize: '12px', color: '#0070C4', textDecoration: 'none' }}
-            >
-              Full audit log →
-            </a>
-          </div>
-          {loadingEvents ? (
-            <div style={{ padding: '24px', textAlign: 'center', color: '#6B7280' }}>Loading events…</div>
-          ) : events.length === 0 ? (
-            <div style={{ padding: '24px', textAlign: 'center', color: '#9CA3AF' }}>No recent activity</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {events.map((event, i) => {
-                const lvl = LEVEL_STYLES[event.level] ?? LEVEL_STYLES['info'];
-                return (
-                  <div
-                    key={event.id}
-                    style={{
-                      display: 'flex',
-                      gap: '12px',
-                      alignItems: 'center',
-                      padding: '10px 0',
-                      borderBottom: i < events.length - 1 ? '1px solid #f3f4f6' : 'none',
-                    }}
-                  >
-                    <span
-                      style={{
-                        padding: '2px 6px',
-                        borderRadius: '4px',
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        background: lvl.bg,
-                        color: lvl.color,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {event.level.toUpperCase()}
-                    </span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: '13px',
-                          color: '#374151',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        <strong>{event.tenantName}</strong> · {event.action}
+      <GoabGrid minChildWidth="12rem" gap="m">
+        <StatTile label={tenantsLabel} value={loadingTenants ? '…' : tenants.length} icon="business" tone="info" />
+        <StatTile
+          label="Active Tenants"
+          value={loadingTenants ? '…' : activeTenants}
+          icon="checkmark-circle"
+          tone="success"
+        />
+        <StatTile
+          label="Platform Services"
+          value={serviceCount === null ? '…' : serviceCount}
+          icon="settings"
+          tone="info"
+        />
+        <StatTile label="Announcements" value={announcements.length} icon="megaphone" tone="info" />
+      </GoabGrid>
+
+      <div className="overview__split">
+        <div className="overview__primary">
+          <section>
+            <SectionHeader
+              title={tenantsLabel}
+              count={loadingTenants ? undefined : `${tenants.length} total`}
+              href="#tenants"
+              linkLabel="View all"
+            />
+            {loadingTenants && <GoabSkeleton type="card" />}
+            {!loadingTenants && tenants.length === 0 && (
+              <GoabContainer type="non-interactive">
+                <EmptyState
+                  icon="business"
+                  heading="You are not linked to any ADSP tenants"
+                  description="Request tenant access or contact your administrator."
+                />
+              </GoabContainer>
+            )}
+            {!loadingTenants && tenants.length > 0 && (
+              <GoabGrid minChildWidth="16rem" gap="m">
+                {tenants.slice(0, TENANT_PREVIEW_COUNT).map((tenant) => (
+                  <GoabContainer key={tenant.id} type="non-interactive" padding="compact">
+                    <div className="tenant-card">
+                      <div className="tenant-card__header">
+                        <GoabText tag="h3" size="heading-xs" mt="none" mb="none">
+                          {tenant.name}
+                        </GoabText>
+                        <GoabBadge
+                          type={tenant.status === 'active' ? 'success' : 'archived'}
+                          emphasis="subtle"
+                          content={tenant.status}
+                        />
                       </div>
-                      <div style={{ fontSize: '11px', color: '#9CA3AF', marginTop: '2px' }}>
-                        {event.actor} · {event.service}
+                      <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                        Realm: {tenant.realm}
+                      </GoabText>
+                      {tenant.adminEmail && (
+                        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                          {tenant.adminEmail}
+                        </GoabText>
+                      )}
+                      <div>
+                        {tenantAdminUrl && (
+                          <GoabButton
+                            size="compact"
+                            trailingIcon="open"
+                            onClick={() =>
+                              window.open(
+                                `${tenantAdminUrl}/admin?realm=${tenant.realm}`,
+                                '_blank',
+                                'noopener,noreferrer',
+                              )
+                            }
+                          >
+                            Open
+                          </GoabButton>
+                        )}
                       </div>
                     </div>
-                    <span style={{ fontSize: '11px', color: '#9CA3AF', flexShrink: 0 }}>
-                      {formatRelativeTime(event.timestamp)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {!loadingEvents && events.length > 0 && (
-            <div
-              style={{
-                marginTop: '12px',
-                fontSize: '11px',
-                color: '#9CA3AF',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <span
-                style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  background: '#10B981',
-                  display: 'inline-block',
-                }}
-              />
-              Live data
-            </div>
-          )}
+                  </GoabContainer>
+                ))}
+              </GoabGrid>
+            )}
+          </section>
+
+          <section>
+            <SectionHeader
+              title="Recent Activity"
+              href={isPlatformUser ? '#audit' : undefined}
+              linkLabel="Full audit log"
+            />
+            {loadingEvents && <GoabSkeleton type="card" />}
+            {!loadingEvents && events.length === 0 && (
+              <GoabContainer type="non-interactive">
+                <EmptyState
+                  icon="pulse"
+                  heading="No recent activity across your tenants"
+                  description="Audit logs, form submissions, and feedback events will appear here once your tenant services are active."
+                  action={
+                    <GoabButton
+                      type="secondary"
+                      size="compact"
+                      trailingIcon="open"
+                      onClick={() => window.open(DOCUMENTATION_URL, '_blank', 'noopener,noreferrer')}
+                    >
+                      View Documentation
+                    </GoabButton>
+                  }
+                />
+              </GoabContainer>
+            )}
+            {!loadingEvents && events.length > 0 && (
+              <GoabContainer type="non-interactive" padding="compact">
+                <ul className="activity-list">
+                  {events.map((event) => (
+                    <li key={event.id} className="activity-list__item">
+                      <GoabBadge
+                        type={LEVEL_BADGE[event.level] ?? 'information'}
+                        emphasis="subtle"
+                        content={event.level.toUpperCase()}
+                      />
+                      <div className="activity-list__text">
+                        <GoabText tag="div" size="body-s" mt="none" mb="none">
+                          <strong>{event.tenantName}</strong> · {event.action}
+                        </GoabText>
+                        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                          {event.actor} · {event.service}
+                        </GoabText>
+                      </div>
+                      <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
+                        {formatRelativeTime(event.timestamp)}
+                      </GoabText>
+                    </li>
+                  ))}
+                </ul>
+              </GoabContainer>
+            )}
+          </section>
         </div>
 
-        {/* Platform Status */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div
-            style={{
-              background: '#fff',
-              borderRadius: '8px',
-              border: '1px solid #e5e7eb',
-              padding: '20px',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-            }}
-          >
-            <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 600, color: '#111827' }}>Platform Status</h3>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-              <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#21A450' }} />
-              <span style={{ fontSize: '14px', fontWeight: 600, color: '#065F46' }}>All Systems Operational</span>
-            </div>
-            <div style={{ fontSize: '12px', color: '#6B7280', marginBottom: '12px' }}>{environment} environment</div>
-            {['Event Service', 'Form Service', 'File Service', 'Notification Service', 'Tenant Service'].map((s) => (
-              <div
-                key={s}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginTop: '8px',
-                  fontSize: '12px',
-                }}
-              >
-                <span style={{ color: '#374151' }}>{s}</span>
-                <span style={{ color: '#21A450', fontWeight: 600 }}>✓</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Quick Links */}
-          <div
-            style={{
-              background: '#fff',
-              borderRadius: '8px',
-              border: '1px solid #e5e7eb',
-              padding: '20px',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-            }}
-          >
-            <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 600, color: '#111827' }}>Quick Links</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {quickLinks.map((link) => (
-                <a
-                  key={link.label}
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    color: '#374151',
-                    textDecoration: 'none',
-                    fontSize: '13px',
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLAnchorElement).style.background = '#F3F4F6';
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLAnchorElement).style.background = 'transparent';
-                  }}
-                >
-                  <span style={{ flex: 1 }}>{link.label}</span>
-                  <span style={{ color: '#9CA3AF', fontSize: '11px' }}>↗</span>
-                </a>
-              ))}
-              <div style={{ borderTop: '1px solid #F3F4F6', marginTop: '4px', paddingTop: '4px' }} />
-              <button
-                onClick={() => {
-                  fetch('/api/auth/logout', { method: 'POST' })
-                    .then((r) => r.json())
-                    .then((d) => {
-                      window.location.href = d.realmLogoutUrl ?? '/';
-                    })
-                    .catch(() => {
-                      window.location.href = '/';
-                    });
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  color: '#DC2626',
-                  background: 'transparent',
-                  border: 'none',
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                  width: '100%',
-                  textAlign: 'left',
-                  fontFamily: 'inherit',
-                }}
-                onMouseEnter={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.background = '#FEF2F2';
-                }}
-                onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
-                }}
-              >
-                <span style={{ fontSize: '14px' }}>⏏</span>
-                <span style={{ flex: 1 }}>Sign out</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <aside className="overview__secondary">
+          <section>
+            <SectionHeader title="Platform Updates" href="#announcements" linkLabel="View all" />
+            <GoabContainer type="non-interactive" padding="compact">
+              {announcements.length === 0 && (
+                <EmptyState
+                  icon="megaphone"
+                  heading="No announcements"
+                  description="Platform updates will appear here."
+                />
+              )}
+              {announcements.length > 0 && (
+                <ul className="activity-list">
+                  {announcements.slice(0, ANNOUNCEMENT_PREVIEW_COUNT).map((announcement) => (
+                    <li key={announcement.id} className="activity-list__item">
+                      <GoabBadge
+                        type={PRIORITY_BADGE[announcement.priority] ?? 'information'}
+                        emphasis="subtle"
+                        content={announcement.priority.toUpperCase()}
+                      />
+                      <div className="activity-list__text">
+                        <GoabText tag="div" size="body-s" mt="none" mb="none">
+                          {announcement.title}
+                        </GoabText>
+                        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                          {formatRelativeTime(announcement.createdAt)}
+                        </GoabText>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </GoabContainer>
+          </section>
+        </aside>
       </div>
     </div>
   );

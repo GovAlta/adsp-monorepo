@@ -6,17 +6,16 @@ import {
   GoabButton,
   GoabContainer,
   GoabGrid,
-  GoabIcon,
   GoabText,
 } from '@abgov/react-components';
 import type { GoabIconType } from '@abgov/ui-components-common';
+import { IconTile } from '../components/IconTile';
+import type { IconTone } from '../components/IconTile';
 
 const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
 const DEPLOYMENT_GUIDE_URL = 'https://govalta.github.io/adsp-monorepo/platform/deployment.html';
 
-type ServiceTone = 'info' | 'brand' | 'success' | 'emergency' | 'warning' | 'accent';
-
-const SERVICES: Array<{ name: string; description: string; icon: GoabIconType; tone: ServiceTone }> = [
+const SERVICES: Array<{ name: string; description: string; icon: GoabIconType; tone: IconTone }> = [
   {
     name: 'Form Service',
     description: 'Build and deploy digital forms with workflow routing',
@@ -112,9 +111,7 @@ export function PublicShell() {
             {SERVICES.map((service) => (
               <GoabContainer key={service.name} type="non-interactive" padding="compact">
                 <GoabBlock gap="m" alignment="start" width="100%">
-                  <div className={`public-service__icon public-service__icon--${service.tone}`}>
-                    <GoabIcon type={service.icon} size="large" theme="filled" />
-                  </div>
+                  <IconTile icon={service.icon} tone={service.tone} />
                   <div className="public-service__body">
                     <GoabBlock direction="column" gap="2xs" width="100%">
                       <GoabText tag="h3" size="heading-2xs" mt="none" mb="none">

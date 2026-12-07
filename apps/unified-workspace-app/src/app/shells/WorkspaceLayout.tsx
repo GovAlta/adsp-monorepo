@@ -1,0 +1,174 @@
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  GoabAppFooter,
+  GoabAppFooterMetaSection,
+  GoabAppHeader,
+  GoabBadge,
+  GoabButton,
+  GoabIcon,
+  GoabIconButton,
+  GoabSideMenu,
+  GoabSideMenuGroup,
+  GoabSideMenuHeading,
+  GoabText,
+} from '@abgov/react-components';
+import type { GoabIconType } from '@abgov/ui-components-common';
+import { useLinks } from '../links';
+import type { SessionResponse } from '../types';
+import type { WorkspaceSection } from './sections';
+
+const APP_NAME = 'ADSP Unified Workspace';
+const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
+const DEPLOYMENT_GUIDE_URL = 'https://govalta.github.io/adsp-monorepo/platform/deployment.html';
+
+const LINK_GROUP_ICONS: Record<string, GoabIconType> = {
+  apps: 'desktop',
+  infra: 'construct',
+  services: 'flash',
+  docs: 'book',
+  support: 'help-buoy',
+};
+
+interface WorkspaceLayoutProps {
+  session: SessionResponse;
+  sections: WorkspaceSection[];
+  activeHash: string;
+  onNavigate: (hash: string) => void;
+  unreadAnnouncements?: number;
+  children: ReactNode;
+}
+
+async function signOut() {
+  try {
+    const res = await fetch('/api/auth/logout', { method: 'POST' });
+    const data = await res.json();
+    window.location.href = data.realmLogoutUrl ?? '/';
+  } catch {
+    window.location.href = '/';
+  }
+}
+
+function platformRoleLabel(session: SessionResponse): string | null {
+  if (session.platformRole === 'admin') return 'Platform Admin';
+  if (session.platformRole === 'operator') return 'Platform Operator';
+  return null;
+}
+
+export function WorkspaceLayout({
+  session,
+  sections,
+  activeHash,
+  onNavigate,
+  unreadAnnouncements = 0,
+  children,
+}: WorkspaceLayoutProps) {
+  const [navOpen, setNavOpen] = useState(false);
+  const { environment, groups: linkGroups } = useLinks();
+  const roleLabel = platformRoleLabel(session);
+  const displayName = session.user?.name || session.user?.email || 'User';
+
+  useEffect(() => {
+    setNavOpen(false);
+    const menu = document.querySelector('goa-side-menu');
+    if (!menu) return;
+    const markCurrent = () =>
+      menu.querySelectorAll<HTMLAnchorElement>(':scope > a[data-section]').forEach((link) => {
+        const isCurrent = link.getAttribute('data-section') === activeHash;
+        if (link.classList.contains('current') !== isCurrent) link.classList.toggle('current', isCurrent);
+      });
+    markCurrent();
+    const observer = new MutationObserver(markCurrent);
+    observer.observe(menu, { attributes: true, attributeFilter: ['class'], subtree: true });
+    return () => observer.disconnect();
+  }, [activeHash]);
+
+  return (
+    <div className="workspace">
+      <GoabAppHeader url="https://www.alberta.ca/" heading={APP_NAME} secondaryText="Alberta Digital Service Platform">
+        <div slot="utilities" className="workspace__utilities">
+          <span className="workspace__menu-toggle">
+            <GoabIconButton icon="menu" ariaLabel="Open menu" onClick={() => setNavOpen((open) => !open)} />
+          </span>
+          <span className="workspace__alert">
+            <GoabIconButton
+              icon="megaphone"
+              ariaLabel={unreadAnnouncements > 0 ? `Announcements, ${unreadAnnouncements} unread` : 'Announcements'}
+              onClick={() => onNavigate('announcements')}
+            />
+            {unreadAnnouncements > 0 && (
+              <span className="workspace__alert-badge" aria-hidden="true">
+                <GoabBadge
+                  type="emergency"
+                  emphasis="strong"
+                  content={unreadAnnouncements > 9 ? '9+' : String(unreadAnnouncements)}
+                />
+              </span>
+            )}
+          </span>
+          <div className="workspace__user">
+            <span className="workspace__avatar" aria-hidden="true">
+              {displayName.charAt(0).toUpperCase()}
+            </span>
+            <GoabText tag="span" size="body-s" mt="none" mb="none">
+              {displayName}
+            </GoabText>
+            {roleLabel && <GoabBadge type="information" emphasis="subtle" content={roleLabel} />}
+          </div>
+          <GoabButton type="secondary" size="compact" leadingIcon="log-out" onClick={signOut}>
+            Sign out
+          </GoabButton>
+        </div>
+      </GoabAppHeader>
+
+      <div className="workspace__main">
+        <nav className={`workspace__nav${navOpen ? ' workspace__nav--open' : ''}`} aria-label="Workspace">
+          <GoabSideMenu>
+            {sections.map((section) => (
+              <a key={section.hash} href={`#${section.hash}`} data-section={section.hash}>
+                <span aria-hidden="true">
+                  <GoabIcon
+                    type={section.icon}
+                    size="small"
+                    fillColor={section.hash === activeHash ? 'var(--goa-color-interactive-default)' : undefined}
+                  />
+                </span>
+                {section.label}
+              </a>
+            ))}
+            <GoabSideMenuHeading>Tools &amp; Portals</GoabSideMenuHeading>
+            {linkGroups.map((group) => (
+              <GoabSideMenuGroup key={group.id} heading={group.label} icon={LINK_GROUP_ICONS[group.id] ?? 'link'}>
+                {group.links.map((link) => (
+                  <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer">
+                    {link.label}
+                  </a>
+                ))}
+              </GoabSideMenuGroup>
+            ))}
+            {environment && (
+              <div className="workspace__environment">
+                <GoabBadge type="success" emphasis="subtle" content={environment} />
+                <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
+                  adsp.alberta.ca
+                </GoabText>
+              </div>
+            )}
+          </GoabSideMenu>
+        </nav>
+        <main className="workspace__content">{children}</main>
+      </div>
+
+      <GoabAppFooter>
+        <GoabAppFooterMetaSection>
+          <a href={DOCUMENTATION_URL} target="_blank" rel="noopener noreferrer">
+            Documentation
+          </a>
+          <a href={DEPLOYMENT_GUIDE_URL} target="_blank" rel="noopener noreferrer">
+            Deployment Guide
+          </a>
+        </GoabAppFooterMetaSection>
+      </GoabAppFooter>
+    </div>
+  );
+}

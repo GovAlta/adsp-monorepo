@@ -1,3 +1,4 @@
+import { GoabBadge, GoabButton, GoabContainer, GoabText } from '@abgov/react-components';
 import type { TenantDetail } from '../types';
 import { RoleBadge } from './RoleBadge';
 import { ServiceChip } from './ServiceChip';
@@ -6,6 +7,8 @@ interface TenantCardProps {
   tenant: TenantDetail;
   compact?: boolean;
 }
+
+const VISIBLE_SERVICE_COUNT = 4;
 
 function formatRelativeTime(isoString: string): string {
   const diff = Date.now() - new Date(isoString).getTime();
@@ -17,89 +20,60 @@ function formatRelativeTime(isoString: string): string {
 }
 
 export function TenantCard({ tenant, compact = false }: TenantCardProps) {
-  const visibleServices = tenant.services.slice(0, 4);
+  const visibleServices = tenant.services.slice(0, VISIBLE_SERVICE_COUNT);
   const extraCount = tenant.services.length - visibleServices.length;
 
   return (
-    <div
-      style={{
-        background: '#fff',
-        borderRadius: '8px',
-        border: '1px solid #e5e7eb',
-        padding: compact ? '16px' : '20px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '12px',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-        transition: 'box-shadow 0.15s',
-      }}
-      onMouseEnter={(e) => ((e.currentTarget as HTMLDivElement).style.boxShadow = '0 4px 12px rgba(0,0,0,0.1)')}
-      onMouseLeave={(e) => ((e.currentTarget as HTMLDivElement).style.boxShadow = '0 1px 3px rgba(0,0,0,0.06)')}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-        <div>
-          <div style={{ fontWeight: 600, fontSize: '15px', color: '#111827' }}>{tenant.name}</div>
-          <div style={{ fontSize: '12px', color: '#6B7280', marginTop: '2px' }}>
-            Realm:{' '}
-            <code style={{ fontSize: '11px', background: '#f3f4f6', padding: '1px 4px', borderRadius: '3px' }}>
-              {tenant.realm}
-            </code>
-          </div>
+    <GoabContainer type="non-interactive" padding={compact ? 'compact' : 'relaxed'}>
+      <div className="tenant-card">
+        <div className="tenant-card__header">
+          <GoabText tag="h3" size="heading-xs" mt="none" mb="none">
+            {tenant.name}
+          </GoabText>
+          <GoabBadge
+            type={tenant.status === 'active' ? 'success' : 'archived'}
+            emphasis="subtle"
+            content={tenant.status}
+          />
         </div>
-        <span
-          style={{
-            padding: '3px 8px',
-            borderRadius: '12px',
-            fontSize: '11px',
-            fontWeight: 600,
-            background: tenant.status === 'active' ? '#D1FAE5' : '#F3F4F6',
-            color: tenant.status === 'active' ? '#065F46' : '#6B7280',
-          }}
-        >
-          {tenant.status}
-        </span>
-      </div>
+        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+          Realm: {tenant.realm}
+        </GoabText>
 
-      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-        {tenant.roles.map((r) => (
-          <RoleBadge key={r} role={r} />
-        ))}
-      </div>
-
-      {!compact && (
-        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {visibleServices.map((s) => (
-            <ServiceChip key={s.serviceId} serviceName={s.name} url={s.url} />
+        <div className="chip-row">
+          {tenant.roles.map((role) => (
+            <RoleBadge key={role} role={role} />
           ))}
-          {extraCount > 0 && <span style={{ fontSize: '11px', color: '#6B7280' }}>+{extraCount} more</span>}
         </div>
-      )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
-        {tenant.lastActivityAt && (
-          <span style={{ fontSize: '12px', color: '#9CA3AF' }}>Active {formatRelativeTime(tenant.lastActivityAt)}</span>
+        {!compact && (
+          <div className="chip-row">
+            {visibleServices.map((service) => (
+              <ServiceChip key={service.serviceId} serviceName={service.name} url={service.url} />
+            ))}
+            {extraCount > 0 && (
+              <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
+                +{extraCount} more
+              </GoabText>
+            )}
+          </div>
         )}
-        <a
-          href={tenant.openUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '6px 14px',
-            background: '#0070C4',
-            color: '#fff',
-            borderRadius: '6px',
-            fontSize: '13px',
-            fontWeight: 500,
-            textDecoration: 'none',
-            marginLeft: 'auto',
-          }}
-        >
-          Open Tenant →
-        </a>
+
+        <div className="tenant-card__footer">
+          {tenant.lastActivityAt && (
+            <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
+              Active {formatRelativeTime(tenant.lastActivityAt)}
+            </GoabText>
+          )}
+          <GoabButton
+            size="compact"
+            trailingIcon="open"
+            onClick={() => window.open(tenant.openUrl, '_blank', 'noopener,noreferrer')}
+          >
+            Open Tenant
+          </GoabButton>
+        </div>
       </div>
-    </div>
+    </GoabContainer>
   );
 }
