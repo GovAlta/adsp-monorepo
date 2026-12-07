@@ -62,7 +62,8 @@ describe('getServiceRoles', () => {
       'token-abc',
       'https://configuration-service.example.com',
       'platform',
-      'tenant-service'
+      'tenant-service',
+      true,
     );
   });
 
@@ -70,7 +71,7 @@ describe('getServiceRoles', () => {
     mockGetServiceUrls.mockResolvedValue({});
 
     await expect(getServiceRoles('token-abc', 'https://directory-service.example.com')).rejects.toBeInstanceOf(
-      ServiceNotInDirectoryError
+      ServiceNotInDirectoryError,
     );
     expect(mockGetConfiguration).not.toHaveBeenCalled();
   });

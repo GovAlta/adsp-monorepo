@@ -14,7 +14,7 @@ const CONFIGURATION_SERVICE_URN = 'urn:ads:platform:configuration-service:v2';
 export class ServiceNotInDirectoryError extends Error {
   constructor(urn: string) {
     super(
-      `${urn} was not found in the directory for the configured environment. Check ADSP_ENV/ADSP_DIRECTORY_SERVICE_URL.`
+      `${urn} was not found in the directory for the configured environment. Check ADSP_ENV/ADSP_DIRECTORY_SERVICE_URL.`,
     );
   }
 }
@@ -52,7 +52,8 @@ export async function getServiceRoles(accessToken: string, directoryServiceUrl: 
     accessToken,
     configurationServiceUrl,
     'platform',
-    'tenant-service'
+    'tenant-service',
+    true,
   );
 
   return Object.entries(configuration ?? {}).flatMap(([serviceId, value]) =>
@@ -62,6 +63,6 @@ export async function getServiceRoles(accessToken: string, directoryServiceUrl: 
       role: role.role,
       description: role.description,
       inTenantAdmin: role.inTenantAdmin,
-    }))
+    })),
   );
 }

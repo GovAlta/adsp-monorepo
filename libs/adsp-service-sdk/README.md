@@ -95,6 +95,10 @@ only). Optional: `configurationConverter`, `combineConfiguration`, `enableConfig
 `useLongConfigurationCacheTTL`, `additionalExtractors`, `tracing`, `metrics`, `audit`, and `ignoreServiceAud`
 (`initializePlatform` only).
 
+Telemetry carries the resource attributes `service.name`, `service.version` and `service.instance.id`. The
+instance id is `OTEL_SERVICE_INSTANCE_ID` when set, otherwise the host name (the pod name on OpenShift), so each
+replica exports its own series instead of overwriting the others.
+
 ### Capabilities
 
 | Capability                                     | Description                                                                  |
