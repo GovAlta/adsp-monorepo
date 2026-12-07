@@ -7,13 +7,10 @@ import {
   GoabBadge,
   GoabButton,
   GoabIcon,
-  GoabIconButton,
   GoabSideMenu,
-  GoabSideMenuGroup,
   GoabSideMenuHeading,
   GoabText,
 } from '@abgov/react-components';
-import type { GoabIconType } from '@abgov/ui-components-common';
 import { useLinks } from '../links';
 import type { SessionResponse } from '../types';
 import type { WorkspaceSection } from './sections';
@@ -22,14 +19,7 @@ import { SECTION_GROUPS } from './sections';
 const APP_NAME = 'ADSP Unified Workspace';
 const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
 const DEPLOYMENT_GUIDE_URL = 'https://govalta.github.io/adsp-monorepo/platform/deployment.html';
-
-const LINK_GROUP_ICONS: Record<string, GoabIconType> = {
-  apps: 'desktop',
-  infra: 'construct',
-  services: 'flash',
-  docs: 'book',
-  support: 'help-buoy',
-};
+const DUPLICATED_LINK_GROUPS = ['services'];
 
 interface WorkspaceLayoutProps {
   session: SessionResponse;
@@ -56,6 +46,10 @@ function platformRoleLabel(session: SessionResponse): string | null {
   return null;
 }
 
+function unreadLabel(count: number): string {
+  return count > 9 ? '9+' : String(count);
+}
+
 export function WorkspaceLayout({
   session,
   sections,
@@ -68,9 +62,9 @@ export function WorkspaceLayout({
   const { environment, groups: linkGroups } = useLinks();
   const roleLabel = platformRoleLabel(session);
   const displayName = session.user?.name || session.user?.email || 'User';
-  const hasNotifications = sections.some((section) => section.hash === 'notifications');
   const mainRef = useRef<HTMLElement>(null);
   const currentLabel = sections.find((section) => section.hash === activeHash)?.label ?? 'Page not found';
+  const toolGroups = linkGroups.filter((group) => !DUPLICATED_LINK_GROUPS.includes(group.id));
 
   useEffect(() => {
     document.title = `${currentLabel} | ${APP_NAME}`;
@@ -105,7 +99,9 @@ export function WorkspaceLayout({
       </a>
       <div className="workspace__topbar">
         <span className="workspace__menu-toggle">
-          <GoabIconButton icon="menu" ariaLabel="Open menu" onClick={() => setNavOpen((open) => !open)} />
+          <GoabButton type="tertiary" size="compact" leadingIcon="menu" onClick={() => setNavOpen((open) => !open)}>
+            Menu
+          </GoabButton>
         </span>
         <GoabAppHeader
           url="https://www.alberta.ca/"
@@ -114,30 +110,21 @@ export function WorkspaceLayout({
         >
           <div slot="utilities" className="workspace__utilities">
             <span className="workspace__alert">
-              <GoabIconButton
-                icon="megaphone"
-                ariaLabel={unreadAnnouncements > 0 ? `Announcements, ${unreadAnnouncements} unread` : 'Announcements'}
+              <GoabButton
+                type="tertiary"
+                size="compact"
+                leadingIcon="megaphone"
                 onClick={() => onNavigate('announcements')}
-              />
+              >
+                Announcements
+                {unreadAnnouncements > 0 && <span className="sr-only">, {unreadAnnouncements} unread</span>}
+              </GoabButton>
               {unreadAnnouncements > 0 && (
                 <span className="workspace__alert-badge" aria-hidden="true">
-                  <GoabBadge
-                    type="emergency"
-                    emphasis="strong"
-                    content={unreadAnnouncements > 9 ? '9+' : String(unreadAnnouncements)}
-                  />
+                  <GoabBadge type="emergency" emphasis="strong" content={unreadLabel(unreadAnnouncements)} />
                 </span>
               )}
             </span>
-            {hasNotifications && (
-              <span className="workspace__bell">
-                <GoabIconButton
-                  icon="notifications"
-                  ariaLabel="Notifications"
-                  onClick={() => onNavigate('notifications')}
-                />
-              </span>
-            )}
             <div className="workspace__user" title={displayName}>
               <span className="workspace__avatar" aria-hidden="true">
                 {displayName.charAt(0).toUpperCase()}
@@ -159,9 +146,6 @@ export function WorkspaceLayout({
               <GoabButton type="secondary" size="compact" leadingIcon="log-out" onClick={signOut}>
                 Sign out
               </GoabButton>
-            </span>
-            <span className="workspace__signout-compact">
-              <GoabIconButton icon="log-out" ariaLabel="Sign out" onClick={signOut} />
             </span>
           </div>
         </GoabAppHeader>
@@ -191,21 +175,42 @@ export function WorkspaceLayout({
                         />
                       </span>
                       {section.label}
+                      {section.hash === 'announcements' && unreadAnnouncements > 0 && (
+                        <>
+                          <span className="sr-only">, {unreadAnnouncements} unread</span>
+                          <span className="workspace__nav-badge" aria-hidden="true">
+                            <GoabBadge type="emergency" emphasis="strong" content={unreadLabel(unreadAnnouncements)} />
+                          </span>
+                        </>
+                      )}
                     </a>
                   ))}
                 </Fragment>
               );
             })}
-            <GoabSideMenuHeading>Tools &amp; Portals</GoabSideMenuHeading>
-            {linkGroups.map((group) => (
-              <GoabSideMenuGroup key={group.id} heading={group.label} icon={LINK_GROUP_ICONS[group.id] ?? 'link'}>
+            {toolGroups.map((group) => (
+              <Fragment key={group.id}>
+                <GoabSideMenuHeading>{group.label}</GoabSideMenuHeading>
                 {group.links.map((link) => (
                   <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer">
                     {link.label}
                   </a>
                 ))}
-              </GoabSideMenuGroup>
+              </Fragment>
             ))}
+            <a
+              href="#sign-out"
+              className="workspace__nav-signout"
+              onClick={(event) => {
+                event.preventDefault();
+                signOut();
+              }}
+            >
+              <span aria-hidden="true">
+                <GoabIcon type="log-out" size="small" />
+              </span>
+              Sign out
+            </a>
             {environment && (
               <div className="workspace__environment">
                 <GoabBadge type="success" emphasis="subtle" content={environment} />

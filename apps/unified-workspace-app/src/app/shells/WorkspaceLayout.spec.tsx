@@ -43,6 +43,8 @@ const session: SessionResponse = {
   platformRole: 'none',
 };
 
+const adminSession: SessionResponse = { ...session, platformRole: 'admin' };
+
 const renderLayout = (overrides: Partial<React.ComponentProps<typeof WorkspaceLayout>> = {}) => {
   const onNavigate = jest.fn();
   const props = {
@@ -55,6 +57,15 @@ const renderLayout = (overrides: Partial<React.ComponentProps<typeof WorkspaceLa
   };
   const view = render(<WorkspaceLayout {...props} />);
   return { ...view, props, onNavigate };
+};
+
+const headingsOf = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll('goa-side-menu-heading')).map((heading) => heading.textContent);
+
+const logoutMock = () => {
+  const fetchMock = jest.fn().mockResolvedValue({ json: async () => ({ realmLogoutUrl: '#signed-out' }) });
+  global.fetch = fetchMock;
+  return fetchMock;
 };
 
 describe('WorkspaceLayout', () => {
@@ -81,20 +92,20 @@ describe('WorkspaceLayout', () => {
   test('opens the navigation from the menu button', () => {
     const { container, getByRole } = renderLayout();
 
-    fireEvent(
-      container.querySelector('goa-icon-button[arialabel="Open menu"]') as HTMLElement,
-      new CustomEvent('_click'),
-    );
+    fireEvent(container.querySelector('.workspace__menu-toggle goa-button') as HTMLElement, new CustomEvent('_click'));
 
     expect(getByRole('navigation').classList.contains('workspace__nav--open')).toBe(true);
   });
 
+  test('labels the menu button with text', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('.workspace__menu-toggle goa-button')?.textContent).toBe('Menu');
+  });
+
   test('closes the navigation after moving to another section', () => {
     const { container, getByRole, rerender, props } = renderLayout();
-    fireEvent(
-      container.querySelector('goa-icon-button[arialabel="Open menu"]') as HTMLElement,
-      new CustomEvent('_click'),
-    );
+    fireEvent(container.querySelector('.workspace__menu-toggle goa-button') as HTMLElement, new CustomEvent('_click'));
 
     rerender(<WorkspaceLayout {...props} activeHash="tenants" />);
 
@@ -175,7 +186,7 @@ describe('WorkspaceLayout', () => {
   });
 
   test('shows the platform role badge for a platform admin', () => {
-    const { container } = renderLayout({ session: { ...session, platformRole: 'admin' } });
+    const { container } = renderLayout({ session: adminSession });
 
     const badges = Array.from(container.querySelectorAll('goa-badge'));
 
@@ -198,26 +209,35 @@ describe('WorkspaceLayout', () => {
     expect(badges.map((badge) => badge.getAttribute('content'))).not.toContain('Platform Admin');
   });
 
-  test.each(['Apps', 'Infrastructure', 'Services', 'Documentation', 'Support'])(
-    'lists the %s quick link group',
-    (heading) => {
-      const { container } = renderLayout();
+  test.each(['Apps', 'Infrastructure', 'Documentation', 'Support'])('lists the %s tool group', (heading) => {
+    const { container } = renderLayout();
 
-      expect(container.querySelector(`goa-side-menu-group[heading="${heading}"]`)).not.toBeNull();
-    },
-  );
+    expect(headingsOf(container)).toContain(heading);
+  });
+
+  test('does not repeat the services list in the tool groups', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('goa-side-menu > a[href="https://form.example.ca"]')).toBeNull();
+  });
 
   test('omits groups the links endpoint does not return', () => {
     jest.mocked(useLinks).mockReturnValue({ ...workspaceLinks, groups: workspaceLinks.groups.slice(0, 1) });
     const { container } = renderLayout();
 
-    expect(container.querySelector('goa-side-menu-group[heading="Infrastructure"]')).toBeNull();
+    expect(headingsOf(container)).not.toContain('Infrastructure');
   });
 
-  test('opens quick links in a new tab without an opener', () => {
+  test('lists the links of each tool group in the side menu', () => {
     const { container } = renderLayout();
 
-    const link = container.querySelector('goa-side-menu-group[heading="Support"] a') as HTMLAnchorElement;
+    expect(container.querySelector('goa-side-menu > a[href="https://task.example.ca"]')?.textContent).toBe('Task');
+  });
+
+  test('opens tool links in a new tab without an opener', () => {
+    const { container } = renderLayout();
+
+    const link = container.querySelector('goa-side-menu > a[href="https://bernie.example.ca"]') as HTMLAnchorElement;
 
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
@@ -245,7 +265,6 @@ describe('WorkspaceLayout', () => {
   });
 
   test('wraps the role badge so it can be hidden on small screens', () => {
-    const adminSession = { ...session, platformRole: 'admin' as const };
     const { container } = renderLayout({ session: adminSession });
 
     expect(container.querySelector('.workspace__user-role goa-badge')?.getAttribute('content')).toBe('Platform Admin');
@@ -300,79 +319,42 @@ describe('WorkspaceLayout', () => {
     expect(document.title).toBe('Page not found | ADSP Unified Workspace');
   });
 
-  test('offers an icon-only sign out for small screens', () => {
+  test('shows only the tool group headings for a user without a platform role', () => {
     const { container } = renderLayout();
 
-    expect(container.querySelector('.workspace__signout-compact goa-icon-button[arialabel="Sign out"]')).not.toBeNull();
-  });
-
-  test('signs out from the icon-only button', () => {
-    const fetchMock = jest.fn().mockResolvedValue({ json: async () => ({ realmLogoutUrl: '#signed-out' }) });
-    global.fetch = fetchMock;
-    const { container } = renderLayout();
-
-    fireEvent(
-      container.querySelector('.workspace__signout-compact goa-icon-button') as HTMLElement,
-      new CustomEvent('_click'),
-    );
-
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
-  });
-
-  test('shows no group headings for a user without a platform role', () => {
-    const { container } = renderLayout();
-
-    const headings = Array.from(container.querySelectorAll('goa-side-menu-heading')).map((h) => h.textContent);
-
-    expect(headings).toEqual(['Tools & Portals']);
+    expect(headingsOf(container)).toEqual(['Apps', 'Infrastructure', 'Documentation', 'Support']);
   });
 
   test('groups the platform sections under Operations and Admin headings', () => {
-    const adminSession = { ...session, platformRole: 'admin' as const };
     const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
 
-    const headings = Array.from(container.querySelectorAll('goa-side-menu-heading')).map((h) => h.textContent);
-
-    expect(headings).toEqual(['Operations', 'Admin', 'Tools & Portals']);
+    expect(headingsOf(container).slice(0, 2)).toEqual(['Operations', 'Admin']);
   });
 
   test('lists the platform sections for a platform admin', () => {
-    const adminSession = { ...session, platformRole: 'admin' as const };
     const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
 
     expect(container.querySelector('goa-side-menu > a[href="#audit"]')?.textContent).toBe('Audit Log');
   });
 
-  test('shows no notifications bell without the notifications section', () => {
-    const { container } = renderLayout();
+  test('lists notifications in the menu for a platform admin', () => {
+    const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
 
-    expect(container.querySelector('goa-icon-button[arialabel="Notifications"]')).toBeNull();
-  });
-
-  test('goes to notifications from the header bell', () => {
-    const adminSession = { ...session, platformRole: 'admin' as const };
-    const { container, onNavigate } = renderLayout({
-      session: adminSession,
-      sections: visibleSections(adminSession),
-    });
-
-    fireEvent(
-      container.querySelector('goa-icon-button[arialabel="Notifications"]') as HTMLElement,
-      new CustomEvent('_click'),
-    );
-
-    expect(onNavigate).toHaveBeenCalledWith('notifications');
+    expect(container.querySelector('goa-side-menu > a[href="#notifications"]')?.textContent).toBe('Notifications');
   });
 
   test('goes to announcements from the header shortcut', () => {
     const { container, onNavigate } = renderLayout();
 
-    fireEvent(
-      container.querySelector('goa-icon-button[arialabel="Announcements"]') as HTMLElement,
-      new CustomEvent('_click'),
-    );
+    fireEvent(container.querySelector('.workspace__alert goa-button') as HTMLElement, new CustomEvent('_click'));
 
     expect(onNavigate).toHaveBeenCalledWith('announcements');
+  });
+
+  test('labels the announcements shortcut with text', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('.workspace__alert goa-button')?.textContent).toBe('Announcements');
   });
 
   test('shows no unread badge when there are no unread announcements', () => {
@@ -393,19 +375,65 @@ describe('WorkspaceLayout', () => {
     expect(container.querySelector('.workspace__alert-badge goa-badge')?.getAttribute('content')).toBe('9+');
   });
 
-  test('includes the unread count in the shortcut label', () => {
+  test('announces the unread count to screen readers on the header shortcut', () => {
     const { container } = renderLayout({ unreadAnnouncements: 2 });
 
-    expect(container.querySelector('goa-icon-button[arialabel="Announcements, 2 unread"]')).toBeTruthy();
+    expect(container.querySelector('.workspace__alert .sr-only')?.textContent).toBe(', 2 unread');
   });
 
-  test('posts to the logout endpoint when Sign out is selected', () => {
-    const fetchMock = jest.fn().mockResolvedValue({ json: async () => ({ realmLogoutUrl: '#signed-out' }) });
-    global.fetch = fetchMock;
-    const { getByText } = renderLayout();
+  test('shows the unread count beside the announcements menu item', () => {
+    const { container } = renderLayout({ unreadAnnouncements: 2 });
 
-    fireEvent(getByText('Sign out'), new CustomEvent('_click'));
+    expect(container.querySelector('goa-side-menu > a[href="#announcements"] goa-badge')?.getAttribute('content')).toBe(
+      '2',
+    );
+  });
+
+  test('announces the unread count to screen readers in the menu', () => {
+    const { container } = renderLayout({ unreadAnnouncements: 2 });
+
+    expect(container.querySelector('goa-side-menu > a[href="#announcements"] .sr-only')?.textContent).toBe(
+      ', 2 unread',
+    );
+  });
+
+  test('shows no unread count beside the announcements menu item when there are none', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('goa-side-menu > a[href="#announcements"] goa-badge')).toBeNull();
+  });
+
+  test('posts to the logout endpoint when the header Sign out is selected', () => {
+    const fetchMock = logoutMock();
+    const { container } = renderLayout();
+
+    fireEvent(container.querySelector('.workspace__signout goa-button') as HTMLElement, new CustomEvent('_click'));
 
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
+  });
+
+  test('offers Sign out in the menu for the smallest screens', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('goa-side-menu > a.workspace__nav-signout')?.textContent).toBe('Sign out');
+  });
+
+  test('posts to the logout endpoint when the menu Sign out is selected', () => {
+    const fetchMock = logoutMock();
+    const { container } = renderLayout();
+
+    fireEvent.click(container.querySelector('a.workspace__nav-signout') as HTMLElement);
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
+  });
+
+  test('keeps the page hash unchanged when the menu Sign out is selected', () => {
+    logoutMock();
+    window.location.hash = '#tenants';
+    const { container } = renderLayout();
+
+    fireEvent.click(container.querySelector('a.workspace__nav-signout') as HTMLElement);
+
+    expect(window.location.hash).toBe('#tenants');
   });
 });

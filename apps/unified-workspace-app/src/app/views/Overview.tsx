@@ -89,7 +89,7 @@ function SectionHeader({
       )}
       {href && (
         <span className="section-header__link">
-          <GoabLink trailingIcon="arrow-forward">
+          <GoabLink>
             <a href={href}>{linkLabel}</a>
           </GoabLink>
         </span>

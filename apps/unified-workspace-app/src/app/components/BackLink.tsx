@@ -7,7 +7,7 @@ interface BackLinkProps {
 
 export function BackLink({ href = '#overview', label = 'Back to Overview' }: BackLinkProps) {
   return (
-    <GoabLink leadingIcon="arrow-back" mb="m">
+    <GoabLink mb="m">
       <a href={href}>{label}</a>
     </GoabLink>
   );
