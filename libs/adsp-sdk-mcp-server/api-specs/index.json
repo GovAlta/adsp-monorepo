@@ -172,7 +172,7 @@
     "urn": "urn:ads:platform:tenant-service",
     "name": "Tenant service",
     "title": "Tenant management service",
-    "operations": 25,
+    "operations": 26,
     "file": "tenant-management-api.json"
   },
   {

@@ -42,6 +42,7 @@ describe('tenant routers documented behaviour', () => {
     checkUserDefaultIdpInCore: jest.fn(),
   };
   const eventServiceMock = { send: jest.fn() };
+  const membershipReaderMock = { findMemberships: jest.fn() };
   const auditServiceMock = {
     record: jest.fn().mockResolvedValue({ status: 'recorded', eventId: 'event-1' }),
     query: jest.fn(),
@@ -99,6 +100,7 @@ describe('tenant routers documented behaviour', () => {
         realmService: realmServiceMock as never,
         eventService: eventServiceMock,
         auditService: auditServiceMock,
+        membershipReader: membershipReaderMock,
       }),
     );
     app.use(createErrorHandler(loggerMock));
@@ -540,6 +542,34 @@ describe('tenant routers documented behaviour', () => {
   });
 
   describe('v2', () => {
+    describe('GET /api/tenant/v2/memberships', () => {
+      it('returns the tenants a core user is a member of', async () => {
+        membershipReaderMock.findMemberships.mockResolvedValueOnce({
+          'other-realm': ['urn:ads:platform:tenant-service:tenant-admin'],
+        });
+        const res = await request(createApp(core('member', []))).get('/api/tenant/v2/memberships');
+        expect(res.status).toBe(200);
+        expect(res.body.results).toEqual([
+          {
+            id: 'urn:ads:platform:tenant-service:v2:/tenants/other',
+            name: 'Other',
+            realm: 'other-realm',
+            roles: ['urn:ads:platform:tenant-service:tenant-admin'],
+          },
+        ]);
+      });
+
+      it('responds 403 to a tenant user', async () => {
+        const res = await request(createApp(plain)).get('/api/tenant/v2/memberships');
+        expect(res.status).toBe(403);
+        expect(membershipReaderMock.findMemberships).not.toHaveBeenCalled();
+      });
+
+      it('responds 401 without a bearer token', async () => {
+        const res = await request(createApp(null)).get('/api/tenant/v2/memberships');
+        expect(res.status).toBe(401);
+      });
+    });
     describe('GET /api/tenant/v2/tenants', () => {
       it('allows an anonymous request with name criteria, without the administrator email', async () => {
         const res = await request(createApp(null)).get('/api/tenant/v2/tenants?name=Other');

@@ -6,6 +6,7 @@ import { ProvisioningTracker } from './provisioning';
 import { TenantRepository } from './repository';
 import { createTenantRouter, createTenantV2Router } from './router';
 import { RealmService } from './services';
+import { MembershipReader } from './types';
 export * from './audit';
 export * from './configuration';
 export * from './events';
@@ -25,6 +26,7 @@ interface TenantMiddlewareProps {
   configurationHandler: RequestHandler;
   realmService: RealmService;
   provisioning: ProvisioningTracker;
+  membershipReader?: MembershipReader;
 }
 
 export function applyTenantMiddleware(
@@ -37,6 +39,7 @@ export function applyTenantMiddleware(
     auditService,
     realmService,
     provisioning,
+    membershipReader,
   }: TenantMiddlewareProps,
 ): Application {
   const tenantRouter = createTenantRouter({ tenantRepository, eventService, realmService, auditService, provisioning });
@@ -47,6 +50,7 @@ export function applyTenantMiddleware(
     eventService,
     auditService,
     provisioning,
+    membershipReader,
   });
 
   app.use(
