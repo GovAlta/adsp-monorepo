@@ -260,6 +260,25 @@ describe('createServerSignIn', () => {
     expect(kit.tokenRequests().length).toBe(before);
   });
 
+  describe('findToken', () => {
+    it('returns the kept token, as getToken does', async () => {
+      const signIn = createSignIn();
+      await signInAs(signIn, USER_X);
+
+      await expect(signIn.findToken(USER_X)).resolves.toEqual(await signIn.getToken(USER_X));
+    });
+
+    it('returns nothing, and starts no sign-in, for a caller without a token', async () => {
+      const store = createMemorySignInStore();
+      const set = jest.spyOn(store, 'set');
+      const signIn = createSignIn({ store });
+
+      await expect(signIn.findToken(USER_X)).resolves.toBeUndefined();
+
+      expect(set).not.toHaveBeenCalled();
+    });
+  });
+
   it('asks the caller to sign in again once the token is forgotten', async () => {
     const signIn = createSignIn();
     await signInAs(signIn, USER_X);
@@ -267,6 +286,51 @@ describe('createServerSignIn', () => {
     await signIn.forget(USER_X.callerSub, USER_X.realm);
 
     await promptFor(signIn, USER_X);
+  });
+
+  describe('a sign-in for a page on this server', () => {
+    const TARGET = { page: 'tenant-confirmation', id: 'confirmation-1' } as const;
+
+    it('hands back the page it was started for, keeps the token, and reports no tool sign-in', async () => {
+      const onSignedIn = jest.fn();
+      const signIn = createSignIn({ onSignedIn });
+      const state = await signIn.beginPageSignIn(USER_X, TARGET);
+
+      const returnTo = await signIn.completeSignIn(
+        state,
+        kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state)),
+      );
+
+      expect(returnTo).toEqual(TARGET);
+      expect(onSignedIn).not.toHaveBeenCalled();
+      await expect(signIn.getToken(USER_X)).resolves.toMatchObject({ accessToken: expect.any(String) });
+    });
+
+    it('refuses a token for another user', async () => {
+      const signIn = createSignIn();
+      const state = await signIn.beginPageSignIn(USER_X, TARGET);
+      const code = kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state), { claims: { sub: 'user-2' } });
+
+      await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInFailedError);
+    });
+
+    it("leaves the caller's pending tool sign-in alone", async () => {
+      const signIn = createSignIn();
+      const tool = await promptFor(signIn, USER_X);
+
+      await signIn.beginPageSignIn(USER_X, TARGET);
+
+      expect((await promptFor(signIn, USER_X)).state).toBe(tool.state);
+    });
+
+    it('hands back nothing for a tool sign-in', async () => {
+      const signIn = createSignIn();
+      const { state } = await promptFor(signIn, USER_X);
+
+      await expect(
+        signIn.completeSignIn(state, kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state))),
+      ).resolves.toBeUndefined();
+    });
   });
 
   it('ends a cancelled sign-in', async () => {

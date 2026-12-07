@@ -33,6 +33,7 @@ import { FIXTURE_DOCS_ROOT } from './fixtures/toolContract';
 import { installMetrics } from './metrics';
 import { createAdspMcpServer, CreateAdspMcpServerOptions, HostedAuthOptions } from './server';
 import type { ServerSignIn } from './signIn/serverSignIn';
+import type { CreationConfirmations } from './tenants/creationConfirmations';
 import { createConfigurationSchemaTools } from './tools/registerConfigurationSchemaTool';
 import { createServiceRolesTools } from './tools/registerServiceRolesTool';
 import type { CallerSignIn } from './tools/types';
@@ -62,7 +63,9 @@ function textOf(result: CallToolResult): string {
 function fakeSignIn(): jest.Mocked<ServerSignIn> {
   return {
     getToken: jest.fn().mockRejectedValue(SIGN_IN_PROMPT),
+    findToken: jest.fn(),
     forget: jest.fn(),
+    beginPageSignIn: jest.fn(),
     authorizationUrl: jest.fn(),
     completeSignIn: jest.fn(),
     cancelSignIn: jest.fn(),
@@ -75,6 +78,11 @@ function hostedAuth(signIn: ServerSignIn): HostedAuthOptions {
     coreRealm: 'core',
     serverClientId: 'urn:ads:platform:adsp-mcp-server',
     signIn,
+    tenantCreation: {
+      confirmations: {} as CreationConfirmations,
+      confirmUrl: 'https://mcp.example.test/tenants/confirm',
+      environment: 'Dev',
+    },
   };
 }
 
@@ -120,6 +128,7 @@ describe.each([
   const caller: CallerSignIn = {
     directoryServiceUrl: 'https://directory.hosted.test',
     getCoreToken: jest.fn(),
+    findCoreToken: jest.fn(),
     forgetCoreToken: jest.fn(),
   };
 

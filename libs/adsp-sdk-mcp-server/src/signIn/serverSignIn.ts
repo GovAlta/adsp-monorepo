@@ -27,6 +27,12 @@ export interface ServerToken {
   emailVerified?: boolean;
 }
 
+/** Where a browser goes after a sign-in a page on this server started, rather than a tool call. */
+export interface PageSignInTarget {
+  page: 'tenant-confirmation';
+  id: string;
+}
+
 /** Safe to log: the message never contains a token, code, verifier or state. */
 export class SignInFailedError extends Error {}
 
@@ -39,12 +45,22 @@ export class SignInLinkExpiredError extends SignInFailedError {
 export interface ServerSignIn {
   /** Throws UrlElicitationRequiredError while the caller hasn't signed in to `realm` through this server. */
   getToken(request: ServerTokenRequest): Promise<ServerToken>;
+  /** Like getToken, refreshing if it must, but resolves to undefined instead of asking the caller to sign in. */
+  findToken(request: ServerTokenRequest): Promise<ServerToken | undefined>;
   /** Drops the caller's token, after an upstream rejected it. */
   forget(callerSub: string, realm: string): Promise<void>;
+  /**
+   * Starts a sign-in that a page on this server sends the browser through, and returns its state for /oauth/start.
+   * Leaves the caller's pending tool sign-in alone, and completing it answers no elicitation.
+   */
+  beginPageSignIn(request: ServerTokenRequest, returnTo: PageSignInTarget): Promise<string>;
   /** Where /oauth/start sends the browser; undefined for an unknown or expired state. */
   authorizationUrl(state: string): Promise<string | undefined>;
-  /** Uses up the state either way. Stores the token only if it is for the same caller and client. */
-  completeSignIn(state: string, code: string): Promise<void>;
+  /**
+   * Uses up the state either way. Stores the token only if it is for the same caller and client. Resolves to the page
+   * a page sign-in was started for, and to undefined for a tool sign-in.
+   */
+  completeSignIn(state: string, code: string): Promise<PageSignInTarget | undefined>;
   cancelSignIn(state: string): Promise<void>;
 }
 
@@ -60,8 +76,10 @@ export interface ServerSignInOptions {
 }
 
 interface PendingSignIn extends ServerTokenRequest {
-  elicitationId: string;
+  /** Absent for a page sign-in, which answers no elicitation. */
+  elicitationId?: string;
   codeVerifier: string;
+  returnTo?: PageSignInTarget;
 }
 
 interface StoredToken extends ServerToken {
@@ -258,7 +276,7 @@ export function createServerSignIn({
   async function promptSignIn(request: ServerTokenRequest): Promise<never> {
     let state = await store.get<string>(pendingForKey(request));
     let pending = state === undefined ? undefined : await store.get<PendingSignIn>(pendingKey(state));
-    if (!state || !pending || pending.clientId !== request.clientId) {
+    if (!state || !pending?.elicitationId || pending.clientId !== request.clientId) {
       state = randomToken();
       pending = { ...request, elicitationId: randomUUID(), codeVerifier: randomToken() };
       await store.set(pendingKey(state), pending, PENDING_TTL_MS);
@@ -267,30 +285,43 @@ export function createServerSignIn({
 
     const url = `${publicUrl}/oauth/start?state=${state}`;
     throw new UrlElicitationRequiredError(
-      [{ mode: 'url', elicitationId: pending.elicitationId, url, message: SIGN_IN_MESSAGE }],
+      [{ mode: 'url', elicitationId: pending.elicitationId as string, url, message: SIGN_IN_MESSAGE }],
       `Sign-in required. Open ${url} in a browser to sign in to ADSP, then call the tool again.`,
     );
   }
 
-  return {
-    async getToken(request) {
-      const stored = await store.get<StoredToken>(tokenKey(request));
-      if (stored?.clientId === request.clientId) {
-        if (stored.accessExpiresAt - ACCESS_TOKEN_MARGIN_MS > now()) {
-          return toServerToken(stored);
-        }
-        if (stored.refreshToken && stored.refreshExpiresAt > now()) {
-          const refreshed = await refresh(request, stored.refreshToken);
-          if (refreshed) {
-            return toServerToken(refreshed);
-          }
+  async function findToken(request: ServerTokenRequest): Promise<ServerToken | undefined> {
+    const stored = await store.get<StoredToken>(tokenKey(request));
+    if (stored?.clientId === request.clientId) {
+      if (stored.accessExpiresAt - ACCESS_TOKEN_MARGIN_MS > now()) {
+        return toServerToken(stored);
+      }
+      if (stored.refreshToken && stored.refreshExpiresAt > now()) {
+        const refreshed = await refresh(request, stored.refreshToken);
+        if (refreshed) {
+          return toServerToken(refreshed);
         }
       }
-      return await promptSignIn(request);
+    }
+    return undefined;
+  }
+
+  return {
+    async getToken(request) {
+      return (await findToken(request)) ?? (await promptSignIn(request));
     },
+
+    findToken,
 
     async forget(callerSub, realm) {
       await store.delete(tokenKey({ callerSub, realm }));
+    },
+
+    async beginPageSignIn(request, returnTo) {
+      const state = randomToken();
+      const pending: PendingSignIn = { ...request, codeVerifier: randomToken(), returnTo };
+      await store.set(pendingKey(state), pending, PENDING_TTL_MS);
+      return state;
     },
 
     async authorizationUrl(state) {
@@ -326,7 +357,10 @@ export function createServerSignIn({
         code_verifier: pending.codeVerifier,
       });
       await save(pending, await toStoredToken(pending, body, issuedAt));
-      onSignedIn?.(pending.callerSub, pending.elicitationId);
+      if (pending.elicitationId) {
+        onSignedIn?.(pending.callerSub, pending.elicitationId);
+      }
+      return pending.returnTo;
     },
 
     async cancelSignIn(state) {
