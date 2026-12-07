@@ -39,31 +39,45 @@ export interface TokenSet {
   refreshToken?: string;
 }
 
-export async function exchangeCode(code: string, verifier: string): Promise<TokenSet> {
-  const { issuer, clientId, clientSecret, appBaseUrl } = cfg();
+async function requestTokens(params: Record<string, string>): Promise<Record<string, unknown>> {
+  const { issuer, clientId, clientSecret } = cfg();
   const res = await fetch(`${issuer}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     signal: AbortSignal.timeout(10_000),
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      client_id: clientId,
-      client_secret: clientSecret,
-      redirect_uri: `${appBaseUrl}${CALLBACK_PATH}`,
-      code,
-      code_verifier: verifier,
-    }),
+    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...params }),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`Token exchange returned HTTP ${res.status}: ${body}`);
+    throw new Error(`Token request (${params.grant_type}) returned HTTP ${res.status}: ${body}`);
   }
   const d = (await res.json()) as Record<string, unknown>;
   if (typeof d.access_token !== 'string') throw new Error('No access_token in response');
+  return d;
+}
+
+export async function exchangeCode(code: string, verifier: string): Promise<TokenSet> {
+  const { appBaseUrl } = cfg();
+  const d = await requestTokens({
+    grant_type: 'authorization_code',
+    redirect_uri: `${appBaseUrl}${CALLBACK_PATH}`,
+    code,
+    code_verifier: verifier,
+  });
   if (typeof d.id_token !== 'string') throw new Error('No id_token in response');
   return {
     accessToken: d.access_token as string,
     idToken: d.id_token as string,
+    refreshToken: typeof d.refresh_token === 'string' ? d.refresh_token : undefined,
+  };
+}
+
+// Keycloak may leave out a new ID or refresh token on refresh; the caller keeps the ones it has.
+export async function refreshTokens(refreshToken: string): Promise<Partial<TokenSet> & { accessToken: string }> {
+  const d = await requestTokens({ grant_type: 'refresh_token', refresh_token: refreshToken });
+  return {
+    accessToken: d.access_token as string,
+    idToken: typeof d.id_token === 'string' ? d.id_token : undefined,
     refreshToken: typeof d.refresh_token === 'string' ? d.refresh_token : undefined,
   };
 }
@@ -77,19 +91,25 @@ export interface UserClaims {
 
 // Decode the ID token to extract user claims. The token was received directly
 // from Keycloak's token endpoint over TLS, so we trust its content.
+// Roles are the realm roles, plus this client's roles as `<clientId>:<role>`.
 export function extractClaims(idToken: string, accessToken: string): UserClaims {
   const id = jwt.decode(idToken) as Record<string, unknown> | null;
   const acc = jwt.decode(accessToken) as Record<string, unknown> | null;
   if (!id || typeof id.sub !== 'string') throw new Error('ID token missing sub claim');
 
-  const realmRoles = (acc?.realm_access as { roles?: unknown } | undefined)?.roles;
-  const roles: string[] = Array.isArray(realmRoles) ? realmRoles.filter((r): r is string => typeof r === 'string') : [];
+  const toStrings = (value: unknown) =>
+    Array.isArray(value) ? value.filter((r): r is string => typeof r === 'string') : [];
+  const { clientId } = cfg();
+  const realmRoles = toStrings((acc?.realm_access as { roles?: unknown } | undefined)?.roles);
+  const clientRoles = toStrings(
+    (acc?.resource_access as Record<string, { roles?: unknown }> | undefined)?.[clientId]?.roles,
+  );
 
   return {
     sub: id.sub,
     email: typeof id.email === 'string' ? id.email : undefined,
     name: typeof id.name === 'string' ? id.name : undefined,
-    roles,
+    roles: [...realmRoles, ...clientRoles.map((role) => `${clientId}:${role}`)],
   };
 }
 

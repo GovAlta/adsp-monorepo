@@ -14,6 +14,7 @@ import { createSubscriptionsRouter } from './subscriptions/router';
 import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
 import { createAuthRouter } from './auth/router';
+import { refreshAccessToken } from './auth/refresh';
 import { createAnnouncementsRouter } from './announcements/router';
 import { createNotificationsRouter } from './notifications/router';
 import { createFormsRouter } from './forms/router';
@@ -45,6 +46,7 @@ export function createApp(sessionMiddleware: RequestHandler = defaultSession): e
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
   app.use(sessionMiddleware);
+  app.use('/api', refreshAccessToken);
 
   app.use('/api/auth', createAuthRouter());
   app.use('/api/session', createSessionRouter());

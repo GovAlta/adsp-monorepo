@@ -63,9 +63,8 @@ const NOTIFICATION_TYPE: Record<Priority, GoabNotificationType> = {
   critical: 'emergency',
 };
 
-function metric(api: ApiState<unknown>, value: number): string | number {
-  if (api.loading) return '…';
-  return api.error ? '–' : value;
+function metric(api: ApiState<unknown>, value: number): { value: string | number; loading: boolean } {
+  return { value: api.error ? '–' : value, loading: api.loading };
 }
 
 function SectionHeader({
@@ -137,24 +136,24 @@ export function Overview({ session }: OverviewProps) {
       </div>
 
       <GoabGrid minChildWidth="12rem" gap="m">
-        <StatTile label="My Tenants" value={metric(tenantsApi, myTenants.length)} icon="business" tone="info" />
+        <StatTile label="My Tenants" {...metric(tenantsApi, myTenants.length)} icon="business" tone="info" />
         {platformUser && (
           <StatTile
             label="Total Tenants"
-            value={metric(tenantsApi, tenants.length)}
+            {...metric(tenantsApi, tenants.length)}
             icon="checkmark-circle"
             tone="success"
           />
         )}
         <StatTile
           label="Platform Services"
-          value={metric(servicesApi, servicesApi.data?.services?.length ?? 0)}
+          {...metric(servicesApi, servicesApi.data?.services?.length ?? 0)}
           icon="settings"
           tone="info"
         />
         <StatTile
           label="Announcements"
-          value={metric(announcementsApi, announcements.length)}
+          {...metric(announcementsApi, announcements.length)}
           icon="megaphone"
           tone="info"
         />

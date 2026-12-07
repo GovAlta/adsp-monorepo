@@ -14,6 +14,14 @@ describe('StatTile', () => {
     expect(screen.getByText('31')).toBeTruthy();
   });
 
+  test('shows a spinner instead of the value while loading', () => {
+    const { container } = render(<StatTile label="Total Tenants" value={0} loading />);
+
+    expect(container.querySelector('goa-spinner')).not.toBeNull();
+    expect(screen.getByRole('status').getAttribute('aria-label')).toBe('Loading Total Tenants');
+    expect(screen.queryByText('0')).toBeNull();
+  });
+
   test('renders no icon tile when no icon is given', () => {
     const { container } = render(<StatTile label="Total Tenants" value={31} />);
 

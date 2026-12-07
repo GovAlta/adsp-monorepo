@@ -138,7 +138,7 @@ describe('Overview', () => {
   test('counts every tenant under Total Tenants for platform users', async () => {
     const { container } = await renderOverview(adminSession);
 
-    const values = [...container.querySelectorAll('.stat-tile__value goa-text')].map((v) => v.textContent);
+    const values = Array.from(container.querySelectorAll('.stat-tile__value goa-text'), (v) => v.textContent);
     expect(values.slice(0, 2)).toEqual(['2', '3']);
   });
 
