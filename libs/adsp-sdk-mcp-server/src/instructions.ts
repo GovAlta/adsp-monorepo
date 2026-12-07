@@ -32,6 +32,6 @@ export const HTTP_INSTRUCTIONS = [
   ...TOOL_CHOICE,
   '- Which tenants the user administers: list_my_tenants, for work in an existing tenant. The user signs in to ADSP in',
   '  the browser, and later has to sign in again through their AI client. For a new tenant, call create_tenant directly;',
-  '  the user approves it there. Not yet here: list_service_roles, get_service_configuration_schema. Others answer offline.',
+  '  the user approves it there. list_service_roles and get_service_configuration_schema also take a tenant from it.',
   ...CONTENT_FRESHNESS,
 ].join('\n');
