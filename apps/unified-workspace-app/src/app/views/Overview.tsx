@@ -132,9 +132,7 @@ export function Overview({ session }: OverviewProps) {
             Review activity across your authorized tenants and connected digital solutions.
           </GoabText>
         </div>
-        {platformUser && (
-          <GoabBadge type="success" emphasis="subtle" iconType="checkmark-circle" content="All Systems Operational" />
-        )}
+        {platformUser && <GoabBadge type="success" emphasis="subtle" content="All Systems Operational" />}
       </div>
 
       <GoabGrid minChildWidth="12rem" gap="m">

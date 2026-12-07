@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   GoabAppFooter,
@@ -69,6 +69,12 @@ export function WorkspaceLayout({
   const roleLabel = platformRoleLabel(session);
   const displayName = session.user?.name || session.user?.email || 'User';
   const hasNotifications = sections.some((section) => section.hash === 'notifications');
+  const mainRef = useRef<HTMLElement>(null);
+  const currentLabel = sections.find((section) => section.hash === activeHash)?.label ?? 'Page not found';
+
+  useEffect(() => {
+    document.title = `${currentLabel} | ${APP_NAME}`;
+  }, [currentLabel]);
 
   useEffect(() => {
     setNavOpen(false);
@@ -87,48 +93,79 @@ export function WorkspaceLayout({
 
   return (
     <div className="workspace">
-      <GoabAppHeader url="https://www.alberta.ca/" heading={APP_NAME} secondaryText="Alberta Digital Service Platform">
-        <div slot="utilities" className="workspace__utilities">
-          <span className="workspace__menu-toggle">
-            <GoabIconButton icon="menu" ariaLabel="Open menu" onClick={() => setNavOpen((open) => !open)} />
-          </span>
-          <span className="workspace__alert">
-            <GoabIconButton
-              icon="megaphone"
-              ariaLabel={unreadAnnouncements > 0 ? `Announcements, ${unreadAnnouncements} unread` : 'Announcements'}
-              onClick={() => onNavigate('announcements')}
-            />
-            {unreadAnnouncements > 0 && (
-              <span className="workspace__alert-badge" aria-hidden="true">
-                <GoabBadge
-                  type="emergency"
-                  emphasis="strong"
-                  content={unreadAnnouncements > 9 ? '9+' : String(unreadAnnouncements)}
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
+      <div className="workspace__topbar">
+        <span className="workspace__menu-toggle">
+          <GoabIconButton icon="menu" ariaLabel="Open menu" onClick={() => setNavOpen((open) => !open)} />
+        </span>
+        <GoabAppHeader
+          url="https://www.alberta.ca/"
+          heading={APP_NAME}
+          secondaryText="Alberta Digital Service Platform"
+        >
+          <div slot="utilities" className="workspace__utilities">
+            <span className="workspace__alert">
+              <GoabIconButton
+                icon="megaphone"
+                ariaLabel={unreadAnnouncements > 0 ? `Announcements, ${unreadAnnouncements} unread` : 'Announcements'}
+                onClick={() => onNavigate('announcements')}
+              />
+              {unreadAnnouncements > 0 && (
+                <span className="workspace__alert-badge" aria-hidden="true">
+                  <GoabBadge
+                    type="emergency"
+                    emphasis="strong"
+                    content={unreadAnnouncements > 9 ? '9+' : String(unreadAnnouncements)}
+                  />
+                </span>
+              )}
+            </span>
+            {hasNotifications && (
+              <span className="workspace__bell">
+                <GoabIconButton
+                  icon="notifications"
+                  ariaLabel="Notifications"
+                  onClick={() => onNavigate('notifications')}
                 />
               </span>
             )}
-          </span>
-          {hasNotifications && (
-            <GoabIconButton
-              icon="notifications"
-              ariaLabel="Notifications"
-              onClick={() => onNavigate('notifications')}
-            />
-          )}
-          <div className="workspace__user">
-            <span className="workspace__avatar" aria-hidden="true">
-              {displayName.charAt(0).toUpperCase()}
+            <div className="workspace__user" title={displayName}>
+              <span className="workspace__avatar" aria-hidden="true">
+                {displayName.charAt(0).toUpperCase()}
+              </span>
+              <span className="workspace__user-text">
+                <span className="workspace__user-name">
+                  <GoabText tag="span" size="body-s" mt="none" mb="none">
+                    {displayName}
+                  </GoabText>
+                </span>
+                {roleLabel && (
+                  <span className="workspace__user-role">
+                    <GoabBadge type="information" emphasis="subtle" content={roleLabel} />
+                  </span>
+                )}
+              </span>
+            </div>
+            <span className="workspace__signout">
+              <GoabButton type="secondary" size="compact" leadingIcon="log-out" onClick={signOut}>
+                Sign out
+              </GoabButton>
             </span>
-            <GoabText tag="span" size="body-s" mt="none" mb="none">
-              {displayName}
-            </GoabText>
-            {roleLabel && <GoabBadge type="information" emphasis="subtle" content={roleLabel} />}
+            <span className="workspace__signout-compact">
+              <GoabIconButton icon="log-out" ariaLabel="Sign out" onClick={signOut} />
+            </span>
           </div>
-          <GoabButton type="secondary" size="compact" leadingIcon="log-out" onClick={signOut}>
-            Sign out
-          </GoabButton>
-        </div>
-      </GoabAppHeader>
+        </GoabAppHeader>
+      </div>
 
       <div className="workspace__main">
         <nav className={`workspace__nav${navOpen ? ' workspace__nav--open' : ''}`} aria-label="Workspace">
@@ -140,7 +177,12 @@ export function WorkspaceLayout({
                 <Fragment key={group.id}>
                   {group.label && <GoabSideMenuHeading>{group.label}</GoabSideMenuHeading>}
                   {groupSections.map((section) => (
-                    <a key={section.hash} href={`#${section.hash}`} data-section={section.hash}>
+                    <a
+                      key={section.hash}
+                      href={`#${section.hash}`}
+                      data-section={section.hash}
+                      aria-current={section.hash === activeHash ? 'page' : undefined}
+                    >
                       <span aria-hidden="true">
                         <GoabIcon
                           type={section.icon}
@@ -174,7 +216,9 @@ export function WorkspaceLayout({
             )}
           </GoabSideMenu>
         </nav>
-        <main className="workspace__content">{children}</main>
+        <main id="main-content" ref={mainRef} tabIndex={-1} className="workspace__content">
+          {children}
+        </main>
       </div>
 
       <GoabAppFooter>

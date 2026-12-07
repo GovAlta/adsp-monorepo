@@ -238,6 +238,87 @@ describe('WorkspaceLayout', () => {
     expect(container.querySelector('.workspace__environment')).toBeNull();
   });
 
+  test('shows the full name as a tooltip on the user chip', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('.workspace__user')?.getAttribute('title')).toBe('Najila Manzoor');
+  });
+
+  test('wraps the role badge so it can be hidden on small screens', () => {
+    const adminSession = { ...session, platformRole: 'admin' as const };
+    const { container } = renderLayout({ session: adminSession });
+
+    expect(container.querySelector('.workspace__user-role goa-badge')?.getAttribute('content')).toBe('Platform Admin');
+  });
+
+  test('wraps the user name so it can be hidden on small screens', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('.workspace__user-name')?.textContent).toBe('Najila Manzoor');
+  });
+
+  test('offers a skip link to the main content', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('a.skip-link')?.getAttribute('href')).toBe('#main-content');
+  });
+
+  test('moves focus to the main content from the skip link', () => {
+    const { container, getByRole } = renderLayout();
+
+    fireEvent.click(container.querySelector('a.skip-link') as HTMLElement);
+
+    expect(document.activeElement).toBe(getByRole('main'));
+  });
+
+  test('keeps the page hash unchanged when the skip link is used', () => {
+    window.location.hash = '#tenants';
+    const { container } = renderLayout();
+
+    fireEvent.click(container.querySelector('a.skip-link') as HTMLElement);
+
+    expect(window.location.hash).toBe('#tenants');
+  });
+
+  test('marks only the active section link as the current page', () => {
+    const { container } = renderLayout({ activeHash: 'services' });
+
+    const current = Array.from(container.querySelectorAll('goa-side-menu > a[aria-current="page"]'));
+
+    expect(current.map((link) => link.textContent)).toEqual(['Services']);
+  });
+
+  test('sets the document title from the active section', () => {
+    renderLayout({ activeHash: 'tenants' });
+
+    expect(document.title).toBe('My Tenants | ADSP Unified Workspace');
+  });
+
+  test('sets a not found title when the active page is not available', () => {
+    renderLayout({ activeHash: 'audit' });
+
+    expect(document.title).toBe('Page not found | ADSP Unified Workspace');
+  });
+
+  test('offers an icon-only sign out for small screens', () => {
+    const { container } = renderLayout();
+
+    expect(container.querySelector('.workspace__signout-compact goa-icon-button[arialabel="Sign out"]')).not.toBeNull();
+  });
+
+  test('signs out from the icon-only button', () => {
+    const fetchMock = jest.fn().mockResolvedValue({ json: async () => ({ realmLogoutUrl: '#signed-out' }) });
+    global.fetch = fetchMock;
+    const { container } = renderLayout();
+
+    fireEvent(
+      container.querySelector('.workspace__signout-compact goa-icon-button') as HTMLElement,
+      new CustomEvent('_click'),
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
+  });
+
   test('shows no group headings for a user without a platform role', () => {
     const { container } = renderLayout();
 
