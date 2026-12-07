@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { MeterProvider } from '@opentelemetry/sdk-metrics';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { hostname } from 'os';
 import { createLogger, transports } from 'winston';
 import type { AuditAction } from '../audit';
@@ -245,5 +246,26 @@ describe('initializePlatform auto-instrumentation', () => {
 
     expect(configureAutoInstrumentation).not.toHaveBeenCalled();
     expect(disableAutoInstrumentation).toHaveBeenCalled();
+  });
+
+  it('leaves no provider registered or running when auto-instrumentation fails', async () => {
+    const register = jest.spyOn(NodeTracerProvider.prototype, 'register');
+    const shutdown = jest.spyOn(NodeTracerProvider.prototype, 'shutdown');
+    jest.mocked(configureAutoInstrumentation).mockImplementationOnce(() => {
+      throw new Error('patch failed');
+    });
+
+    const { tracerProvider } = await initializePlatform(
+      { ...options, tracing: 'https://collector.example.test' },
+      { logger },
+    );
+
+    expect(tracerProvider).toBeUndefined();
+    expect(register).not.toHaveBeenCalled();
+    expect(shutdown).toHaveBeenCalled();
+    expect(disableAutoInstrumentation).toHaveBeenCalled();
+
+    register.mockRestore();
+    shutdown.mockRestore();
   });
 });

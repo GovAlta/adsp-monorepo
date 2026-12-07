@@ -258,9 +258,10 @@ export async function initializePlatform(
         ],
       });
 
-      tracerProvider.register();
-
+      // Configure instrumentation before registering, so a failure leaves no provider exporting spans.
       const instrumentations = configureAutoInstrumentation(tracingOptions.autoInstrumentation);
+
+      tracerProvider.register();
 
       logger.info(
         `OpenTelemetry tracing initialized: ${serviceName} → ${endpoint} ` +
@@ -270,6 +271,10 @@ export async function initializePlatform(
       logger.warn(
         `Failed to initialize OpenTelemetry tracing: ${err instanceof Error ? err.message : String(err)}. Tracing disabled.`,
       );
+      // Not reachable through shutdownTelemetry once cleared, so shut it down here.
+      tracerProvider
+        ?.shutdown()
+        .catch((shutdownErr) => logger.warn(`Failed to shut down OpenTelemetry tracing. ${shutdownErr}`));
       tracerProvider = undefined;
     }
   }
