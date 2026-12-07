@@ -5,7 +5,7 @@ An MCP (Model Context Protocol) server that gives an AI coding assistant grounde
 (`@abgov/adsp-service-sdk`), instead of guessing.
 
 It bundles the ADSP documentation site content, the OpenAPI specs of ADSP services, and a curated reference of every
-`@abgov/adsp-service-sdk` export, and exposes them via fourteen tools, plus `list_my_tenants` on the hosted server
+`@abgov/adsp-service-sdk` export, and exposes them via fourteen tools, plus `list_my_tenants` and `create_tenant` on the hosted server
 ([HTTP transport](#http-transport)):
 
 - `find_adsp_services` — match a product need, in the user's own words, to the ADSP services that provide it, so an
@@ -37,6 +37,10 @@ It bundles the ADSP documentation site content, the OpenAPI specs of ADSP servic
 - `list_my_tenants` — **live, hosted server only.** The active tenants the signed-in user administers (name, realm
   and id), read from tenant-service with the server's own sign-in for the user. Always says the user can also
   create a new tenant. See [Signing in for the server](#signing-in-for-the-server).
+- `create_tenant` — **live, hosted server only, writes.** Creates a tenant with the signed-in user as its
+  administrator, once the user approves it on a confirmation page in their browser. Called again with the same name,
+  it reports whether the tenant is still being set up, ready (with its realm) or failed. See
+  [Creating a tenant](#creating-a-tenant).
 - `get_adsp_mcp_server_info` — this server's version and where its bundled content came from: the docs source
   commit, the `@abgov/adsp-service-sdk` version the SDK reference matches, and the release time. Lets an agent warn
   that an answer may be stale.
@@ -172,15 +176,17 @@ The `initialize` result carries an `instructions` string (`src/instructions.ts`,
 no single tool description says: call `find_adsp_services` before designing a capability, and ask the user when a
 result has `ask` set; which tool answers which kind of question; how the live tools sign in, and that
 `get_adsp_mcp_server_info` tells how fresh the bundled content is. The sign-in part depends on the transport: over
-stdio, the two live tools need `npx @abgov/adsp-cli login`; over HTTP, `list_my_tenants` comes first and the user
-signs in through their AI client. Clients such
+stdio, the two live tools need `npx @abgov/adsp-cli login`; over HTTP, `list_my_tenants` comes first for work in an
+existing tenant, a new tenant goes straight to `create_tenant`, and the user signs in through their AI client. Clients such
 as Claude Code use it to decide when to search this server's deferred tools. It must not restate a tool description;
 `server.spec.ts` fails if it shares six or more consecutive words with one.
 
-Every tool in `tools/list` declares `readOnlyHint: true`. The offline tools also declare `openWorldHint: false`,
-because they answer only from bundled content; the live tools keep the default (open world), because they call ADSP.
-These are hints for the client, such as skipping a confirmation prompt, not enforcement: the read-only guarantee is
-the `ToolDefinition` handler contract in `src/tools/types.ts`. The tool-contract golden
+Every tool in `tools/list` declares `readOnlyHint: true`, except `create_tenant` on the hosted server, which declares
+`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false` and `openWorldHint: true`. The offline tools
+also declare `openWorldHint: false`, because they answer only from bundled content; the live tools keep the default
+(open world), because they call ADSP. These are hints for the client, such as skipping a confirmation prompt, not
+enforcement: the read-only guarantee is the `ToolDefinition` handler contract in `src/tools/types.ts`, and
+`create_tenant` is held back by the confirmation page, not by its annotations. The tool-contract golden
 (`src/fixtures/tool-contract.golden.json`) pins each tool's annotations.
 
 This package covers the Node SDK only. Other language SDKs (`.NET`, Django, Flask, Spring) are out of scope for now.
@@ -459,8 +465,8 @@ Without the three sign-in settings below, the server serves only `/mcp`. There i
 without signing in: anyone who can't sign in, and needs them, runs the server locally over stdio, as in
 on one endpoint, `POST /mcp`, with a liveness check at `GET /health` and a readiness check at `GET /ready`. Every
 request to `/mcp` must be signed in to the core realm (see [Signing in](#signing-in)), including `tools/list` and the
-tools that answer from bundled content. A signed-in caller gets all 13 tools: the 12 above and `list_my_tenants`,
-which only the hosted server has.
+tools that answer from bundled content. A signed-in caller gets the tools above plus `list_my_tenants` and
+`create_tenant`, which only the hosted server has.
 
 There is no endpoint without a sign-in any more, and the per-tenant-realm endpoint `/mcp/<tenant realm>` and its
 metadata have been removed (`404`). Anyone who can't sign in runs the server locally over stdio, as in
@@ -476,7 +482,13 @@ metadata have been removed (`404`). Anyone who can't sign in runs the server loc
 | `ADSP_CORE_REALM`              | `core`                             | The realm callers sign in to                                                                                                                                                                                                                                                                   |
 | `MCP_CLIENT_ID`                | `urn:ads:platform:adsp-mcp`        | The client callers' MCP clients sign in with. `/mcp` accepts tokens from no other client                                                                                                                                                                                                       |
 | `MCP_SERVER_CLIENT_ID`         | `urn:ads:platform:adsp-mcp-server` | The client the server signs callers in with, to call tenant-service                                                                                                                                                                                                                            |
+| `ADSP_ENVIRONMENT_NAME`        | the directory service's host name  | The ADSP environment the server creates tenants in, as the `create_tenant` confirmation page names it, for example `UAT`. Also bound into each confirmation, so one made in another environment is refused                                                                                    |
 | `MCP_OFFLINE_MODE`             | `false`                            | Local development only. `true` makes `POST /mcp` skip sign-in and run every request as one fixed local caller. Refused at startup unless `MCP_PUBLIC_URL` is on `localhost` or `127.0.0.1`                                                                                                     |
+| `SIGNIN_STORE`                 | `memory`                           | Where the server's own sign-ins live. `memory` keeps them in this process, which holds only for one replica. `redis` shares them, which is what lets the server run more than one. `stdio` and local HTTP need no Redis                                                                         |
+| `REDIS_URL`                    | unset, required for `redis`        | For example `rediss://adsp-sdk-mcp-server-redis:6379`. `rediss` is TLS; a plain `redis` URL is refused anywhere but `127.0.0.1` or `localhost`, so a token cannot cross the network in the clear                                                                                               |
+| `REDIS_PASSWORD`               | unset                              | From a Secret, never from the image or a ConfigMap                                                                                                                                                                                                                                             |
+| `REDIS_CA_FILE`                | unset                              | PEM for the CA that signed Redis's serving certificate, for example `/etc/redis-ca/service-ca.crt`. A path that cannot be read stops startup, rather than connecting without verifying                                                                                                         |
+| `REDIS_KEY_PREFIX`             | `mcp:signin:`                      | Scopes every key, so one Redis can be shared and an ACL written against one pattern                                                                                                                                                                                                            |
 | `CORS_ORIGIN`                  | unset                              | Comma-separated browser origins allowed to call `/mcp` and its metadata, for example `https://a.example,https://b.example`. Unset allows none; `*` allows any (not for hosted use)                                                                                                             |
 | `MCP_MAX_IN_FLIGHT`            | `64`                               | Signed-in `POST /mcp` requests handled at once per process. Requests without a valid token never take a slot                                                                                                                                                                                   |
 | `MCP_IN_FLIGHT_WAIT_MS`        | `1000`                             | How long a request waits for a free slot before getting `503`. Also how long a live tool waits for a free upstream slot                                                                                                                                                                        |
@@ -498,13 +510,25 @@ streams), and the response carries no `Mcp-Session-Id`. `GET` and `DELETE` on `/
 and is ignored: there are no sessions to expire.
 
 The server's own sign-ins (see [Signing in for the server](#signing-in-for-the-server)) are the one thing it keeps
-between requests, and it keeps them in memory. So:
+between requests, and `SIGNIN_STORE` decides where. So:
 
-- **Run one replica.** A second replica wouldn't have the sign-ins the first one holds, so a caller would be asked to
-  sign in again whenever the router sent them to the other pod. Don't add a horizontal autoscaler. Sharing the
-  sign-ins between replicas (for example in Redis) would only replace `src/signIn/store.ts`.
-- **A restart signs everyone out of the server.** The next call that needs a sign-in asks for it again, and signing
-  in works as before. Callers' own sign-ins to `/mcp` aren't affected.
+- **More than one replica needs `SIGNIN_STORE=redis`.** With `memory`, a second replica wouldn't have the sign-ins the
+  first one holds: roughly two in three browser callbacks would reach a pod that never started that sign-in, and a
+  stored token would be invisible to the other pods. Sticky sessions cannot fix either — MCP clients don't keep the
+  routing cookie, and `/oauth/callback` arrives from the developer's browser, a different HTTP client again.
+- **Redis must run with persistence off** — no RDB snapshots (`--save ''`) and no AOF (`--appendonly no`). The server
+  holds callers' access and refresh tokens, and the Protected B position is that they are never written to disk, so a
+  Redis that snapshots would leave them in a volume. Note that the `openshift/redis:7-el9` image ships with save
+  points **on**, so `--save ''` has to be set explicitly. Bound it with `--maxmemory` and
+  `--maxmemory-policy volatile-ttl` in place of the in-memory store's entry cap; evicted callers are simply asked to
+  sign in again.
+- **With `memory`, a restart signs everyone out of the server.** The next call that needs a sign-in asks for it again.
+  With `redis`, sign-ins survive a restart or a rolling deploy. Callers' own sign-ins to `/mcp` aren't affected either
+  way.
+- **If Redis is unreachable the server still starts and still answers the knowledge tools.** Connecting is started,
+  never awaited. Tools that need a sign-in report that the store is unavailable and ask the caller to retry; the
+  outage is logged once and counted as `store_unavailable`. The server never falls back to per-pod memory, which
+  would reintroduce the split the shared store removes.
 
 #### Signing in
 
@@ -549,8 +573,9 @@ caller instead. `list_my_tenants` uses one to the core realm, through the client
 The `state` in the link is random (256 bits), works once, expires after 10 minutes, and is tied to the caller who got
 it, so a link completed by anyone else is refused. `/oauth/*` takes no bearer token and no CORS headers, because the
 browser opens it directly; its pages are static, never cached and never sent as a referrer. Tokens, codes and states
-are never logged or written to disk. At most 10,000 entries (pending and completed sign-ins) are kept; past that,
-the oldest is dropped.
+are never logged or written to disk. With `SIGNIN_STORE=memory` at most 10,000 entries (pending and completed
+sign-ins) are kept and the oldest is dropped past that; with `redis` the equivalent bound is Redis's own `maxmemory`
+and eviction policy, and a pending sign-in is consumed with `GETDEL` so one `state` cannot be used by two replicas.
 
 `list_my_tenants` lists the active tenants whose administrator email is the email on the server's token, and always
 says the user can also create a new tenant. It uses the email only if the token's `email_verified` is `true`;
@@ -561,6 +586,41 @@ tenant's configuration, which needs a sign-in to that tenant's realm. The hosted
 
 Over HTTP, the server instructions, tool descriptions and errors never mention `adsp-cli login`; over stdio they're
 unchanged.
+
+#### Creating a tenant
+
+`create_tenant` takes only a `name`; it never sends `realm` or `adminEmail`. A tenant is created only when the
+signed-in user clicks **Create** on a page this server serves, signed in to ADSP in their browser, so an agent can ask
+for a tenant but can't approve one:
+
+1. **Checks, before any prompt.** The name is trimmed and must be letters and single spaces, 1 to 50 characters,
+   without `Dev`, `UAT`, `Test` or `Prod` as a word. It must be free, by an anonymous
+   `GET /api/tenant/v2/tenants?name=`; tenants still being set up aren't listed there, so a clash with one only shows
+   when the tenant is created. If the server already holds a sign-in for the caller (from `list_my_tenants`, say),
+   its token must carry the core-realm role `beta-tester` or `tenant-service-admin`, or the call is refused. If it
+   doesn't, the call asks for no separate sign-in: the page's sign-in in step 3 gives the server its token.
+2. **Confirmation link.** The call answers with JSON-RPC error `-32042` carrying one `url` elicitation,
+   `<MCP_PUBLIC_URL>/tenants/confirm?state=<state>`; the error message has the same link. Calling again with the same
+   name before it is used returns the same link.
+3. **The page.** `GET /tenants/confirm` creates nothing. It sends the browser through the server's own sign-in
+   (`/oauth/start`, PKCE, `urn:ads:platform:adsp-mcp-server`), and `/oauth/callback` hands back to the page only if
+   the signed-in `sub` is the caller's. That sign-in keeps the server's token for the caller, as the one
+   `list_my_tenants` asks for does. Without `beta-tester` or `tenant-service-admin` on it, the page says so and offers
+   no **Create**. Otherwise it shows the name, the environment (`ADSP_ENVIRONMENT_NAME`) and that the user becomes the
+   tenant's administrator and only the ADSP team can archive it, with **Create** and **Cancel**.
+4. **Create.** Only a `POST /tenants/confirm` from the page, with its one-time form token, calls
+   `POST /api/tenant/v2/tenants` with the server's token for the caller. The server remembers the tenant id for the
+   caller and name for 24 hours and tells the caller's client, on its `GET /mcp` stream, that the link was answered.
+5. **Progress.** No call waits for provisioning. Calling `create_tenant` again with the same name reports
+   `provisioning`, `active` with the realm, or `failed` when tenant-service answers `404` because the tenant was rolled
+   back.
+
+The `state` is random (256 bits), works once, expires 10 minutes after the link was issued, and is bound to the
+caller, the name, the environment and the elicitation. Confirmations live in the sign-in store (`SIGNIN_STORE`), so
+they work across replicas with `redis`. The page's form can only post back to this server
+(`form-action 'self'`), and the page is never cached, framed or sent as a referrer. The per-user creation limit
+(CS-5903) and creating a second tenant for a user who already administers one (CS-5866) are not part of this tool
+yet.
 
 Connecting each supported client, with `<url>` standing for `<MCP_PUBLIC_URL>/mcp`:
 

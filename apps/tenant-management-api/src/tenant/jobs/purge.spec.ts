@@ -141,6 +141,7 @@ describe('createTenantPurgeJob', () => {
 
     await createJob()();
 
+    expect(repository.delete).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith('Purged 0 of 1 tenant(s).', expect.anything());
   });
 

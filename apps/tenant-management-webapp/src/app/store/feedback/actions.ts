@@ -116,6 +116,7 @@ export interface FetchFeedbackMetricsMonthlyChangeSuccessAction {
 export type FeedbackActionTypes =
   | FetchFeedbacksAction
   | FetchFeedbacksSuccessAction
+  | ExportFeedbacksAction
   | ExportFeedbacksSuccessAction
   | FetchFeedbackSummaryAction
   | FetchFeedbackSummarySuccessAction

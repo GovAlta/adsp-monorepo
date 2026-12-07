@@ -15,3 +15,24 @@ export const CLIENT_EXPIRY_NOTE =
 // Contacts listed on a client row before the rest collapse into a count.
 export const VISIBLE_CONTACTS = 2;
 export const USER_SEARCH_DELAY_MS = 300;
+
+// Clients listed by id in the opt-in warning before the rest collapse into a count.
+const VISIBLE_FAILED_CLIENTS = 5;
+
+/** Warning shown when turning expiry on could not enable every client. Empty when everything was enabled. */
+export const optInWarning = (result?: { failed: string[]; listFailed: boolean } | void): string => {
+  if (!result) {
+    return '';
+  }
+  if (result.listFailed) {
+    return 'Secret expiry is on, but the clients could not be listed, so none were enabled. Enable them from the table below.';
+  }
+  if (result.failed.length === 0) {
+    return '';
+  }
+  const shown = result.failed.slice(0, VISIBLE_FAILED_CLIENTS).join(', ');
+  const more = result.failed.length - VISIBLE_FAILED_CLIENTS;
+  return `Secret expiry is on, but ${result.failed.length} client(s) could not be enabled: ${shown}${
+    more > 0 ? ` and ${more} more` : ''
+  }. Enable them from the table below.`;
+};

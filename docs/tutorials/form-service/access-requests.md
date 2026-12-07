@@ -90,8 +90,8 @@ In the tenant management webapp, open the form definition and go to the **Access
 1. Check **Users must request access to this form**.
 2. **User group**: pick the group from step 2.
 3. **Approver group**: pick the group from step 4.
-4. **Notification email**: the address to tell about new requests. Sending this email isn't available yet, so tell reviewers to check the Form Admin app.
-5. Add the questions reviewers need answered, for example the person's profession and licence number. Their name and email address are always included.
+4. **Notification email**: the address to tell about new requests, for example your reviewers' shared mailbox. Each new request sends it an email with a link to the form's access requests in Form Admin. The email doesn't include the person's name or answers.
+5. Add the questions reviewers need answered, for example the person's profession and licence number. Their name and email address are always included. For a **Checkbox** question, the **Label** is the question and the **Checkbox text** is the statement next to the box, for example _Background check_ and _I agree that the Government of Alberta may do a background check on me_.
 6. Save the form definition.
 
 ### Step 6: Review requests
@@ -100,7 +100,9 @@ In the Form Admin app, open the form. Forms with access requests turned on have 
 
 - The **Access requests** tab lists requests, showing pending ones first by default. Use **Status** to see approved, rejected or all requests.
 - Select a request to see the person's name, email address, answers and status.
-- Select **Approve** or **Reject**. You can add a comment (up to 1,000 characters). It's kept with the request for other reviewers and isn't sent to the person.
+- Select **Approve** or **Reject**. You can add a comment (up to 1,000 characters).
+  - **Reject**: the person sees the comment in their email and on the Form App's access request page, so say what they need to fix before asking again. Don't include private information.
+  - **Approve**: the comment is kept with the request for other reviewers and isn't sent to the person.
 - Approved and rejected requests stay in the list for reference, without the buttons.
 
 When you approve, form service adds the person to the form's **user group** (the one picked on the form's Access requests tab in step 5) first, and only then marks the request approved. If Keycloak refuses (for example, you don't have `manage-users`), the request stays pending and you can try again. Approving the same person twice changes nothing.

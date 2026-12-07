@@ -56,6 +56,7 @@ import {
   FormMessageNotificationType,
   FormMessageReviewerNotificationType,
   FormAccessRequestNotificationType,
+  FormAccessRequestReviewerNotificationType,
   createMessageNotificationJob,
   FormAuditActions,
   RegistrationSubmittedDefinition,
@@ -192,6 +193,7 @@ const initializeApp = async () => {
         FormMessageNotificationType,
         FormMessageReviewerNotificationType,
         FormAccessRequestNotificationType,
+        FormAccessRequestReviewerNotificationType,
       ],
       values: [ServiceMetricsValueDefinition],
       serviceConfigurations: [

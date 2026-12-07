@@ -9,6 +9,7 @@ import {
   FORM_UNLOCKED,
   FORM_SET_TO_DRAFT,
   REGISTRATION_REVIEWED,
+  REGISTRATION_SUBMITTED,
 } from './events';
 import { FormServiceRoles } from './roles';
 
@@ -232,7 +233,8 @@ export const FormMessageReviewerNotificationType: NotificationType = {
 };
 
 // Applicants are subscribed when they submit an access request, with the request ID as the criteria, so only they
-// are told the decision. Reviewer comments are not included: they are kept for reviewers.
+// are told the decision. When a request is rejected, the reviewer's comment is included so the applicant knows what
+// to fix before asking again; comments on approvals are kept for reviewers. Handlebars escapes the comment.
 export const FormAccessRequestNotificationType: NotificationType = {
   name: 'form-access-request-updates',
   displayName: 'Form access request updates',
@@ -258,8 +260,42 @@ export const FormAccessRequestNotificationType: NotificationType = {
   <p>Sign in to the form app again to open the form. If you were already signed in, sign out first so your new access takes effect.</p>
   {{else}}
   <p>Your request for access to the <b>{{ event.payload.definition.name }}</b> form wasn't approved.</p>
+  {{#if event.payload.reviewComment}}
+  <p>Comment from the reviewer:</p>
+  <p style="white-space: pre-line; border-left: 4px solid #dcdcdc; padding-left: 12px;">{{ event.payload.reviewComment }}</p>
+  {{/if}}
   <p>You can submit a new request from the form app.</p>
   {{/if}}
+</section>`,
+        },
+      },
+    },
+  ],
+};
+
+// Sent straight to the form's notification email, so reviewers don't have to check Form Admin for new requests. The
+// applicant's name, email address and answers stay in Form Admin.
+export const FormAccessRequestReviewerNotificationType: NotificationType = {
+  name: 'form-access-request-reviewer-notifications',
+  displayName: 'Form access request notifications for reviewers',
+  description: "Provides notification to a form's reviewers of new requests for access to the form.",
+  publicSubscribe: false,
+  subscriberRoles: [],
+  channels: [Channel.email],
+  addressPath: 'notificationEmail',
+  events: [
+    {
+      namespace: FORM_EVENT_NAMESPACE,
+      name: REGISTRATION_SUBMITTED,
+      templates: {
+        email: {
+          subject: 'New request for access to {{ event.payload.definition.name }}',
+          title: '{{ event.payload.definition.name }}',
+          subtitle: 'New access request',
+          body: `
+<section>
+  <p>Someone has requested access to the <b>{{ event.payload.definition.name }}</b> form. Please log in to the form admin application to review the request.</p>
+  {{#if event.payload.formAdminUrl}}<p>Click <a href="{{ event.payload.formAdminUrl }}">here</a> to go to the form's access requests.</p>{{/if}}
 </section>`,
         },
       },

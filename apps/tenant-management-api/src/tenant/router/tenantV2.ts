@@ -19,6 +19,7 @@ import {
   TenantRestoredAuditAction,
   TenantUpdatedAuditAction,
   toTenantAuditDetails,
+  toTenantCreatedAuditDetails,
 } from '../audit';
 import { tenantArchived, tenantCreated, tenantDeleted, tenantNameUpdated, tenantRestored } from '../events';
 import { Tenant, TenantEntity } from '../models';
@@ -26,8 +27,9 @@ import { TenantRepository } from '../repository';
 import { TenantServiceRoles } from '../roles';
 import { RealmService } from '../services/realm';
 import { ProvisioningTracker } from '../provisioning';
-import { ServiceClient, TenantCriteria } from '../types';
+import { MembershipReader, ServiceClient, TenantCriteria } from '../types';
 import { mapTenant } from './mappers';
+import { getMemberships } from './memberships';
 import { normalizeTenantName, validateEmailInDB, validateName } from './utils';
 import { rateLimit } from 'express-rate-limit';
 
@@ -38,6 +40,7 @@ interface TenantRouterProps {
   eventService: EventService;
   auditService: AuditService;
   provisioning?: ProvisioningTracker;
+  membershipReader?: MembershipReader;
 }
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
@@ -187,7 +190,8 @@ export interface TenantRemovalResult {
  * Deletes the tenant realm and record, auditing the deletion.
  *
  * The audit service resolves the tenant of each event, so the deletion is recorded before the tenant is removed;
- * a follow-up failure or error event is recorded if the removal does not fully succeed.
+ * a follow-up failure or error event is recorded if the removal does not fully succeed. The record is kept while
+ * the realm remains, so the removal can be tried again; without it, nothing would point at the realm.
  */
 export async function removeTenant(
   entity: TenantEntity,
@@ -202,7 +206,7 @@ export async function removeTenant(
   let deletedTenant: boolean;
   try {
     deletedRealm = await realmService.deleteRealm(entity);
-    deletedTenant = await entity.delete();
+    deletedTenant = deletedRealm ? await entity.delete() : false;
   } catch (err) {
     void auditService.record(
       TenantDeletedAuditAction,
@@ -359,7 +363,7 @@ async function provisionRealm(
 
     await auditService.record(
       TenantCreatedAuditAction,
-      toTenantAuditDetails(user, tenant, {
+      toTenantCreatedAuditDetails(user, tenant, {
         metadata: { realmProvisioning: 'new', serviceClientCount: clients.length },
       }),
     );
@@ -368,20 +372,29 @@ async function provisionRealm(
       `Failed to provision tenant '${entity.name}': ${err.message}${err.responseData ? ` — KC: ${JSON.stringify(err.responseData)}` : ''}`,
       LOG_CONTEXT,
     );
+    let cleanedUp = false;
+    try {
+      cleanedUp = await realmService.deleteRealm(entity);
+    } catch (deleteErr) {
+      logger.error(`Failed to clean up realm '${entity.realm}' of '${entity.name}': ${deleteErr.message}`, LOG_CONTEXT);
+    }
     // Recorded before the tenant record is removed, since the audit service resolves the tenant of each event.
     await auditService.record(
       TenantCreatedAuditAction,
-      toTenantAuditDetails(user, mapTenant(entity), {
+      toTenantCreatedAuditDetails(user, mapTenant(entity), {
         status: 'failure',
-        metadata: { realmProvisioning: 'new', error: err.message },
+        metadata: { realmProvisioning: 'new', error: err.message, cleanedUp },
       }),
     );
-    try {
-      await realmService.deleteRealm(entity);
-    } catch (deleteErr) {
-      logger.error(`Failed to cleanup realm for '${entity.name}': ${deleteErr.message}`, LOG_CONTEXT);
+    if (cleanedUp) {
+      await entity.delete();
+    } else {
+      // Left provisioning, so the recovery job finds it and tries the removal again.
+      logger.error(
+        `Realm '${entity.realm}' of '${entity.name}' was not fully removed; the tenant stays provisioning for the recovery job.`,
+        LOG_CONTEXT,
+      );
     }
-    await entity.delete();
   }
 }
 
@@ -429,7 +442,7 @@ export function createTenant(
         eventService.send(tenantCreated(user, { ...tenant, id: AdspId.parse(tenant.id) }));
         void auditService.record(
           TenantCreatedAuditAction,
-          toTenantAuditDetails(user, tenant, {
+          toTenantCreatedAuditDetails(user, tenant, {
             metadata: { realmProvisioning: 'existing' },
           }),
         );
@@ -466,8 +479,13 @@ export const createTenantV2Router = ({
   eventService,
   auditService,
   provisioning,
+  membershipReader,
 }: TenantRouterProps): Router => {
   const router: Router = Router();
+
+  if (membershipReader) {
+    router.get('/memberships', assertAuthenticatedHandler, getMemberships(logger, tenantRepository, membershipReader));
+  }
 
   router.get(
     '/tenants',

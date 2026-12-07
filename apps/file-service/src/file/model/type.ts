@@ -21,6 +21,7 @@ export class FileTypeEntity implements FileType {
   readRoles: string[] = [];
   updateRoles: string[] = [];
   allowedFileTypes?: string[];
+  maxFileSize?: number | null;
   rules?: FileTypeRules;
 
   static create(
@@ -54,6 +55,7 @@ export class FileTypeEntity implements FileType {
     this.readRoles = type.readRoles || [];
     this.updateRoles = type.updateRoles || [];
     this.allowedFileTypes = type.allowedFileTypes;
+    this.maxFileSize = type.maxFileSize;
     this.rules = type?.rules;
     this.securityClassification = type?.securityClassification;
   }

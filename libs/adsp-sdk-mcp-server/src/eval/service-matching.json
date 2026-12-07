@@ -76,6 +76,17 @@
       "source": "appointment-booking"
     },
     {
+      "query": "applicants can optionally book a session with someone who can walk them through the application",
+      "expected": ["calendar-service"],
+      "source": "appointment-booking"
+    },
+    { "query": "booking a session", "expected": ["calendar-service"], "source": "appointment-booking" },
+    { "query": "schedule an appointment", "expected": ["calendar-service"], "source": "appointment-booking" },
+    { "query": "choose an available time", "expected": ["calendar-service"], "source": "appointment-booking" },
+    { "query": "book time with a case worker", "expected": ["calendar-service"], "source": "appointment-booking" },
+    { "query": "reserve a consultation", "expected": ["calendar-service"], "source": "appointment-booking" },
+    { "query": "reschedule my appointment", "expected": ["calendar-service"], "source": "appointment-booking" },
+    {
       "query": "reviewers request changes on a submitted package of documents",
       "expected": ["comment-service"],
       "source": "document-package-review"

@@ -10,6 +10,7 @@ export function mapFileType(entity: FileTypeEntity): FileType {
     updateRoles: entity.updateRoles,
     readRoles: entity.readRoles,
     allowedFileTypes: entity.allowedFileTypes,
+    maxFileSize: entity.maxFileSize,
     rules: entity?.rules,
   };
 }

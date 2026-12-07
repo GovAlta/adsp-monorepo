@@ -19,7 +19,10 @@ import { createAdspMcpServer, CreateAdspMcpServerOptions, HostedAuthOptions, loa
 import { createSignInCompletions, SignInCompletions } from './signIn/completions';
 import { createOAuthRouter } from './signIn/oauthRoutes';
 import { createServerSignIn } from './signIn/serverSignIn';
-import { SignInStore } from './signIn/store';
+import { createMemorySignInStore, SignInStore } from './signIn/store';
+import { createConfirmationRoutes } from './tenants/confirmationRoutes';
+import { createCreationConfirmations } from './tenants/creationConfirmations';
+import { createTenantServiceClient } from './tenants/tenantService';
 import { configureLiveToolLimit } from './tools/liveToolLimit';
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
@@ -108,10 +111,11 @@ function createEventStreamHandler(completions: SignInCompletions): express.Reque
 export function createMcpHttpApp({
   config = readHostedConfig(),
   lifecycle = createLifecycle(),
-  signInStore,
+  signInStore = createMemorySignInStore(),
   ...serverOptions
 }: McpHttpAppOptions = {}): express.Express {
-  const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId } = config.auth;
+  const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId, environmentName } =
+    config.auth;
   const verifier = createTokenVerifier({ accessServiceUrl });
   // In this process only: a sign-in finished on another replica doesn't reach streams held here.
   const completions = createSignInCompletions({ isDraining: () => lifecycle.draining });
@@ -122,7 +126,24 @@ export function createMcpHttpApp({
     store: signInStore,
     onSignedIn: completions.notify,
   });
-  const hostedAuth: HostedAuthOptions = { directoryServiceUrl, coreRealm, serverClientId, signIn };
+  // Same store as sign-in, so a confirmation opened on one replica is used on another.
+  const confirmations = createCreationConfirmations({ store: signInStore, environment: environmentName });
+  const confirmationRoutes = createConfirmationRoutes({
+    confirmations,
+    signIn,
+    tenants: createTenantServiceClient(directoryServiceUrl),
+    notify: completions.notify,
+    coreRealm,
+    serverClientId,
+    publicUrl,
+  });
+  const hostedAuth: HostedAuthOptions = {
+    directoryServiceUrl,
+    coreRealm,
+    serverClientId,
+    signIn,
+    tenantCreation: { confirmations, confirmUrl: `${publicUrl}/tenants/confirm`, environment: environmentName },
+  };
   loadAdspMcpTools({ ...serverOptions, hostedAuth });
   configureLiveToolLimit({ maxConcurrent: config.liveToolMaxConcurrent, waitMs: config.inFlightWaitMs });
 
@@ -194,7 +215,13 @@ export function createMcpHttpApp({
   );
 
   // Top-level browser navigations, so neither CORS nor a bearer token applies.
-  app.use('/oauth', rateLimit, createOAuthRouter(signIn));
+  app.use(
+    '/oauth',
+    rateLimit,
+    createOAuthRouter(signIn, { 'tenant-confirmation': confirmationRoutes.showConfirmation }),
+  );
+  // Browser navigations and the page's own form post: bound to a confirmation by state and form token, not a bearer.
+  app.use('/tenants', rateLimit, confirmationRoutes.router);
 
   return app;
 }

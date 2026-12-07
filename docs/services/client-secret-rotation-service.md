@@ -47,11 +47,11 @@ All endpoints need the `client-secret-admin` role (or the tenant admin role for 
 
 ### Realm mode
 
-Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. While On, only opted-in clients rotate.
+Each tenant realm is either On or Off, and the realm's Keycloak client policy holds that state. Turning rotation on in the portal creates the `secret-rotation` policy and its `secret-rotation-profile` profile the first time and enables them afterwards; turning it off disables the policy. Turning it on also opts in all clients of the realm. A failure is logged and does not block the change; the portal shows a warning listing the clients that were not enabled, and they can be enabled from the client list. While On, only opted-in clients rotate, and an admin can turn individual clients off with the switch on each client.
 
 ### Schedule
 
-The schedule is set in seconds. `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant-scoped `tenant-service:client-secret-rotation` configuration. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
+The schedule is set in seconds. In the portal each field takes a number and a unit (days, hours, minutes or seconds). `expirationPeriod` is the secret lifetime, and `rotatedExpirationPeriod` is how long the previous secret keeps working after a rotation. Both live in the Keycloak policy executor, so Keycloak is the source of truth. `noticePeriod` is how long before expiry contacts are notified and is stored in the tenant-scoped `tenant-service:client-secret-rotation` configuration. The notice period must be shorter than the lifetime. A rotated expiration of `0` means the previous secret stops working immediately.
 
 ### Contacts
 
@@ -149,14 +149,14 @@ The scope admin client is separate because the API's tenant realm admin client (
 
    | Setting | Description |
    | :-- | :-- |
-   | `CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED` | `true` on one instance only. Default `false`. |
+   | `CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED` | `true` on one instance only. Default `false`. If the API and job deployments share a ConfigMap, keep it `false` there and set `true` as an `env` entry on the job deployment only, which overrides the ConfigMap. |
    | `CLIENT_SECRET_ROTATION_NOTICE_JOB_SCHEDULE` | Cron expression in UTC. Default `0 15 * * *`. |
    | `CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_ID` | Notifier client id. Default `tenant-client-secret-rotation-notifier`. |
    | `CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET` | Notifier secret (Credentials tab). Keep it in a secret store. |
    | `CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX` | Scope name prefix. Default `rotation-notice-`. Must match the script. |
    | `CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID` | Scope admin client id. |
    | `CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET` | Scope admin secret (Credentials tab). Keep it in a secret store. |
-8. **Verify.** Run the setup script again as a dry run; every realm should report "already set up". Request a token as the notifier with `scope=rotation-notice-<realm>` and confirm it holds only the four roles on `<realm>-realm`. Then check the notifier logs after the next run for "Sent N notice(s)".
+8. **Verify.** Run the setup script again as a dry run; every realm should report "already set up". Request a token as the notifier with `scope=rotation-notice-<realm>` and confirm it holds only the four roles on `<realm>-realm`. Then check the notifier logs after the next run for "Sent N notice(s)". The notifier retries a Keycloak call up to three times, waiting 2 and then 4 seconds, when it fails with a 5xx or 429 response or a dropped connection, such as an occasional Cloudflare 520. Each retry is logged as a warning (`Retrying keycloak call for realm …`). Only a call that still fails is logged as an error (`Failed to process realm …`) with its status and URL.
 
 ### New realms
 
@@ -171,3 +171,5 @@ When the API creates a realm it signs in as the scope admin client and creates `
 | 401 `invalid_client` | Wrong client id or secret. |
 | The scope has no effect, tokens are large | The notifier's "Full scope allowed" is still On. |
 | HTTP 400 from the router with many realms | The notifier token carries too many roles. Check step 2 and that no per-realm roles were assigned to the service account. |
+| Log `Failed to process realm` with `status: 520` or another 5xx | Keycloak or the gateway in front of it failed on all three attempts. Check Keycloak and the gateway; the next run tries again. |
+| No notifier runs, or runs on every pod | `CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED` is set on the wrong deployment. If the job deployment is paused (`kubectl rollout resume`), its changes are not rolled out. |

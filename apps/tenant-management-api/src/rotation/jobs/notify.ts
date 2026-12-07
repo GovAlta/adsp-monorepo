@@ -55,6 +55,50 @@ interface SendContext {
   logger: Logger;
 }
 
+/** Keycloak admin client errors only say "Network response was not OK."; include the status, url and body. */
+export function describeError(err: unknown): string {
+  const { response, responseData } = (err ?? {}) as {
+    response?: { status?: number; url?: string };
+    responseData?: unknown;
+  };
+  if (!response) {
+    return `${err}`;
+  }
+  const body = typeof responseData === 'string' ? responseData : JSON.stringify(responseData);
+  return `${err} (status: ${response.status}, url: ${response.url}, response: ${body})`;
+}
+
+const RETRY_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 2000;
+const NETWORK_ERROR = /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/i;
+
+/** Gateway errors (e.g. Cloudflare 520) and dropped connections are transient; 4xx errors are not. */
+export function isTransientError(err: unknown): boolean {
+  const { response } = (err ?? {}) as { response?: { status?: number } };
+  if (response?.status) {
+    return response.status >= 500 || response.status === 429;
+  }
+  return NETWORK_ERROR.test(`${err}`);
+}
+
+async function withRetry<T>(
+  operation: () => Promise<T>,
+  delayMs: number,
+  onRetry: (err: unknown, attempt: number) => void,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation();
+    } catch (err) {
+      if (attempt >= RETRY_ATTEMPTS || !isTransientError(err)) {
+        throw err;
+      }
+      onRetry(err, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
+    }
+  }
+}
+
 type NoticeClient = Awaited<ReturnType<RotationKeycloakClient['listClients']>>[number];
 
 /** Sends the per-client notices a client is due, and records them (with their markers) in `notices`. */
@@ -92,7 +136,7 @@ async function sendClientNotices(
         });
       }
     } catch (err) {
-      logger.error(`Failed to notify about ${realm}/${client.clientId}: ${err}`, LOG_CONTEXT);
+      logger.error(`Failed to notify about ${realm}/${client.clientId}: ${describeError(err)}`, LOG_CONTEXT);
     }
   }
 }
@@ -107,6 +151,8 @@ export interface ClientSecretRotationNotifyJobProps {
   getConfiguration: () => Promise<ClientSecretRotationConfiguration>;
   links?: RotationLinks;
   now?: () => Date;
+  /** Base delay between retries of transient Keycloak errors; each retry waits longer. */
+  retryDelayMs?: number;
 }
 
 /**
@@ -123,8 +169,18 @@ export function createClientSecretNotifyJob({
   getConfiguration,
   links,
   now = () => new Date(),
+  retryDelayMs = RETRY_DELAY_MS,
 }: ClientSecretRotationNotifyJobProps) {
   let active = false;
+  // Only Keycloak calls are retried; retrying a whole realm could send its notices twice.
+  // Retries are logged as warnings, which the error log alerts do not match.
+  const retry = <T>(operation: () => Promise<T>, realm: string) =>
+    withRetry(operation, retryDelayMs, (err, attempt) =>
+      logger.warn(
+        `Retrying keycloak call for realm ${realm} (attempt ${attempt}/${RETRY_ATTEMPTS}): ${describeError(err)}`,
+        LOG_CONTEXT,
+      ),
+    );
   const { keycloakUrl: keycloakRoot, ...otherLinks } = links ?? {};
 
   const notifyRealm = async (keycloak: RotationKeycloakClient, tenant: TenantEntity): Promise<number> => {
@@ -132,7 +188,7 @@ export function createClientSecretNotifyJob({
     const tenantId = AdspId.parse(`urn:ads:platform:tenant-service:v2:/tenants/${tenant.id}`);
 
     // Realms follow their Keycloak policy: off or missing means rotation is not in use there.
-    if (!(await keycloak.isPolicyEnabled(realm))) {
+    if (!(await retry(() => keycloak.isPolicyEnabled(realm), realm))) {
       return 0;
     }
 
@@ -147,7 +203,7 @@ export function createClientSecretNotifyJob({
     const send: SendNotice = (name, context, payload) =>
       eventService.send({ tenantId, name, timestamp: at, context, payload: { realm, ...otherLinks, ...payload } });
 
-    const clients = (await keycloak.listClients(realm)).filter((client) => client.optedIn);
+    const clients = (await retry(() => keycloak.listClients(realm), realm)).filter((client) => client.optedIn);
     for (const client of clients) {
       const link = keycloakRoot ? { keycloakUrl: getClientCredentialsUrl(keycloakRoot, realm, client.id) } : {};
       const actions = decideRotation(client.state, { ...config, noticeWindowDays }, at);
@@ -167,9 +223,9 @@ export function createClientSecretNotifyJob({
     );
     for (const { id, clientId, values } of markers) {
       try {
-        await keycloak.setAttributes(realm, id, values);
+        await retry(() => keycloak.setAttributes(realm, id, values), realm);
       } catch (err) {
-        logger.error(`Failed to record notice for ${realm}/${clientId}: ${err}`, LOG_CONTEXT);
+        logger.error(`Failed to record notice for ${realm}/${clientId}: ${describeError(err)}`, LOG_CONTEXT);
       }
     }
 
@@ -190,9 +246,9 @@ export function createClientSecretNotifyJob({
       for (const tenant of tenants) {
         try {
           // A token per realm, so it carries only that realm's roles.
-          notices += await notifyRealm(await createKeycloak(tenant.realm), tenant);
+          notices += await notifyRealm(await retry(() => createKeycloak(tenant.realm), tenant.realm), tenant);
         } catch (err) {
-          logger.error(`Failed to process realm ${tenant.realm}: ${err}`, LOG_CONTEXT);
+          logger.error(`Failed to process realm ${tenant.realm}: ${describeError(err)}`, LOG_CONTEXT);
         }
       }
       logger.info(`Sent ${notices} client secret rotation notice(s) across ${tenants.length} tenant(s).`, LOG_CONTEXT);

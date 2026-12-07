@@ -16,6 +16,8 @@ export interface FileType {
   readRoles: string[];
   updateRoles: string[];
   allowedFileTypes?: string[];
+  /** Maximum upload size in bytes for files of the type, up to 1 GB. */
+  maxFileSize?: number | null;
   rules?: FileTypeRules;
   securityClassification?: string;
 }

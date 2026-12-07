@@ -14,10 +14,12 @@ import { SDK_REFERENCE } from './sdk-reference/reference';
 import { HTTP_INSTRUCTIONS, STDIO_INSTRUCTIONS } from './instructions';
 import { getMetrics, ToolErrorType } from './metrics';
 import type { ServerSignIn } from './signIn/serverSignIn';
+import type { CreationConfirmations } from './tenants/creationConfirmations';
 import { buildLinkIndex } from './tools/links';
 import { createApiTools, createEndpointQuery } from './tools/registerApiTools';
 import { createAppQuickstartTool } from './tools/registerAppQuickstartTool';
 import { createConfigurationSchemaTools } from './tools/registerConfigurationSchemaTool';
+import { createCreateTenantTools } from './tools/registerCreateTenantTool';
 import { createDiagnoseTool } from './tools/registerDiagnoseTool';
 import { isBusyResult } from './tools/liveToolLimit';
 import { createDocsTools } from './tools/registerDocsTools';
@@ -36,6 +38,8 @@ export interface HostedAuthOptions {
   /** The client the server signs callers in to the core realm with. */
   serverClientId: string;
   signIn: ServerSignIn;
+  /** Where create_tenant's confirmations live, and the page they link to. */
+  tenantCreation: { confirmations: CreationConfirmations; confirmUrl: string; environment: string };
 }
 
 export interface CreateAdspMcpServerOptions {
@@ -97,7 +101,7 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
     ...createDocsTools(docs, links, endpointQuery),
     ...createSdkTools(links),
     ...createQuickstartTool(),
-    ...(transport === 'http' ? createListMyTenantsTools() : []),
+    ...(transport === 'http' ? [...createListMyTenantsTools(), ...createCreateTenantTools()] : []),
     ...createAppQuickstartTool(),
     ...createDiagnoseTool(apis),
     ...createServiceRolesTools(transport),
@@ -112,11 +116,23 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
 }
 
 function createCaller(hostedAuth: HostedAuthOptions, callerSub: string): CallerSignIn {
-  const { directoryServiceUrl, coreRealm, serverClientId, signIn } = hostedAuth;
+  const { directoryServiceUrl, coreRealm, serverClientId, signIn, tenantCreation } = hostedAuth;
+  const { confirmations, confirmUrl, environment } = tenantCreation;
+  const coreTokenRequest = { callerSub, realm: coreRealm, clientId: serverClientId };
   return {
     directoryServiceUrl,
-    getCoreToken: () => signIn.getToken({ callerSub, realm: coreRealm, clientId: serverClientId }),
+    getCoreToken: () => signIn.getToken(coreTokenRequest),
+    findCoreToken: () => signIn.findToken(coreTokenRequest),
     forgetCoreToken: () => signIn.forget(callerSub, coreRealm),
+    tenantCreation: {
+      environment,
+      openConfirmation: async (name) => {
+        const { state, elicitationId } = await confirmations.open(callerSub, name);
+        return { url: `${confirmUrl}?state=${state}`, elicitationId };
+      },
+      findCreated: (name) => confirmations.findCreated(callerSub, name),
+      forgetCreated: (name) => confirmations.forgetCreated(callerSub, name),
+    },
   };
 }
 

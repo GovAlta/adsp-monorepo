@@ -142,6 +142,7 @@ describe('createTenantProvisioningRecoveryJob', () => {
 
     await createJob()();
 
+    expect(repository.delete).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('tenant-a'), expect.anything());
     expect(logger.info).toHaveBeenCalledWith('Removed 0 of 1 stuck tenant(s).', expect.anything());
   });

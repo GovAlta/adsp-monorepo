@@ -17,6 +17,8 @@ import {
   SHAREPOINT_PUSH_FAILED,
   RegistrationReviewedDefinition,
   registrationReviewed,
+  RegistrationSubmittedDefinition,
+  registrationSubmitted,
 } from './events';
 import { FormRegistrationEntity } from './model';
 import { RegistrationStatus } from './types';
@@ -152,13 +154,59 @@ describe('events', () => {
       expect(event.payload).toMatchObject({ definition, approved, registration: { status } });
     });
 
-    it('leaves out the applicant details, answers and review comment', () => {
+    it('leaves out the applicant details and answers', () => {
       const payload = JSON.stringify(registrationReviewed(createReviewed(RegistrationStatus.Denied), definition));
 
       expect(payload).not.toContain('test.user@gov.ab.ca');
       expect(payload).not.toContain('123');
-      expect(payload).not.toContain('Licence checked.');
       expect(payload).not.toContain('applicant-1');
+    });
+
+    it.each([
+      [RegistrationStatus.Denied, true],
+      [RegistrationStatus.Approved, false],
+    ])('includes the review comment of a %s request: %s', (status, included) => {
+      const { payload } = registrationReviewed(createReviewed(status), definition);
+
+      if (included) {
+        expect(payload.reviewComment).toBe('Licence checked.');
+      } else {
+        expect(payload).not.toHaveProperty('reviewComment');
+      }
+    });
+  });
+
+  describe('registrationSubmitted', () => {
+    const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+    const definition = { id: 'medical-intake', name: 'Medical intake' };
+    const registration = FormRegistrationEntity.create(tenantId, definition.id, { id: 'applicant-1' } as User, {
+      firstName: 'Test',
+      lastName: 'User',
+      email: 'test.user@gov.ab.ca',
+      data: { licence: '123' },
+    });
+
+    it('is valid json schema', () => {
+      const service = new AjvValidationService(logger as unknown as Logger);
+      service.setSchema('payload', { $ref: 'http://json-schema.org/draft-07/schema#' });
+      service.validate('test', 'payload', RegistrationSubmittedDefinition.payloadSchema);
+    });
+
+    it("carries the form's notification email and the link for reviewers, but not the applicant", () => {
+      const event = registrationSubmitted(registration, definition, {
+        notificationEmail: 'reviewers@gov.ab.ca',
+        formAdminUrl: 'https://form-admin/realm/definitions/medical-intake/access-requests',
+      });
+
+      expect(event.payload).toMatchObject({
+        notificationEmail: 'reviewers@gov.ab.ca',
+        formAdminUrl: 'https://form-admin/realm/definitions/medical-intake/access-requests',
+      });
+      expect(JSON.stringify(event.payload)).not.toContain('test.user@gov.ab.ca');
+    });
+
+    it('leaves the address out when the form has no notification email', () => {
+      expect(registrationSubmitted(registration, definition).payload).not.toHaveProperty('notificationEmail');
     });
   });
 });

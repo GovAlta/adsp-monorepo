@@ -104,6 +104,15 @@ components:
             description: An accepted file extension.
             example: .pdf
             type: string
+        maxFileSize:
+          description: >
+            Maximum size in bytes of files uploaded to the collection, from 1 byte up to 1 GB (1073741824). A larger
+            upload is rejected with 413. Only the service-wide 3 GB limit applies when not set.
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 1073741824
+          example: 5242880
         rules:
           description: Rules applied to files of the type, such as retention.
           type: object
@@ -129,6 +138,7 @@ components:
         readRoles: [assessor]
         updateRoles: [applicant]
         allowedFileTypes: [.pdf, .jpg]
+        maxFileSize: 5242880
         rules:
           retention:
             active: true
@@ -491,7 +501,7 @@ components:
       404:
         $ref: '#/components/responses/FileNotFound'
       413:
-        description: The uploaded file exceeds the 3 GB limit.
+        description: The uploaded file exceeds the maxFileSize of its file type, or the service-wide 3 GB limit.
         content:
           application/json:
             schema:

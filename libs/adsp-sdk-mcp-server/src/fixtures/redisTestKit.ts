@@ -46,8 +46,20 @@ export function createFakeRedis({ now = Date.now, failWith }: FakeRedisOptions =
     get: (key) => record(`GET ${key}`, () => live(key)),
     set: (key, value, options) =>
       record(`SET ${key}`, () => {
+        if (options.condition === 'NX' && live(key) !== null) {
+          return null;
+        }
         held.set(key, { value, expiresAt: now() + options.expiration.value });
         return 'OK';
+      }),
+    // Only the release script is ever evaluated: compare the held value, delete only on a match.
+    eval: (_script, { keys, arguments: args }) =>
+      record(`EVAL ${keys[0]}`, () => {
+        if (live(keys[0]) !== args[0]) {
+          return 0;
+        }
+        held.delete(keys[0]);
+        return 1;
       }),
     del: (key) => record(`DEL ${key}`, () => (held.delete(key) ? 1 : 0)),
     getDel: (key) =>

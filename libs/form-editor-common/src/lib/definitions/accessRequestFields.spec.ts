@@ -11,9 +11,23 @@ import {
 jest.mock('@store/form/model', () => ({}), { virtual: true });
 
 const fields: AccessRequestField[] = [
-  { name: 'profession', label: 'Profession', type: 'selection', required: true, options: ['Physician', 'Nurse'] },
-  { name: 'licenceNumber', label: 'Licence number', type: 'text', required: false, options: [] },
-  { name: 'confirmed', label: 'I confirm I practise in Alberta', type: 'checkbox', required: true, options: [] },
+  {
+    name: 'profession',
+    label: 'Profession',
+    type: 'selection',
+    required: true,
+    options: ['Physician', 'Nurse'],
+    checkboxText: '',
+  },
+  { name: 'licenceNumber', label: 'Licence number', type: 'text', required: false, options: [], checkboxText: '' },
+  {
+    name: 'confirmed',
+    label: 'Practice location',
+    type: 'checkbox',
+    required: true,
+    options: [],
+    checkboxText: 'I confirm I practise in Alberta',
+  },
 ];
 
 const enabledSettings = {
@@ -32,7 +46,7 @@ describe('accessRequestFields', () => {
           properties: {
             profession: { type: 'string', title: 'Profession', enum: ['Physician', 'Nurse'] },
             licenceNumber: { type: 'string', title: 'Licence number' },
-            confirmed: { type: 'boolean', title: 'I confirm I practise in Alberta', const: true },
+            confirmed: { type: 'boolean', title: 'Practice location', const: true },
           },
           required: ['profession', 'confirmed'],
         },
@@ -41,7 +55,12 @@ describe('accessRequestFields', () => {
           elements: [
             { type: 'Control', scope: '#/properties/profession', label: 'Profession' },
             { type: 'Control', scope: '#/properties/licenceNumber', label: 'Licence number' },
-            { type: 'Control', scope: '#/properties/confirmed', label: 'I confirm I practise in Alberta' },
+            {
+              type: 'Control',
+              scope: '#/properties/confirmed',
+              label: 'Practice location',
+              options: { text: 'I confirm I practise in Alberta' },
+            },
           ],
         },
       });
@@ -51,7 +70,7 @@ describe('accessRequestFields', () => {
       const { dataSchema } = toRegistrationSchemas([{ ...fields[2], required: false }]);
 
       expect(dataSchema.properties).toEqual({
-        confirmed: { type: 'boolean', title: 'I confirm I practise in Alberta' },
+        confirmed: { type: 'boolean', title: 'Practice location' },
       });
       expect(dataSchema.required).toEqual([]);
     });
@@ -60,6 +79,20 @@ describe('accessRequestFields', () => {
   describe('fromRegistrationSchemas', () => {
     it('reads back the questions it wrote', () => {
       expect(fromRegistrationSchemas({ enabled: true, ...toRegistrationSchemas(fields) })).toEqual(fields);
+    });
+
+    it('reads a checkbox saved without checkbox text as having none, so it has to be added', () => {
+      const [field] = fromRegistrationSchemas({
+        enabled: true,
+        dataSchema: { type: 'object', properties: { agreed: { type: 'boolean', title: 'I agree' } } },
+        uiSchema: {
+          type: 'VerticalLayout',
+          elements: [{ type: 'Control', scope: '#/properties/agreed', label: 'I agree' }],
+        },
+      });
+
+      expect(field).toMatchObject({ type: 'checkbox', label: 'I agree', checkboxText: '' });
+      expect(validateAccessRequestField(field, []).checkboxText).toBe('Checkbox text is required.');
     });
 
     it('returns no questions for a definition without registration', () => {
@@ -102,6 +135,12 @@ describe('accessRequestFields', () => {
       expect(validateAccessRequestField({ ...fields[1], label: ' ' }, []).label).toBe('Label is required.');
     });
 
+    it('requires the text of a checkbox', () => {
+      expect(validateAccessRequestField({ ...fields[2], checkboxText: ' ' }, []).checkboxText).toBe(
+        'Checkbox text is required.',
+      );
+    });
+
     it.each([
       [[], 'Add at least one option.'],
       [['Nurse', 'Nurse'], 'Options must be unique.'],
@@ -110,7 +149,14 @@ describe('accessRequestFields', () => {
     });
 
     it('starts a new question as an optional text field', () => {
-      expect(emptyAccessRequestField()).toEqual({ name: '', label: '', type: 'text', required: false, options: [] });
+      expect(emptyAccessRequestField()).toEqual({
+        name: '',
+        label: '',
+        type: 'text',
+        required: false,
+        options: [],
+        checkboxText: '',
+      });
     });
   });
 

@@ -71,7 +71,8 @@ export interface FeedbackPage {
 export interface FeedbackState {
   sites: FeedbackSite[];
   feedbacks: Feedback[];
-  exportData: Feedback[];
+  // Null until the current export has loaded.
+  exportData: Feedback[] | null;
   isLoading: boolean;
   page: FeedbackPage | null;
   metrics: FeedbackMetrics;

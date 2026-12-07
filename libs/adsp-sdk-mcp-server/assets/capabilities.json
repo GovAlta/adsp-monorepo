@@ -564,10 +564,10 @@
     {
       "id": "calendar-service",
       "name": "Calendar service",
-      "use": "Look up dates and holidays, and schedule calendar events.",
+      "use": "Book appointments in time slots, schedule events, and look up holidays.",
       "doc": "services/calendar-service.md",
       "specialist": true,
-      "purpose": "Calendars and scheduled events.",
+      "purpose": "Calendars, scheduled events, dates, and appointments or sessions that people book, reschedule, or cancel.",
       "fitQuestions": [
         "Who owns calendars and who may book?"
       ],
@@ -585,7 +585,7 @@
         },
         {
           "pattern": "appointment-booking",
-          "reason": "Availability, slots, and scheduled appointments."
+          "reason": "Available time slots, and the appointments people book, reserve, reschedule, or cancel."
         },
         {
           "pattern": "public-reporting",
@@ -1273,7 +1273,9 @@
         "reservation",
         "availability",
         "cancel",
-        "reminder"
+        "reminder",
+        "consultation",
+        "session"
       ],
       "signals": [
         "appointment",

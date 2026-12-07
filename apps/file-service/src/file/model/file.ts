@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { FileStorageProvider } from '../storage';
 import { FileTypeDetector } from '../../utils/fileTypeDetector';
 import { Logger } from 'winston';
+import { SizeLimitStream } from './sizeLimit';
 
 export class FileEntity implements File {
   tenantId: AdspId;
@@ -49,8 +50,15 @@ export class FileEntity implements File {
       },
     });
 
-    const fileTypeDetector = new FileTypeDetector(logger, content, entity.filename);
+    // Limit before detection, since detection buffers the whole upload.
+    const limiter = type.maxFileSize ? new SizeLimitStream(type.maxFileSize) : null;
+    const fileTypeDetector = new FileTypeDetector(logger, limiter ? content.pipe(limiter) : content, entity.filename);
     const result = await fileTypeDetector.detect();
+    if (limiter?.exceeded) {
+      throw new InvalidOperationError(`Uploaded file exceeds the ${type.maxFileSize} byte limit of the file type.`, {
+        statusCode: 413,
+      });
+    }
 
     const extension =
       result.fileType?.ext ??

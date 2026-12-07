@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "atlassian": {
+      "type": "http",
+      "url": "https://mcp.atlassian.com/v2/mcp"
+    },
+    "design-system": {
+      "type": "http",
+      "url": "https://design-system-mcp-osp-mcp-prod.apps.aro-01.int.gov.ab.ca/mcp"
+    }
+  }
+}
