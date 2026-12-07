@@ -53,6 +53,8 @@ beforeEach(() => {
     getCoreToken: jest.fn().mockResolvedValue({ accessToken: tokenWithRoles(['beta-tester']) }),
     findCoreToken: jest.fn().mockResolvedValue({ accessToken: tokenWithRoles(['beta-tester']) }),
     forgetCoreToken: jest.fn(),
+    getTenantToken: jest.fn(),
+    forgetTenantToken: jest.fn(),
     tenantCreation,
   };
 });

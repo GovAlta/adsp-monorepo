@@ -8,7 +8,7 @@
     "adsp-sdk-mcp-server": "./src/main.js"
   },
   "dependencies": {
-    "@abgov/adsp-cli": "^1.7.0",
+    "@abgov/adsp-cli": "^1.12.2",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@opentelemetry/api": "1.9.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.221.0",

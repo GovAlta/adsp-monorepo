@@ -18,6 +18,12 @@ export interface CallerSignIn {
   findCoreToken(): Promise<ServerToken | undefined>;
   /** Drops the core-realm token, after ADSP rejected it, so the next call asks the caller to sign in again. */
   forgetCoreToken(): Promise<void>;
+  /**
+   * This server's token for the caller in a tenant realm; throws UrlElicitationRequiredError until they sign in there,
+   * and TenantSignInRejectedError once when that sign-in was refused.
+   */
+  getTenantToken(realm: string): Promise<ServerToken>;
+  forgetTenantToken(realm: string): Promise<void>;
   /** Hosted mode only: the browser confirmation a new tenant for this caller waits on. */
   tenantCreation?: CallerTenantCreation;
 }

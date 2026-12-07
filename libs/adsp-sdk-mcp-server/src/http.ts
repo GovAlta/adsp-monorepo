@@ -114,8 +114,16 @@ export function createMcpHttpApp({
   signInStore = createMemorySignInStore(),
   ...serverOptions
 }: McpHttpAppOptions = {}): express.Express {
-  const { publicUrl, accessServiceUrl, directoryServiceUrl, coreRealm, mcpClientId, serverClientId, environmentName } =
-    config.auth;
+  const {
+    publicUrl,
+    accessServiceUrl,
+    directoryServiceUrl,
+    coreRealm,
+    mcpClientId,
+    serverClientId,
+    tenantClientId,
+    environmentName,
+  } = config.auth;
   const verifier = createTokenVerifier({ accessServiceUrl });
   // In this process only: a sign-in finished on another replica doesn't reach streams held here.
   const completions = createSignInCompletions({ isDraining: () => lifecycle.draining });
@@ -141,6 +149,7 @@ export function createMcpHttpApp({
     directoryServiceUrl,
     coreRealm,
     serverClientId,
+    tenantClientId,
     signIn,
     tenantCreation: { confirmations, confirmUrl: `${publicUrl}/tenants/confirm`, environment: environmentName },
   };

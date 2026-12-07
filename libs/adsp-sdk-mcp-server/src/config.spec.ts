@@ -181,6 +181,7 @@ describe('readConfig', () => {
         coreRealm: 'core',
         mcpClientId: 'urn:ads:platform:adsp-mcp',
         serverClientId: 'urn:ads:platform:adsp-mcp-server',
+        tenantClientId: 'urn:ads:platform:adsp-mcp',
         environmentName: 'directory.example.test',
       });
     });
@@ -196,8 +197,14 @@ describe('readConfig', () => {
           ADSP_CORE_REALM: ' platform ',
           MCP_CLIENT_ID: 'mcp-client',
           MCP_SERVER_CLIENT_ID: 'mcp-server-client',
+          MCP_TENANT_CLIENT_ID: ' mcp-tenant-client ',
         }).auth,
-      ).toMatchObject({ coreRealm: 'platform', mcpClientId: 'mcp-client', serverClientId: 'mcp-server-client' });
+      ).toMatchObject({
+        coreRealm: 'platform',
+        mcpClientId: 'mcp-client',
+        serverClientId: 'mcp-server-client',
+        tenantClientId: 'mcp-tenant-client',
+      });
     });
 
     it.each(['a.b', '../core', 'x'.repeat(65)])('rejects %p as the core realm', (value) => {
