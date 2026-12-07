@@ -219,7 +219,9 @@ Main exports from `src/index.ts`:
 - **Utilities**: `AdspId`, `adspId`, `GoAError`, `createErrorHandler`, `createValidationHandler`,
   `ValidationFailedError`, `retry`, `LimitToOne`, `toKebabName`.
 - **Telemetry**: `instrumentJob`, `recordCacheResult`, `benchmark`, `startBenchmark`, `instrumentAxios`,
-  `getContextTrace`.
+  `getContextTrace`, `toTenantMetricLabel`, `requireTenantMetricLabel`, `TENANT_METRIC_LABEL`. New tenant
+  business metrics must label the tenant with `toTenantMetricLabel`; see
+  [Tenant in metrics, spans and logs](../../docs/platform/platform-node-sdk.md#tenant-in-metrics-spans-and-logs).
 
 ## Development
 

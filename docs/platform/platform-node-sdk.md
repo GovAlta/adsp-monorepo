@@ -449,6 +449,32 @@ again would otherwise count a single lookup as both a miss and a hit, and the hi
 meaningless. Keep the cache name a short constant: it is a metric label, so a key or tenant in it
 multiplies the number of series.
 
+### Tenant in metrics, spans and logs
+The tenant is recorded in three formats, each chosen for where it is read:
+
+| Signal                             | Attribute                                          | Value                                                   | Why                                                                                     |
+| ---------------------------------- | -------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Tenant business (usage) metrics    | `adsp_tenant_id`                                   | Bare tenant id, e.g. `64d4eef5abc788a358dece8c`         | Tenant usage reports, rollups and the tenant filter select on it.                       |
+| HTTP request and benchmark metrics | `adsp.tenant`                                      | `<name> <id>`, e.g. `Wildfire 64d4eef5abc788a358dece8c` | Readable Grafana legends; set by the SDK.                                               |
+| Spans and logs                     | `adsp.tenant.id` on spans, `tenant` on log entries | Full tenant URN                                         | Exact-match filtering; span attributes are not aggregated, so the length costs nothing. |
+
+Metric label values stay free of the URN's `:` and `/` because Grafana's regex formatting escapes them into
+PromQL that does not parse; the URN prefix is constant, so the bare id loses nothing.
+
+New tenant business metrics must label the tenant with `toTenantMetricLabel` and `TENANT_METRIC_LABEL`, so
+their series match the reports:
+```typescript
+  import { TENANT_METRIC_LABEL, toTenantMetricLabel } from '@abgov/adsp-service-sdk';
+
+  submissions.add(1, { [TENANT_METRIC_LABEL]: toTenantMetricLabel(form.tenantId), definition_id: definitionId });
+```
+
+`toTenantMetricLabel` accepts the tenant `AdspId`, the tenant URN string or a bare id. It never throws, so
+recording cannot fail a request: with no tenant id it returns `undefined`, and otherwise it returns the trailing
+URN segment as is. Code that puts the value into a query, such as PromQL, should call
+`requireTenantMetricLabel` instead, which returns the same value but throws unless it is 1 to 100 of `A-Z`,
+`a-z`, `0-9`, `_` and `-`.
+
 ### Scheduled jobs
 Wrap a scheduled job so each run reports a span and its duration on `adsp.job.duration`:
 ```typescript
