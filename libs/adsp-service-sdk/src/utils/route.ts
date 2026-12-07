@@ -33,6 +33,7 @@ export function getRouteLabel(req: Request): string {
 }
 
 const CAPTURED_ROUTE = Symbol('adspCapturedRoute');
+const ROUTE_CAPTURE_INSTALLED = Symbol('adspRouteCaptureInstalled');
 
 /**
  * Capture the route label at the instant Express assigns req.route.
@@ -50,6 +51,7 @@ const CAPTURED_ROUTE = Symbol('adspCapturedRoute');
  */
 export function captureRouteLabel(req: Request): void {
   let route = req.route;
+  req[ROUTE_CAPTURE_INSTALLED] = true;
 
   Object.defineProperty(req, 'route', {
     configurable: true,
@@ -71,4 +73,24 @@ export function captureRouteLabel(req: Request): void {
  */
 export function getCapturedRouteLabel(req: Request): string {
   return (req[CAPTURED_ROUTE] as string) ?? getRouteLabel(req);
+}
+
+/**
+ * Route template for a completed request, preferring the value captured when the route was matched.
+ *
+ * Unlike getCapturedRouteLabel there is no mount path or unmatched fallback: undefined means no
+ * route matched.
+ */
+export function getCapturedRouteTemplate(req: Request): string | undefined {
+  return (req[CAPTURED_ROUTE] as string) ?? getRouteTemplate(req);
+}
+
+/**
+ * True when SDK middleware installed route capture on the request, i.e. the request reached Express.
+ *
+ * Express restores req.baseUrl as the stack unwinds, so it cannot tell after the response whether
+ * Express handled a request at all.
+ */
+export function isRouteCaptured(req: Request): boolean {
+  return req[ROUTE_CAPTURE_INSTALLED] === true;
 }
