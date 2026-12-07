@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as https from 'node:https';
 import * as fs from 'node:fs';
+import '../auth/session';
 
 const PLATFORM_ROLES = [
   'platform:operator',
@@ -110,16 +111,20 @@ export async function getRbacData(): Promise<{ admins: string[]; operators: stri
 
 export type PlatformRole = 'admin' | 'operator' | 'none';
 
+// Roles on the workspace's own Keycloak client, used where RoleBindings can't be read (local runs and UAT).
+export const PLATFORM_ADMIN_CLIENT_ROLE = 'platform-admin';
+export const PLATFORM_OPERATOR_CLIENT_ROLE = 'platform-operator';
+
 export async function getPlatformRole(email: string, keycloakRoles: string[]): Promise<PlatformRole> {
   if (!rbacCache || Date.now() - rbacCache.fetchedAt > RBAC_TTL) {
     try {
       const { admins, operators } = await fetchRbacFromCluster();
       rbacCache = { admins, operators, fetchedAt: Date.now() };
     } catch {
-      // Fallback: derive from Keycloak roles when K8s API is unavailable
-      const isAdmin = keycloakRoles.includes('platform:tenant-admin');
-      const isOp = keycloakRoles.includes('platform:operator');
-      return isAdmin ? 'admin' : isOp ? 'operator' : 'none';
+      const clientRole = (role: string) => `${process.env.KEYCLOAK_AUDIENCE}:${role}`;
+      if (keycloakRoles.includes(clientRole(PLATFORM_ADMIN_CLIENT_ROLE))) return 'admin';
+      if (keycloakRoles.includes(clientRole(PLATFORM_OPERATOR_CLIENT_ROLE))) return 'operator';
+      return 'none';
     }
   }
 

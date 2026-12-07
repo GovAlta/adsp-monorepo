@@ -16,6 +16,7 @@ import { StatTile } from '../components/StatTile';
 import { StatusBadge } from '../components/StatusBadge';
 import { formatRelativeTime } from '../format';
 import { useLinks } from '../links';
+import { roleLabel } from '../tenantRoles';
 import type { SessionResponse } from '../types';
 import type { ApiState } from '../useApi';
 import { useApi } from '../useApi';
@@ -29,7 +30,8 @@ interface RealTenant {
   name: string;
   realm: string;
   status: string;
-  adminEmail?: string;
+  // null when the user isn't a member of the tenant.
+  roles: string[] | null;
 }
 
 interface AuditEvent {
@@ -61,9 +63,8 @@ const NOTIFICATION_TYPE: Record<Priority, GoabNotificationType> = {
   critical: 'emergency',
 };
 
-function metric(api: ApiState<unknown>, value: number): string | number {
-  if (api.loading) return '…';
-  return api.error ? '–' : value;
+function metric(api: ApiState<unknown>, value: number): { value: string | number; loading: boolean } {
+  return { value: api.error ? '–' : value, loading: api.loading };
 }
 
 function SectionHeader({
@@ -103,17 +104,16 @@ export function Overview({ session }: OverviewProps) {
   const platformUser = isPlatformUser(session);
   const firstName = (session.user?.name || session.user?.email || '').split(/[\s@]/)[0];
 
-  const tenantsApi = useApi<{ tenants?: RealTenant[] }>('/api/tenants?source=real');
+  const tenantsApi = useApi<{ tenants?: RealTenant[] }>('/api/tenants?pageSize=1000');
   const eventsApi = useApi<{ events?: AuditEvent[] }>(platformUser ? '/api/audit?source=real&top=10' : null);
   const servicesApi = useApi<{ services?: unknown[] }>('/api/discovery?source=real');
   const announcementsApi = useApi<{ announcements?: Announcement[] }>('/api/announcements');
 
   const tenants = tenantsApi.data?.tenants ?? [];
+  const myTenants = tenants.filter((t) => t.roles);
   const events = eventsApi.data?.events ?? [];
   const announcements = announcementsApi.data?.announcements ?? [];
-  const activeTenants = tenants.filter((t) => t.status === 'active').length;
   const alerts = announcements.filter((a) => a.priority === 'critical').slice(0, 2);
-  const tenantsLabel = platformUser ? 'Total Tenants' : 'My Tenants';
 
   return (
     <div className="page">
@@ -136,22 +136,24 @@ export function Overview({ session }: OverviewProps) {
       </div>
 
       <GoabGrid minChildWidth="12rem" gap="m">
-        <StatTile label={tenantsLabel} value={metric(tenantsApi, tenants.length)} icon="business" tone="info" />
-        <StatTile
-          label="Active Tenants"
-          value={metric(tenantsApi, activeTenants)}
-          icon="checkmark-circle"
-          tone="success"
-        />
+        <StatTile label="My Tenants" {...metric(tenantsApi, myTenants.length)} icon="business" tone="info" />
+        {platformUser && (
+          <StatTile
+            label="Total Tenants"
+            {...metric(tenantsApi, tenants.length)}
+            icon="checkmark-circle"
+            tone="success"
+          />
+        )}
         <StatTile
           label="Platform Services"
-          value={metric(servicesApi, servicesApi.data?.services?.length ?? 0)}
+          {...metric(servicesApi, servicesApi.data?.services?.length ?? 0)}
           icon="settings"
           tone="info"
         />
         <StatTile
           label="Announcements"
-          value={metric(announcementsApi, announcements.length)}
+          {...metric(announcementsApi, announcements.length)}
           icon="megaphone"
           tone="info"
         />
@@ -161,13 +163,13 @@ export function Overview({ session }: OverviewProps) {
         <div className="overview__primary">
           <section>
             <SectionHeader
-              title={tenantsLabel}
-              count={tenantsApi.loading || tenantsApi.error ? undefined : `${tenants.length} total`}
+              title="My Tenants"
+              count={tenantsApi.loading || tenantsApi.error ? undefined : `${myTenants.length} total`}
               href="#tenants"
               linkLabel="View all"
             />
             <LoadState loading={tenantsApi.loading} error={tenantsApi.error} onRetry={tenantsApi.reload}>
-              {tenants.length === 0 ? (
+              {myTenants.length === 0 ? (
                 <GoabContainer type="non-interactive">
                   <EmptyState
                     icon="business"
@@ -177,7 +179,7 @@ export function Overview({ session }: OverviewProps) {
                 </GoabContainer>
               ) : (
                 <GoabGrid minChildWidth="16rem" gap="m">
-                  {tenants.slice(0, TENANT_PREVIEW_COUNT).map((tenant) => (
+                  {myTenants.slice(0, TENANT_PREVIEW_COUNT).map((tenant) => (
                     <GoabContainer key={tenant.id} type="non-interactive" padding="compact">
                       <div className="tenant-card">
                         <div className="tenant-card__header">
@@ -189,9 +191,9 @@ export function Overview({ session }: OverviewProps) {
                         <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
                           Realm: {tenant.realm}
                         </GoabText>
-                        {tenant.adminEmail && (
+                        {tenant.roles && (
                           <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                            {tenant.adminEmail}
+                            {roleLabel(tenant.roles)}
                           </GoabText>
                         )}
                         <div>

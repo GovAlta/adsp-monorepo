@@ -11,25 +11,11 @@ import {
   CALLBACK_PATH,
 } from './oidc';
 import { createHmac } from 'crypto';
-import { getPlatformRole, type PlatformRole } from '../session/router';
+import { getPlatformRole } from '../session/router';
+import './session';
 
 const LOGIN_COOKIE = 'oidc_login';
 const LOGIN_TTL_MS = 5 * 60 * 1000;
-
-declare module 'express-session' {
-  interface SessionData {
-    user?: {
-      sub: string;
-      email?: string;
-      name?: string;
-      roles: string[];
-      platformRole: PlatformRole;
-    };
-    accessToken?: string;
-    idToken?: string;
-    refreshToken?: string;
-  }
-}
 
 export function createAuthRouter(): Router {
   const router = Router();

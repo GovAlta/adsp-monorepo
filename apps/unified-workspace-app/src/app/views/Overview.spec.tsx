@@ -17,8 +17,15 @@ const baseSession: SessionResponse = {
 const adminSession: SessionResponse = { ...baseSession, platformRole: 'admin' };
 
 const tenants = [
-  { id: 't1', name: 'Platform', realm: 'platform', status: 'active', adminEmail: 'admin@gov.ab.ca' },
-  { id: 't2', name: 'Demo', realm: 'demo', status: 'inactive' },
+  {
+    id: 't1',
+    name: 'Platform',
+    realm: 'platform',
+    status: 'active',
+    roles: ['urn:ads:platform:tenant-service:tenant-admin'],
+  },
+  { id: 't2', name: 'Demo', realm: 'demo', status: 'inactive', roles: [] },
+  { id: 't3', name: 'Other', realm: 'other', status: 'active', roles: null },
 ];
 
 const events = [
@@ -118,6 +125,21 @@ describe('Overview', () => {
     await renderOverview(baseSession);
 
     expect(screen.getByText('Realm: demo')).toBeTruthy();
+  });
+
+  test('lists only the tenants the user is a member of, with their access', async () => {
+    await renderOverview(adminSession);
+
+    expect(screen.queryByText('Realm: other')).toBeNull();
+    expect(screen.getByText('Tenant admin')).toBeTruthy();
+    expect(screen.getByText('Member')).toBeTruthy();
+  });
+
+  test('counts every tenant under Total Tenants for platform users', async () => {
+    const { container } = await renderOverview(adminSession);
+
+    const values = Array.from(container.querySelectorAll('.stat-tile__value goa-text'), (v) => v.textContent);
+    expect(values.slice(0, 2)).toEqual(['2', '3']);
   });
 
   test('shows the onboarding empty state when the user has no tenants', async () => {

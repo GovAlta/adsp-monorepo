@@ -2,19 +2,13 @@ import { useState, useEffect } from 'react';
 import { GoabBadge, GoabTable, GoabInput } from '@abgov/react-components';
 import type { SessionResponse } from '../types';
 import { useLinks } from '../links';
+import { isPlatformUser } from '../access';
 import { BackLink } from '../components/BackLink';
+import { parseRoles, roleLabel } from '../tenantRoles';
 
-interface ParsedRoles {
-  platform: Array<{ service: string; role: string }>;
-  tenant: Array<{ namespace: string; service: string; role: string }>;
-  account: string[];
-  realm: string[];
-  total: number;
-}
-
-function TenantRoles({ roles }: { roles: ParsedRoles }) {
+function TenantRoles({ roles }: { roles: string[] }) {
   const [expanded, setExpanded] = useState(false);
-  const { platform, tenant: tenantRoles, account, realm: realmRoles, total } = roles;
+  const { platform, tenant: tenantRoles, realm: realmRoles, total } = parseRoles(roles);
 
   const platformByService = platform.reduce<Record<string, string[]>>((acc, { service, role }) => {
     if (!acc[service]) acc[service] = [];
@@ -24,22 +18,25 @@ function TenantRoles({ roles }: { roles: ParsedRoles }) {
 
   return (
     <div>
-      <button
-        onClick={() => setExpanded((x) => !x)}
-        style={{
-          background: expanded ? '#E8F2FA' : 'none',
-          border: '1px solid var(--border)',
-          borderRadius: 'var(--radius)',
-          padding: '3px 8px',
-          fontSize: '12px',
-          color: 'var(--alberta-blue)',
-          cursor: 'pointer',
-          fontFamily: 'inherit',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {total} roles {expanded ? '▴' : '▾'}
-      </button>
+      <span style={{ fontWeight: 600, marginRight: '8px' }}>{roleLabel(roles)}</span>
+      {total > 0 && (
+        <button
+          onClick={() => setExpanded((x) => !x)}
+          style={{
+            background: expanded ? '#E8F2FA' : 'none',
+            border: '1px solid var(--border)',
+            borderRadius: 'var(--radius)',
+            padding: '3px 8px',
+            fontSize: '12px',
+            color: 'var(--alberta-blue)',
+            cursor: 'pointer',
+            fontFamily: 'inherit',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {total} roles {expanded ? '▴' : '▾'}
+        </button>
+      )}
 
       {expanded && (
         <div
@@ -105,11 +102,11 @@ function TenantRoles({ roles }: { roles: ParsedRoles }) {
               ))}
             </section>
           )}
-          {(account.length > 0 || realmRoles.length > 0) && (
+          {realmRoles.length > 0 && (
             <section style={{ marginTop: platform.length || tenantRoles.length ? '10px' : 0 }}>
-              <div style={sectionLabel}>Account & Default ({account.length + realmRoles.length})</div>
+              <div style={sectionLabel}>Realm Roles ({realmRoles.length})</div>
               <div style={{ display: 'flex', gap: '3px', flexWrap: 'wrap' }}>
-                {[...account, ...realmRoles].map((r) => (
+                {realmRoles.map((r) => (
                   <span key={r} style={defaultBadge}>
                     {r}
                   </span>
@@ -166,9 +163,9 @@ interface TenantRow {
   name: string;
   realm: string;
   status: string;
+  // null when the user isn't a member of the tenant.
+  roles: string[] | null;
 }
-
-type RoleLoad = 'pending' | ParsedRoles | null;
 
 function StatusBadge({ status }: { status: string }) {
   const s = (status || '').toLowerCase().trim();
@@ -210,12 +207,13 @@ export function MyTenants({ session }: MyTenantsProps) {
   const [tenants, setTenants] = useState<TenantRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [rolesMap, setRolesMap] = useState<Record<string, RoleLoad>>({});
+  const [membershipsAvailable, setMembershipsAvailable] = useState(true);
+  const platformUser = isPlatformUser(session);
 
   useEffect(() => {
     setLoading(true);
     setError(null);
-    fetch('/api/tenants?source=real')
+    fetch('/api/tenants?pageSize=1000')
       .then((r) => {
         if (!r.ok)
           return r.json().then((e) => {
@@ -223,15 +221,13 @@ export function MyTenants({ session }: MyTenantsProps) {
           });
         return r.json();
       })
-      .then((data) => setTenants(data.tenants ?? []))
+      .then((data) => {
+        setTenants(data.tenants ?? []);
+        setMembershipsAvailable(data.membershipsAvailable !== false);
+      })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
-
-  // Roles per tenant come from the membership endpoint (CS-5975); until then none are known.
-  useEffect(() => {
-    setRolesMap(Object.fromEntries(tenants.map((t) => [t.realm, null])));
-  }, [tenants]);
 
   const matchSearch = (t: TenantRow) =>
     !search ||
@@ -247,21 +243,8 @@ export function MyTenants({ session }: MyTenantsProps) {
     return s !== 'active' && s !== '' && matchSearch(t);
   });
 
-  const rolesInitialized = Object.keys(rolesMap).length > 0;
-  const pendingCount = activeTenants.filter((t) => rolesMap[t.realm] === 'pending').length;
-  const allResolved = rolesInitialized && pendingCount === 0;
-
-  // Count tenants where role fetch returned null (admin API unavailable for that realm)
-  const nullRolesCount = rolesInitialized ? Object.values(rolesMap).filter((v) => v === null).length : 0;
-
-  const myTenants = activeTenants.filter((t) => {
-    const r = rolesMap[t.realm];
-    return r !== 'pending' && r != null && (r as ParsedRoles).total > 0;
-  });
-  const otherTenants = activeTenants.filter((t) => {
-    const r = rolesMap[t.realm];
-    return r == null || (r !== 'pending' && (r as ParsedRoles).total === 0);
-  });
+  const myTenants = activeTenants.filter((t) => t.roles);
+  const otherTenants = activeTenants.filter((t) => !t.roles);
 
   const tabStyle = (tab: ActiveTab): React.CSSProperties => ({
     padding: '8px 18px',
@@ -328,13 +311,28 @@ export function MyTenants({ session }: MyTenantsProps) {
         </div>
       )}
 
+      {!loading && !error && !membershipsAvailable && (
+        <div
+          style={{
+            padding: '16px',
+            background: '#FFFBEB',
+            border: '1px solid #F59E0B',
+            borderRadius: 'var(--radius)',
+            fontSize: '14px',
+          }}
+        >
+          Your tenant memberships couldn't be loaded, so tenants you belong to may be missing. Sign out and sign in
+          again to retry.
+        </div>
+      )}
+
       {loading && (
         <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
           Loading live tenant data…
         </div>
       )}
 
-      {!loading && !error && tenants.length === 0 && (
+      {!loading && !error && membershipsAvailable && tenants.length === 0 && (
         <div
           style={{
             padding: '40px',
@@ -346,7 +344,9 @@ export function MyTenants({ session }: MyTenantsProps) {
             fontSize: '14px',
           }}
         >
-          No tenants found.
+          {platformUser
+            ? 'No tenants found.'
+            : "You aren't a member of any tenant yet. A tenant appears here after you first sign in to it."}
         </div>
       )}
 
@@ -413,35 +413,103 @@ export function MyTenants({ session }: MyTenantsProps) {
       )}
 
       {/* ── ACTIVE TAB ── */}
-      {!loading && activeTab === 'active' && (
+      {!loading && activeTab === 'active' && tenants.length > 0 && (
         <>
-          {/* While roles are loading — show transitional flat list */}
-          {!allResolved && tenants.length > 0 && (
-            <div>
+          {/* My Tenants — tenants the user is a member of */}
+          <section>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>My Tenants</h3>
+              <GoabBadge type="important" content={String(myTenants.length)} />
+              <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>— tenants you're a member of</span>
+            </div>
+            {myTenants.length === 0 ? (
               <div
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  marginBottom: '12px',
+                  padding: '20px',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
                   color: 'var(--text-secondary)',
                   fontSize: '14px',
                 }}
               >
+                You aren't a member of any active tenant.
+              </div>
+            ) : (
+              <GoabTable width="100%">
+                <thead>
+                  <tr>
+                    <th>Tenant Name</th>
+                    <th>Realm ID</th>
+                    <th>Your Roles</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {myTenants.map((t) => (
+                    <tr key={t.id}>
+                      <td style={{ fontWeight: 600 }}>{t.name}</td>
+                      <td>
+                        <code
+                          style={{
+                            fontSize: '12px',
+                            background: 'var(--bg-page)',
+                            padding: '2px 6px',
+                            borderRadius: 'var(--radius)',
+                          }}
+                        >
+                          {t.realm}
+                        </code>
+                      </td>
+                      <td style={{ verticalAlign: 'top', paddingTop: '10px' }}>
+                        <TenantRoles roles={t.roles ?? []} />
+                      </td>
+                      <td>
+                        <StatusBadge status={t.status} />
+                      </td>
+                      <td>
+                        <OpenLink realm={t.realm} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </GoabTable>
+            )}
+          </section>
+
+          {/* Other Tenants — the API returns tenants the user isn't a member of to platform users only */}
+          {platformUser && otherTenants.length > 0 && (
+            <section>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginBottom: '10px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  Other Tenants
+                </h3>
+                <GoabBadge type="information" content={String(otherTenants.length)} />
                 <span
                   style={{
-                    display: 'inline-block',
-                    width: '14px',
-                    height: '14px',
-                    border: '2px solid var(--alberta-blue)',
-                    borderTopColor: 'transparent',
-                    borderRadius: '50%',
-                    animation: 'spin 0.8s linear infinite',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    background: '#F3F4F6',
+                    color: '#6B7280',
+                    padding: '2px 8px',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontWeight: 500,
                   }}
-                />
-                Loading…
+                >
+                  🔒 only visible to Platform Admins and Operators
+                </span>
               </div>
-              <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
               <GoabTable width="100%">
                 <thead>
                   <tr>
@@ -452,9 +520,9 @@ export function MyTenants({ session }: MyTenantsProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {activeTenants.map((t) => (
+                  {otherTenants.map((t) => (
                     <tr key={t.id}>
-                      <td style={{ fontWeight: 600 }}>{t.name}</td>
+                      <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{t.name}</td>
                       <td>
                         <code
                           style={{
@@ -477,158 +545,7 @@ export function MyTenants({ session }: MyTenantsProps) {
                   ))}
                 </tbody>
               </GoabTable>
-            </div>
-          )}
-
-          {/* Final resolved state — always show both sections */}
-          {allResolved && (
-            <>
-              {/* My Tenants — tenants where the user has at least one role */}
-              <section>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                    My Tenants
-                  </h3>
-                  <GoabBadge type="important" content={String(myTenants.length)} />
-                  <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-                    — tenants where you have roles
-                  </span>
-                </div>
-                {myTenants.length === 0 ? (
-                  <div
-                    style={{
-                      padding: '20px',
-                      background: 'var(--bg-card)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius)',
-                      color: 'var(--text-secondary)',
-                      fontSize: '14px',
-                    }}
-                  >
-                    No active tenants with assigned roles found.
-                  </div>
-                ) : (
-                  <GoabTable width="100%">
-                    <thead>
-                      <tr>
-                        <th>Tenant Name</th>
-                        <th>Realm ID</th>
-                        <th>Your Roles</th>
-                        <th>Status</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {myTenants.map((t) => (
-                        <tr key={t.id}>
-                          <td style={{ fontWeight: 600 }}>{t.name}</td>
-                          <td>
-                            <code
-                              style={{
-                                fontSize: '12px',
-                                background: 'var(--bg-page)',
-                                padding: '2px 6px',
-                                borderRadius: 'var(--radius)',
-                              }}
-                            >
-                              {t.realm}
-                            </code>
-                          </td>
-                          <td style={{ verticalAlign: 'top', paddingTop: '10px' }}>
-                            <TenantRoles roles={rolesMap[t.realm] as ParsedRoles} />
-                          </td>
-                          <td>
-                            <StatusBadge status={t.status} />
-                          </td>
-                          <td>
-                            <OpenLink realm={t.realm} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </GoabTable>
-                )}
-              </section>
-
-              {/* Other Tenants — always show heading; content gated to Platform Admin or Operators */}
-              {otherTenants.length > 0 && (
-                <section>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      marginBottom: '10px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-secondary)' }}>
-                      Other Tenants
-                    </h3>
-                    {session?.platformRole && session.platformRole !== 'none' && (
-                      <GoabBadge type="information" content={String(otherTenants.length)} />
-                    )}
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        background: '#F3F4F6',
-                        color: '#6B7280',
-                        padding: '2px 8px',
-                        borderRadius: '8px',
-                        fontSize: '12px',
-                        fontWeight: 500,
-                      }}
-                    >
-                      🔒 only visible to Platform Admins and Operators
-                    </span>
-                    {session?.platformRole && session.platformRole !== 'none' && nullRolesCount > 0 && (
-                      <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-                        — role data unavailable for some tenants
-                      </span>
-                    )}
-                  </div>
-                  {session?.platformRole && session.platformRole !== 'none' && (
-                    <GoabTable width="100%">
-                      <thead>
-                        <tr>
-                          <th>Tenant Name</th>
-                          <th>Realm ID</th>
-                          <th>Status</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {otherTenants.map((t) => (
-                          <tr key={t.id}>
-                            <td style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{t.name}</td>
-                            <td>
-                              <code
-                                style={{
-                                  fontSize: '12px',
-                                  background: 'var(--bg-page)',
-                                  padding: '2px 6px',
-                                  borderRadius: 'var(--radius)',
-                                }}
-                              >
-                                {t.realm}
-                              </code>
-                            </td>
-                            <td>
-                              <StatusBadge status={t.status} />
-                            </td>
-                            <td>
-                              <OpenLink realm={t.realm} />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </GoabTable>
-                  )}
-                </section>
-              )}
-            </>
+            </section>
           )}
         </>
       )}

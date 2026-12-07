@@ -27,7 +27,7 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
   overview: (session) => <Overview session={session} />,
   tenants: (session) => <MyTenants session={session} />,
   services: () => <Catalogue />,
-  adoption: () => <Services />,
+  adoption: (session) => <Services session={session} />,
   announcements: (session) => <Announcements session={session} />,
   subscriptions: () => <Subscriptions />,
   notifications: (session) => <NotificationsView session={session} />,

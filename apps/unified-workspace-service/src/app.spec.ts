@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
 import * as request from 'supertest';
-import { adspGet } from './adsp/client';
+import { adspGet, getServiceToken } from './adsp/client';
 import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
 import type { PlatformRole } from './session/router';
@@ -15,7 +15,7 @@ const signedInAs =
   (platformRole?: PlatformRole): RequestHandler =>
   (req, _res, next) => {
     const user = platformRole && { sub: 'user-1', email: 'pat@gov.ab.ca', roles: [], platformRole };
-    req.session = { user } as unknown as typeof req.session;
+    req.session = { user, accessToken: user && 'user-token' } as unknown as typeof req.session;
     next();
   };
 
@@ -93,29 +93,73 @@ describe('workspace API access', () => {
 });
 
 describe('GET /api/tenants', () => {
+  const tenantAdmin = ['urn:ads:platform:tenant-service:tenant-admin'];
+  const membershipsUrl = 'https://tenant.example/api/tenant/v2/memberships';
+
+  function tenantServiceReturns(memberships: unknown) {
+    jest.mocked(adspGet).mockImplementation((url) =>
+      url === membershipsUrl
+        ? memberships instanceof Error
+          ? Promise.reject(memberships)
+          : Promise.resolve(memberships)
+        : Promise.resolve({
+            results: [
+              { id: 'urn:t1', name: 'Tenant 1', realm: 'r1', adminEmail: 'admin@gov.ab.ca', status: 'active' },
+              { id: 'urn:t2', name: 'Tenant 2', realm: 'r2', adminEmail: 'admin@gov.ab.ca', status: 'active' },
+            ],
+          }),
+    );
+  }
+
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(adspGet).mockResolvedValue({
-      results: [{ id: 'urn:t1', name: 'Tenant 1', realm: 'r1', adminEmail: 'admin@gov.ab.ca', status: 'active' }],
-    });
+    tenantServiceReturns({ results: [{ id: 'urn:t1', name: 'Tenant 1', realm: 'r1', roles: tenantAdmin }] });
   });
 
-  it('gives users without a platform role no tenants', async () => {
-    const res = await request(createApp(signedInAs('none'))).get('/api/tenants?source=real');
+  it("gives users without a platform role only their tenants, read with the user's own token", async () => {
+    const res = await request(createApp(signedInAs('none'))).get('/api/tenants');
 
-    expect(res.body).toMatchObject({ tenants: [], total: 0 });
-    expect(adspGet).not.toHaveBeenCalled();
+    expect(res.body).toMatchObject({
+      tenants: [{ id: 'urn:t1', name: 'Tenant 1', realm: 'r1', status: 'active', roles: tenantAdmin }],
+      total: 1,
+      membershipsAvailable: true,
+    });
+    expect(adspGet).toHaveBeenCalledWith(membershipsUrl, 'user-token');
+    expect(adspGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives platform users every tenant, read with their own token, with their roles where they are a member', async () => {
+    const res = await request(createApp(signedInAs('operator'))).get('/api/tenants');
+
+    expect(
+      res.body.tenants.map(({ realm, roles }: { realm: string; roles: string[] | null }) => [realm, roles]),
+    ).toEqual([
+      ['r1', tenantAdmin],
+      ['r2', null],
+    ]);
+    expect(adspGet).toHaveBeenCalledWith('https://tenant.example/api/tenant/v2/tenants', 'user-token');
+    expect(getServiceToken).not.toHaveBeenCalled();
+  });
+
+  it('says when memberships are unavailable instead of failing', async () => {
+    tenantServiceReturns(new Error('HTTP 401'));
+
+    const user = await request(createApp(signedInAs('none'))).get('/api/tenants');
+    const operator = await request(createApp(signedInAs('operator'))).get('/api/tenants');
+
+    expect(user.body).toMatchObject({ tenants: [], membershipsAvailable: false });
+    expect(operator.body).toMatchObject({ total: 2, membershipsAvailable: false });
   });
 
   it('never returns tenant admin emails', async () => {
-    const res = await request(createApp(signedInAs('admin'))).get('/api/tenants?source=real');
+    const res = await request(createApp(signedInAs('admin'))).get('/api/tenants');
 
-    expect(res.body.tenants).toHaveLength(1);
+    expect(res.body.tenants).toHaveLength(2);
     expect(JSON.stringify(res.body)).not.toContain('admin@gov.ab.ca');
   });
 
   it('links each tenant to its tenant admin page from the directory', async () => {
-    const res = await request(createApp(signedInAs('admin'))).get('/api/tenants?source=real');
+    const res = await request(createApp(signedInAs('admin'))).get('/api/tenants');
 
     expect(res.body.tenants[0].openUrl).toBe('https://tmw.example/admin?realm=r1');
   });
