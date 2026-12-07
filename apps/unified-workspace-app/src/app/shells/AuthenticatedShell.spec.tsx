@@ -13,6 +13,7 @@ function mockView(name: string) {
 jest.mock('../views/Overview', () => mockView('Overview'));
 jest.mock('../views/MyTenants', () => mockView('MyTenants'));
 jest.mock('../views/Services', () => mockView('Services'));
+jest.mock('../views/Catalogue', () => mockView('Catalogue'));
 jest.mock('../views/Announcements', () => mockView('Announcements'));
 jest.mock('../views/Subscriptions', () => mockView('Subscriptions'));
 jest.mock('../views/NotificationsView', () => mockView('NotificationsView'));
@@ -59,6 +60,38 @@ describe('AuthenticatedShell', () => {
     render(<AuthenticatedShell session={adminSession} />);
 
     expect(screen.getByText('AuditLog view')).toBeTruthy();
+  });
+
+  test('opens the service catalogue for a user without a platform role', () => {
+    window.location.hash = '#services';
+
+    render(<AuthenticatedShell session={baseSession} />);
+
+    expect(screen.getByText('Catalogue view')).toBeTruthy();
+  });
+
+  test('opens the service catalogue for a platform admin', () => {
+    window.location.hash = '#services';
+
+    render(<AuthenticatedShell session={adminSession} />);
+
+    expect(screen.getByText('Catalogue view')).toBeTruthy();
+  });
+
+  test('opens the service adoption page for a platform admin', () => {
+    window.location.hash = '#adoption';
+
+    render(<AuthenticatedShell session={adminSession} />);
+
+    expect(screen.getByText('Services view')).toBeTruthy();
+  });
+
+  test('shows not found for the service adoption page without a platform role', () => {
+    window.location.hash = '#adoption';
+
+    render(<AuthenticatedShell session={baseSession} />);
+
+    expect(screen.getByText('Page not found')).toBeTruthy();
   });
 
   test('opens the platform admin page for a platform admin', () => {

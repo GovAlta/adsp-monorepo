@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { SessionResponse } from '../types';
 import { Announcements } from '../views/Announcements';
 import { AuditLog } from '../views/AuditLog';
+import { Catalogue } from '../views/Catalogue';
 import { EventLogs } from '../views/EventLogs';
 import { Feedback } from '../views/Feedback';
 import { FormAdmin } from '../views/FormAdmin';
@@ -25,7 +26,8 @@ interface AuthenticatedShellProps {
 const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
   overview: (session) => <Overview session={session} />,
   tenants: (session) => <MyTenants session={session} />,
-  services: () => <Services />,
+  services: () => <Catalogue />,
+  adoption: () => <Services />,
   announcements: (session) => <Announcements session={session} />,
   subscriptions: () => <Subscriptions />,
   notifications: (session) => <NotificationsView session={session} />,

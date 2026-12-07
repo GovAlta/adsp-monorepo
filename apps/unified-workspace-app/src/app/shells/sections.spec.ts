@@ -28,6 +28,25 @@ describe('visibleSections', () => {
     expect(hashes(visibleSections(session))).not.toContain('platform');
   });
 
+  test('hides service adoption from users without a platform role', () => {
+    expect(hashes(visibleSections(session))).not.toContain('adoption');
+  });
+
+  test('lists service adoption under operations', () => {
+    expect(WORKSPACE_SECTIONS.find((section) => section.hash === 'adoption')).toMatchObject({
+      group: 'operations',
+      access: 'platform',
+      label: 'Service Adoption',
+    });
+  });
+
+  test('lists the service catalogue for everyone', () => {
+    expect(WORKSPACE_SECTIONS.find((section) => section.hash === 'services')).toMatchObject({
+      access: 'user',
+      label: 'Services',
+    });
+  });
+
   test('gives every section an access rule and a group', () => {
     expect(WORKSPACE_SECTIONS.every((section) => section.access && section.group)).toBe(true);
   });

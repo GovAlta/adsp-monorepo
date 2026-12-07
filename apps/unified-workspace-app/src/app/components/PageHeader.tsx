@@ -26,7 +26,7 @@ export function PageHeader({
             {title}
           </GoabText>
           {description && (
-            <GoabText tag="div" size="body-m" color="secondary" mt="none" mb="none">
+            <GoabText tag="div" size="body-m" color="secondary" mt="none" mb="none" maxWidth="none">
               {description}
             </GoabText>
           )}

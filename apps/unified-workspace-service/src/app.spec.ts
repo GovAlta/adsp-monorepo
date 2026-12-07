@@ -21,7 +21,11 @@ const signedInAs =
 
 beforeAll(async () => {
   jest.mocked(adspGet).mockResolvedValueOnce([
-    { service: 'tenant-service:v2', url: 'https://tenant.example/api/tenant/v2', urn: 'urn:ads:platform:tenant-service:v2' },
+    {
+      service: 'tenant-service:v2',
+      url: 'https://tenant.example/api/tenant/v2',
+      urn: 'urn:ads:platform:tenant-service:v2',
+    },
     { service: 'tenant-service', url: 'https://tenant.example', urn: 'urn:ads:platform:tenant-service' },
     { service: 'tenant-app', url: 'https://tmw.example', urn: 'urn:ads:platform:tenant-app' },
     { service: 'access-service', url: 'https://access.example', urn: 'urn:ads:platform:access-service' },
@@ -29,7 +33,7 @@ beforeAll(async () => {
   await loadDirectory('https://directory.example');
 });
 
-const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links'];
+const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links', '/api/catalogue'];
 
 const platformRoutes = [
   '/api/metrics/platform',
@@ -66,7 +70,9 @@ describe('workspace API access', () => {
     ['delete', '/api/announcements/ann-1'],
     ['post', '/api/notifications/send'],
   ] as const)('rejects %s %s for a user without a platform role', async (method, path) => {
-    const res = await request(createApp(signedInAs('none')))[method](path).send({ title: 't', body: 'b' });
+    const res = await request(createApp(signedInAs('none')))
+      [method](path)
+      .send({ title: 't', body: 'b' });
 
     expect(res.status).toBe(403);
   });

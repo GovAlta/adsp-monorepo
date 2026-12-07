@@ -30,7 +30,12 @@ const DOCS: Link[] = [
   { label: 'Architecture Docs', href: 'https://govalta.github.io/adsp-monorepo/platform/' },
 ];
 
-const SUPPORT: Link[] = [{ label: 'Support Request', href: 'https://bernie.gov.ab.ca' }];
+const BERNIE_REQUEST_URL = 'https://bernie.gov.ab.ca';
+
+function supportLinks(): Link[] {
+  const configured = process.env.BERNIE_ADSP_REQUEST_URL;
+  return [{ label: 'Support Request', href: configured?.startsWith('https://') ? configured : BERNIE_REQUEST_URL }];
+}
 
 function directoryLink(service: string, label: string, path = ''): Link[] {
   const url = findServiceUrl(service);
@@ -92,7 +97,7 @@ export function createLinksRouter(): Router {
         icon: '📚',
         links: [...DOCS, ...directoryLink('api-doc-service', 'API Reference')],
       },
-      { id: 'support', label: 'Support', icon: '🆘', links: SUPPORT },
+      { id: 'support', label: 'Support', icon: '🆘', links: supportLinks() },
     ];
 
     res.json({
