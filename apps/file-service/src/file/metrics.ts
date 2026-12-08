@@ -1,3 +1,4 @@
+import { TENANT_METRIC_LABEL, toTenantMetricLabel } from '@abgov/adsp-service-sdk';
 import type { AdspId } from '@abgov/adsp-service-sdk';
 import type { Attributes, Meter } from '@opentelemetry/api';
 import type { Logger } from 'winston';
@@ -28,12 +29,6 @@ export interface StoredFileRepository {
   getStoredTotals(): Promise<StoredFileTotal[]>;
 }
 
-// Label with the bare tenant id (last segment of the tenant URN) so values are safe in PromQL regex matchers.
-export function toTenantLabel(tenantId: AdspId | string): string {
-  const value = tenantId.toString();
-  return value.substring(value.lastIndexOf('/') + 1);
-}
-
 function toFailureReason(err: unknown): UploadFailureReason {
   const statusCode = (err as { extra?: { statusCode?: unknown } })?.extra?.statusCode;
   return typeof statusCode === 'number' && statusCode < 500 ? 'client' : 'server';
@@ -44,7 +39,7 @@ function fileAttributes(file: FileEntity): Attributes | undefined {
     return undefined;
   }
   return {
-    adsp_tenant_id: toTenantLabel(file.tenantId),
+    [TENANT_METRIC_LABEL]: toTenantMetricLabel(file.tenantId),
     file_type_id: file.type?.id ?? file.typeId ?? UNKNOWN_FILE_TYPE,
   };
 }
@@ -90,7 +85,7 @@ export function createFileMetrics(meter: Meter | undefined): FileMetrics {
     recordUploadFailure: (tenantId, fileTypeId, err) => {
       if (tenantId) {
         uploadFailures?.add(1, {
-          adsp_tenant_id: toTenantLabel(tenantId),
+          [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId),
           file_type_id: fileTypeId ?? UNKNOWN_FILE_TYPE,
           reason: toFailureReason(err),
         });
@@ -163,7 +158,7 @@ export function registerStoredFileGauges(
       }
 
       totals.forEach(({ tenantId, typeId, files, bytes }) => {
-        const attributes = { adsp_tenant_id: toTenantLabel(tenantId), file_type_id: typeId };
+        const attributes = { [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId), file_type_id: typeId };
         result.observe(storedFiles, files, attributes);
         result.observe(storedBytes, bytes, attributes);
       });
