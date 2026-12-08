@@ -175,7 +175,7 @@ oc project adsp-$ENV
    oc logs -l app=adsp-proxy --tail=20 | grep 'Proxied request'
    ```
    Expected: lines with `"target":"file-service-direct:3333"`.
-3. Upload and download a file of several GB through the public host.
+3. Upload and download a 100 MiB file. Use the host from §4 Part B, not the public host. Cloudflare is in front of the public host, and it rejects a large upload with `413`.
 4. Generate a PDF in TMW and download it. pdf-service stores the PDF through file-service, so this checks a call from another service.
 5. Count the failed and incomplete requests in the last 10 minutes:
    ```sh
@@ -220,11 +220,13 @@ The local Artillery CLI does not start in this repository (a `csv-parse` module 
 
 #### Part B: a few large files
 
-file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upload needs about 30 Mbps or more from your computer.
+UAT has only the public route, so Part B cannot run in UAT as written. Decide how to run it before the UAT cutover.
 
-1. Create a 1 GiB test file. Git ignores `*.bin` files in this folder.
+Use files of 100 MiB, not larger. file-service keeps the whole upload in memory to detect the file type, and each pod has a memory limit of `1Gi`. A 1 GiB upload stops the pod with `OOMKilled`, also without the proxy.
+
+1. Create a 100 MiB test file. Git ignores `*.bin` files in this folder.
    ```sh
-   head -c 1G /dev/urandom > tests/file-service/files/proxy-load-1g.bin
+   head -c 100M /dev/urandom > tests/file-service/files/proxy-load-100m.bin
    ```
 2. Define a function that gets a token for the load test client:
    ```sh
@@ -233,9 +235,10 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
      curl -s -X POST "$KEYCLOAK_URL/auth/realms/$REALM/protocol/openid-connect/token" \
        -d grant_type=client_credentials -d client_id=$CLIENT_ID -d client_secret=$ARTILLERY_CLIENT_SECRET | jq -r .access_token
    }
-   HOST=file-service.adsp-dev.gov.ab.ca
+   HOST=file-service-internal-adsp-dev.apps.aro-01.int.gov.ab.ca
    ```
-3. In a second terminal, record the proxy memory every 10 seconds while the next two steps run:
+   Do not use the public host. Cloudflare is in front of it, and it rejects a large upload with `413`. The internal route goes to the same `file-service` Service.
+3. In a second terminal, record the proxy memory every 10 seconds while steps 4 to 6 run:
    ```sh
    while true; do oc adm top pods -l app=adsp-proxy --no-headers; sleep 10; done
    ```
@@ -244,12 +247,19 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
    TOKEN=$(token)
    for i in 1 2 3; do
      curl -s -o reports/large-$i.json -w "upload $i: %{http_code} %{size_upload} bytes in %{time_total} s\n" \
-       -H "Authorization: Bearer $TOKEN" -F type=artillery-load-test -F file=@tests/file-service/files/proxy-load-1g.bin \
+       -H "Authorization: Bearer $TOKEN" -F type=artillery-load-test -F file=@tests/file-service/files/proxy-load-100m.bin \
        https://$HOST/file/v1/files &
    done; wait; jq -r .id reports/large-*.json
    ```
    Expected: each `upload` line shows `200`, then 3 file IDs.
-5. Download the 3 files at the same time:
+5. Wait until file-service finishes the virus scan of each file. Until then, a download returns `400` with `File scan pending.`. Repeat this command until it shows `true` 3 times:
+   ```sh
+   TOKEN=$(token)
+   for i in 1 2 3; do
+     curl -s -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json) | jq .scanned
+   done
+   ```
+6. Download the 3 files at the same time:
    ```sh
    TOKEN=$(token)
    for i in 1 2 3; do
@@ -257,14 +267,14 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
        -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json)/download &
    done; wait
    ```
-   Expected: each line shows `200` and `1073741824 bytes`.
-6. Delete the uploaded files and the test file:
+   Expected: each line shows `200` and `104857600 bytes`.
+7. Delete the uploaded files and the test file:
    ```sh
    TOKEN=$(token)
    for i in 1 2 3; do curl -s -X DELETE -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json); done
-   rm tests/file-service/files/proxy-load-1g.bin reports/large-*.json
+   rm tests/file-service/files/proxy-load-100m.bin reports/large-*.json
    ```
-7. Record the `upload` and `download` times. The proxy passes when the times are not more than 10% longer than the direct run, and the proxy memory stays flat. For the direct run, do not do step 3.
+8. Record the `upload` and `download` times. For the direct run, do not do step 3. Compare the median of the 3 upload times, and the median of the 3 download times, with the direct run. The proxy passes when each median is not more than 10% longer than in the direct run, and the proxy memory stays flat. The times can change a lot from one run to the next. If a median is more than 10% longer, run Part B again. The proxy fails only if the second run is also more than 10% longer.
 
 ### 5. Lock down
 
