@@ -1,3 +1,4 @@
+import { TENANT_METRIC_LABEL, toTenantMetricLabel } from '@abgov/adsp-service-sdk';
 import type { Attributes, Meter } from '@opentelemetry/api';
 import type { Notification, NotificationWorkItem } from './types';
 
@@ -9,17 +10,8 @@ export interface NotificationMetrics {
 
 export const PROCESSING_DURATION_BUCKETS = [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
 
-// The trailing segment of the tenant URN, e.g. 64d4eef5abc788a358dece8c.
-function toTenantLabel(tenantId: unknown): string {
-  return (
-    String(tenantId ?? '')
-      .split('/')
-      .pop() || 'unknown'
-  );
-}
-
 function toChannelAttributes({ tenantId, channel }: Notification): Attributes {
-  return { adsp_tenant_id: toTenantLabel(tenantId), channel };
+  return { [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId), channel };
 }
 
 function toTypeAttributes(notification: Notification): Attributes {
@@ -95,7 +87,7 @@ export function createNotificationMetrics(meter: Meter | undefined, now: () => n
       if (seconds !== undefined) {
         const attributes = toChannelAttributes(notification);
         duration?.record(seconds, attributes);
-        durationMax.record(`${attributes.adsp_tenant_id}|${attributes.channel}`, attributes, seconds);
+        durationMax.record(`${attributes[TENANT_METRIC_LABEL]}|${attributes.channel}`, attributes, seconds);
       }
     },
     recordSendFailure: (notification, terminal) =>
