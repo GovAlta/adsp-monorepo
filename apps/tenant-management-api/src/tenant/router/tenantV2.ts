@@ -11,7 +11,7 @@ import { RequestHandler, Router } from 'express';
 import { checkSchema } from 'express-validator';
 import { v4 as uuidv4 } from 'uuid';
 import { Logger } from 'winston';
-import { requireBetaTesterOrAdmin, requireTenantServiceAdmin } from '../../middleware/authentication';
+import { requireCoreUser, requireTenantServiceAdmin } from '../../middleware/authentication';
 import {
   TenantArchivedAuditAction,
   TenantCreatedAuditAction,
@@ -583,8 +583,9 @@ export const createTenantV2Router = ({
   );
   router.post(
     '/tenants',
+    rateLimitHandler,
     assertAuthenticatedHandler,
-    requireBetaTesterOrAdmin,
+    requireCoreUser,
     createValidationHandler(
       ...checkSchema(
         {
@@ -621,7 +622,7 @@ export const createTenantV2Router = ({
     '/creation-limit',
     rateLimitHandler,
     assertAuthenticatedHandler,
-    requireBetaTesterOrAdmin,
+    requireCoreUser,
     getCreationLimit(logger, tenantRepository, creationLimitPerUser),
   );
 

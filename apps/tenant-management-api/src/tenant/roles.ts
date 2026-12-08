@@ -5,5 +5,4 @@ export enum TenantServiceRoles {
   TenantServiceAdmin = 'tenant-service-admin',
   TenantPurge = 'tenant-purge',
   PlatformService = 'platform-service',
-  BetaTester = 'beta-tester',
 }

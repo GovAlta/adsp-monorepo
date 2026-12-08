@@ -34,8 +34,10 @@ components:
     TenantCreationLimitReached:
       description: >
         The caller doesn't have the tenant-service-admin role and already administers as many tenants as the
-        creation limit allows. The limit is set per environment and is one tenant by default; tenants of every
-        status, archived included, count toward it. GET /api/tenant/v2/creation-limit gives the caller's limit.
+        creation limit allows (application/json). The limit is set per environment and is one tenant by default;
+        tenants of every status, archived included, count toward it. GET /api/tenant/v2/creation-limit gives the
+        caller's limit. The same status, as text/plain, means too many requests: create is limited to 200 requests
+        per 5 minutes.
       content:
         application/json:
           schema:
@@ -44,6 +46,10 @@ components:
             errorMessage: >-
               You can create up to 1 tenant and you already administer 1. To create another, ask the ADSP team to
               raise the limit or remove one of your tenants.
+        text/plain:
+          schema:
+            type: string
+          example: Too many requests, please try again later.
     TenantTooManyRequests:
       description: Too many requests; limited to 200 requests per 5 minutes.
       content:
@@ -207,8 +213,8 @@ components:
       - Tenant service
     description: >
       Deprecated; use POST /api/tenant/v2/tenants, which shares this endpoint's implementation but also validates
-      the name length and characters. Creates a tenant. Requires the core realm beta-tester or tenant-service-admin
-      role; tenant users are rejected even with those roles.
+      the name length and characters. Creates a tenant. Any core realm user can call it; tenant users are rejected.
+      Rate limited.
 
 
       By default a new realm is created for the tenant, with the current user as the administrator; the response
@@ -777,8 +783,7 @@ components:
     tags:
       - Tenant service
     description: >
-      Create a tenant. Requires the core realm beta-tester or tenant-service-admin role; tenant users are rejected
-      even with those roles.
+      Create a tenant. Any core realm user can call it; tenant users are rejected. Rate limited.
 
 
       By default a new realm is created for the tenant, with the current user as the administrator; the response
@@ -884,8 +889,8 @@ components:
     tags:
       - Tenant service
     description: >
-      Retrieves how many tenants the caller can create. Requires the core realm beta-tester or tenant-service-admin
-      role; tenant users are rejected even with those roles. Rate limited. Every tenant whose adminEmail is the caller's email
+      Retrieves how many tenants the caller can create. Any core realm user can call it; tenant users are rejected.
+      Rate limited. Every tenant whose adminEmail is the caller's email
       counts, whatever its status, archived included. POST /api/tenant/v2/tenants is refused with status 429 when
       remaining is 0. The limit is set per environment and is one tenant by default; tenant-service-admin users have
       no limit, so limit and remaining are null for them.
