@@ -280,6 +280,30 @@ describe('createProxyServer streaming and upgrades', () => {
     expect(transport).toBe('websocket');
   });
 
+  it('answers 408 when the client does not finish its request in time, and releases the upstream', async () => {
+    const upstreamClosed = deferred<boolean>();
+    const target = await upstream((req) => req.on('close', () => upstreamClosed.resolve(req.complete)));
+    const started = await startProxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }], { requestTimeoutMs: 300 });
+    servers.push(started.server);
+
+    const received = await within(
+      new Promise<string>((resolve) => {
+        const socket = net.connect(started.port, '127.0.0.1', () =>
+          socket.write(`POST /file/v1/files HTTP/1.1\r\nHost: ${PUBLIC_HOST}\r\nContent-Length: 100\r\n\r\nabc`),
+        );
+        let data = '';
+        socket.on('data', (chunk) => (data += chunk));
+        socket.on('close', () => resolve(data));
+        socket.on('error', () => undefined);
+      }),
+      3000,
+      'the proxy to end the stalled request',
+    );
+
+    expect(received.startsWith('HTTP/1.1 408')).toBe(true);
+    await expect(within(upstreamClosed.promise, 1000, 'the upstream request to close')).resolves.toBe(false);
+  });
+
   it('logs the target when an upgrade cannot reach the upstream', async () => {
     const closed = http.createServer();
     const closedPort = await listen(closed);

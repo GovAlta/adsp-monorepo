@@ -54,7 +54,7 @@ export interface Proxy {
   setReady: (ready: boolean) => void;
 }
 
-export async function startProxy(entries: HostTableEntry[]): Promise<Proxy> {
+export async function startProxy(entries: HostTableEntry[], { requestTimeoutMs = 310000 } = {}): Promise<Proxy> {
   let ready = true;
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   const server = createProxyServer({
@@ -62,6 +62,7 @@ export async function startProxy(entries: HostTableEntry[]): Promise<Proxy> {
     logger,
     isReady: () => ready,
     agent: loopbackAgent(),
+    requestTimeoutMs,
   });
   const port = await listen(server);
   return { server, port, logger, setReady: (value) => (ready = value) };

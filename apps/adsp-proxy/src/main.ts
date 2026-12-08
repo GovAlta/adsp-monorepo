@@ -23,11 +23,12 @@ const server = createProxyServer({
   hostTable,
   logger,
   isReady: () => ready,
-  // A fresh upstream connection per request avoids reusing a socket the service has just closed.
+  // A precaution, not a fix for a failure seen in testing. Node services close idle keep-alive connections after 5 s.
+  // Reusing a connection that the service is closing gives the client a 502. A new connection per request costs well
+  // under a millisecond inside the cluster. Revisit before high-volume services move behind the proxy (README, Limits).
   agent: new http.Agent({ keepAlive: false }),
+  requestTimeoutMs: environment.REQUEST_TIMEOUT_MS,
 });
-// The upstream service keeps its own request timeout; the proxy must not be the tighter limit.
-server.requestTimeout = 0;
 
 server.listen(environment.PORT, () => {
   ready = true;

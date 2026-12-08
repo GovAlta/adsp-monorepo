@@ -4,6 +4,9 @@ function headerValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value.join(', ') : value;
 }
 
+// Trust model: the proxy keeps today's behaviour and makes no decision on these headers. It appends its peer to
+// X-Forwarded-For and sets X-Forwarded-Proto and X-Forwarded-Port only when they are absent. A caller can still supply
+// them, as a caller can today without the proxy. They are not authoritative: authorization must never use them.
 export function forwardedHeaders(
   incoming: IncomingHttpHeaders,
   remoteAddress: string | undefined,

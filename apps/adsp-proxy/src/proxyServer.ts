@@ -11,6 +11,7 @@ export interface ProxyServerOptions {
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   isReady: () => boolean;
   agent: http.Agent;
+  requestTimeoutMs: number;
 }
 
 interface RequestContext {
@@ -32,7 +33,13 @@ function replyText(res: http.ServerResponse, status: number, text: string) {
   res.end(text);
 }
 
-export function createProxyServer({ hostTable, logger, isReady, agent }: ProxyServerOptions): http.Server {
+export function createProxyServer({
+  hostTable,
+  logger,
+  isReady,
+  agent,
+  requestTimeoutMs,
+}: ProxyServerOptions): http.Server {
   const contexts = new WeakMap<http.IncomingMessage, RequestContext>();
   const proxy = httpProxy.createProxyServer({ xfwd: false, changeOrigin: false, ws: true });
   // http-proxy's deleteLength pass sets content-length 0 on a chunked DELETE or OPTIONS but still sends the body,
@@ -106,7 +113,10 @@ export function createProxyServer({ hostTable, logger, isReady, agent }: ProxySe
     }
   });
 
-  const server = http.createServer((req, res) => {
+  // A deadline for receiving the whole request, so a stalled client cannot hold a connection open. It is set just above
+  // the 300 s default of the Node services, so for them the service stays the tighter limit.
+  const timeouts = { requestTimeout: requestTimeoutMs, connectionsCheckingInterval: Math.min(30000, requestTimeoutMs) };
+  const server = http.createServer(timeouts, (req, res) => {
     const target = hostTable.resolve(req.headers.host);
     if (!target) {
       if (req.method === 'GET' && pathOf(req.url) === '/health') {
