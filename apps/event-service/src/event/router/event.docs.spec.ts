@@ -94,6 +94,7 @@ describe('event router documented behaviour', () => {
         eventService: eventServiceMock as unknown as DomainEventService,
         directory: directoryMock,
         tokenProvider: tokenProviderMock,
+        metrics: { recordEventIssued: jest.fn(), recordSubmissionFailed: jest.fn() },
       }),
     );
     app.use(
