@@ -89,7 +89,7 @@ describe('TenantCard', () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
     render(<TenantCard tenant={tenant} />);
 
-    fireEvent(screen.getByText('Open Tenant'), new CustomEvent('_click'));
+    fireEvent(screen.getByText('Manage'), new CustomEvent('_click'));
 
     expect(open).toHaveBeenCalledWith(
       'https://adsp-dev.gov.ab.ca/admin?realm=health-link',

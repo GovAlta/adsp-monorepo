@@ -15,5 +15,5 @@ interface StatusBadgeProps {
 export function StatusBadge({ status }: StatusBadgeProps) {
   const label = (status || 'active').toLowerCase().trim();
 
-  return <GoabBadge type={STATUS_TYPES[label] ?? 'information'} emphasis="subtle" content={label} />;
+  return <GoabBadge type={STATUS_TYPES[label] ?? 'information'} content={label} />;
 }

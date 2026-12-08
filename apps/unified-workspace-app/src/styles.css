@@ -545,6 +545,58 @@ button {
   margin-top: auto;
   padding-top: var(--goa-space-xs);
 }
+.tenants-other {
+  margin-top: var(--goa-space-l);
+}
+.tenants-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--goa-space-s);
+}
+.tenants-list__item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--goa-space-m);
+}
+.tenants-list__header {
+  display: flex;
+  align-items: center;
+  gap: var(--goa-space-s);
+  flex: 1 1 12rem;
+}
+.tenants-list__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--goa-space-l);
+}
+.tenants-list__field {
+  min-width: 10rem;
+}
+.tenants-list__actions {
+  margin-left: auto;
+}
+.tenant-roles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--goa-space-s);
+}
+.tenant-role-details goa-details {
+  --goa-details-content-padding-top: 0;
+  --goa-details-margin-bottom: 0;
+}
+.tenant-roles__row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--goa-space-s);
+  margin-bottom: var(--goa-space-2xs);
+}
+.tenant-roles__service {
+  display: inline-block;
+  min-width: 9rem;
+  flex-shrink: 0;
+}
 .workspace__environment {
   display: flex;
   flex-direction: column;
