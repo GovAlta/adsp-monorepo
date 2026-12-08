@@ -1,3 +1,6 @@
+// Must stay first: enables auto-instrumentation before the service loads the modules it patches.
+import './trace/register';
+
 export {
   addTraceFormat,
   safeErrorFormat,
