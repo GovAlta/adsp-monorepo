@@ -1,3 +1,54 @@
+import type { AdspId } from '../utils/adspId';
+
+/**
+ * Label that tenant business (usage) metrics carry the tenant on. Its value is the bare tenant id from
+ * {@link toTenantMetricLabel}.
+ */
+export const TENANT_METRIC_LABEL = 'adsp_tenant_id';
+
+const TENANT_METRIC_LABEL_VALUE = /^[A-Za-z0-9_-]{1,100}$/;
+
+// The trailing path segment of a tenant URN, e.g. 64d4eef5abc788a358dece8c. A bare id is its own last segment.
+function toTenantIdSegment(tenantId?: AdspId | string | null): string | undefined {
+  return tenantId ? tenantId.toString().split('/').pop() || undefined : undefined;
+}
+
+/**
+ * The {@link TENANT_METRIC_LABEL} (`adsp_tenant_id`) value for a tenant business metric: the bare tenant id,
+ * e.g. `64d4eef5abc788a358dece8c` for `urn:ads:platform:tenant-service:v2:/tenants/64d4eef5abc788a358dece8c`.
+ *
+ * Accepts the tenant `AdspId`, the tenant URN string or an already bare id. New tenant business metrics must
+ * use this helper so tenant usage reports, rollups and the tenant filter match every service's series.
+ *
+ * This never throws, so recording a metric cannot fail a request. It returns `undefined` when there is no
+ * tenant id (the label is then omitted) and otherwise returns the trailing segment verbatim, without
+ * validating it. Code that builds a query from the value should use {@link requireTenantMetricLabel} instead.
+ *
+ * Tenant formats differ by signal on purpose:
+ * - business metrics: `adsp_tenant_id` = bare id, which reports and rollups select on;
+ * - HTTP and benchmark metrics: `adsp_tenant_id` = bare id for the tenant filter, plus `adsp.tenant` =
+ *   `<name> <id>` (see {@link formatTenantAttribute}) for readable Grafana legends;
+ * - spans: the full tenant URN, for exact-match filtering.
+ *
+ * Wherever `adsp_tenant_id` appears, including structured logs, it holds this bare id, so signals join on it.
+ */
+export function toTenantMetricLabel(tenantId?: AdspId | string | null): string | undefined {
+  return toTenantIdSegment(tenantId);
+}
+
+/**
+ * The same value as {@link toTenantMetricLabel}, but throws when there is no tenant id or the value is not
+ * a safe label value (1 to 100 of `A-Z`, `a-z`, `0-9`, `_` and `-`). For code that interpolates the value
+ * into a query such as PromQL; do not use it on a metric recording path.
+ */
+export function requireTenantMetricLabel(tenantId?: AdspId | string | null): string {
+  const value = toTenantIdSegment(tenantId);
+  if (!value || !TENANT_METRIC_LABEL_VALUE.test(value)) {
+    throw new Error('Tenant ID cannot be used as a metric label value.');
+  }
+  return value;
+}
+
 /**
  * Combine the tenant name and id into a single metric label value, e.g. `Wildfire 64d4eef5abc788a358dece8c`.
  *
@@ -20,7 +71,7 @@
  * aggregated, so they cost nothing there, and the full URN supports exact-match TraceQL filtering.
  */
 export function formatTenantAttribute(tenantId?: string, tenantName?: string): string | undefined {
-  const id = tenantId ? tenantId.split('/').pop() || undefined : undefined;
+  const id = toTenantIdSegment(tenantId);
 
   if (id && tenantName) {
     return `${tenantName} ${id}`;
