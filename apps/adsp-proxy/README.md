@@ -201,10 +201,10 @@ The local Artillery CLI does not start in this repository (a `csv-parse` module 
 
 1. Set the end rate of the ramp and the name of the run. Use the same `RAMP_TO` for every run, before and after cutover, in dev and in UAT:
    ```sh
-   RAMP_TO=50
+   RAMP_TO=10
    RUN=direct   # Before cutover. Use RUN=proxy after cutover.
    ```
-   At the end of the ramp, Artillery starts 50 virtual users each second. Each virtual user sends 1 or 2 requests. The pass criteria compare the proxy with the direct run at the same load, so the value does not have to match production traffic.
+   At the end of the ramp, Artillery starts 10 virtual users each second. Each virtual user sends 1 or 2 requests. The pass criteria compare the proxy with the direct run at the same load, so the value does not have to match production traffic. Do not increase the value. At about 20 virtual users each second, file-service in dev stops responding, also without the proxy.
 2. Run the test. It uses the small `logo.png` file. Like the existing load test, it uploads files to the `artillery-load-test` file type.
    ```sh
    mkdir -p reports
