@@ -26,6 +26,7 @@ import {
   createRealmScopeConfig,
   MASTER_REALM,
   MEMBERSHIP_READER_REALM_ROLES,
+  WORKSPACE_REGISTRAR_REALM_ROLES,
   ROTATION_NOTICE_JOB_REALM_ROLES,
   TENANT_METRICS_GATEWAY_SERVICE_CLIENT,
 } from './configuration';
@@ -64,6 +65,8 @@ export class KeycloakRealmServiceImpl implements RealmService {
     private noticeJob?: RealmScopeClient,
     // The membership reader's service account in master; its scopes are created the same way as the notice job's.
     private membershipReader?: RealmScopeClient,
+    // The service account that creates initial access tokens for registering the workspace client; scopes as above.
+    private workspaceRegistrar?: RealmScopeClient,
   ) {}
 
   private brokerClientName(realm: string): string {
@@ -312,10 +315,23 @@ export class KeycloakRealmServiceImpl implements RealmService {
 
   /**
    * Creates the `<prefix><realm>` scope of the membership reader, holding only view-users of the new realm, the same way
-   * as the rotation notice scope. tools/keycloak/setup-membership-reader-scopes.mjs repairs a missed one.
+   * as the rotation notice scope. tools/keycloak/setup-realm-scopes.mjs repairs a missed one.
    */
   private async createMembershipScope(realm: string): Promise<void> {
     await this.createRealmScope(realm, 'membership', MEMBERSHIP_READER_REALM_ROLES, this.membershipReader);
+  }
+
+  /**
+   * Creates the `<prefix><realm>` scope of the unified workspace registrar, holding only manage-clients of the new
+   * realm, the same way as the membership scope. tools/keycloak/setup-realm-scopes.mjs repairs a missed one.
+   */
+  private async createWorkspaceRegistrarScope(realm: string): Promise<void> {
+    await this.createRealmScope(
+      realm,
+      'unified workspace registrar',
+      WORKSPACE_REGISTRAR_REALM_ROLES,
+      this.workspaceRegistrar,
+    );
   }
 
   private async createRealmScope(
@@ -644,6 +660,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
     await this.grantCiClientServiceAccountRoles(client, realm);
     await this.createRotationNoticeScope(realm);
     await this.createMembershipScope(realm);
+    await this.createWorkspaceRegistrarScope(realm);
 
     await this.validateRealmCreation(client, realm);
   }

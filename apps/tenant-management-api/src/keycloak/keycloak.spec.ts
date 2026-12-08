@@ -685,6 +685,47 @@ describe('KeycloakRealmService', () => {
       });
     });
   });
+
+  describe('createWorkspaceRegistrarScope', () => {
+    it('creates the realm scope with only manage-clients and attaches it to the unified workspace registrar client', async () => {
+      const service = new KeycloakRealmServiceImpl(
+        loggerMock,
+        'https://access-service',
+        'core',
+        () => Promise.resolve(keycloakClientMock as unknown as KeycloakAdminClient),
+        undefined,
+        undefined,
+        {
+          clientId: 'tenant-unified-workspace-registrar',
+          scopePrefix: 'unified-workspace-registrar-',
+          createAdminClient: () => Promise.resolve(keycloakClientMock as unknown as KeycloakAdminClient),
+        },
+      ) as unknown as { createWorkspaceRegistrarScope: (realm: string) => Promise<void> };
+      keycloakClientMock.clients.find
+        .mockResolvedValueOnce([{ id: 'registrar-123' }])
+        .mockResolvedValueOnce([{ id: 'my-realm-client-123' }]);
+      keycloakClientMock.clients.findRole.mockImplementation(({ roleName }) =>
+        Promise.resolve({ id: `${roleName}-id`, name: roleName }),
+      );
+      keycloakClientMock.clientScopes.create.mockResolvedValueOnce({});
+      keycloakClientMock.clientScopes.findOneByName.mockResolvedValueOnce({ id: 'scope-456' });
+
+      await service.createWorkspaceRegistrarScope('my-realm');
+
+      expect(keycloakClientMock.clientScopes.create).toHaveBeenCalledWith(
+        expect.objectContaining({ realm: 'master', name: 'unified-workspace-registrar-my-realm' }),
+      );
+      expect(keycloakClientMock.clientScopes.addClientScopeMappings).toHaveBeenCalledWith(
+        { realm: 'master', id: 'scope-456', client: 'my-realm-client-123' },
+        [{ id: 'manage-clients-id', name: 'manage-clients' }],
+      );
+      expect(keycloakClientMock.clients.addOptionalClientScope).toHaveBeenCalledWith({
+        realm: 'master',
+        id: 'registrar-123',
+        clientScopeId: 'scope-456',
+      });
+    });
+  });
   describe('manage user Idp', () => {
     const service = new KeycloakRealmServiceImpl(loggerMock, 'https://access-service', 'core', () =>
       Promise.resolve(keycloakClientMock as unknown as KeycloakAdminClient),

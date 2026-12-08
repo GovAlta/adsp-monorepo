@@ -18,12 +18,14 @@ import { environment, POD_TYPES } from './environments/environment';
 import {
   applyFileMiddleware,
   configurationSchema,
+  createFileMetrics,
   FileAuditActions,
   FileDeletedDefinition,
   FileScannedDefinition,
   FileType,
   FileTypeEntity,
   FileUploadedDefinition,
+  registerStoredFileGauges,
   ServiceUserRoles,
 } from './file';
 import { createRepositories } from './mongo';
@@ -64,6 +66,7 @@ async function initializeApp(): Promise<{ app: express.Application; auditService
     eventService,
     auditService,
     metricsHandler,
+    meterProvider,
     tenantService,
     traceHandler,
   } = await initializePlatform(
@@ -194,6 +197,10 @@ async function initializeApp(): Promise<{ app: express.Application; auditService
 
   const queueService = await createFileQueueService({ ...environment, logger });
 
+  const meter = meterProvider?.getMeter('file-service');
+  const metrics = createFileMetrics(meter);
+  registerStoredFileGauges(meter, repositories.storedFileRepository, logger);
+
   const configurationSync = await createAmqpConfigUpdateService({
     ...environment,
     logger,
@@ -215,6 +222,7 @@ async function initializeApp(): Promise<{ app: express.Application; auditService
     queueService,
     tenantService,
     configurationService,
+    metrics,
     ...repositories,
   });
 

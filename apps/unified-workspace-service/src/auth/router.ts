@@ -11,6 +11,8 @@ import {
   CALLBACK_PATH,
 } from './oidc';
 import { createHmac } from 'crypto';
+import { environment } from '../environments/environment';
+import { logger } from '../logger';
 import { getPlatformRole } from '../session/router';
 import './session';
 
@@ -31,11 +33,10 @@ export function createAuthRouter(): Router {
     const state = randomToken();
     const nonce = randomToken();
     const payload = JSON.stringify({ verifier, state, nonce, exp: Date.now() + LOGIN_TTL_MS });
-    const secret = process.env.SESSION_SECRET || 'dev-secret';
     const signed =
       Buffer.from(payload).toString('base64url') +
       '.' +
-      createHmac('sha256', secret).update(payload).digest('base64url');
+      createHmac('sha256', environment.SESSION_SECRET).update(payload).digest('base64url');
     res.cookie(LOGIN_COOKIE, signed, {
       httpOnly: true,
       sameSite: 'lax',
@@ -49,7 +50,7 @@ export function createAuthRouter(): Router {
   // GET /api/auth/callback — exchange code, set session.
   router.get('/callback', async (req: Request, res: Response) => {
     const fail = (reason: string) => {
-      console.error(`auth callback failed: ${reason}`);
+      logger.warn(`auth callback failed: ${reason}`);
       res.clearCookie(LOGIN_COOKIE, { path: CALLBACK_PATH });
       res.redirect('/?auth_error=login_failed');
     };
@@ -75,10 +76,9 @@ export function createAuthRouter(): Router {
 
     let loginState: { verifier: string; state: string; nonce: string; exp: number };
     try {
-      const secret = process.env.SESSION_SECRET || 'dev-secret';
       const [payloadB64, sig] = rawCookie.split('.');
       const payload = Buffer.from(payloadB64, 'base64url').toString();
-      const expected = createHmac('sha256', secret).update(payload).digest('base64url');
+      const expected = createHmac('sha256', environment.SESSION_SECRET).update(payload).digest('base64url');
       if (sig !== expected) throw new Error('signature mismatch');
       loginState = JSON.parse(payload);
       if (Date.now() > loginState.exp) throw new Error('login cookie expired');

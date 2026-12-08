@@ -224,6 +224,12 @@ export const ROTATION_NOTICE_JOB_REALM_ROLES = ['view-realm', 'view-clients', 'q
 /** Roles on a tenant realm's `<realm>-realm` client that the membership reader's `<prefix><realm>` scope holds. */
 export const MEMBERSHIP_READER_REALM_ROLES = ['view-users'];
 
+/**
+ * Roles on a tenant realm's `<realm>-realm` client that the unified workspace registrar's `<prefix><realm>` scope
+ * holds: enough to create an initial access token for registering a client in the realm.
+ */
+export const WORKSPACE_REGISTRAR_REALM_ROLES = ['manage-clients'];
+
 export const createRealmScopeConfig = (name: string) => ({
   name,
   protocol: 'openid-connect',

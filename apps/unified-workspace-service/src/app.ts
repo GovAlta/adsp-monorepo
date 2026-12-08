@@ -2,7 +2,7 @@ import * as express from 'express';
 import type { RequestHandler } from 'express';
 import * as cors from 'cors';
 import * as compression from 'compression';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import * as cookieParser from 'cookie-parser';
 import * as session from 'express-session';
@@ -25,9 +25,11 @@ import { createAdminRouter } from './admin/router';
 import { createReportsRouter } from './reports/router';
 import { createLinksRouter } from './links/router';
 import { createCatalogueRouter } from './catalogue/router';
+import { environment } from './environments/environment';
+import { logger } from './logger';
 
 const defaultSession = session({
-  secret: process.env.SESSION_SECRET || 'dev-secret-change-me',
+  secret: environment.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -38,14 +40,21 @@ const defaultSession = session({
   },
 });
 
+const limitPer5Minutes = (limit: number, options: Partial<RateLimitOptions> = {}) =>
+  rateLimit({ windowMs: 5 * 60 * 1000, limit, standardHeaders: 'draft-7', legacyHeaders: false, ...options });
+
+// Signed-in users are limited one by one rather than by address, which people behind one proxy share.
+const byUser = (req: express.Request) => req.session?.user?.sub ?? req.ip ?? '';
+
 export function createApp(sessionMiddleware: RequestHandler = defaultSession): express.Express {
   const app = express();
   // Same limit as the token handler's sign-in routes: 100 requests per 5 minutes per client.
-  const signInRateLimit = rateLimit({
-    windowMs: 5 * 60 * 1000,
-    limit: 100,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
+  const signInRateLimit = limitPer5Minutes(100);
+  const apiRateLimit = limitPer5Minutes(600, { keyGenerator: byUser });
+  // A forced adoption scan calls every service for every tenant; unforced requests are served from the cache.
+  const adoptionScanRateLimit = limitPer5Minutes(10, {
+    keyGenerator: byUser,
+    skip: (req) => req.query.force !== 'true',
   });
 
   app.set('trust proxy', 1);
@@ -58,6 +67,7 @@ export function createApp(sessionMiddleware: RequestHandler = defaultSession): e
   app.use(cookieParser());
   app.use(sessionMiddleware);
 
+  app.use('/api', apiRateLimit);
   app.use('/api/auth', signInRateLimit, createAuthRouter());
   // After the sign-in routes: they don't use the access token, and a refused refresh ends the session they work on.
   app.use('/api', refreshAccessToken);
@@ -70,15 +80,16 @@ export function createApp(sessionMiddleware: RequestHandler = defaultSession): e
   app.use('/api/announcements', createAnnouncementsRouter());
   app.use('/api/links', createLinksRouter());
   app.use('/api/catalogue', createCatalogueRouter());
+  app.use('/api/subscriptions', createSubscriptionsRouter());
 
   // Cross-tenant data stays with platform users until the owning services can scope it per user.
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
   app.use('/api/audit', requirePlatformRole, createAuditRouter());
-  app.use('/api/subscriptions', requirePlatformRole, createSubscriptionsRouter());
   app.use('/api/feedback', requirePlatformRole, createFeedbackRouter());
   app.use('/api/notifications', requirePlatformRole, createNotificationsRouter());
   app.use('/api/forms', requirePlatformRole, createFormsRouter());
   app.use('/api/events', requirePlatformRole, createEventsRouter());
+  app.use('/api/services/adoption', adoptionScanRateLimit);
   app.use('/api/services', requirePlatformRole, createServicesRouter());
   app.use('/api/admin', requirePlatformRole, createAdminRouter());
   app.use('/api/reports', requirePlatformRole, createReportsRouter());
@@ -88,7 +99,7 @@ export function createApp(sessionMiddleware: RequestHandler = defaultSession): e
   });
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error(err);
+    logger.error(`Unhandled error in request: ${err}`);
     res.status(500).json({ error: 'Internal server error' });
   });
 

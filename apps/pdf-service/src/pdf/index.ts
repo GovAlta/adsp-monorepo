@@ -11,12 +11,14 @@ import { FileResult, FileService, JobRepository } from '@core-services/job-commo
 import { Application } from 'express';
 import { Logger } from 'winston';
 import { createPdfJobs, PdfServiceWorkItem } from './job';
+import { PdfMetrics } from './metrics';
 import { createPdfRouter } from './router';
 
 export * from './audit';
 export * from './configuration';
 export * from './events';
 export * from './fileTypes';
+export * from './metrics';
 export * from './roles';
 export * from './types';
 export * from './job';
@@ -34,6 +36,7 @@ interface MiddlewareProps {
   auditService: AuditService;
   queueService: WorkQueueService<PdfServiceWorkItem>;
   directory: ServiceDirectory;
+  metrics?: PdfMetrics;
 }
 
 export function applyPdfMiddleware(app: Application, { isJobPod, ...props }: MiddlewareProps): Application {

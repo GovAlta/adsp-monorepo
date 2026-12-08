@@ -15,8 +15,10 @@ import { createFileJobs, FileServiceWorkItem } from './job';
 import { FileStorageProvider } from './storage';
 import { ScanService } from './scan';
 import { WorkQueueService } from '@core-services/core-common';
+import { FileMetrics } from './metrics';
 
 export * from './audit';
+export * from './metrics';
 export * from './types';
 export * from './repository';
 export * from './model';
@@ -37,6 +39,7 @@ interface FileMiddlewareProps extends Repositories {
   configurationService: ConfigurationService;
   tokenProvider: TokenProvider;
   scanService: ScanService;
+  metrics?: FileMetrics;
 }
 
 export const applyFileMiddleware = (app: Application, props: FileMiddlewareProps): Application => {

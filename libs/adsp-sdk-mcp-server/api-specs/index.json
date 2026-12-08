@@ -100,7 +100,7 @@
     "urn": "urn:ads:platform:notification-service",
     "name": "Notification service",
     "title": "Notification service",
-    "operations": 22,
+    "operations": 23,
     "file": "notification-service.json"
   },
   {
@@ -172,7 +172,7 @@
     "urn": "urn:ads:platform:tenant-service",
     "name": "Tenant service",
     "title": "Tenant management service",
-    "operations": 27,
+    "operations": 28,
     "file": "tenant-management-api.json"
   },
   {
@@ -180,7 +180,7 @@
     "urn": "urn:ads:platform:token-handler",
     "name": "Token handler",
     "title": "Token handler",
-    "operations": 13,
+    "operations": 22,
     "file": "token-handler.json"
   },
   {

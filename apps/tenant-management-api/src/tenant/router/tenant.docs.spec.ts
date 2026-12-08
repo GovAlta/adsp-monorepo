@@ -43,6 +43,7 @@ describe('tenant routers documented behaviour', () => {
   };
   const eventServiceMock = { send: jest.fn() };
   const membershipReaderMock = { findMemberships: jest.fn() };
+  const workspaceRegistrarMock = { register: jest.fn(), isRegistered: jest.fn() };
   const auditServiceMock = {
     record: jest.fn().mockResolvedValue({ status: 'recorded', eventId: 'event-1' }),
     query: jest.fn(),
@@ -66,7 +67,7 @@ describe('tenant routers documented behaviour', () => {
   const core = (id: string, roles: string[]) => user(id, roles, { isCore: true, tenantId: undefined });
   const serviceAdmin = core('service-admin', [TenantServiceRoles.TenantServiceAdmin]);
   const purgeAdmin = core('purge-admin', [TenantServiceRoles.TenantServiceAdmin, TenantServiceRoles.TenantPurge]);
-  const betaTester = core('beta-tester', [TenantServiceRoles.BetaTester]);
+  const coreUser = core('core-user', []);
   const tenantAdmin = user('tenant-admin', [TenantServiceRoles.TenantAdmin]);
   const plain = user('plain', []);
 
@@ -107,6 +108,7 @@ describe('tenant routers documented behaviour', () => {
         auditService: auditServiceMock,
         membershipReader: membershipReaderMock,
         creationLimitPerUser,
+        workspaceRegistrar: workspaceRegistrarMock,
       }),
     );
     app.use(createErrorHandler(loggerMock));
@@ -194,14 +196,23 @@ describe('tenant routers documented behaviour', () => {
     });
 
     describe('POST /api/tenant/v1', () => {
-      it('allows a core beta-tester to create a tenant, which is provisioned asynchronously', async () => {
-        const res = await request(createApp(betaTester)).post('/api/tenant/v1').send({ name: 'New Tenant' });
+      it('allows any core user to create a tenant, which is provisioned asynchronously', async () => {
+        const res = await request(createApp(coreUser)).post('/api/tenant/v1').send({ name: 'New Tenant' });
         expect(res.status).toBe(202);
         expect(res.body).toMatchObject({ name: 'New Tenant', status: 'provisioning' });
       });
 
+      it('responds 429 when rate limited', async () => {
+        // A tenant user is refused after the rate limiter, so the final 429 can only come from the limiter.
+        const res = await exhaustRateLimit(createRateLimitedApp(user('tester', [])), (agent) =>
+          agent.post('/api/tenant/v1').send({ name: 'New Tenant' }),
+        );
+        expect(res.status).toBe(429);
+        expect(res.text).toBe('Too many requests, please try again later.');
+      });
+
       it('rejects a tenant user', async () => {
-        const res = await request(createApp(user('tester', [TenantServiceRoles.BetaTester])))
+        const res = await request(createApp(user('tester', [])))
           .post('/api/tenant/v1')
           .send({ name: 'New Tenant' });
         expect(res.status).toBe(401);
@@ -216,26 +227,26 @@ describe('tenant routers documented behaviour', () => {
       });
 
       it('responds 400 when name is missing', async () => {
-        const res = await request(createApp(betaTester)).post('/api/tenant/v1').send({});
+        const res = await request(createApp(coreUser)).post('/api/tenant/v1').send({});
         expect(res.status).toBe(400);
         expect(res.body.success).toBe(false);
       });
 
       it('responds 400 when the name is already used', async () => {
-        const res = await request(createApp(betaTester)).post('/api/tenant/v1').send({ name: 'Other' });
+        const res = await request(createApp(coreUser)).post('/api/tenant/v1').send({ name: 'Other' });
         expect(res.status).toBe(400);
         expect(res.body.errorMessage).toContain('already been used');
       });
 
-      it('responds 429 when a beta-tester has reached the creation limit', async () => {
-        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+      it('responds 429 when a core user has reached the creation limit', async () => {
+        const existingAdmin = { ...coreUser, email: 'admin@test.co' } as User;
         const res = await request(createApp(existingAdmin)).post('/api/tenant/v1').send({ name: 'New Tenant' });
         expect(res.status).toBe(429);
         expect(res.body.errorMessage).toContain('up to 1 tenant');
       });
 
       it('uses the configured creation limit', async () => {
-        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+        const existingAdmin = { ...coreUser, email: 'admin@test.co' } as User;
         const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 2 }))
           .post('/api/tenant/v1')
           .send({ name: 'New Tenant' });
@@ -253,7 +264,7 @@ describe('tenant routers documented behaviour', () => {
       });
 
       it('rejects a user without the tenant-service-admin role', async () => {
-        const res = await request(createApp(betaTester)).delete('/api/tenant/v1?realm=other-realm');
+        const res = await request(createApp(coreUser)).delete('/api/tenant/v1?realm=other-realm');
         expect(res.status).toBe(401);
         expect(realmServiceMock.deleteRealm).not.toHaveBeenCalled();
       });
@@ -570,7 +581,7 @@ describe('tenant routers documented behaviour', () => {
     describe('GET /api/tenant/v2/memberships', () => {
       it('returns the tenants a core user is a member of', async () => {
         membershipReaderMock.findMemberships.mockResolvedValueOnce({
-          'other-realm': ['urn:ads:platform:tenant-service:tenant-admin'],
+          'other-realm': { userId: 'other-user', roles: ['urn:ads:platform:tenant-service:tenant-admin'] },
         });
         const res = await request(createApp(core('member', []))).get('/api/tenant/v2/memberships');
         expect(res.status).toBe(200);
@@ -579,6 +590,7 @@ describe('tenant routers documented behaviour', () => {
             id: 'urn:ads:platform:tenant-service:v2:/tenants/other',
             name: 'Other',
             realm: 'other-realm',
+            userId: 'other-user',
             roles: ['urn:ads:platform:tenant-service:tenant-admin'],
           },
         ]);
@@ -596,8 +608,8 @@ describe('tenant routers documented behaviour', () => {
       });
     });
     describe('GET /api/tenant/v2/creation-limit', () => {
-      it("returns a beta-tester's limit, how many tenants they administer and how many are left", async () => {
-        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+      it("returns a core user's limit, how many tenants they administer and how many are left", async () => {
+        const existingAdmin = { ...coreUser, email: 'admin@test.co' } as User;
         const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 2 })).get(
           '/api/tenant/v2/creation-limit',
         );
@@ -614,15 +626,14 @@ describe('tenant routers documented behaviour', () => {
       });
 
       it('responds 400 for a caller without an email', async () => {
-        const res = await request(createApp({ ...betaTester, email: undefined } as User)).get(
+        const res = await request(createApp({ ...coreUser, email: undefined } as User)).get(
           '/api/tenant/v2/creation-limit',
         );
         expect(res.status).toBe(400);
       });
 
       it.each([
-        ['a core user without the beta-tester role', core('member', [])],
-        ['a tenant user', user('tester', [TenantServiceRoles.BetaTester])],
+        ['a tenant user', user('tester', [])],
         ['a request without a bearer token', null],
       ])('responds 401 to %s', async (_case, caller) => {
         const res = await request(createApp(caller)).get('/api/tenant/v2/creation-limit');
@@ -631,13 +642,59 @@ describe('tenant routers documented behaviour', () => {
       });
 
       it('responds 429 when rate limited', async () => {
-        const res = await exhaustRateLimit(createRateLimitedApp(betaTester), (agent) =>
+        const res = await exhaustRateLimit(createRateLimitedApp(coreUser), (agent) =>
           agent.get('/api/tenant/v2/creation-limit'),
         );
         expect(res.status).toBe(429);
       });
     });
 
+    describe('POST /api/tenant/v2/workspace-registrations', () => {
+      const urn = (id: string) => `urn:ads:platform:tenant-service:v2:/tenants/${id}`;
+
+      it('registers the workspace client in tenants without it and skips the tenants that have it', async () => {
+        workspaceRegistrarMock.isRegistered.mockImplementation(({ realm }) => Promise.resolve(realm === 'test-realm'));
+        workspaceRegistrarMock.register.mockResolvedValue(undefined);
+
+        const res = await request(createApp(serviceAdmin)).post('/api/tenant/v2/workspace-registrations');
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          registered: [{ id: urn('other'), name: 'Other' }],
+          alreadyRegistered: 1,
+          failed: [],
+        });
+        expect(workspaceRegistrarMock.register).toHaveBeenCalledTimes(1);
+        expect(workspaceRegistrarMock.register).toHaveBeenCalledWith(expect.objectContaining({ realm: 'other-realm' }));
+      });
+
+      it('carries on past a tenant that fails and reports it', async () => {
+        workspaceRegistrarMock.isRegistered.mockResolvedValue(false);
+        workspaceRegistrarMock.register.mockImplementation(({ realm }) =>
+          realm === 'test-realm' ? Promise.reject(new Error('Request failed with status code 503')) : Promise.resolve(),
+        );
+
+        const res = await request(createApp(serviceAdmin)).post('/api/tenant/v2/workspace-registrations');
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          registered: [{ id: urn('other'), name: 'Other' }],
+          alreadyRegistered: 0,
+          failed: [{ id: urn('test'), name: 'Test', error: 'Request failed with status code 503' }],
+        });
+      });
+
+      it('rejects a user without the tenant-service-admin role', async () => {
+        const res = await request(createApp(coreUser)).post('/api/tenant/v2/workspace-registrations');
+        expect(res.status).toBe(401);
+        expect(workspaceRegistrarMock.register).not.toHaveBeenCalled();
+      });
+
+      it('responds 401 without a bearer token', async () => {
+        const res = await request(createApp(null)).post('/api/tenant/v2/workspace-registrations');
+        expect(res.status).toBe(401);
+      });
+    });
     describe('GET /api/tenant/v2/tenants', () => {
       it('allows an anonymous request with name criteria, without the administrator email', async () => {
         const res = await request(createApp(null)).get('/api/tenant/v2/tenants?name=Other');
@@ -700,10 +757,10 @@ describe('tenant routers documented behaviour', () => {
     });
 
     describe('POST /api/tenant/v2/tenants', () => {
-      it('creates a tenant with a new realm for a core beta-tester and responds 202', async () => {
-        const res = await request(createApp(betaTester)).post('/api/tenant/v2/tenants').send({ name: 'New Tenant' });
+      it('creates a tenant with a new realm for any core user and responds 202', async () => {
+        const res = await request(createApp(coreUser)).post('/api/tenant/v2/tenants').send({ name: 'New Tenant' });
         expect(res.status).toBe(202);
-        expect(res.body).toMatchObject({ name: 'New Tenant', status: 'provisioning', adminEmail: betaTester.email });
+        expect(res.body).toMatchObject({ name: 'New Tenant', status: 'provisioning', adminEmail: coreUser.email });
       });
 
       it('lets a tenant-service-admin associate an existing realm and responds 200', async () => {
@@ -725,20 +782,20 @@ describe('tenant routers documented behaviour', () => {
       it.each([
         ['realm', { realm: 'existing-realm' }],
         ['adminEmail', { adminEmail: 'new@test.co' }],
-      ])('rejects a beta-tester setting %s', async (_field, body) => {
-        const res = await request(createApp(betaTester))
+      ])('rejects a core user setting %s', async (_field, body) => {
+        const res = await request(createApp(coreUser))
           .post('/api/tenant/v2/tenants')
           .send({ name: 'New Tenant', ...body });
         expect(res.status).toBe(401);
       });
 
       it('responds 400 when the name is already used', async () => {
-        const res = await request(createApp(betaTester)).post('/api/tenant/v2/tenants').send({ name: 'Other' });
+        const res = await request(createApp(coreUser)).post('/api/tenant/v2/tenants').send({ name: 'Other' });
         expect(res.status).toBe(400);
       });
 
-      it('responds 429, naming the limit, when a beta-tester has reached the creation limit', async () => {
-        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+      it('responds 429, naming the limit, when a core user has reached the creation limit', async () => {
+        const existingAdmin = { ...coreUser, email: 'admin@test.co' } as User;
         const res = await request(createApp(existingAdmin)).post('/api/tenant/v2/tenants').send({ name: 'New Tenant' });
         expect(res.status).toBe(429);
         expect(res.body.errorMessage).toContain('You can create up to 1 tenant and you already administer 1.');
@@ -746,7 +803,7 @@ describe('tenant routers documented behaviour', () => {
       });
 
       it('uses the configured creation limit', async () => {
-        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+        const existingAdmin = { ...coreUser, email: 'admin@test.co' } as User;
         const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 2 }))
           .post('/api/tenant/v2/tenants')
           .send({ name: 'New Tenant' });
@@ -769,12 +826,21 @@ describe('tenant routers documented behaviour', () => {
         ['name has invalid characters', { name: 'New-Tenant!' }],
         ['name is longer than 50 characters', { name: 'a'.repeat(51) }],
       ])('responds 400 when %s', async (_case, body) => {
-        const res = await request(createApp(betaTester)).post('/api/tenant/v2/tenants').send(body);
+        const res = await request(createApp(coreUser)).post('/api/tenant/v2/tenants').send(body);
         expect(res.status).toBe(400);
       });
 
+      it('responds 429 when rate limited', async () => {
+        // A tenant user is refused after the rate limiter, so the final 429 can only come from the limiter.
+        const res = await exhaustRateLimit(createRateLimitedApp(user('tester', [])), (agent) =>
+          agent.post('/api/tenant/v2/tenants').send({ name: 'New Tenant' }),
+        );
+        expect(res.status).toBe(429);
+        expect(res.text).toBe('Too many requests, please try again later.');
+      });
+
       it('rejects a tenant user', async () => {
-        const res = await request(createApp(user('tester', [TenantServiceRoles.BetaTester])))
+        const res = await request(createApp(user('tester', [])))
           .post('/api/tenant/v2/tenants')
           .send({ name: 'New Tenant' });
         expect(res.status).toBe(401);

@@ -1,11 +1,47 @@
-export const environment = {
-  LOG_LEVEL: process.env['LOG_LEVEL'] || 'info',
-  PORT: parseInt(process.env['PORT'] || '3000', 10),
-  KEYCLOAK_ROOT_URL: process.env['KEYCLOAK_ROOT_URL'] || 'https://access.alpha.alberta.ca',
-  DIRECTORY_URL: process.env['DIRECTORY_URL'] ?? '',
-  CLIENT_ID: process.env['CLIENT_ID'] || 'urn:ads:platform:unified-workspace-service',
-  CLIENT_SECRET: process.env['CLIENT_SECRET'] || '',
-  REDIS_HOST: process.env['REDIS_HOST'] || 'localhost',
-  REDIS_PORT: parseInt(process.env['REDIS_PORT'] || '6379', 10),
-  REDIS_PASSWORD: process.env['REDIS_PASSWORD'] || '',
+import * as envalid from 'envalid';
+import * as util from 'util';
+
+const MIN_SECRET_LENGTH = 16;
+
+const secret = envalid.makeValidator<string>((input) => {
+  if (input.length < MIN_SECRET_LENGTH) {
+    throw new Error(`must be at least ${MIN_SECRET_LENGTH} characters`);
+  }
+  return input;
+});
+
+// Only the names and reasons are reported; values are never logged.
+const failOnInvalid = (errors: Record<string, Error>) => {
+  const reasons = Object.entries(errors).map(
+    ([name, err]) => `${name}: ${err instanceof envalid.EnvMissingError ? 'is required' : err.message}`,
+  );
+  console.error(`Invalid env vars: ${util.inspect(reasons)}`);
+  process.exit(1);
 };
+
+export const createEnvironment = (
+  env: NodeJS.ProcessEnv,
+  onInvalid: (errors: Record<string, Error>) => void = failOnInvalid,
+) => {
+  const testValue = (name: string) => (env.NODE_ENV === 'test' ? { default: `${name}-for-testing-only` } : {});
+
+  return envalid.cleanEnv(
+    env,
+    {
+      LOG_LEVEL: envalid.str({ default: 'info' }),
+      PORT: envalid.port({ default: 3000 }),
+      DIRECTORY_URL: envalid.url(testValue('DIRECTORY_URL')),
+      SESSION_SECRET: secret(testValue('SESSION_SECRET')),
+      KEYCLOAK_CLIENT_SECRET: secret(testValue('KEYCLOAK_CLIENT_SECRET')),
+    },
+    {
+      reporter: ({ errors }) => {
+        if (Object.keys(errors).length !== 0) {
+          onInvalid(errors as unknown as Record<string, Error>);
+        }
+      },
+    },
+  );
+};
+
+export const environment = createEnvironment(process.env);

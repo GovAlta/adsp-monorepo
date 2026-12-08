@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { directoryEntries, findServiceUrl } from '../adsp/directory';
+import { logger } from '../logger';
 
 export interface Link {
   label: string;
@@ -48,7 +49,7 @@ function extraAppLinks(): Link[] {
     const links = JSON.parse(process.env.EXTRA_APP_LINKS || '[]');
     return Array.isArray(links) ? links.filter((link) => link?.label && link?.href?.startsWith('https://')) : [];
   } catch {
-    console.warn('EXTRA_APP_LINKS is not valid JSON; ignoring it.');
+    logger.warn('EXTRA_APP_LINKS is not valid JSON; ignoring it.');
     return [];
   }
 }
@@ -103,6 +104,7 @@ export function createLinksRouter(): Router {
     res.json({
       environment: process.env.ENVIRONMENT_NAME ?? null,
       tenantAdminUrl: findServiceUrl('tenant-app') ?? null,
+      subscriberAppUrl: findServiceUrl('subscriber-app') ?? null,
       groups,
     });
   });

@@ -1,17 +1,13 @@
 import { Router } from 'express';
 import { IsDefined, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import validationMiddleware from '../../middleware/requestValidator';
-import {
-  requireTenantServiceAdmin,
-  requireTenantAdmin,
-  requireBetaTesterOrAdmin,
-} from '../../middleware/authentication';
+import { requireTenantServiceAdmin, requireTenantAdmin, requireCoreUser } from '../../middleware/authentication';
 import { logger } from '../../middleware/logger';
 import { adspId, AuditService, EventService, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { TenantRepository } from '../repository';
 import { TenantEntity } from '../models';
 import { ProvisioningTracker } from '../provisioning';
-import { TenantCriteria } from '../types';
+import { TenantCriteria, WorkspaceClientRegistrar } from '../types';
 import { NotFoundError } from '@core-services/core-common';
 import { mapTenant } from './mappers';
 import { RealmService } from '../services/realm';
@@ -89,6 +85,7 @@ interface TenantRouterProps {
   auditService: AuditService;
   provisioning?: ProvisioningTracker;
   creationLimitPerUser?: number;
+  workspaceRegistrar?: WorkspaceClientRegistrar;
 }
 
 const rateLimitHandler = rateLimit({
@@ -138,6 +135,7 @@ export const createTenantRouter = ({
   auditService,
   provisioning,
   creationLimitPerUser,
+  workspaceRegistrar,
 }: TenantRouterProps): Router => {
   const tenantRouter = Router();
 
@@ -282,7 +280,9 @@ export const createTenantRouter = ({
   // Tenant admin only APIs. Used by the admin web app.
   tenantRouter.post(
     '/',
-    [requireBetaTesterOrAdmin, validationMiddleware(CreateTenantDto)],
+    rateLimitHandler,
+    requireCoreUser,
+    [validationMiddleware(CreateTenantDto)],
     createTenant(
       logger,
       tenantRepository,
@@ -291,6 +291,7 @@ export const createTenantRouter = ({
       auditService,
       provisioning,
       creationLimitPerUser,
+      workspaceRegistrar,
     ),
   );
   tenantRouter.get('/:id', [validationMiddleware(GetTenantDto)], getTenant);
