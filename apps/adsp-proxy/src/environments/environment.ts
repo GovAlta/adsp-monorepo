@@ -1,0 +1,25 @@
+import * as dotenv from 'dotenv';
+import * as envalid from 'envalid';
+import * as util from 'util';
+
+dotenv.config();
+
+export const environment = envalid.cleanEnv(
+  process.env,
+  {
+    PORT: envalid.num({ default: 3333 }),
+    LOG_LEVEL: envalid.str({ default: 'info' }),
+    HOST_TABLE: envalid.str({ default: '[]' }),
+    REQUEST_TIMEOUT_MS: envalid.num({ default: 310000 }),
+    SHUTDOWN_DELAY_MS: envalid.num({ default: 5000 }),
+    SHUTDOWN_DRAIN_MS: envalid.num({ default: 110000 }),
+  },
+  {
+    reporter: ({ errors }) => {
+      if (Object.keys(errors).length !== 0) {
+        console.error(`Invalid env vars: ${util.inspect(errors)}`);
+        process.exit(1);
+      }
+    },
+  },
+);

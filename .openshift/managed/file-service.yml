@@ -35,6 +35,14 @@ parameters:
     description: Host for the route.
     displayName: Route Host
     value: ""
+  - name: SERVICE_TARGET
+    description: App label the file-service Service selects. Set to adsp-proxy to send all file-service traffic through the ADSP proxy.
+    displayName: Service Target
+    value: file-service
+  - name: PROXY_LOCK
+    description: Set to on to let the adsp-proxy-lock NetworkPolicy isolate the API pods so only the ADSP proxy can reach them.
+    displayName: Proxy Lock
+    value: "off"
 objects:
   # File AV Scanner Objects
 
@@ -308,6 +316,7 @@ objects:
           labels:
             app: ${APP_NAME}
             component: api
+            adsp-proxy-lock: ${PROXY_LOCK}
         spec:
           containers:
             - image: >-
@@ -556,6 +565,30 @@ objects:
         apply-uat: "true"
         apply-prod: "true"
       name: ${APP_NAME}
+      namespace: ${NAMESPACE}
+    spec:
+      ports:
+        - name: http
+          port: 3333
+          protocol: TCP
+          targetPort: 3333
+      selector:
+        app: ${SERVICE_TARGET}
+        component: api
+      sessionAffinity: None
+      type: ClusterIP
+  # The ADSP proxy forwards to this Service; it always selects the file-service API pods.
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-dev: "true"
+        apply-test: "true"
+        apply-uat: "true"
+        apply-prod: "true"
+      name: ${APP_NAME}-direct
       namespace: ${NAMESPACE}
     spec:
       ports:
