@@ -539,6 +539,7 @@ export const createTenantV2Router = ({
   );
   router.post(
     '/tenants',
+    rateLimitHandler,
     assertAuthenticatedHandler,
     requireCoreUser,
     createValidationHandler(

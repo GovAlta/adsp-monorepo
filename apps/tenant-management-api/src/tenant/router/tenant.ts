@@ -278,7 +278,7 @@ export const createTenantRouter = ({
   // Tenant admin only APIs. Used by the admin web app.
   tenantRouter.post(
     '/',
-    [requireCoreUser, validationMiddleware(CreateTenantDto)],
+    [rateLimitHandler, requireCoreUser, validationMiddleware(CreateTenantDto)],
     createTenant(
       logger,
       tenantRepository,

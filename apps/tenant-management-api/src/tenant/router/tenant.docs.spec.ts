@@ -200,6 +200,15 @@ describe('tenant routers documented behaviour', () => {
         expect(res.body).toMatchObject({ name: 'New Tenant', status: 'provisioning' });
       });
 
+      it('responds 429 when rate limited', async () => {
+        // A tenant user is refused after the rate limiter, so the final 429 can only come from the limiter.
+        const res = await exhaustRateLimit(createRateLimitedApp(user('tester', [])), (agent) =>
+          agent.post('/api/tenant/v1').send({ name: 'New Tenant' }),
+        );
+        expect(res.status).toBe(429);
+        expect(res.text).toBe('Too many requests, please try again later.');
+      });
+
       it('rejects a tenant user', async () => {
         const res = await request(createApp(user('tester', [])))
           .post('/api/tenant/v1')
@@ -770,6 +779,15 @@ describe('tenant routers documented behaviour', () => {
       ])('responds 400 when %s', async (_case, body) => {
         const res = await request(createApp(coreUser)).post('/api/tenant/v2/tenants').send(body);
         expect(res.status).toBe(400);
+      });
+
+      it('responds 429 when rate limited', async () => {
+        // A tenant user is refused after the rate limiter, so the final 429 can only come from the limiter.
+        const res = await exhaustRateLimit(createRateLimitedApp(user('tester', [])), (agent) =>
+          agent.post('/api/tenant/v2/tenants').send({ name: 'New Tenant' }),
+        );
+        expect(res.status).toBe(429);
+        expect(res.text).toBe('Too many requests, please try again later.');
       });
 
       it('rejects a tenant user', async () => {
