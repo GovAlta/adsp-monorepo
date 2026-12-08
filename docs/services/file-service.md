@@ -122,6 +122,20 @@ Downloads can be high volume, so file service sends audit events in batches of u
 
 Audit recording is on by default. Set the environment variable `FILE_AUDIT_ENABLED=false` on file service to turn it off, or `true` to turn it on regardless of the SDK `AUDIT_ENABLED` variable, which applies when `FILE_AUDIT_ENABLED` is not set. The action catalog is still registered while recording is off, so turning it back on needs only a restart.
 
+## Metrics
+
+File service records tenant usage metrics with OpenTelemetry when metrics export is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`). Every series has `adsp_tenant_id`, the bare tenant ID (the last segment of the tenant URN), and only completed outcomes are counted. Labels never include file IDs, filenames, record IDs or user IDs.
+
+| metric                                                | type    | labels                                                                       | recorded when                                                                                                                                                                                         |
+| :---------------------------------------------------- | :------ | :--------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `adsp.file.uploads`, `adsp.file.upload.bytes`         | counter | `adsp_tenant_id`, `file_type_id`, `source` (`upload` or `copy`)              | A file is stored by an upload or a copy. Bytes are the stored size.                                                                                                                                   |
+| `adsp.file.upload.failures`                           | counter | `adsp_tenant_id`, `file_type_id`, `reason` (`client` or `server`)            | An upload is rejected or fails, including a failed save to storage. `client` is a response status below 500. `file_type_id` is `unknown` if the type was not resolved. Not counted without a tenant. |
+| `adsp.file.downloads`, `adsp.file.download.bytes`     | counter | `adsp_tenant_id`, `file_type_id`                                             | The download stream completes. Aborted or failed streams are not counted. Bytes are the delivered length, the range length for a range request.                                                       |
+| `adsp.file.deletions`, `adsp.file.deletion.bytes`     | counter | `adsp_tenant_id`, `file_type_id`, `reason` (`explicit` or `retention`)       | A file is marked for deletion through the API or by the retention job. Bytes are the size of the file. Deleting a file already marked for deletion is not counted again.                            |
+| `adsp.file.stored.files`, `adsp.file.stored.bytes`    | gauge   | `adsp_tenant_id`, `file_type_id`                                             | Files not marked for deletion and their total size, from a database aggregate refreshed at most every 15 minutes.                                                                                     |
+
+Each replica records its own counters, so sum the counters across replicas. The stored gauges are the shared database total reported identically by every replica, so take the `max` across replicas instead of the sum. A tenant and file type whose last file is deleted reports 0 until the service restarts. If the aggregate fails, the last totals are kept until the next refresh.
+
 ## Code examples
 
 The examples use this base URL:

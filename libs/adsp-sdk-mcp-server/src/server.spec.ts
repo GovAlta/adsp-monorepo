@@ -128,6 +128,7 @@ describe('adsp-sdk-mcp-server', () => {
         'list_service_apis',
         'search_service_endpoints',
         'read_service_endpoint',
+        'resolve_service_url',
       ]),
     );
   });
@@ -193,7 +194,12 @@ describe('tool contract', () => {
   });
 
   it('every tool is read-only, and only the live tools leave the world open', () => {
-    const live = ['list_service_roles', 'get_service_configuration_schema'];
+    const live = [
+      'list_service_roles',
+      'get_service_configuration_schema',
+      'read_service_endpoint',
+      'resolve_service_url',
+    ];
 
     for (const { name, annotations } of TOOL_CONTRACT.tools) {
       expect(annotations).toEqual(

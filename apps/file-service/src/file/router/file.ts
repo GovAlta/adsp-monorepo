@@ -37,6 +37,7 @@ import { ServiceConfiguration } from '../configuration';
 import { FileStorageProvider } from '../storage';
 import { DirectoryServiceRoles, FileCriteria } from '../types';
 import { mapFile, mapFileType } from '../mapper';
+import { disabledFileMetrics, FileMetrics } from '../metrics';
 import { FileEntity, FileTypeEntity } from '../model';
 
 interface FileRouterProps {
@@ -46,6 +47,7 @@ interface FileRouterProps {
   fileRepository: FileRepository;
   eventService: EventService;
   auditService: AuditService;
+  metrics?: FileMetrics;
 }
 
 export const getTypes: RequestHandler = async (req, res, next) => {
@@ -120,6 +122,7 @@ export function uploadFile(
   logger: Logger,
   eventService: EventService,
   auditService: AuditService,
+  metrics: FileMetrics = disabledFileMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -127,11 +130,14 @@ export function uploadFile(
       const fileEntity = req.fileEntity;
 
       if (!fileEntity) {
-        throw new InvalidOperationError('No file uploaded.');
+        const err = new InvalidOperationError('No file uploaded.');
+        metrics.recordUploadFailure(req.tenant?.id, req.uploadFileTypeId, err);
+        throw err;
       }
 
       // Start of the handling happens in the upload (multer storage engine).
       benchmark(req, 'operation-handler-time');
+      metrics.recordUpload(fileEntity, 'upload');
       const mappedFile = mapFile(apiId, fileEntity);
 
       res.send(mappedFile);
@@ -203,7 +209,11 @@ type Range = {
   },
 ];
 
-export function downloadFile(logger: Logger, auditService: AuditService): RequestHandler {
+export function downloadFile(
+  logger: Logger,
+  auditService: AuditService,
+  metrics: FileMetrics = disabledFileMetrics,
+): RequestHandler {
   return async (req, res, next) => {
     try {
       const end = startBenchmark(req, 'operation-handler-time');
@@ -279,6 +289,10 @@ export function downloadFile(logger: Logger, auditService: AuditService): Reques
         // Catch and handle pipeline exception since the response is inflight and
         // it's too late to use the regular request error handler to set a status code.
         await pipeline(stream, res);
+        // HEAD responses have no body, so nothing was delivered.
+        if (req.method !== 'HEAD') {
+          metrics.recordDownload(fileEntity, length);
+        }
       } catch (err) {
         logger.warn(
           `Stream pipeline of file '${fileEntity.filename}' (ID: ${fileEntity.id}) encountered error: ${err}`,
@@ -314,6 +328,7 @@ export function deleteFile(
   logger: Logger,
   eventService: EventService,
   auditService: AuditService,
+  metrics: FileMetrics = disabledFileMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -321,7 +336,7 @@ export function deleteFile(
 
       const user = req.user;
       const fileEntity = req.fileEntity;
-      await fileEntity.markForDeletion(user);
+      await markFileForDeletion(user, fileEntity, metrics);
       sendFileDeletedEvent(apiId, logger, eventService, auditService, user, fileEntity);
 
       end();
@@ -369,6 +384,15 @@ function parseFileIds(value: unknown): string[] {
     .filter(Boolean);
 }
 
+// A repeated delete of a file already marked for deletion is not counted again.
+async function markFileForDeletion(user: User, fileEntity: FileEntity, metrics: FileMetrics): Promise<void> {
+  const alreadyDeleted = fileEntity.deleted;
+  await fileEntity.markForDeletion(user);
+  if (!alreadyDeleted) {
+    metrics.recordDeletion(fileEntity, 'explicit');
+  }
+}
+
 function sendFileDeletedEvent(
   apiId: AdspId,
   logger: Logger,
@@ -397,6 +421,7 @@ export function deleteFiles(
   eventService: EventService,
   auditService: AuditService,
   repository: FileRepository,
+  metrics: FileMetrics = disabledFileMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -415,7 +440,7 @@ export function deleteFiles(
           throw new NotFoundError('File', fileId);
         }
 
-        await fileEntity.markForDeletion(user);
+        await markFileForDeletion(user, fileEntity, metrics);
         sendFileDeletedEvent(apiId, logger, eventService, auditService, user, fileEntity);
         results.push({ id: fileEntity.id, deleted: fileEntity.deleted });
       }
@@ -433,6 +458,7 @@ export function fileOperation(
   logger: Logger,
   eventService: EventService,
   auditService: AuditService,
+  metrics: FileMetrics = disabledFileMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -460,6 +486,7 @@ export function fileOperation(
           }
 
           const copy = await fileEntity.copy(user, filename, fileType, recordId);
+          metrics.recordUpload(copy, 'copy');
           result = mapFile(apiId, copy);
           event = fileUploaded(apiId, user, copy);
           void auditService.record(
@@ -501,6 +528,7 @@ export const createFileRouter = ({
   fileRepository,
   eventService,
   auditService,
+  metrics = disabledFileMetrics,
 }: FileRouterProps): Router => {
   const upload = createUpload({ logger, storageProvider, fileRepository });
   const fileRouter = Router();
@@ -541,8 +569,8 @@ export const createFileRouter = ({
   fileRouter.post(
     '/files',
     assertAuthenticatedHandler,
-    uploadSingleFile(upload),
-    uploadFile(apiId, logger, eventService, auditService),
+    uploadSingleFile(upload, metrics),
+    uploadFile(apiId, logger, eventService, auditService, metrics),
   );
   fileRouter.delete(
     '/files',
@@ -563,7 +591,7 @@ export const createFileRouter = ({
           return true;
         }),
     ),
-    deleteFiles(apiId, logger, eventService, auditService, fileRepository),
+    deleteFiles(apiId, logger, eventService, auditService, fileRepository, metrics),
   );
 
   fileRouter.get(
@@ -577,7 +605,7 @@ export const createFileRouter = ({
     assertAuthenticatedHandler,
     createValidationHandler(param('fileId').isUUID()),
     getFile(fileRepository),
-    deleteFile(apiId, logger, eventService, auditService),
+    deleteFile(apiId, logger, eventService, auditService, metrics),
   );
   fileRouter.post(
     '/files/:fileId',
@@ -590,7 +618,7 @@ export const createFileRouter = ({
       body('recordId').optional({ nullable: true }).isString(),
     ),
     getFile(fileRepository),
-    fileOperation(apiId, logger, eventService, auditService),
+    fileOperation(apiId, logger, eventService, auditService, metrics),
   );
 
   fileRouter.get(
@@ -601,7 +629,7 @@ export const createFileRouter = ({
       query('embed').optional().isBoolean(),
     ),
     getFile(fileRepository),
-    downloadFile(logger, auditService),
+    downloadFile(logger, auditService, metrics),
   );
 
   return fileRouter;

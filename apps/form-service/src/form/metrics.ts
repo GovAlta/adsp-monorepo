@@ -1,4 +1,4 @@
-import type { AdspId } from '@abgov/adsp-service-sdk';
+import { TENANT_METRIC_LABEL, toTenantMetricLabel } from '@abgov/adsp-service-sdk';
 import type { Attributes, Meter } from '@opentelemetry/api';
 import { Duration } from 'luxon';
 import type { Logger } from 'winston';
@@ -20,17 +20,15 @@ export interface FormMetrics {
 export const OUTSTANDING_DRAFTS_REFRESH_INTERVAL = Duration.fromObject({ minutes: 15 });
 export const INACTIVE_DRAFT_AGE = Duration.fromObject({ days: 90 });
 
-// Tenant usage reports select on the bare tenant ID rather than the tenant URN.
-function toTenantLabel(tenantId: AdspId | string): string {
-  return tenantId.toString().split('/').pop();
-}
-
 function toApplicantLabel(anonymousApplicant: boolean): string {
   return anonymousApplicant ? 'anonymous' : 'authenticated';
 }
 
 function toFormAttributes({ tenantId, anonymousApplicant }: MetricForm): Attributes {
-  return { adsp_tenant_id: toTenantLabel(tenantId), applicant: toApplicantLabel(anonymousApplicant) };
+  return {
+    [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId),
+    applicant: toApplicantLabel(anonymousApplicant),
+  };
 }
 
 /**
@@ -103,7 +101,7 @@ export function createOutstandingDraftsGauge(
         cache.forEach((entry) => (entry.value = 0));
         for (const { tenantId, anonymousApplicant, state, count } of counts) {
           const attributes = {
-            adsp_tenant_id: toTenantLabel(tenantId),
+            [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId),
             applicant: toApplicantLabel(anonymousApplicant),
             state,
           };

@@ -65,6 +65,21 @@ Audit failures are logged and do not prevent the definition change. The event se
 
 Audit recording is on by default. Set the environment variable `EVENT_AUDIT_ENABLED=false` on event service to turn off the event definition records, or `true` to turn them on regardless of the SDK `AUDIT_ENABLED` variable, which applies when `EVENT_AUDIT_ENABLED` is not set. `EVENT_AUDIT_ENABLED` does not affect the [access service audit](#access-service-audit) records, which have their own `ACCESS_AUDIT_ENABLED` variable; `AUDIT_ENABLED=false` turns off both when neither variable is set. The action catalog is still registered while recording is off, so turning it back on needs only a restart. See [turn audit recording off](audit-service.md#turn-audit-recording-off).
 
+## Usage metrics
+
+Event service records tenant usage counters for sent events (`POST /event/v1/events`) with the OpenTelemetry meter of the service SDK, when metrics export is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`). Every series carries `adsp_tenant_id`, the bare tenant id (the last segment of the tenant URN, e.g. `64d4eef5abc788a358dece8c`). In Prometheus the counters have a `_total` suffix, e.g. `adsp_event_events_issued_total`. Counters are per replica; sum them across replicas for a tenant total.
+
+| metric                          | type    | labels                                        | recorded when                                                           |
+| :------------------------------ | :------ | :-------------------------------------------- | :---------------------------------------------------------------------- |
+| `adsp.event.events.issued`      | Counter | `adsp_tenant_id`, `event_class`, `event_type` | An event is published to the event bus, once per event.                 |
+| `adsp.event.submissions.failed` | Counter | `adsp_tenant_id`, `reason`                    | A submission fails for a known tenant; the event is not counted issued. |
+
+- **`event_class`** follows the [event definition](#event-definition) the event resolves to, not the caller: `core` for a definition registered by a platform service, and `application` for a tenant definition. Platform services send core events on behalf of tenants, so a core event sent for a tenant counts under that tenant as `core`. `application` plus `core` equals the events issued.
+- **`event_type`** is `<namespace>:<name>` of the definition. Ad hoc events, which have no definition, are `application` events with `event_type` `_adhoc`, so the label stays bounded by the configured definitions.
+- **`reason`** is `unauthorized` when the caller lacks the `event-sender` role or sends for another tenant, `validation` when the request or the payload fails validation, and `send_error` when publishing the event fails.
+- **Failures without a resolvable tenant are not tenant reportable** and are not counted: for example unauthenticated requests, or a core service account sending without a tenant (`400`). Unauthorized requests from a tenant user count under the user's own tenant, not the tenant it tried to send for.
+- Counts are taken when the event is sent, not by the asynchronous event log job, which skips some events (see [Event log](#event-log)). The counters can therefore exceed the event log counts.
+
 ## Concepts
 
 ### Event

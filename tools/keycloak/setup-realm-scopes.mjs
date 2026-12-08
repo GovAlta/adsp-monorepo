@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Creates the per-realm client scopes of the tenant membership reader (CS-5975).
+// Creates the per-realm client scopes of tenant-management-api's master realm service accounts that work one realm at a
+// time: the tenant membership reader (CS-5975) and the unified workspace registrar (CS-6046).
 //
-// The reader signs in to the master realm as a service account that holds the master `admin` role, with "Full scope
-// allowed" turned off. It asks for the scopes of the realms it reads (`<prefix><realm>`), and each scope holds only
-// view-users of the realm's `<realm>-realm` client, so no token can do more than read users. New realms get their
-// scope from createRealm (createMembershipScope in apps/tenant-management-api/src/keycloak/keycloak.ts); this script
-// covers the realms that already exist and repairs a missed one. Only what is missing is added, so it is safe to re-run.
+// Each service account holds the master `admin` role with "Full scope allowed" turned off. It asks for the scopes of the
+// realms it works on (`<prefix><realm>`), and each scope holds only the preset's roles on the realm's `<realm>-realm`
+// client, so a token never carries more than those roles for the realms requested and doesn't grow with the number of
+// realms. New realms get their scopes from createRealm (createMembershipScope and createWorkspaceRegistrarScope in
+// apps/tenant-management-api/src/keycloak/keycloak.ts); this script covers the realms that already exist and repairs a
+// missed one. Only what is missing is added, so it is safe to re-run.
 //
 // Run with --help for usage. Dry run unless --apply is passed.
 
@@ -13,37 +15,55 @@
 import { pathToFileURL, URLSearchParams } from 'node:url';
 
 export const MASTER_REALM = 'master';
-export const DEFAULT_READER_CLIENT_ID = 'tenant-membership-reader';
-export const DEFAULT_SCOPE_PREFIX = 'membership-reader-';
-// Duplicated from MEMBERSHIP_READER_REALM_ROLES in apps/tenant-management-api/src/keycloak/configuration.ts.
-export const ROLES = ['view-users'];
+// Roles duplicated from MEMBERSHIP_READER_REALM_ROLES and WORKSPACE_REGISTRAR_REALM_ROLES in
+// apps/tenant-management-api/src/keycloak/configuration.ts.
+export const PRESETS = {
+  'membership-reader': {
+    scopeClientId: 'tenant-membership-reader',
+    scopePrefix: 'membership-reader-',
+    roles: ['view-users'],
+  },
+  'unified-workspace-registrar': {
+    scopeClientId: 'tenant-unified-workspace-registrar',
+    scopePrefix: 'unified-workspace-registrar-',
+    roles: ['manage-clients'],
+  },
+};
 const REALM_CLIENT_SUFFIX = '-realm';
 const DEFAULT_EXCLUDED = ['master', 'core'];
 const PAGE_SIZE = 100;
 
 const USAGE = `
-Creates a ${DEFAULT_SCOPE_PREFIX}<realm> optional client scope in master for every tenant realm, holding ${ROLES.join(', ')}
-of that realm's <realm>-realm client, and attaches it to the membership reader's client.
+Creates a <prefix><realm> optional client scope in master for every tenant realm, holding the preset's roles of that
+realm's <realm>-realm client, and attaches it to the preset's service account client.
 
 Usage:
-  node tools/keycloak/setup-membership-reader-scopes.mjs --url <url> --client-id <id> [options]
+  node tools/keycloak/setup-realm-scopes.mjs --preset <preset> --url <url> --client-id <id> [options]
+
+Presets:
+${Object.entries(PRESETS)
+  .map(
+    ([name, { scopeClientId, scopePrefix, roles }]) =>
+      `  ${name.padEnd(18)} client ${scopeClientId}, scopes ${scopePrefix}<realm>, roles ${roles.join(', ')}`,
+  )
+  .join('\n')}
 
 Required arguments:
+  --preset <preset>        which service account's scopes to create (see Presets)
   --url <url>              Keycloak root URL, without /auth (e.g. https://access-uat.alberta.ca)
   --client-id <id>         master realm client used to call the admin API: the scope admin client, which holds only
                              manage-clients and view-clients on master-realm
   --client-secret <secret> secret of that client. If omitted, KEYCLOAK_ADMIN_CLIENT_SECRET is used.
 
 Options:
-  --reader-client-id <id>  the membership reader's master realm client (default: ${DEFAULT_READER_CLIENT_ID})
-  --scope-prefix <prefix>  scope name prefix (default: ${DEFAULT_SCOPE_PREFIX}). Must match
-                           TENANT_MEMBERSHIP_READER_SCOPE_PREFIX of the API.
+  --scope-client-id <id>   the service account's master realm client (default: the preset's)
+  --scope-prefix <prefix>  scope name prefix (default: the preset's). Must match the prefix tenant-management-api uses.
   --realms <a,b>           only process these realms (default: every realm except master and core)
   --exclude <a,b>          extra realms to skip. master and core are always skipped.
   --apply                  make the changes. Without it the script is a dry run and modifies nothing.
   -h, --help               show this help
 
-One-time setup of the reader's client in the master realm admin console:
+One-time setup of the service account's client in the master realm admin console:
   1. Create it as a confidential client with a service account.
   2. Clients > <client> > Client scopes > <client>-dedicated > Scope: turn "Full scope allowed" off.
   3. Service account roles: assign the master realm role admin.
@@ -54,15 +74,16 @@ Credentials:
 `;
 
 const VALUE_ARGS = {
+  '--preset': 'preset',
   '--url': 'url',
   '--client-id': 'clientId',
   '--client-secret': 'clientSecret',
-  '--reader-client-id': 'readerClientId',
+  '--scope-client-id': 'scopeClientId',
   '--scope-prefix': 'scopePrefix',
   '--realms': 'realms',
   '--exclude': 'exclude',
 };
-const REQUIRED = ['url', 'clientId', 'clientSecret'];
+const REQUIRED = ['preset', 'url', 'clientId', 'clientSecret'];
 
 export function parseArgs(argv, env = process.env) {
   const args = { apply: false };
@@ -88,14 +109,20 @@ export function parseArgs(argv, env = process.env) {
   }
 
   args.clientSecret ??= env.KEYCLOAK_ADMIN_CLIENT_SECRET;
-  args.readerClientId ??= DEFAULT_READER_CLIENT_ID;
-  args.scopePrefix ??= DEFAULT_SCOPE_PREFIX;
   for (const key of REQUIRED) {
     if (!args[key]) {
       const flag = Object.keys(VALUE_ARGS).find((f) => VALUE_ARGS[f] === key);
       throw new Error(`Argument ${flag} is required.`);
     }
   }
+
+  const preset = PRESETS[args.preset];
+  if (!preset) {
+    throw new Error(`Argument --preset must be one of: ${Object.keys(PRESETS).join(', ')}.`);
+  }
+  args.scopeClientId ??= preset.scopeClientId;
+  args.scopePrefix ??= preset.scopePrefix;
+  args.roles = preset.roles;
 
   const split = (value) =>
     (value ?? '')
@@ -115,12 +142,18 @@ export function realmsFromClients(clients) {
     .map((clientId) => clientId.slice(0, -REALM_CLIENT_SUFFIX.length));
 }
 
-/** What is missing for one realm: the scope, its role mappings, and its link to the reader's client. */
-export function planRealmScope({ scope, mappedRoleNames = [], realmClientRoles = [], attachedScopeIds = new Set() }) {
+/** What is missing for one realm: the scope, its role mappings, and its link to the service account's client. */
+export function planRealmScope({
+  scope,
+  roles,
+  mappedRoleNames = [],
+  realmClientRoles = [],
+  attachedScopeIds = new Set(),
+}) {
   const mapped = new Set(mappedRoleNames);
   return {
     createScope: !scope,
-    addRoles: realmClientRoles.filter((role) => ROLES.includes(role.name) && !mapped.has(role.name)),
+    addRoles: realmClientRoles.filter((role) => roles.includes(role.name) && !mapped.has(role.name)),
     attach: !scope || !attachedScopeIds.has(scope.id),
   };
 }
@@ -137,7 +170,7 @@ async function main() {
     console.log(USAGE);
     return 0;
   }
-  const { apply, url, clientId, clientSecret, readerClientId, scopePrefix } = options;
+  const { apply, url, clientId, clientSecret, scopeClientId, scopePrefix, roles } = options;
   const rootUrl = url.replace(/\/+$/, '');
   const excluded = new Set([...DEFAULT_EXCLUDED, ...options.exclude]);
   const prefix = apply ? '' : '[dry run] ';
@@ -189,13 +222,13 @@ async function main() {
     }
   }
 
-  const reader = clients.find((client) => client.clientId === readerClientId);
-  if (!reader) {
-    throw new Error(`Client '${readerClientId}' not found in the master realm. Create it first (see --help).`);
+  const scopeClient = clients.find((client) => client.clientId === scopeClientId);
+  if (!scopeClient) {
+    throw new Error(`Client '${scopeClientId}' not found in the master realm. Create it first (see --help).`);
   }
-  if (reader.fullScopeAllowed !== false) {
+  if (scopeClient.fullScopeAllowed !== false) {
     console.error(
-      `Warning: '${readerClientId}' has "Full scope allowed" on, so its tokens still carry every role and the ` +
+      `Warning: '${scopeClientId}' has "Full scope allowed" on, so its tokens still carry every role and the ` +
         'scopes have no effect.',
     );
   }
@@ -206,7 +239,7 @@ async function main() {
 
   const scopesByName = new Map((await get(`${master}/client-scopes`)).map((scope) => [scope.name, scope]));
   const attachedScopeIds = new Set(
-    (await get(`${master}/clients/${reader.id}/optional-client-scopes`)).map((scope) => scope.id),
+    (await get(`${master}/clients/${scopeClient.id}/optional-client-scopes`)).map((scope) => scope.id),
   );
 
   let changed = 0;
@@ -227,7 +260,7 @@ async function main() {
           )
         : [];
       const realmClientRoles = await get(`${master}/clients/${realmClient.id}/roles`);
-      const plan = planRealmScope({ scope, mappedRoleNames, realmClientRoles, attachedScopeIds });
+      const plan = planRealmScope({ scope, roles, mappedRoleNames, realmClientRoles, attachedScopeIds });
       if (!plan.createScope && plan.addRoles.length === 0 && !plan.attach) {
         console.log(`${prefix}${scopeName}: already set up`);
         continue;
@@ -239,7 +272,7 @@ async function main() {
           [
             plan.createScope && 'create',
             plan.addRoles.length > 0 && `map [${plan.addRoles.map((role) => role.name).join(', ')}]`,
-            plan.attach && `attach to ${readerClientId}`,
+            plan.attach && `attach to ${scopeClientId}`,
           ]
             .filter(Boolean)
             .join(', '),
@@ -264,7 +297,7 @@ async function main() {
         );
       }
       if (plan.attach) {
-        await request('PUT', `${master}/clients/${reader.id}/optional-client-scopes/${scope.id}`);
+        await request('PUT', `${master}/clients/${scopeClient.id}/optional-client-scopes/${scope.id}`);
       }
     } catch (err) {
       failures.push(realm);

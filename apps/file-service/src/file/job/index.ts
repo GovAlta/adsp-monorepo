@@ -14,6 +14,7 @@ import { environment, POD_TYPES } from '../../environments/environment';
 import { FileRepository } from '../repository';
 import { ScanService } from '../scan';
 import { File } from '../types';
+import { FileMetrics } from '../metrics';
 import { createDeleteJob } from './delete';
 import { createDeleteOldFilesJob } from './deleteOldFiles';
 import { createDigestJob } from './digest';
@@ -38,6 +39,7 @@ interface FileJobProps {
   tenantService: TenantService;
   tokenProvider: TokenProvider;
   configurationService: ConfigurationService;
+  metrics?: FileMetrics;
 }
 
 export const createFileJobs = (props: FileJobProps): void => {

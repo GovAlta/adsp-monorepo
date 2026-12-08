@@ -79,6 +79,12 @@ components:
           type: string
           description: Keycloak realm of the tenant.
           example: 2f6c8f1e-3b7a-4d5c-9e8f-1a2b3c4d5e6f
+        userId:
+          type: string
+          description: >-
+            ID of the caller's linked account in the tenant realm, which is the subject of the caller's tokens from that
+            realm.
+          example: 7b9d1f3a-5c2e-4a6b-8d0f-2e4c6a8b0d1f
         roles:
           type: array
           description: Directly assigned realm roles, and ADSP client roles as `<clientId>:<role>`.
@@ -986,11 +992,12 @@ components:
     tags:
       - Tenant service
     description: >
-      Retrieves the active tenants the caller is a member of, with the caller's roles in each. Requires a core realm
-      user; tenant users are rejected. A member is an enabled user in the tenant realm linked to the caller's GoA
-      Single Sign-On (core) account, never matched by email. The link is made the first time the user signs in to the
-      tenant, so a user added by email who has never signed in isn't included. Roles are the user's directly assigned
-      realm roles and ADSP client roles, qualified with the client ID. Results are cached per user for 5 minutes.
+      Retrieves the active tenants the caller is a member of, with the caller's linked account and roles in each.
+      Requires a core realm user; tenant users are rejected. A member is an enabled user in the tenant realm linked to
+      the caller's GoA Single Sign-On (core) account, never matched by email. The link is made the first time the user
+      signs in to the tenant, so a user added by email who has never signed in isn't included. Roles are the user's
+      directly assigned realm roles and ADSP client roles, qualified with the client ID. Results are cached per user for
+      5 minutes.
     responses:
       200:
         description: The caller's tenant memberships.
@@ -1008,6 +1015,7 @@ components:
                 - id: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
                   name: Test Tenant
                   realm: 2f6c8f1e-3b7a-4d5c-9e8f-1a2b3c4d5e6f
+                  userId: 7b9d1f3a-5c2e-4a6b-8d0f-2e4c6a8b0d1f
                   roles:
                     - urn:ads:platform:tenant-service:tenant-admin
       401:
@@ -1020,6 +1028,57 @@ components:
               $ref: '#/components/schemas/TenantError'
             example:
               errorMessage: 'User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to get tenant memberships.'
+
+/api/tenant/v2/workspace-registrations:
+  post:
+    tags:
+      - Tenant service
+    description: >
+      Registers the workspace's token handler client in every active tenant that doesn't have it yet, for backfilling
+      existing tenants and repairing ones whose registration failed. New tenants get the client when they're created.
+      Tenants that already have it are skipped, because registering again would replace the client and end its sign-ins,
+      so the request is safe to repeat; if it times out, repeat it to finish. Requires the tenant-service-admin role.
+      Only available when the workspace client and the unified workspace registrar are configured.
+    responses:
+      200:
+        description: What was registered, how many tenants already had the client, and which tenants failed.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                registered:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                alreadyRegistered:
+                  type: integer
+                failed:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                      error:
+                        type: string
+            example:
+              registered:
+                - id: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+                  name: Test Tenant
+              alreadyRegistered: 42
+              failed: []
+      401:
+        $ref: '#/components/responses/TenantUnauthorized'
+      429:
+        $ref: '#/components/responses/TenantTooManyRequests'
 
 /api/tenant/v2/tenants/{id}:
   parameters:

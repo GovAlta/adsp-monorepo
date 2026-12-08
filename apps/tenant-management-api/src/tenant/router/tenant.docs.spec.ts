@@ -43,6 +43,7 @@ describe('tenant routers documented behaviour', () => {
   };
   const eventServiceMock = { send: jest.fn() };
   const membershipReaderMock = { findMemberships: jest.fn() };
+  const workspaceRegistrarMock = { register: jest.fn(), isRegistered: jest.fn() };
   const auditServiceMock = {
     record: jest.fn().mockResolvedValue({ status: 'recorded', eventId: 'event-1' }),
     query: jest.fn(),
@@ -107,6 +108,7 @@ describe('tenant routers documented behaviour', () => {
         auditService: auditServiceMock,
         membershipReader: membershipReaderMock,
         creationLimitPerUser,
+        workspaceRegistrar: workspaceRegistrarMock,
       }),
     );
     app.use(createErrorHandler(loggerMock));
@@ -579,7 +581,7 @@ describe('tenant routers documented behaviour', () => {
     describe('GET /api/tenant/v2/memberships', () => {
       it('returns the tenants a core user is a member of', async () => {
         membershipReaderMock.findMemberships.mockResolvedValueOnce({
-          'other-realm': ['urn:ads:platform:tenant-service:tenant-admin'],
+          'other-realm': { userId: 'other-user', roles: ['urn:ads:platform:tenant-service:tenant-admin'] },
         });
         const res = await request(createApp(core('member', []))).get('/api/tenant/v2/memberships');
         expect(res.status).toBe(200);
@@ -588,6 +590,7 @@ describe('tenant routers documented behaviour', () => {
             id: 'urn:ads:platform:tenant-service:v2:/tenants/other',
             name: 'Other',
             realm: 'other-realm',
+            userId: 'other-user',
             roles: ['urn:ads:platform:tenant-service:tenant-admin'],
           },
         ]);
@@ -646,6 +649,52 @@ describe('tenant routers documented behaviour', () => {
       });
     });
 
+    describe('POST /api/tenant/v2/workspace-registrations', () => {
+      const urn = (id: string) => `urn:ads:platform:tenant-service:v2:/tenants/${id}`;
+
+      it('registers the workspace client in tenants without it and skips the tenants that have it', async () => {
+        workspaceRegistrarMock.isRegistered.mockImplementation(({ realm }) => Promise.resolve(realm === 'test-realm'));
+        workspaceRegistrarMock.register.mockResolvedValue(undefined);
+
+        const res = await request(createApp(serviceAdmin)).post('/api/tenant/v2/workspace-registrations');
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          registered: [{ id: urn('other'), name: 'Other' }],
+          alreadyRegistered: 1,
+          failed: [],
+        });
+        expect(workspaceRegistrarMock.register).toHaveBeenCalledTimes(1);
+        expect(workspaceRegistrarMock.register).toHaveBeenCalledWith(expect.objectContaining({ realm: 'other-realm' }));
+      });
+
+      it('carries on past a tenant that fails and reports it', async () => {
+        workspaceRegistrarMock.isRegistered.mockResolvedValue(false);
+        workspaceRegistrarMock.register.mockImplementation(({ realm }) =>
+          realm === 'test-realm' ? Promise.reject(new Error('Request failed with status code 503')) : Promise.resolve(),
+        );
+
+        const res = await request(createApp(serviceAdmin)).post('/api/tenant/v2/workspace-registrations');
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          registered: [{ id: urn('other'), name: 'Other' }],
+          alreadyRegistered: 0,
+          failed: [{ id: urn('test'), name: 'Test', error: 'Request failed with status code 503' }],
+        });
+      });
+
+      it('rejects a user without the tenant-service-admin role', async () => {
+        const res = await request(createApp(coreUser)).post('/api/tenant/v2/workspace-registrations');
+        expect(res.status).toBe(401);
+        expect(workspaceRegistrarMock.register).not.toHaveBeenCalled();
+      });
+
+      it('responds 401 without a bearer token', async () => {
+        const res = await request(createApp(null)).post('/api/tenant/v2/workspace-registrations');
+        expect(res.status).toBe(401);
+      });
+    });
     describe('GET /api/tenant/v2/tenants', () => {
       it('allows an anonymous request with name criteria, without the administrator email', async () => {
         const res = await request(createApp(null)).get('/api/tenant/v2/tenants?name=Other');

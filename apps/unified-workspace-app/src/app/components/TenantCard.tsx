@@ -59,7 +59,7 @@ export function TenantCard({ tenant, compact = false }: TenantCardProps) {
             trailingIcon="open"
             onClick={() => window.open(tenant.openUrl, '_blank', 'noopener,noreferrer')}
           >
-            Open Tenant
+            Manage
           </GoabButton>
         </div>
       </div>

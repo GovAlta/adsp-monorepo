@@ -195,4 +195,39 @@ describe('Mongo: FileEntity', () => {
     const repoResponse = await repo.save(fileEntity, fileEntityPartial);
     expect(repoResponse.filename).toEqual('test2.txt');
   });
+
+  it('totals stored files and bytes per tenant and file type, excluding deleted files', async () => {
+    const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+    const otherType = new FileTypeEntity({ ...type, id: 'type-2' });
+    const file = (id: string, size: number, deleted = false, fileTenantId = tenantId, fileType = entity) => ({
+      tenantId: fileTenantId,
+      id,
+      recordId: id,
+      filename: `${id}.jpg`,
+      size,
+      createdBy: { id: 'user-1', name: 'testy' },
+      created: new Date('2021-04-19T19:26:30.667+00:00'),
+      scanned: true,
+      deleted,
+      type: fileType,
+    });
+    await createMockData<FileEntity>(repo, [
+      file('1', 10),
+      file('2', 20),
+      file('3', 1000, true),
+      file('4', 5, false, tenantId, otherType),
+      file('5', 7, false, otherTenantId),
+    ]);
+
+    const totals = await repo.getStoredTotals();
+
+    expect(totals).toHaveLength(3);
+    expect(totals).toEqual(
+      expect.arrayContaining([
+        { tenantId: tenantId.toString(), typeId: 'type-1', files: 2, bytes: 30 },
+        { tenantId: tenantId.toString(), typeId: 'type-2', files: 1, bytes: 5 },
+        { tenantId: otherTenantId.toString(), typeId: 'type-1', files: 1, bytes: 7 },
+      ]),
+    );
+  });
 });

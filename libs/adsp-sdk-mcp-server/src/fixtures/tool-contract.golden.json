@@ -92,8 +92,13 @@
     {
       "name": "read_service_endpoint",
       "annotations": {
-        "readOnlyHint": true,
-        "openWorldHint": false
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "resolve_service_url",
+      "annotations": {
+        "readOnlyHint": true
       }
     }
   ],
