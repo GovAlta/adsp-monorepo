@@ -243,27 +243,28 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
    ```sh
    TOKEN=$(token)
    for i in 1 2 3; do
-     curl -s -H "Authorization: Bearer $TOKEN" -F type=artillery-load-test -F file=@tests/file-service/files/proxy-load-1g.bin \
-       https://$HOST/file/v1/files | jq -r .id > reports/large-$i.id &
-   done; wait; cat reports/large-*.id
+     curl -s -o reports/large-$i.json -w "upload $i: %{http_code} %{size_upload} bytes in %{time_total} s\n" \
+       -H "Authorization: Bearer $TOKEN" -F type=artillery-load-test -F file=@tests/file-service/files/proxy-load-1g.bin \
+       https://$HOST/file/v1/files &
+   done; wait; jq -r .id reports/large-*.json
    ```
-   Expected: 3 file IDs.
+   Expected: each `upload` line shows `200`, then 3 file IDs.
 5. Download the 3 files at the same time:
    ```sh
    TOKEN=$(token)
    for i in 1 2 3; do
      curl -s -o /dev/null -w "download $i: %{http_code} %{size_download} bytes in %{time_total} s\n" \
-       -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(cat reports/large-$i.id)/download &
+       -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json)/download &
    done; wait
    ```
    Expected: each line shows `200` and `1073741824 bytes`.
 6. Delete the uploaded files and the test file:
    ```sh
    TOKEN=$(token)
-   for i in 1 2 3; do curl -s -X DELETE -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(cat reports/large-$i.id); done
-   rm tests/file-service/files/proxy-load-1g.bin reports/large-*.id
+   for i in 1 2 3; do curl -s -X DELETE -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json); done
+   rm tests/file-service/files/proxy-load-1g.bin reports/large-*.json
    ```
-7. The proxy passes when the times are not more than 10% longer than the direct run, and the proxy memory stays flat.
+7. Record the `upload` and `download` times. The proxy passes when the times are not more than 10% longer than the direct run, and the proxy memory stays flat. For the direct run, do not do step 3.
 
 ### 5. Lock down
 
