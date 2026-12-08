@@ -169,6 +169,13 @@ export function createProxyServer({ hostTable, logger, isReady, agent }: ProxySe
       return;
     }
 
+    contexts.set(req, {
+      target,
+      start: Date.now(),
+      bytes: 0,
+      timedOut: false,
+      clientConnection: req.headers.connection,
+    });
     proxy.ws(req, socket, head, {
       target: target.upstream.origin,
       agent,

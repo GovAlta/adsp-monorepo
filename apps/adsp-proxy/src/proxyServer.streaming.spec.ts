@@ -3,7 +3,7 @@ import * as net from 'net';
 import { Server as SocketIoServer } from 'socket.io';
 import { io as socketIoClient } from 'socket.io-client';
 import * as WebSocket from 'ws';
-import { close, Proxy, send, startProxy, startUpstream, Upstream } from './testing/helpers';
+import { close, listen, Proxy, send, startProxy, startUpstream, Upstream } from './testing/helpers';
 
 const PUBLIC_HOST = 'file-service.adsp-dev.gov.ab.ca';
 const MiB = 1024 * 1024;
@@ -278,6 +278,29 @@ describe('createProxyServer streaming and upgrades', () => {
 
     expect(reply).toBe('pong');
     expect(transport).toBe('websocket');
+  });
+
+  it('logs the target when an upgrade cannot reach the upstream', async () => {
+    const closed = http.createServer();
+    const closedPort = await listen(closed);
+    await close(closed);
+    const started = await startProxy([{ hosts: [PUBLIC_HOST], upstream: `http://file-service-direct:${closedPort}` }]);
+    servers.push(started.server);
+
+    await within(
+      new Promise<void>((resolve) => {
+        const client = new WebSocket(`ws://127.0.0.1:${started.port}/socket`, { headers: { host: PUBLIC_HOST } });
+        client.on('error', () => resolve());
+        client.on('close', () => resolve());
+      }),
+      2000,
+      'the upgrade to fail',
+    );
+
+    expect(started.logger.warn).toHaveBeenCalledWith(
+      'Upstream request failed.',
+      expect.objectContaining({ target: `file-service-direct:${closedPort}`, path: '/socket', code: 'ECONNREFUSED' }),
+    );
   });
 
   it('refuses an upgrade for an unknown host with 421', async () => {
