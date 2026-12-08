@@ -1,11 +1,7 @@
 import { Router } from 'express';
 import { IsDefined, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import validationMiddleware from '../../middleware/requestValidator';
-import {
-  requireTenantServiceAdmin,
-  requireTenantAdmin,
-  requireBetaTesterOrAdmin,
-} from '../../middleware/authentication';
+import { requireTenantServiceAdmin, requireTenantAdmin, requireCoreUser } from '../../middleware/authentication';
 import { logger } from '../../middleware/logger';
 import { adspId, AuditService, EventService, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { TenantRepository } from '../repository';
@@ -282,7 +278,7 @@ export const createTenantRouter = ({
   // Tenant admin only APIs. Used by the admin web app.
   tenantRouter.post(
     '/',
-    [requireBetaTesterOrAdmin, validationMiddleware(CreateTenantDto)],
+    [requireCoreUser, validationMiddleware(CreateTenantDto)],
     createTenant(
       logger,
       tenantRepository,

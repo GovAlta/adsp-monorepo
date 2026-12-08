@@ -25,7 +25,6 @@ Tenant service also checks two core realm roles. They are realm roles of the `co
 | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | tenant-service-admin | Platform administrator role. Allows creating tenants for any administrator or with an existing realm, renaming tenants, and archiving, restoring, and listing archived tenants. |
 | tenant-purge         | Allows a `tenant-service-admin` to permanently delete (purge) an archived tenant.                                                                                               |
-| beta-tester          | Allows a core user to create a tenant with a new realm, with themselves as the administrator.                                                                                   |
 
 No API operation checks the `platform-service` role: any authenticated core user or service account can read tenants. Services usually read tenants through the `tenantService` of the [Node.js SDK](../platform/platform-node-sdk.md) instead of calling the API.
 
@@ -47,7 +46,7 @@ All endpoints are under `https://tenant-service.adsp.alberta.ca`. See the [API d
 | Endpoint                                   | Purpose                                                                                                          | Required role                                                                 |
 | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
 | `GET /api/tenant/v2/tenants`               | Search for tenants by name, realm, or administrator email. `status=archived` finds archived tenants.             | None; anonymous with `name` or `realm`. Archived: core `tenant-service-admin` |
-| `POST /api/tenant/v2/tenants`              | Create a tenant.                                                                                                 | core `beta-tester` or `tenant-service-admin`                                  |
+| `POST /api/tenant/v2/tenants`              | Create a tenant.                                                                                                 | Any core user                                                                 |
 | `GET /api/tenant/v2/tenants/{id}`          | Retrieve a tenant.                                                                                               | Any authenticated user; tenant users only their own tenant                    |
 | `PATCH /api/tenant/v2/tenants/{id}/name`   | Rename a tenant. Rate limited.                                                                                   | core `tenant-service-admin`                                                   |
 | `DELETE /api/tenant/v2/tenants/{id}`       | Archive a tenant and disable its realm. With `?purge=true`, permanently delete an archived tenant and its realm. | core `tenant-service-admin`; purge also requires core `tenant-purge`          |
@@ -55,15 +54,15 @@ All endpoints are under `https://tenant-service.adsp.alberta.ca`. See the [API d
 
 The following `/api/tenant/v1` endpoints are deprecated. They are documented in the API documentation so that existing callers can find their replacements:
 
-| Deprecated endpoint                   | Required role                                | Replacement                                     |
-| :------------------------------------ | :------------------------------------------- | :---------------------------------------------- |
-| `POST /api/tenant/v1`                 | core `beta-tester` or `tenant-service-admin` | `POST /api/tenant/v2/tenants`                   |
-| `GET /api/tenant/v1/{id}`             | Any authenticated user                       | `GET /api/tenant/v2/tenants/{id}`               |
-| `DELETE /api/tenant/v1?realm={realm}` | core `tenant-service-admin`                  | `DELETE /api/tenant/v2/tenants/{id}`            |
-| `GET /api/tenant/v1/realm/{realm}`    | Any authenticated user                       | `GET /api/tenant/v2/tenants?realm={realm}`      |
-| `POST /api/tenant/v1/email`           | Any authenticated user                       | `GET /api/tenant/v2/tenants?adminEmail={email}` |
-| `POST /api/tenant/v1/name`            | Any authenticated user                       | `GET /api/tenant/v2/tenants?name={name}`        |
-| `GET /api/tenant/v1/realm/roles`      | `tenant-admin`                               | None                                            |
+| Deprecated endpoint                   | Required role               | Replacement                                     |
+| :------------------------------------ | :-------------------------- | :---------------------------------------------- |
+| `POST /api/tenant/v1`                 | Any core user               | `POST /api/tenant/v2/tenants`                   |
+| `GET /api/tenant/v1/{id}`             | Any authenticated user      | `GET /api/tenant/v2/tenants/{id}`               |
+| `DELETE /api/tenant/v1?realm={realm}` | core `tenant-service-admin` | `DELETE /api/tenant/v2/tenants/{id}`            |
+| `GET /api/tenant/v1/realm/{realm}`    | Any authenticated user      | `GET /api/tenant/v2/tenants?realm={realm}`      |
+| `POST /api/tenant/v1/email`           | Any authenticated user      | `GET /api/tenant/v2/tenants?adminEmail={email}` |
+| `POST /api/tenant/v1/name`            | Any authenticated user      | `GET /api/tenant/v2/tenants?name={name}`        |
+| `GET /api/tenant/v1/realm/roles`      | `tenant-admin`              | None                                            |
 
 These `/api/tenant/v1` endpoints are not deprecated. They are internal endpoints used by the tenant admin app, and are rate limited:
 
@@ -149,7 +148,7 @@ const { name, realm, adminEmail } = await response.json();
 
 ### Create a tenant
 
-Core users with the `beta-tester` role create a tenant with a new realm and become its administrator. The response is `202` with `status: 'provisioning'`; search by name until the tenant is found, which means it is `active`.
+Any core user can create a tenant with a new realm, up to the per-user creation limit, and becomes its administrator. The response is `202` with `status: 'provisioning'`; search by name until the tenant is found, which means it is `active`.
 
 ```typescript
 const response = await fetch(`${tenantServiceUrl}/api/tenant/v2/tenants`, {

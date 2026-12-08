@@ -201,8 +201,7 @@ components:
       - Tenant service
     description: >
       Deprecated; use POST /api/tenant/v2/tenants, which shares this endpoint's implementation but also validates
-      the name length and characters. Creates a tenant. Requires the core realm beta-tester or tenant-service-admin
-      role; tenant users are rejected even with those roles.
+      the name length and characters. Creates a tenant. Any core realm user can call it; tenant users are rejected.
 
 
       By default a new realm is created for the tenant, with the current user as the administrator; the response
@@ -771,8 +770,7 @@ components:
     tags:
       - Tenant service
     description: >
-      Create a tenant. Requires the core realm beta-tester or tenant-service-admin role; tenant users are rejected
-      even with those roles.
+      Create a tenant. Any core realm user can call it; tenant users are rejected.
 
 
       By default a new realm is created for the tenant, with the current user as the administrator; the response
@@ -878,8 +876,8 @@ components:
     tags:
       - Tenant service
     description: >
-      Retrieves how many tenants the caller can create. Requires the core realm beta-tester or tenant-service-admin
-      role; tenant users are rejected even with those roles. Rate limited. Every tenant whose adminEmail is the caller's email
+      Retrieves how many tenants the caller can create. Any core realm user can call it; tenant users are rejected.
+      Rate limited. Every tenant whose adminEmail is the caller's email
       counts, whatever its status, archived included. POST /api/tenant/v2/tenants is refused with status 429 when
       remaining is 0. The limit is set per environment and is one tenant by default; tenant-service-admin users have
       no limit, so limit and remaining are null for them.

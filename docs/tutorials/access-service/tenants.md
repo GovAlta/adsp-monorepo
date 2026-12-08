@@ -55,9 +55,9 @@ Once you have the tenant-admin role you will be able to sign-in to the [Tenant A
 If you are unable to find or use an existing tenant, then you will need to create a new one. The process is fairly simple, requiring you to:
 
 - Sign in to the [Tenant Admin Webapp](https://adsp-uat.alberta.ca/get-started), to create an account if you do not already have one. Simply signing in with your GoA email address is sufficient to create a new account. Then sign back out again.
-- [Contact the ADSP team](mailto:adsp@gov.ab.ca) to give you the beta-tester role.
+- [Contact the ADSP team](mailto:adsp@gov.ab.ca) to give you the beta-tester role. Creating a tenant from the Tenant Admin Webapp still requires this role.
 
-As a beta-tester, you will be able to create a new tenant by clicking on the appropriate button as follows:
+Once you have the role, you will be able to create a new tenant by clicking on the appropriate button, as follows. Each account can create a limited number of tenants; if you need more, [contact the ADSP team](mailto:adsp@gov.ab.ca).
 
 Go to the [ADSP login page](https://adsp-uat.alberta.ca) and request a tenant.
 

@@ -4,7 +4,7 @@ import { TenantRepository } from '../repository';
 import { getCreationAllowance, TenantCreationLimitError, validateCreationLimit } from './creationLimit';
 
 describe('creationLimit', () => {
-  const email = 'beta-tester@test.co';
+  const email = 'core-user@test.co';
   const repositoryMock = { find: jest.fn() };
   const repository = repositoryMock as unknown as TenantRepository;
   const loggerMock = { debug: jest.fn() } as unknown as Logger;
