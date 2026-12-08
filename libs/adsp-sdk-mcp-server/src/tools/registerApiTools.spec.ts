@@ -2,8 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { ApiSpecsRepository } from '../api-specs/apiSpecsRepository';
+import { createMetricsTestKit, MetricsTestKit } from '../fixtures/metricsTestKit';
+import { installMetrics } from '../metrics';
 import { LinkIndex } from './links';
+import { configureLiveToolLimit, withLiveToolPermit } from './liveToolLimit';
 import { createApiTools, createEndpointQuery } from './registerApiTools';
+import { CallerSignIn, isOfflineTool, ToolCallContext } from './types';
 
 const FIXTURE_ROOT = join(__dirname, '../fixtures/api-specs');
 
@@ -17,14 +21,17 @@ function stubLinks(serviceDocs: string[] = ['services/demo-service.md']): LinkIn
   };
 }
 
-function setup(links: LinkIndex = stubLinks()) {
+function setup(
+  links: LinkIndex = stubLinks(),
+  resolveServiceUrl: jest.Mock = jest.fn().mockRejectedValue(new TypeError('fetch failed')),
+) {
   const load = jest.fn(() => new ApiSpecsRepository(FIXTURE_ROOT));
-  const tools = new Map(createApiTools(load, () => links).map((tool) => [tool.name, tool]));
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const result = await tools.get(name)!.handler(args);
+  const tools = new Map(createApiTools(load, () => links, resolveServiceUrl).map((tool) => [tool.name, tool]));
+  const call = async (name: string, args: Record<string, unknown> = {}, context?: ToolCallContext) => {
+    const result = await tools.get(name)!.handler(args, context);
     return { isError: result.isError, text: (result.content[0] as { text: string }).text };
   };
-  return { load, call };
+  return { load, call, resolveServiceUrl };
 }
 
 describe('API tools', () => {
@@ -151,6 +158,83 @@ describe('API tools', () => {
       isError: true,
       text: 'demo-service has no GET /demo/v1/nope. Its endpoints: GET /demo/v1/files, POST /demo/v1/files, POST /demo/v1/events.',
     });
+  });
+});
+
+describe('read_service_endpoint url', () => {
+  const READ = { service: 'demo-service', method: 'POST', path: '/demo/v1/files' };
+  let kit: MetricsTestKit;
+  let uninstall: () => void;
+
+  beforeEach(() => {
+    kit = createMetricsTestKit();
+    ({ uninstall } = installMetrics(kit.provider));
+  });
+
+  afterEach(async () => {
+    uninstall();
+    await kit.shutdown();
+    configureLiveToolLimit({ maxConcurrent: 8, waitMs: 1000 });
+  });
+
+  const upstreamErrors = () =>
+    kit.points('mcp.live_tool.upstream.errors').map(({ attributes, value }) => ({ attributes, value }));
+
+  it("adds the endpoint's full URL from the service's directory entry", async () => {
+    const { call, resolveServiceUrl } = setup(
+      stubLinks(),
+      jest.fn().mockResolvedValue('https://demo-service.example.test/'),
+    );
+    const caller = { directoryServiceUrl: 'https://directory.example.test' } as CallerSignIn;
+
+    const endpoint = JSON.parse((await call('read_service_endpoint', READ, { caller })).text);
+
+    expect(endpoint).toMatchObject({ path: '/demo/v1/files', url: 'https://demo-service.example.test/demo/v1/files' });
+    expect(resolveServiceUrl).toHaveBeenCalledWith('urn:ads:platform:demo-service', { caller });
+  });
+
+  it('leaves the URL out, still answers and counts the upstream error when the lookup fails', async () => {
+    const { call } = setup();
+
+    const result = await call('read_service_endpoint', READ);
+    await kit.collect();
+
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.text)).not.toHaveProperty('url');
+    expect(JSON.parse(result.text)).toMatchObject({ method: 'POST', path: '/demo/v1/files' });
+    expect(upstreamErrors()).toEqual([
+      { attributes: { 'mcp.tool.name': 'read_service_endpoint', 'error.type': 'network' }, value: 1 },
+    ]);
+  });
+
+  it('answers from the spec without the URL when the live-tool cap is full', async () => {
+    const { call, resolveServiceUrl } = setup(stubLinks(), jest.fn().mockResolvedValue('https://demo.example.test'));
+    configureLiveToolLimit({ maxConcurrent: 1, waitMs: 0 });
+    let release!: () => void;
+    const held = withLiveToolPermit(() => new Promise((resolve) => (release = () => resolve({ content: [] }))));
+
+    const result = await call('read_service_endpoint', READ);
+    release();
+    await held;
+
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.text)).not.toHaveProperty('url');
+    expect(resolveServiceUrl).not.toHaveBeenCalled();
+  });
+
+  it('never looks up a URL for an unknown service or endpoint', async () => {
+    const { call, resolveServiceUrl } = setup();
+
+    await call('read_service_endpoint', { service: 'nope', method: 'GET', path: '/x' });
+    await call('read_service_endpoint', { service: 'demo-service', method: 'GET', path: '/x' });
+
+    expect(resolveServiceUrl).not.toHaveBeenCalled();
+  });
+
+  it('keeps the other API tools offline', () => {
+    const tools = createApiTools(jest.fn(), jest.fn(), jest.fn());
+
+    expect(tools.filter((tool) => !isOfflineTool(tool)).map(({ name }) => name)).toEqual(['read_service_endpoint']);
   });
 });
 

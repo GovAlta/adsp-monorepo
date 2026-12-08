@@ -1,10 +1,20 @@
 import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { ApiServiceSummary, ApiSpecsRepository } from '../api-specs/apiSpecsRepository';
+import { getMetrics } from '../metrics';
 import { queryTerms } from '../search/textSearch';
 import { buildNext, definedOnly, jsonText, withRelatedAndNext } from './envelope';
 import { LinkIndex, RELATED_CAP } from './links';
-import { OFFLINE_TOOL_ANNOTATIONS, ToolDefinition } from './types';
+import { isBusyResult, withLiveToolPermit } from './liveToolLimit';
+import type { ServiceUrlResolver } from './serviceDirectory';
+import {
+  LIVE_TOOL_ANNOTATIONS,
+  LiveToolDefinition,
+  OFFLINE_TOOL_ANNOTATIONS,
+  ToolCallContext,
+  ToolDefinition,
+} from './types';
+import { classifyUpstreamError } from './upstreamErrors';
 
 const SearchArgs = z.object({
   query: z.string(),
@@ -53,11 +63,31 @@ function unknownService(name: string, apis: ApiSpecsRepository): CallToolResult 
   return toolError(`No service API named "${name}". Use an app name or URN from list_service_apis: ${known}.`);
 }
 
+/** The endpoint's full URL, or undefined when the directory can't say. */
+async function endpointUrl(
+  resolveServiceUrl: ServiceUrlResolver,
+  service: ApiServiceSummary,
+  path: string,
+  context?: ToolCallContext,
+): Promise<string | undefined> {
+  try {
+    const baseUrl = await resolveServiceUrl(service.urn, context);
+    return `${baseUrl.replace(/\/+$/, '')}${path}`;
+  } catch (err) {
+    getMetrics().recordUpstreamError('read_service_endpoint', classifyUpstreamError(err));
+    return undefined;
+  }
+}
+
 /**
  * Tools over the bundled OpenAPI specs. `loadApis` is called on first use, so the specs are only parsed when an
- * agent asks about an API.
+ * agent asks about an API. `resolveServiceUrl` looks up a service's base URL in the directory.
  */
-export function createApiTools(loadApis: () => ApiSpecsRepository, links: () => LinkIndex): ToolDefinition[] {
+export function createApiTools(
+  loadApis: () => ApiSpecsRepository,
+  links: () => LinkIndex,
+  resolveServiceUrl: ServiceUrlResolver,
+): (ToolDefinition | LiveToolDefinition)[] {
   const resolveService = (name: string): ApiServiceSummary | undefined => loadApis().findService(name);
 
   return [
@@ -133,11 +163,13 @@ export function createApiTools(loadApis: () => ApiSpecsRepository, links: () => 
       },
     },
     {
+      kind: 'live',
       name: 'read_service_endpoint',
-      annotations: OFFLINE_TOOL_ANNOTATIONS,
+      annotations: LIVE_TOOL_ANNOTATIONS,
       description:
         "Read one ADSP REST endpoint as its service's OpenAPI spec defines it: description, who may call it, " +
-        'parameters, request body and responses, with schema references inlined.',
+        'parameters, request body and responses, with schema references inlined. Adds `url`, the full URL in the ' +
+        "user's ADSP environment, when the directory service answers; needs no sign-in.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -147,7 +179,7 @@ export function createApiTools(loadApis: () => ApiSpecsRepository, links: () => 
         },
         required: ['service', 'method', 'path'],
       },
-      handler: (args) => {
+      handler: async (args, context) => {
         const parsed = ReadArgs.parse(args);
         const { service: serviceName, method, path } = parsed;
         const apis = loadApis();
@@ -172,7 +204,13 @@ export function createApiTools(loadApis: () => ApiSpecsRepository, links: () => 
           ],
           { tool: 'read_service_endpoint', arguments: definedOnly(parsed) },
         );
-        return jsonText(withRelatedAndNext(endpoint, docs.length > 0 ? { docs } : undefined, next));
+        const related = docs.length > 0 ? { docs } : undefined;
+        const result = await withLiveToolPermit(async () => {
+          const url = await endpointUrl(resolveServiceUrl, service, endpoint.path, context);
+          return jsonText(withRelatedAndNext({ ...endpoint, ...(url && { url }) }, related, next));
+        }, context?.signal);
+        // The spec alone still answers when the live-tool cap is full.
+        return isBusyResult(result) ? jsonText(withRelatedAndNext(endpoint, related, next)) : result;
       },
     },
   ];
