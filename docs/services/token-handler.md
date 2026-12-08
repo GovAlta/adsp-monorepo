@@ -135,11 +135,33 @@ There are some special considerations for local development workflows when using
 }
 ```
 
+## Multi-tenant sessions
+
+The endpoints under `/token-handler/v1/multi-tenant` keep the tokens of several tenants in one session for one person, for platform applications whose users work across their tenants. They are separate from the endpoints above, which are unchanged: they have their own session cookie (`adsp_tk_mt_session`), so the two kinds of session never share data. They use the same clients, client registrations and targets.
+
+| Endpoint | Purpose | Access |
+| :- | :- | :- |
+| `GET /token-handler/v1/multi-tenant/clients/{clientId}/auth?tenant=<tenant>&callbackUrl=<URL>` | Start sign in to a tenant, or to the core realm with `tenant=core`; redirects (302) to access service. | Anonymous (browser) |
+| `GET /token-handler/v1/multi-tenant/clients/{clientId}/callback` | Complete sign in; adds the tenant's tokens to the session and redirects (302) to the client's success or failure URL. | Anonymous (browser) |
+| `POST /token-handler/v1/multi-tenant/clients/{clientId}/core-registration` | Register a client of the core configuration in the core realm, once per environment. | Core realm user with `token-handler-admin` |
+| `GET /token-handler/v1/multi-tenant/clients/{clientId}/registrations?tenantId=<tenant URN>` | Check whether a core configuration client is registered in a tenant's realm, so it's only registered where missing. | Core realm user with `token-handler-admin` |
+| `POST /token-handler/v1/multi-tenant/clients/{clientId}/registrations?tenantId=<tenant URN>` | Register a client of the core configuration in a tenant's realm, for platform services that set up a platform application for every tenant. Sends `token-handler:client-registered`. | Core realm user with `token-handler-admin` |
+| `GET /token-handler/v1/multi-tenant/session` | Get the signed in user and the tenants on the session. | Signed in user (session cookie) |
+| `GET /token-handler/v1/multi-tenant/logout` | End the session, with the tokens of every tenant; redirects (302) to the site root. | Signed in user (session cookie) |
+| `GET`, `POST`, `PUT`, `PATCH`, `DELETE /token-handler/v1/multi-tenant/tenants/{tenant}/targets/{targetId}/*` | Proxy a request to the upstream of a target with the user's access token in the tenant (name or URN). | Signed in user who has signed in to the tenant on the session, plus the `X-XSRF-TOKEN` header for requests other than `GET` |
+
+- **Signing in to tenants.** Signing in to a tenant adds its tokens to the session and keeps the tokens of the tenants the user signed in to before. The session gets a new ID and a CSRF token with its first tenant. When the user is already signed in to access service, signing in to another tenant completes without a prompt, so an application can sign in to several tenants in a hidden frame that returns to a minimal page. Sign in to one tenant at a time on a session: concurrent sign-ins on the same session overwrite each other's session data.
+- **Core realm sign in.** With `tenant=core`, the user signs in to the core realm with a client of the core configuration that is registered there (`core-registration`, once per environment by a core realm `token-handler-admin`; registering again replaces the client in access service). The session then lasts as long as the core realm's tokens. For the membership check, the registered client needs an audience mapper for `urn:ads:platform:tenant-service` in access service.
+- **Membership check.** After a core realm sign in, signing in to a tenant first checks that the user is a member of it, using the tenant-service memberships of the user (kept on the session for 5 minutes). It is checked before the user is sent to access service, so a refused sign in never creates the user in the tenant's realm. A refused sign in redirects to the client's failure URL with an `error` query parameter: `not_member`, `membership_unavailable` (the session is kept, so the user can try again), or `session_expired` (the core realm's tokens couldn't be refreshed, and the session is ended). When the sign in completes, the tenant's account must be the core user's linked account in the tenant; otherwise the tenant isn't added and the failure URL has `error=account_mismatch`. Sessions without a core realm sign in aren't checked.
+- **Requests.** The tenant in the path selects the tokens; `core` selects the core realm's tokens and the targets of the core realm client. A tenant that the user hasn't signed in to on the session responds 401. If the core realm's tokens can't be refreshed, the whole session ends. Path checks, header handling and allowed upstream domains are those of the other target endpoints.
+- **Refresh.** Tokens are refreshed per tenant. If a tenant's tokens can't be refreshed, only that tenant is removed from the session and the request responds 401; the other tenants keep working.
+- **Reverse proxy.** As for the other endpoints, the frontend site proxies `/token-handler/` to the token handler, so the session cookie is set for the frontend's site.
+
 ## Events
 
 | Event | Description |
 | :- | :- |
-| `token-handler:client-registered` | Sent when a client is registered (`POST /token-handler/v1/clients/{clientId}`), and when its redirect URIs are updated (`PUT /token-handler/v1/clients/{clientId}`). The payload has the `client` (`id`, `name`, `clientId`, `authCallbackUrl`) and `registeredBy` (`id`, `name`). |
+| `token-handler:client-registered` | Sent when a client is registered (`POST /token-handler/v1/clients/{clientId}`), when its redirect URIs are updated (`PUT /token-handler/v1/clients/{clientId}`), and when a core realm admin registers a core configuration client for the tenant (`POST /token-handler/v1/multi-tenant/clients/{clientId}/registrations`). The payload has the `client` (`id`, `name`, `clientId`, `authCallbackUrl`) and `registeredBy` (`id`, `name`). |
 
 Token handler does not consume domain events of its own, but it receives configuration updates from the [configuration service](configuration-service.md) to invalidate its cached configuration, so changes to clients and targets take effect without a restart.
 

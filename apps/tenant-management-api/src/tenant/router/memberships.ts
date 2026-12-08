@@ -11,6 +11,7 @@ interface MembershipResponse {
   id: string;
   name: string;
   realm: string;
+  userId: string;
   roles: string[];
 }
 
@@ -30,17 +31,17 @@ export function getMemberships(
       let results = cache.get<MembershipResponse[]>(user.id);
       if (!results) {
         const tenants = await repository.find({ activeOnly: true });
-        const roles = await reader.findMemberships(
+        const memberships = await reader.findMemberships(
           user.id,
           tenants.map(({ realm }) => realm),
         );
         results = tenants
-          .filter(({ realm }) => roles[realm])
+          .filter(({ realm }) => memberships[realm])
           .map(({ id, name, realm }) => ({
             id: `urn:ads:platform:tenant-service:v2:/tenants/${id}`,
             name,
             realm,
-            roles: roles[realm],
+            ...memberships[realm],
           }));
         cache.set(user.id, results);
       }
