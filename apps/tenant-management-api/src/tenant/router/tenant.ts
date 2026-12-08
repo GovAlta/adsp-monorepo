@@ -88,6 +88,7 @@ interface TenantRouterProps {
   realmService: RealmService;
   auditService: AuditService;
   provisioning?: ProvisioningTracker;
+  creationLimitPerUser?: number;
 }
 
 const rateLimitHandler = rateLimit({
@@ -136,6 +137,7 @@ export const createTenantRouter = ({
   realmService,
   auditService,
   provisioning,
+  creationLimitPerUser,
 }: TenantRouterProps): Router => {
   const tenantRouter = Router();
 
@@ -281,7 +283,15 @@ export const createTenantRouter = ({
   tenantRouter.post(
     '/',
     [requireBetaTesterOrAdmin, validationMiddleware(CreateTenantDto)],
-    createTenant(logger, tenantRepository, realmService, eventService, auditService, provisioning),
+    createTenant(
+      logger,
+      tenantRepository,
+      realmService,
+      eventService,
+      auditService,
+      provisioning,
+      creationLimitPerUser,
+    ),
   );
   tenantRouter.get('/:id', [validationMiddleware(GetTenantDto)], getTenant);
   tenantRouter.delete('/', [requireTenantServiceAdmin, validationMiddleware(DeleteTenantDto)], deleteTenant);

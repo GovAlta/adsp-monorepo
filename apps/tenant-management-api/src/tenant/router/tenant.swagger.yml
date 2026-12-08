@@ -31,6 +31,19 @@ components:
             $ref: '#/components/schemas/TenantError'
           example:
             errorMessage: Tenant with ID '61f2e3a8c9b1d2e3f4a5b6c7' could not be found.
+    TenantCreationLimitReached:
+      description: >
+        The caller doesn't have the tenant-service-admin role and already administers as many tenants as the
+        creation limit allows. The limit is set per environment and is one tenant by default; tenants of every
+        status, archived included, count toward it. GET /api/tenant/v2/creation-limit gives the caller's limit.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TenantError'
+          example:
+            errorMessage: >-
+              You can create up to 1 tenant and you already administer 1. To create another, ask the ADSP team to
+              raise the limit or remove one of your tenants.
     TenantTooManyRequests:
       description: Too many requests; limited to 200 requests per 5 minutes.
       content:
@@ -193,9 +206,11 @@ components:
 
 
       By default a new realm is created for the tenant, with the current user as the administrator; the response
-      is sent with status 202 while the realm is provisioned. Users with the tenant-service-admin role can instead
-      set realm to associate the tenant with an existing realm, in which case adminEmail is required and the
-      response is sent with status 200. Only tenant-service-admin users can set realm or adminEmail.
+      is sent with status 202 while the realm is provisioned. A caller without the tenant-service-admin role is
+      refused with status 429 once they administer as many tenants as the creation limit allows. Users with the
+      tenant-service-admin role can instead set realm to associate the tenant with an existing realm, in which case
+      adminEmail is required and the response is sent with status 200. Only tenant-service-admin users can set
+      realm or adminEmail.
     requestBody:
       required: true
       content:
@@ -249,8 +264,8 @@ components:
               adminEmail: test.admin@gov.ab.ca
       400:
         description: >
-          The name is missing, the name is invalid or already used, the administrator already has a tenant, or the
-          realm is already associated with a tenant or set without adminEmail.
+          The name is missing, the name is invalid or already used, or the realm is already associated with a tenant
+          or set without adminEmail.
         content:
           application/json:
             schema:
@@ -274,6 +289,8 @@ components:
                     different tenant name.
       401:
         $ref: '#/components/responses/TenantUnauthorized'
+      429:
+        $ref: '#/components/responses/TenantCreationLimitReached'
   delete:
     deprecated: true
     tags:
@@ -759,10 +776,11 @@ components:
 
 
       By default a new realm is created for the tenant, with the current user as the administrator; the response
-      is sent with status 202 while the realm is provisioned, and a beta-tester who is already the administrator of
-      a tenant is rejected. Users with the tenant-service-admin role can instead set realm to associate the tenant
-      with an existing realm, in which case adminEmail is required and the response is sent with status 200. Only
-      tenant-service-admin users can set realm or adminEmail.
+      is sent with status 202 while the realm is provisioned. A caller without the tenant-service-admin role is
+      refused with status 429 once they administer as many tenants as the creation limit allows; see
+      GET /api/tenant/v2/creation-limit. Users with the tenant-service-admin role can instead set realm to
+      associate the tenant with an existing realm, in which case adminEmail is required and the response is sent
+      with status 200. Only tenant-service-admin users can set realm or adminEmail.
     requestBody:
       required: true
       content:
@@ -822,8 +840,8 @@ components:
               adminEmail: test.admin@gov.ab.ca
       400:
         description: >
-          Request is invalid, for example the name is invalid or already used, the administrator already has a
-          tenant, or the realm is already associated with a tenant or set without adminEmail.
+          Request is invalid, for example the name is invalid or already used, or the realm is already associated
+          with a tenant or set without adminEmail.
         content:
           application/json:
             schema:
@@ -839,11 +857,6 @@ components:
                   errorMessage: >-
                     Value not valid for Tenant name: This tenant name has already been used. Please enter a
                     different tenant name.
-              adminHasTenant:
-                summary: Administrator already has a tenant
-                value:
-                  errorMessage: >-
-                    test.admin@gov.ab.ca is the tenant admin in our record. One user can create only one realm.
       401:
         description: >
           Request does not include a valid bearer token, the user does not have the required role, or a user without
@@ -858,6 +871,52 @@ components:
               $ref: '#/components/schemas/TenantError'
             example:
               errorMessage: tenant-service-admin role needed!
+      429:
+        $ref: '#/components/responses/TenantCreationLimitReached'
+/api/tenant/v2/creation-limit:
+  get:
+    tags:
+      - Tenant service
+    description: >
+      Retrieves how many tenants the caller can create. Requires the core realm beta-tester or tenant-service-admin
+      role; tenant users are rejected even with those roles. Every tenant whose adminEmail is the caller's email
+      counts, whatever its status, archived included. POST /api/tenant/v2/tenants is refused with status 429 when
+      remaining is 0. The limit is set per environment and is one tenant by default; tenant-service-admin users have
+      no limit, so limit and remaining are null for them.
+    responses:
+      200:
+        description: The caller's tenant creation limit.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [limit, used, remaining]
+              properties:
+                limit:
+                  type: integer
+                  nullable: true
+                  description: Tenants the caller may administer, or null for a tenant-service-admin.
+                used:
+                  type: integer
+                  description: Tenants the caller administers now.
+                remaining:
+                  type: integer
+                  nullable: true
+                  description: Tenants the caller can still create, or null for a tenant-service-admin.
+            example:
+              limit: 1
+              used: 0
+              remaining: 1
+      400:
+        description: The caller's account has no email address, so their tenants can't be counted.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantError'
+            example:
+              errorMessage: Your account has no email address, so tenants created by it cannot be counted.
+      401:
+        $ref: '#/components/responses/TenantUnauthorized'
 /api/tenant/v2/tenants/{id}/name:
   parameters:
     - in: path
