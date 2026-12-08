@@ -16,7 +16,7 @@ import { FIXTURE_DOCS_ROOT } from './fixtures/toolContract';
 import { createMcpHttpApp } from './http';
 
 const TENANT_URN = 'urn:ads:platform:tenant-service:v2:/tenants/64f0c0ffee';
-const BETA_TESTER = { realm_access: { roles: ['beta-tester'] } };
+const CORE_USER = { realm_access: { roles: [] } };
 
 const createTenantCall = (name: string) => ({
   jsonrpc: '2.0',
@@ -118,14 +118,14 @@ describe('creating a tenant on hosted /mcp', () => {
   }
 
   /** As after list_my_tenants: the server already holds a sign-in for the caller. */
-  async function signInToServer(claims: Record<string, unknown> = BETA_TESTER) {
+  async function signInToServer(claims: Record<string, unknown> = CORE_USER) {
     const response = await postMcp(app.endpoint, listMyTenantsCall, authHeaders());
     const [signIn] = (await response.json()).error.data.elicitations;
     await browserSignIn(new URL(signIn.url).searchParams.get('state') as string, claims);
   }
 
   /** Opens the confirmation link and signs the browser in; returns the page the browser lands on. */
-  async function openConfirmation(link: string, claims: Record<string, unknown> = BETA_TESTER) {
+  async function openConfirmation(link: string, claims: Record<string, unknown> = CORE_USER) {
     const confirm = await fetch(onApp(link), { redirect: 'manual' });
     expect(confirm.status).toBe(302);
     const pageSignIn = new URL(confirm.headers.get('location') as string);
@@ -188,31 +188,11 @@ describe('creating a tenant on hosted /mcp', () => {
     await signInToServer();
     const [confirmation] = (await callCreateTenant()).error.data.elicitations;
 
-    const page = await openConfirmation(confirmation.url, { ...BETA_TESTER, sub: 'user-2' });
+    const page = await openConfirmation(confirmation.url, { ...CORE_USER, sub: 'user-2' });
 
     expect(page.status).toBe(400);
     expect(page.formToken).toBeUndefined();
     expect(platform.creates).toEqual([]);
-  });
-
-  it('shows no Create button when the user who signs in on the page lacks the beta-tester role', async () => {
-    const [confirmation] = (await callCreateTenant()).error.data.elicitations;
-
-    const page = await openConfirmation(confirmation.url, { realm_access: { roles: ['offline_access'] } });
-
-    expect(page.status).toBe(400);
-    expect(page.html).toContain('beta-tester');
-    expect(page.formToken).toBeUndefined();
-    expect(platform.creates).toEqual([]);
-  });
-
-  it('refuses at once, without a confirmation, when the server already holds a sign-in without the role', async () => {
-    await signInToServer({ realm_access: { roles: ['offline_access'] } });
-
-    const refused = await callCreateTenant();
-
-    expect(refused.result.isError).toBe(true);
-    expect(refused.result.content[0].text).toContain('beta-tester');
   });
 
   it('creates nothing on Cancel, and a new call asks for a new confirmation', async () => {

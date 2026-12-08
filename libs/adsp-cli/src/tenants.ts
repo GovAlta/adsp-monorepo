@@ -123,14 +123,14 @@ export async function deleteTenantById(
 }
 
 /**
- * tenant-service's role guard (`requireBetaTesterOrAdmin`) rejects a caller lacking the
- * beta-tester/tenant-service-admin role with a bare 401 and no body, so that case needs its own
- * message; other failures (name validation, one-tenant-per-email) come back as
+ * tenant-service's guard (`requireCoreUser`) rejects a token that isn't a valid core-realm token
+ * with a bare 401 and no body, so that case needs its own message; other failures (name
+ * validation, the creation limit) come back as
  * `{ errorMessage: string }` from the shared core-common error handler.
  */
 async function extractErrorMessage(response: Response): Promise<string> {
   if (response.status === 401) {
-    return "Your account doesn't have permission to create a tenant. Ask the ADSP team to grant your account the 'beta-tester' role, then try again.";
+    return "tenant-service didn't accept your sign-in. Run `adsp login` again, then retry; if it keeps happening, contact the ADSP team.";
   }
   try {
     const body = (await response.json()) as { errorMessage?: string };
@@ -141,10 +141,10 @@ async function extractErrorMessage(response: Response): Promise<string> {
 }
 
 /**
- * Creates a new tenant — requires an authenticated core-realm token with the beta-tester or
- * tenant-service-admin role. Returns immediately once the tenant record is created (status
- * 'provisioning'); the Keycloak realm itself is provisioned asynchronously — see
- * waitForTenantActive.
+ * Creates a new tenant — requires an authenticated core-realm token; tenant-service holds every
+ * caller but a tenant-service-admin to its per-user creation limit. Returns immediately once the
+ * tenant record is created (status 'provisioning'); the Keycloak realm itself is provisioned
+ * asynchronously — see waitForTenantActive.
  */
 export async function createTenant(directoryServiceUrl: string, accessToken: string, name: string): Promise<Tenant> {
   const tenantServiceUrl = await resolveTenantServiceUrl(directoryServiceUrl);

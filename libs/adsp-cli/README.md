@@ -82,10 +82,9 @@ more). Otherwise `login` starts a new browser sign-in.
 ### Creating a new tenant
 
 With no flags, the tenant picker also offers **+ Create a new tenant** (in every environment, including `prod`) when
-your core-realm roles include `beta-tester` or `tenant-service-admin` and you don't already own a tenant
-(`tenant-service-admin` users can create more). Names can contain letters, numbers, spaces and underscores (1-50
-characters). The CLI creates the tenant, waits for its realm to be ready, then logs in to it. If the name is taken,
-it asks for another.
+you don't already own a tenant (`tenant-service-admin` users can create more); no role is needed. Names can contain
+letters, numbers, spaces and underscores (1-50 characters). The CLI creates the tenant, waits for its realm to be
+ready, then logs in to it. If the name is taken, it asks for another.
 
 ## CI / non-interactive login
 
