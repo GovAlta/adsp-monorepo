@@ -199,16 +199,21 @@ The test has two parts. Run each part before cutover, when traffic goes directly
 
 The local Artillery CLI does not start in this repository (a `csv-parse` module error). Use the container image that the CI workflow uses.
 
-1. Set `RAMP_TO` to twice the peak number of file-service requests per second in production. Get the peak from Grafana.
+1. Set the end rate of the ramp and the name of the run. Use the same `RAMP_TO` for every run, before and after cutover, in dev and in UAT:
+   ```sh
+   RAMP_TO=50
+   RUN=direct   # Before cutover. Use RUN=proxy after cutover.
+   ```
+   At the end of the ramp, Artillery starts 50 virtual users each second. Each virtual user sends 1 or 2 requests. The pass criteria compare the proxy with the direct run at the same load, so the value does not have to match production traffic.
 2. Run the test. It uses the small `logo.png` file. Like the existing load test, it uploads files to the `artillery-load-test` file type.
    ```sh
    mkdir -p reports
    docker run --rm -it -v "$PWD":/repo -w /repo -e ARTILLERY_CLIENT_SECRET artilleryio/artillery:latest \
      run tests/file-service/load.yml --environment $ENV \
      --overrides "{\"config\":{\"phases\":[{\"name\":\"ramp\",\"duration\":300,\"arrivalRate\":1,\"rampTo\":$RAMP_TO}]}}" \
-     --output reports/file-service-$ENV-small.json
+     --output reports/file-service-$ENV-small-$RUN.json
    ```
-3. Compare the reports from before and after cutover. The proxy passes when all of these are true:
+3. Compare `reports/file-service-$ENV-small-direct.json` with `reports/file-service-$ENV-small-proxy.json`. The proxy passes when all of these are true:
    - The error rate is not higher than the direct run.
    - The p95 latency is not more than 10% higher than the direct run.
    - No connections drop.
