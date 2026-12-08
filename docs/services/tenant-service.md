@@ -52,6 +52,7 @@ All endpoints are under `https://tenant-service.adsp.alberta.ca`. See the [API d
 | `PATCH /api/tenant/v2/tenants/{id}/name`   | Rename a tenant. Rate limited.                                                                                   | core `tenant-service-admin`                                                   |
 | `DELETE /api/tenant/v2/tenants/{id}`       | Archive a tenant and disable its realm. With `?purge=true`, permanently delete an archived tenant and its realm. | core `tenant-service-admin`; purge also requires core `tenant-purge`          |
 | `POST /api/tenant/v2/tenants/{id}/restore` | Restore an archived tenant and enable its realm.                                                                 | core `tenant-service-admin`                                                   |
+| `POST /api/tenant/v2/workspace-registrations` | Register the workspace's token handler client in every active tenant that doesn't have it yet (backfill and repair; new tenants get it when created). Skips registered tenants, so it's safe to repeat. Only when the workspace client and unified workspace registrar are configured. | core `tenant-service-admin` |
 
 The following `/api/tenant/v1` endpoints are deprecated. They are documented in the API documentation so that existing callers can find their replacements:
 

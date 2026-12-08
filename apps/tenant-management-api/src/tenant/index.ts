@@ -6,7 +6,7 @@ import { ProvisioningTracker } from './provisioning';
 import { TenantRepository } from './repository';
 import { createTenantRouter, createTenantV2Router } from './router';
 import { RealmService } from './services';
-import { MembershipReader } from './types';
+import { MembershipReader, WorkspaceClientRegistrar } from './types';
 export * from './audit';
 export * from './configuration';
 export * from './events';
@@ -17,6 +17,7 @@ export * from './repository';
 export * from './roles';
 export * from './services';
 export * from './types';
+export * from './workspaceClient';
 
 interface TenantMiddlewareProps {
   logger: Logger;
@@ -28,6 +29,7 @@ interface TenantMiddlewareProps {
   provisioning: ProvisioningTracker;
   membershipReader?: MembershipReader;
   creationLimitPerUser?: number;
+  workspaceRegistrar?: WorkspaceClientRegistrar;
 }
 
 export function applyTenantMiddleware(
@@ -42,6 +44,7 @@ export function applyTenantMiddleware(
     provisioning,
     membershipReader,
     creationLimitPerUser,
+    workspaceRegistrar,
   }: TenantMiddlewareProps,
 ): Application {
   const tenantRouter = createTenantRouter({
@@ -51,6 +54,7 @@ export function applyTenantMiddleware(
     auditService,
     provisioning,
     creationLimitPerUser,
+    workspaceRegistrar,
   });
   const tenantV2Router = createTenantV2Router({
     logger,
@@ -61,6 +65,7 @@ export function applyTenantMiddleware(
     provisioning,
     membershipReader,
     creationLimitPerUser,
+    workspaceRegistrar,
   });
 
   app.use(

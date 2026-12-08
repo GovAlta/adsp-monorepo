@@ -88,6 +88,13 @@ export const environment = envalid.cleanEnv(
     TENANT_MEMBERSHIP_READER_CLIENT_ID: envalid.str({ default: 'tenant-membership-reader' }),
     TENANT_MEMBERSHIP_READER_CLIENT_SECRET: envalid.str({ default: '' }),
     TENANT_MEMBERSHIP_READER_SCOPE_PREFIX: envalid.str({ default: 'membership-reader-' }),
+    // ID of the workspace's client in token handler's core configuration. With the registrar's secret, it's registered
+    // in new tenant realms and by the workspace registrations backfill.
+    TOKEN_HANDLER_UNIFIED_WORKSPACE_CLIENT_ID: envalid.str({ default: '' }),
+    // Master realm service account that creates the initial access tokens for registering the workspace client.
+    TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID: envalid.str({ default: 'tenant-unified-workspace-registrar' }),
+    TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_SECRET: envalid.str({ default: '' }),
+    TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX: envalid.str({ default: 'unified-workspace-registrar-' }),
   },
   {
     reporter: ({ errors }) => {

@@ -35,7 +35,7 @@ describe('membership', () => {
   });
 
   describe('findMemberships', () => {
-    it('returns exactly the realms where the core user has a linked account, with their roles', async () => {
+    it('returns exactly the realms where the core user has a linked account, with the account and its roles', async () => {
       const keycloak = keycloakWith({
         'realm-a': { 'core-user': { id: 'a-user', enabled: true } },
         'realm-c': { 'core-user': { id: 'c-user', enabled: true } },
@@ -47,8 +47,8 @@ describe('membership', () => {
       const memberships = await reader.findMemberships('core-user', ['realm-a', 'realm-b', 'realm-c']);
 
       expect(memberships).toEqual({
-        'realm-a': ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'],
-        'realm-c': ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'],
+        'realm-a': { userId: 'a-user', roles: ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'] },
+        'realm-c': { userId: 'c-user', roles: ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'] },
       });
     });
 
@@ -96,7 +96,7 @@ describe('membership', () => {
       const reader = createMembershipReader(loggerMock, signIn);
 
       expect(await reader.findMemberships('core-user', ['realm-a', 'realm-b'])).toEqual({
-        'realm-b': ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'],
+        'realm-b': { userId: 'b-user', roles: ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'] },
       });
       expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining("'realm-a'"), expect.anything());
     });
