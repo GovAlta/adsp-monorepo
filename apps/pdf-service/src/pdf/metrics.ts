@@ -1,3 +1,4 @@
+import { TENANT_METRIC_LABEL, toTenantMetricLabel } from '@abgov/adsp-service-sdk';
 import type { Attributes, Meter, ObservableGauge } from '@opentelemetry/api';
 
 export type PdfGenerationOutcome = 'success' | 'failure';
@@ -9,11 +10,6 @@ export interface PdfMetrics {
 }
 
 export const PDF_GENERATION_DURATION_BUCKETS = [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600];
-
-// Trailing id segment of the tenant URN: stable per tenant and free of the slashes that break Grafana regex filters.
-function toTenantLabel(tenantId: string): string {
-  return tenantId.split('/').pop() || tenantId;
-}
 
 function toDurationSeconds(queuedAt: Date | string, now: number): number | undefined {
   const queuedTime = new Date(queuedAt).getTime();
@@ -52,17 +48,17 @@ export function createPdfMetrics(meter: Meter | undefined, now: () => number = D
 
   return {
     recordRequested: (tenantId, templateId) => {
-      requested?.add(1, { adsp_tenant_id: toTenantLabel(tenantId), template_id: templateId });
+      requested?.add(1, { [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId), template_id: templateId });
     },
     recordCompleted: (tenantId, templateId, outcome, queuedAt) => {
-      const tenant = toTenantLabel(tenantId);
-      completed?.add(1, { adsp_tenant_id: tenant, template_id: templateId, outcome });
+      const tenant = toTenantMetricLabel(tenantId);
+      completed?.add(1, { [TENANT_METRIC_LABEL]: tenant, template_id: templateId, outcome });
 
       const seconds = toDurationSeconds(queuedAt, now());
       if (seconds === undefined) {
         return;
       }
-      const attributes = { adsp_tenant_id: tenant, outcome };
+      const attributes = { [TENANT_METRIC_LABEL]: tenant, outcome };
       duration?.record(seconds, attributes);
       recordMax(`${tenant}|${outcome}`, attributes, seconds);
     },
