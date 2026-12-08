@@ -1,0 +1,31 @@
+# Applied by hand per namespace (see apps/adsp-proxy/README.md); Delivery CI does not apply this file.
+# Isolates only pods labelled adsp-proxy-lock: "on". Those pods accept connections on the API port (3333) from the
+# ADSP proxy API pods and from kubelet health probes, and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: adsp-proxy-lock
+  labels:
+    app: adsp-proxy
+spec:
+  podSelector:
+    matchLabels:
+      adsp-proxy-lock: 'on'
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: adsp-proxy
+              component: api
+      ports:
+        - port: 3333
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ''
+      ports:
+        - port: 3333
+          protocol: TCP

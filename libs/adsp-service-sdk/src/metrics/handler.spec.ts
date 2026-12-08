@@ -173,6 +173,8 @@ describe('handler', () => {
           'http.request.method': 'GET',
           'http.route': '/resource/:id',
           'http.response.status_code': 503,
+          'adsp.tenant': 'test',
+          adsp_tenant_id: 'test',
         }),
       );
       expect(requestDurationRecord).toHaveBeenCalledWith(

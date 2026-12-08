@@ -1,0 +1,135 @@
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { join, resolve } from 'path';
+import { parse } from 'yaml';
+import { HostTable } from './hostTable';
+
+// Checks the deployment configuration in .openshift/ that the proxy depends on, so a wrong change fails in CI.
+const WORKSPACE_ROOT = resolve(__dirname, '../../..');
+const OPENSHIFT = join(WORKSPACE_ROOT, '.openshift');
+
+interface TemplateObject {
+  kind: string;
+  metadata: { name: string };
+  spec?: { selector?: Record<string, string> };
+}
+
+interface Template {
+  parameters: { name: string; value?: string }[];
+  objects: TemplateObject[];
+}
+
+function readEnvFile(path: string): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed && !trimmed.startsWith('#')) {
+      const equals = trimmed.indexOf('=');
+      values[trimmed.substring(0, equals)] = trimmed.substring(equals + 1);
+    }
+  }
+  return values;
+}
+
+function readEnvFiles(app: string): { env: string; values: Record<string, string> }[] {
+  return readdirSync(join(OPENSHIFT, 'environments'))
+    .filter((env) => existsSync(join(OPENSHIFT, 'environments', env, `${app}.env`)))
+    .map((env) => ({ env, values: readEnvFile(join(OPENSHIFT, 'environments', env, `${app}.env`)) }));
+}
+
+function readTemplate(app: string): Template {
+  return parse(readFileSync(join(OPENSHIFT, 'managed', `${app}.yml`), 'utf8'));
+}
+
+// Returns why the template's <app>-direct Service could send proxied traffic to the wrong pods, or undefined.
+function findDirectServiceProblem(app: string, template: Template): string | undefined {
+  const appName = template.parameters.find(({ name }) => name === 'APP_NAME')?.value;
+  if (appName !== app) {
+    return `${app}: APP_NAME default is ${appName}`;
+  }
+  const direct = template.objects.find(
+    ({ kind, metadata }) => kind === 'Service' && metadata.name.replace('${APP_NAME}', app) === `${app}-direct`,
+  );
+  if (!direct) {
+    return `${app}: no ${app}-direct Service`;
+  }
+  const { app: selectedApp, component } = direct.spec?.selector || {};
+  if (selectedApp !== '${APP_NAME}' || component !== 'api') {
+    return `${app}: ${app}-direct selects app ${selectedApp}, component ${component}`;
+  }
+  return undefined;
+}
+
+// Returns the environment files that lock the pods while the Service still sends traffic to them directly.
+function findInvalidProxyStates(files: { env: string; values: Record<string, string> }[]): string[] {
+  return files
+    .filter(({ values }) => values.PROXY_LOCK === 'on' && values.SERVICE_TARGET !== 'adsp-proxy')
+    .map(({ env }) => env);
+}
+
+describe('deployment configuration', () => {
+  const upstreamApps = readEnvFiles('adsp-proxy').flatMap(({ env, values }) => {
+    const entries: { upstream: string }[] = JSON.parse(values.HOST_TABLE);
+    return entries.map(({ upstream }) => ({ env, app: new URL(upstream).hostname.replace(/-direct$/, '') }));
+  });
+
+  it('has a host table that the proxy accepts in every environment file', () => {
+    const files = readEnvFiles('adsp-proxy');
+
+    expect(files.map(({ env }) => env).sort()).toEqual(['dev', 'uat']);
+    for (const { values } of files) {
+      expect(HostTable.parse(values.HOST_TABLE).size).toBeGreaterThan(0);
+    }
+  });
+
+  it("sends each upstream to a -direct Service that selects the service's own API pods", () => {
+    const problems = upstreamApps.map(({ app }) => findDirectServiceProblem(app, readTemplate(app))).filter((p) => p);
+
+    expect(problems).toEqual([]);
+  });
+
+  it('reports a -direct Service that selects the proxy target', () => {
+    const template = readTemplate('file-service');
+    const swapped: Template = {
+      ...template,
+      objects: template.objects.map((object) =>
+        object.metadata.name === '${APP_NAME}-direct'
+          ? { ...object, spec: { ...object.spec, selector: { app: '${SERVICE_TARGET}', component: 'api' } } }
+          : object,
+      ),
+    };
+
+    expect(findDirectServiceProblem('file-service', swapped)).toBe(
+      'file-service: file-service-direct selects app ${SERVICE_TARGET}, component api',
+    );
+  });
+
+  it('never locks the pods of a service whose Service does not point at the proxy', () => {
+    const apps = [...new Set(upstreamApps.map(({ app }) => app))];
+
+    expect(apps.flatMap((app) => findInvalidProxyStates(readEnvFiles(app)))).toEqual([]);
+  });
+
+  it('reports an environment that locks the pods without the proxy target', () => {
+    expect(
+      findInvalidProxyStates([
+        { env: 'dev', values: { PROXY_LOCK: 'on' } },
+        { env: 'uat', values: { PROXY_LOCK: 'on', SERVICE_TARGET: 'adsp-proxy' } },
+        { env: 'test', values: { SERVICE_TARGET: 'adsp-proxy' } },
+      ]),
+    ).toEqual(['dev']);
+  });
+
+  it('lets only the proxy API pods and kubelet probes reach locked pods, on the API port only', () => {
+    const policy = parse(readFileSync(join(OPENSHIFT, 'network', 'adsp-proxy-lock.yml'), 'utf8'));
+
+    expect(policy.spec.podSelector).toEqual({ matchLabels: { 'adsp-proxy-lock': 'on' } });
+    expect(policy.spec.policyTypes).toEqual(['Ingress']);
+    expect(policy.spec.ingress.map(({ from }) => from)).toEqual([
+      [{ podSelector: { matchLabels: { app: 'adsp-proxy', component: 'api' } } }],
+      [{ namespaceSelector: { matchLabels: { 'policy-group.network.openshift.io/host-network': '' } } }],
+    ]);
+    for (const rule of policy.spec.ingress) {
+      expect(rule.ports).toEqual([{ port: 3333, protocol: 'TCP' }]);
+    }
+  });
+});

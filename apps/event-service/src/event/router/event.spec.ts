@@ -38,6 +38,11 @@ describe('event router', () => {
 
   const countEventsMock = countEvents as jest.Mock;
 
+  const metricsMock = {
+    recordEventIssued: jest.fn(),
+    recordSubmissionFailed: jest.fn(),
+  };
+
   afterEach(() => {
     jest.resetAllMocks();
   });
@@ -48,6 +53,7 @@ describe('event router', () => {
       eventService: eventServiceMock as unknown as DomainEventService,
       directory: directoryMock,
       tokenProvider: tokenProviderMock,
+      metrics: metricsMock,
     });
     expect(router).toBeTruthy();
   });
@@ -248,7 +254,7 @@ describe('event router', () => {
 
   describe('sendEvent', () => {
     it('can create handler', () => {
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       expect(handler).toBeTruthy();
     });
 
@@ -267,7 +273,7 @@ describe('event router', () => {
       const next = jest.fn();
 
       req.getConfiguration.mockResolvedValueOnce({});
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
       expect(req.getConfiguration).toHaveBeenCalled();
       expect(res.sendStatus).toHaveBeenCalledWith(200);
@@ -298,7 +304,7 @@ describe('event router', () => {
           tenantId,
         ),
       });
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
       expect(req.getConfiguration).toHaveBeenCalled();
       expect(res.sendStatus).toHaveBeenCalledWith(200);
@@ -328,11 +334,42 @@ describe('event router', () => {
       req.getConfiguration.mockResolvedValueOnce({});
       eventServiceMock.send.mockRejectedValueOnce(sendError);
 
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.sendStatus).not.toHaveBeenCalled();
       expect(next).toHaveBeenCalledWith(sendError);
+      // Classified by where it failed, since a send failure can also be an InvalidOperationError.
+      expect(metricsMock.recordSubmissionFailed).toHaveBeenCalledWith(tenantId, 'send_error');
+      expect(metricsMock.recordEventIssued).not.toHaveBeenCalled();
+    });
+
+    it('does not count an error after the event is sent as a failed submission', async () => {
+      const req = {
+        user: { tenantId, name: 'test', id: 'test' },
+        tenant: { id: tenantId },
+        body: {
+          namespace: 'test',
+          name: 'test',
+          timestamp: '2021-03-23T12:00:00Z',
+        },
+        getConfiguration: jest.fn().mockResolvedValueOnce({}),
+      };
+      const responseError = new Error('Response already closed.');
+      const res = {
+        sendStatus: jest.fn(() => {
+          throw responseError;
+        }),
+      };
+      const next = jest.fn();
+
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(next).toHaveBeenCalledWith(responseError);
+      expect(metricsMock.recordEventIssued).toHaveBeenCalledTimes(1);
+      expect(metricsMock.recordEventIssued).toHaveBeenCalledWith(tenantId, undefined);
+      expect(metricsMock.recordSubmissionFailed).not.toHaveBeenCalled();
     });
 
     it('can await send before responding', async () => {
@@ -355,7 +392,7 @@ describe('event router', () => {
         () => new Promise<void>((resolve) => setImmediate(() => (order.push('send'), resolve()))),
       );
 
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(order).toEqual(['send', 'respond']);
@@ -375,7 +412,7 @@ describe('event router', () => {
       const res = { sendStatus: jest.fn() };
       const next = jest.fn();
 
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.sendStatus).not.toHaveBeenCalled();
@@ -395,7 +432,7 @@ describe('event router', () => {
       const res = { sendStatus: jest.fn() };
       const next = jest.fn();
 
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.sendStatus).not.toHaveBeenCalled();
@@ -415,7 +452,7 @@ describe('event router', () => {
       const res = { sendStatus: jest.fn() };
       const next = jest.fn();
 
-      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService);
+      const handler = sendEvent(loggerMock, eventServiceMock as unknown as DomainEventService, metricsMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.sendStatus).not.toHaveBeenCalled();

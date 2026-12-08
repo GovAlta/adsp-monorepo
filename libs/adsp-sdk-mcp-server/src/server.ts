@@ -26,9 +26,11 @@ import { createDocsTools } from './tools/registerDocsTools';
 import { createFindServicesTool } from './tools/registerFindServicesTool';
 import { createListMyTenantsTools } from './tools/registerListMyTenantsTool';
 import { createQuickstartTool } from './tools/registerQuickstartTool';
+import { createResolveServiceUrlTools } from './tools/registerResolveServiceUrlTool';
 import { createServiceRolesTools } from './tools/registerServiceRolesTool';
 import { createSdkTools } from './tools/registerSdkTools';
 import { createServerInfoTool } from './tools/registerServerInfoTool';
+import { resolveServiceUrl } from './tools/serviceDirectory';
 import { CallerSignIn, LiveToolDefinition, McpTransportKind, ToolDefinition } from './tools/types';
 import { readPackageVersion } from './version';
 
@@ -110,7 +112,8 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
     ...createServiceRolesTools(transport),
     ...createConfigurationSchemaTools(transport),
     ...createServerInfoTool(docs),
-    ...createApiTools(apis, links),
+    ...createApiTools(apis, links, resolveServiceUrl),
+    ...createResolveServiceUrlTools(),
   ];
   const loaded = { tools, toolsByName: new Map(tools.map((tool) => [tool.name, tool])) };
   toolsByRoots.set(cacheKey, loaded);

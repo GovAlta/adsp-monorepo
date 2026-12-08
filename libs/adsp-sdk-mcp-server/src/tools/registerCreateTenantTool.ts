@@ -3,6 +3,7 @@ import { CallToolResult, UrlElicitationRequiredError } from '@modelcontextprotoc
 import { getMetrics } from '../metrics';
 import { StoreUnavailableError } from '../signIn/store';
 import { canCreateTenants } from '../tenants/createRoles';
+import { hasNoTenantsLeft, tenantCount } from '../tenants/creationLimit';
 import { checkTenantName } from '../tenants/tenantName';
 import { createTenantServiceClient, TenantRecord, TenantServiceClient } from '../tenants/tenantService';
 import { withLiveToolPermit } from './liveToolLimit';
@@ -113,6 +114,16 @@ async function askForConfirmation(
       "The user's ADSP account doesn't have the beta-tester role, which creating a tenant needs. " +
         'Ask them to request it from the ADSP team, then try again.',
     );
+  }
+  if (token) {
+    const limit = await tenants.getCreationLimit(token.accessToken);
+    if (hasNoTenantsLeft(limit)) {
+      return errorResult(
+        `The user has reached their limit of ${tenantCount(limit.limit)} in ${tenantCreation.environment}: they ` +
+          `already administer ${limit.used}. Tell them; the ADSP team can raise the limit or remove one of their ` +
+          `tenants. Don't call ${TOOL_NAME} again until they have.`,
+      );
+    }
   }
 
   const { url, elicitationId } = await tenantCreation.openConfirmation(name);

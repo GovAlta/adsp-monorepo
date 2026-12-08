@@ -14,6 +14,7 @@ import {
   formatUserForLog,
 } from '@abgov/adsp-service-sdk';
 import { DomainEventService } from '../service';
+import { classifyRejection, createSubmissionFailureRecorder, EventMetrics } from '../metrics';
 import { EventServiceRoles, EventServiceValueRoles } from '../role';
 import { countEvents } from '../valueServiceClient';
 
@@ -22,6 +23,7 @@ interface EventRouterProps {
   eventService: DomainEventService;
   directory: ServiceDirectory;
   tokenProvider: TokenProvider;
+  metrics: EventMetrics;
 }
 const assertUserCanReadValue = (user: User, tenantId: AdspId, operation: string) => {
   if (!isAllowedUser(user, tenantId, [EventServiceRoles.reader, EventServiceValueRoles.Reader], true)) {
@@ -69,11 +71,12 @@ export const assertUserCanSend: RequestHandler = async (req, _res, next) => {
 };
 
 export const sendEvent =
-  (logger: Logger, eventService: DomainEventService): RequestHandler =>
+  (logger: Logger, eventService: DomainEventService, metrics: EventMetrics): RequestHandler =>
   async (req, res, next) => {
     const user = req.user;
     const tenantId = req.tenant.id;
     const { namespace, name, timestamp: timeValue } = req.body;
+    let stage: 'validating' | 'sending' | 'sent' = 'validating';
 
     try {
       const namespaces = await req.getConfiguration<Record<string, NamespaceEntity>, Record<string, NamespaceEntity>>(
@@ -102,7 +105,10 @@ export const sendEvent =
       if (definition) {
         definition.validate(event);
       }
+      stage = 'sending';
       await eventService.send(event);
+      stage = 'sent';
+      metrics.recordEventIssued(tenantId, definition);
 
       end();
       res.sendStatus(200);
@@ -113,6 +119,10 @@ export const sendEvent =
         user: formatUserForLog(user),
       });
     } catch (err) {
+      // An error after the event was sent is not a failed submission; the event is already counted as issued.
+      if (stage !== 'sent') {
+        metrics.recordSubmissionFailed(tenantId, stage === 'sending' ? 'send_error' : classifyRejection(err));
+      }
       logger.warn(
         `Error encountered for event ${namespace}:${name} sent by ${formatUserForLog(user)}. ${err}`,
         {
@@ -170,7 +180,13 @@ export function countEventLogEvents(
   };
 }
 
-export const createEventRouter = ({ logger, eventService, directory, tokenProvider }: EventRouterProps): Router => {
+export const createEventRouter = ({
+  logger,
+  eventService,
+  directory,
+  tokenProvider,
+  metrics,
+}: EventRouterProps): Router => {
   const eventRouter = Router();
 
   eventRouter.get(
@@ -254,7 +270,8 @@ export const createEventRouter = ({ logger, eventService, directory, tokenProvid
         ['body'],
       ),
     ),
-    sendEvent(logger, eventService),
+    createSubmissionFailureRecorder(metrics),
+    sendEvent(logger, eventService, metrics),
   );
 
   return eventRouter;

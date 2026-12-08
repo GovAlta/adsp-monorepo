@@ -10,20 +10,20 @@ const TOOL_CHOICE = [
   '- Platform concepts or how-tos: search_adsp_docs, then read_adsp_doc. Browse services/ with list_adsp_docs.',
   '- Writing a Node service: get_platform_quickstart first, then search_sdk_reference. A browser app: get_app_quickstart.',
   '- REST APIs: search_service_endpoints, then read_service_endpoint. A 401, 403 or other ADSP error: diagnose_adsp_error.',
+  "- Where a platform service or API is deployed in the user's environment: resolve_service_url. It needs no sign-in.",
 ];
 
 const CONTENT_FRESHNESS = [
   'Results may carry next.suggested_calls (a tool and its arguments, to call as given) and related (paths and names).',
-  'Bundled content can lag the platform. get_adsp_mcp_server_info says when and from which commit it was built;',
-  'mention that when a detail may be out of date.',
+  'Bundled content can lag the platform; get_adsp_mcp_server_info says when it was built. Say so if a detail may be stale.',
 ];
 
 /** Over stdio, where the live tools use the local `adsp-cli` login. */
 export const STDIO_INSTRUCTIONS = [
   ...TOOL_CHOICE,
   '- Roles a service account needs, or the configuration a platform service accepts from yours: list_service_roles,',
-  '  get_service_configuration_schema. Only these two reach the live platform; the user must run',
-  '  `npx @abgov/adsp-cli login` first. Every other tool answers offline from content bundled at build time.',
+  '  get_service_configuration_schema; the user must run `npx @abgov/adsp-cli login` first. They, resolve_service_url',
+  '  and the url in read_service_endpoint reach the live platform; every other tool answers offline from bundled content.',
   ...CONTENT_FRESHNESS,
 ].join('\n');
 

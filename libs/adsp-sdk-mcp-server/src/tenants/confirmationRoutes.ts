@@ -2,6 +2,7 @@ import { HttpRequestError } from '@abgov/adsp-cli';
 import * as express from 'express';
 import type { ServerSignIn } from '../signIn/serverSignIn';
 import { canCreateTenants } from './createRoles';
+import { hasNoTenantsLeft, tenantCount } from './creationLimit';
 import type { CreationConfirmations, TenantConfirmation } from './creationConfirmations';
 import type { TenantServiceClient } from './tenantService';
 
@@ -18,6 +19,9 @@ const NO_ROLE =
   "Your ADSP account can't create tenants. Ask the ADSP team for the beta-tester role, then ask your AI client again.";
 const NAME_REFUSED =
   'tenant-service refused the name; another tenant may have taken it. Return to your AI client and choose another name.';
+const LIMIT_REACHED = (limit: number, used: number) =>
+  `You can create up to ${tenantCount(limit)} and you already administer ${used}, so nothing was created. ` +
+  'To create another, ask the ADSP team to raise the limit or remove one of your tenants.';
 const UNAVAILABLE = 'Tenant creation is unavailable right now. Return to your AI client and try again shortly.';
 const MAY_HAVE_BEEN_CREATED =
   'ADSP returned an error, and the tenant may have been created. Return to your AI client and ask it to check by name before trying again.';
@@ -134,6 +138,9 @@ export function createConfirmationRoutes({
       console.error(`[adsp-sdk-mcp-server] Tenant creation failed with status ${status ?? 'unknown'}.`);
       if (status === 401 || status === 403) {
         sendMessage(res, 400, NO_ROLE);
+      } else if (status === 429) {
+        // tenant-service's reason names the limit, which this server doesn't know.
+        sendMessage(res, 429, escapeHtml((err as Error).message));
       } else if (status === 400) {
         sendMessage(res, 400, NAME_REFUSED);
       } else {
@@ -195,6 +202,11 @@ export function createConfirmationRoutes({
           const token = await signIn.findToken(tokenRequestFor(confirmation.callerSub));
           if (!token || !canCreateTenants(token.accessToken)) {
             sendMessage(res, 400, token ? NO_ROLE : SIGN_IN_EXPIRED);
+            return;
+          }
+          const limit = await tenants.getCreationLimit(token.accessToken);
+          if (hasNoTenantsLeft(limit)) {
+            sendMessage(res, 429, LIMIT_REACHED(limit.limit, limit.used));
             return;
           }
         }
