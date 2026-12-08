@@ -150,7 +150,7 @@ describe('createTenant', () => {
     });
   });
 
-  it('surfaces a hardcoded message on a bare 401 (missing beta-tester role)', async () => {
+  it('asks the caller to log in again on a bare 401', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
       status: 401,
@@ -161,7 +161,7 @@ describe('createTenant', () => {
 
     await expect(createTenant('https://directory-service.example.com', 'core-token', 'my-tenant')).rejects.toMatchObject({
       status: 401,
-      message: expect.stringContaining("beta-tester"),
+      message: expect.stringContaining('Run `adsp login`'),
     });
   });
 

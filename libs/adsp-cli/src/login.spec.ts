@@ -61,6 +61,8 @@ const mockJwtDecode = jwtDecode as jest.Mock;
 
 const ACCESS_SERVICE_URL = 'https://access.example.com';
 const REALM = 'my-realm';
+const CREATE_ENTRY = { name: '__create_tenant__', message: '+ Create a new tenant' };
+const SEPARATOR = { role: 'separator', value: '─────────────────────' };
 
 function tokenPayload(overrides: Partial<Record<string, unknown>> = {}) {
   return {
@@ -470,7 +472,10 @@ describe('login', () => {
       expect(result).toEqual({ realm: 'realm-a', token: 'fresh-access-token', reused: false });
       expect(mockListTenants).toHaveBeenCalledWith(expect.any(String), 'fresh-access-token');
       expect(mockPrompt).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'autocomplete', choices: ['tenant-a', 'tenant-b'] })
+        expect.objectContaining({
+          type: 'autocomplete',
+          choices: [CREATE_ENTRY, SEPARATOR, 'tenant-a', 'tenant-b'],
+        })
       );
       expect(readConfig()).toEqual({ tenantRealm: 'realm-a', tenantName: 'tenant-a' });
       expect(mockFindTenantByRealm).not.toHaveBeenCalled();
@@ -526,7 +531,10 @@ describe('login', () => {
       await loginPromise;
 
       expect(mockPrompt).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'autocomplete', choices: ['tenant-a', 'tenant-b'] })
+        expect.objectContaining({
+          type: 'autocomplete',
+          choices: [CREATE_ENTRY, SEPARATOR, 'tenant-a', 'tenant-b'],
+        })
       );
     });
 
@@ -548,7 +556,10 @@ describe('login', () => {
       await loginPromise;
 
       expect(mockPrompt).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'autocomplete', choices: ['tenant-a', 'tenant-b'] })
+        expect.objectContaining({
+          type: 'autocomplete',
+          choices: [CREATE_ENTRY, SEPARATOR, 'tenant-a', 'tenant-b'],
+        })
       );
     });
 
@@ -558,9 +569,9 @@ describe('login', () => {
         return call?.[0].choices ?? [];
       }
 
-      it('adds a create-tenant entry for a caller with no owned tenant and the beta-tester role', async () => {
+      it('adds a create-tenant entry for a core user with no owned tenant and no realm roles', async () => {
         mockListTenants.mockResolvedValue([{ name: 'tenant-a', realm: 'realm-a', adminEmail: 'someone.else@example.com' }]);
-        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: ['beta-tester'] } });
+        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: [] } });
         mockPrompt.mockResolvedValue({ tenant: 'tenant-a' });
         mockAuthClient.getToken.mockResolvedValue(tokenPayload());
 
@@ -574,9 +585,9 @@ describe('login', () => {
         expect(autocompleteChoices()).toContainEqual({ name: '__create_tenant__', message: '+ Create a new tenant' });
       });
 
-      it('adds a create-tenant entry when logging into prod with no owned tenant and the beta-tester role', async () => {
+      it('adds a create-tenant entry when logging into prod with no owned tenant and no realm roles', async () => {
         mockListTenants.mockResolvedValue([{ name: 'tenant-a', realm: 'realm-a', adminEmail: 'someone.else@example.com' }]);
-        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: ['beta-tester'] } });
+        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: [] } });
         mockPrompt.mockResolvedValue({ tenant: 'tenant-a' });
         mockAuthClient.getToken.mockResolvedValue(tokenPayload());
 
@@ -590,27 +601,9 @@ describe('login', () => {
         expect(autocompleteChoices()).toContainEqual({ name: '__create_tenant__', message: '+ Create a new tenant' });
       });
 
-      it('never adds a create-tenant entry for a caller with no owned tenant but neither the beta-tester nor tenant-service-admin role', async () => {
-        mockListTenants.mockResolvedValue([{ name: 'tenant-a', realm: 'realm-a', adminEmail: 'someone.else@example.com' }]);
-        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: [] } });
-        mockPrompt.mockResolvedValue({ tenant: 'tenant-a' });
-        mockAuthClient.getToken.mockResolvedValue(tokenPayload());
-
-        const loginPromise = loginInteractive({ env: 'dev', local: true });
-        await flushAsync();
-        lastCallbackHandler()({ query: { code: 'core-auth-code' } }, { send: jest.fn() });
-        await flushAsync();
-        lastCallbackHandler()({ query: { code: 'tenant-auth-code' } }, { send: jest.fn() });
-        await loginPromise;
-
-        expect(autocompleteChoices()).not.toContainEqual(
-          expect.objectContaining({ message: '+ Create a new tenant' })
-        );
-      });
-
-      it('never adds a create-tenant entry for a non-admin beta-tester who already owns a tenant', async () => {
+      it('never adds a create-tenant entry for a non-admin who already owns a tenant', async () => {
         mockListTenants.mockResolvedValue([{ name: 'tenant-a', realm: 'realm-a', adminEmail: 'me@example.com' }]);
-        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: ['beta-tester'] } });
+        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: [] } });
         mockPrompt.mockResolvedValue({ tenant: 'tenant-a' });
         mockAuthClient.getToken.mockResolvedValue(tokenPayload());
 
@@ -644,7 +637,7 @@ describe('login', () => {
 
       it('picking the create-tenant entry prompts for a name, creates it, waits for provisioning, then logs into the new realm', async () => {
         mockListTenants.mockResolvedValue([]);
-        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: ['beta-tester'] } });
+        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: [] } });
         mockPrompt.mockImplementation(async (args: { type: string; choices?: { name: string; message?: string }[] }) => {
           if (args.type === 'autocomplete') {
             const createChoice = args.choices.find((c) => typeof c === 'object' && c.message === '+ Create a new tenant');
@@ -678,7 +671,7 @@ describe('login', () => {
 
       it('re-prompts for a name when createTenant rejects with a 400 (validation failure)', async () => {
         mockListTenants.mockResolvedValue([]);
-        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: ['beta-tester'] } });
+        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: [] } });
         let inputCalls = 0;
         mockPrompt.mockImplementation(async (args: { type: string; choices?: { name: string; message?: string }[] }) => {
           if (args.type === 'autocomplete') {
@@ -707,9 +700,9 @@ describe('login', () => {
         expect(mockCreateTenant).toHaveBeenNthCalledWith(2, expect.any(String), 'fresh-access-token', 'new-tenant');
       });
 
-      it('propagates a non-400 error from createTenant (e.g. the role was revoked between the picker prompt and the create call) without retrying', async () => {
+      it('propagates a non-400 error from createTenant (e.g. tenant-service refused the sign-in) without retrying', async () => {
         mockListTenants.mockResolvedValue([]);
-        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: ['beta-tester'] } });
+        mockJwtDecode.mockReturnValue({ email: 'me@example.com', realm_access: { roles: [] } });
         mockPrompt.mockImplementation(async (args: { type: string; choices?: { name: string; message?: string }[] }) => {
           if (args.type === 'autocomplete') {
             const createChoice = args.choices.find((c) => typeof c === 'object' && c.message === '+ Create a new tenant');
@@ -717,14 +710,14 @@ describe('login', () => {
           }
           return { name: 'new-tenant' };
         });
-        mockCreateTenant.mockImplementation(() => Promise.reject(new HttpRequestError(401, "missing the 'beta-tester' role")));
+        mockCreateTenant.mockImplementation(() => Promise.reject(new HttpRequestError(401, 'sign-in refused')));
         mockAuthClient.getToken.mockResolvedValue(tokenPayload());
 
         const loginPromise = loginInteractive({ env: 'dev', local: true });
         await flushAsync();
         lastCallbackHandler()({ query: { code: 'core-auth-code' } }, { send: jest.fn() });
 
-        await expect(loginPromise).rejects.toThrow("missing the 'beta-tester' role");
+        await expect(loginPromise).rejects.toThrow('sign-in refused');
         expect(mockCreateTenant).toHaveBeenCalledTimes(1);
         expect(mockWaitForTenantActive).not.toHaveBeenCalled();
       });
@@ -838,15 +831,17 @@ describe('login', () => {
       expect(mockListTenants).toHaveBeenCalled();
     });
 
-    it('throws when no tenants are found', async () => {
+    it('offers only the create-tenant entry when there are no tenants', async () => {
       mockListTenants.mockResolvedValue([]);
+      mockPrompt.mockRejectedValue(new Error('cancelled'));
       mockAuthClient.getToken.mockResolvedValue(tokenPayload());
 
       const loginPromise = loginInteractive({ local: true });
       await flushAsync();
       lastCallbackHandler()({ query: { code: 'core-auth-code' } }, { send: jest.fn() });
 
-      await expect(loginPromise).rejects.toThrow('No tenants found.');
+      await expect(loginPromise).rejects.toThrow('cancelled');
+      expect(mockPrompt).toHaveBeenCalledWith(expect.objectContaining({ type: 'autocomplete', choices: [CREATE_ENTRY] }));
     });
 
     it('skips the core browser hop if a valid core token is already cached', async () => {
