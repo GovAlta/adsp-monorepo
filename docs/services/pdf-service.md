@@ -95,6 +95,33 @@ Audit failures are logged by the SDK and do not fail the PDF operation. The PDF 
 
 Audit recording is on by default. Set the environment variable `PDF_AUDIT_ENABLED=false` on PDF service to turn it off, or `true` to turn it on regardless of the SDK `AUDIT_ENABLED` variable, which applies when `PDF_AUDIT_ENABLED` is not set. The action catalog is still registered while recording is off, so turning it back on needs only a restart.
 
+## Metrics
+
+PDF service records tenant usage metrics with the OpenTelemetry meter provider from `initializePlatform`, so they are exported only when the service is given a metrics endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`). Every series carries `adsp_tenant_id`, the id at the end of the tenant URN (for example `64d4eef5abc788a358dece8c` for `urn:ads:platform:tenant-service:v2:/tenants/64d4eef5abc788a358dece8c`). Job ids, file names and error text are never labels.
+
+| Metric (Prometheus name) | Type | Labels | Recorded when |
+| :- | :- | :- | :- |
+| `adsp.pdf.generation.requested` (`adsp_pdf_generation_requested_total`) | Counter | `adsp_tenant_id`, `template_id` | `POST /jobs` has put the job on the work queue, just before `pdf-generation-queued` is sent. Retries of the work item are not counted. |
+| `adsp.pdf.generation.completed` (`adsp_pdf_generation_completed_total`) | Counter | `adsp_tenant_id`, `template_id`, `outcome` | The worker sends `pdf-generated` (`outcome="success"`) or `pdf-generation-failed` (`outcome="failure"`). A failed attempt that will be retried is not counted. |
+| `adsp.pdf.generation.duration` (`adsp_pdf_generation_duration_seconds`) | Histogram, seconds | `adsp_tenant_id`, `outcome` | At each completion, the time from the work item's queued timestamp to completion. Buckets: 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600. |
+| `adsp.pdf.generation.duration.max` (`adsp_pdf_generation_duration_max_seconds`) | Gauge, seconds | `adsp_tenant_id`, `outcome` | The longest duration since the previous collection on that pod; reset after each collection, so it reports `0` in a window with no completions. |
+
+`requested` is counted on the API pods and the others on the job pods, so sum across replicas (`service_instance_id`). The duration series have no `template_id` label.
+
+The tenant PDF summary report (`apps/tenant-management-gateway/src/reports/handlers/pdf/summary.ts`) reads value-service rollups of the PDF events today. Each of its fields maps to the metrics as follows, over the report period:
+
+| Summary field | Value-service source today | Metric equivalent |
+| :- | :- | :- |
+| `pdfRequested` | sum of `pdf-service:pdf-generation-queued:count` | increase of `requested` |
+| `pdfGenerated` | sum of `pdf-service:pdf-generated:count` | increase of `completed{outcome="success"}` |
+| `pdfFailed` | sum of `pdf-service:pdf-generation-failed:count` | increase of `completed{outcome="failure"}` |
+| `unreconciled` | `max(pdfRequested - pdfGenerated, 0)`, so it includes failed jobs | `requested - completed{outcome="success"}` reproduces today's value; `requested - completed` (both outcomes) is the jobs still in flight or lost |
+| `generationDuration` | average of `pdf-service:pdf-generation:duration` (successful jobs only), total over count | `duration_sum / duration_count` for `outcome="success"` |
+| `generationDurationMax` | maximum of `pdf-service:pdf-generation:duration` | `max_over_time` of `duration.max{outcome="success"}` |
+| `templatesUsed` | distinct `templateId` in the context of the three PDF events | number of `template_id` values whose `requested` or `completed` increased |
+
+Expected differences from the value-service figures: the event service rounds durations to whole seconds and measures from the `pdf-generation-queued` event, which is sent just after the work item is queued, while the histogram keeps fractions of a second from the work item timestamp; and a job that straddles the period boundary is counted in the period of each recording point, as the events are. A job whose status update fails after its PDF is uploaded is counted with both outcomes, matching the two events it sends.
+
 ## Code examples
 
 ### Configure a template
