@@ -374,7 +374,11 @@ async function getTenantCoreClient(
   tenantService: TenantService,
 ): Promise<{ tenant: Tenant; client: AuthenticationClient }> {
   const { id } = req.params;
-  const tenantIdValue = req.query.tenantId as string;
+  const tenantIdValue = req.query.tenantId;
+  // Validation already rejects repeated values; checked here too so the value is known to be one string.
+  if (typeof tenantIdValue !== 'string') {
+    throw new InvalidOperationError('Query parameter tenantId must be a single tenant URN.');
+  }
   const tenant = await resolveTenant(tenantService, tenantIdValue);
   if (!tenant) {
     throw new NotFoundError('tenant', tenantIdValue);

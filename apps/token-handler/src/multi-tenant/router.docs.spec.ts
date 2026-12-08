@@ -603,6 +603,15 @@ describe('multi-tenant router documented behaviour', () => {
       expect(res.status).toBe(400);
     });
 
+    it('returns 400 for a tenant ID given more than once', async () => {
+      const tenant = encodeURIComponent(tenantId.toString());
+      const res = await request(createApp())
+        .get(`/token-handler/v1/multi-tenant/clients/workspace/registrations?tenantId=${tenant}&tenantId=${tenant}`)
+        .set('Authorization', 'Bearer core-admin');
+
+      expect(res.status).toBe(400);
+    });
+
     it('returns 401 without a bearer token', async () => {
       const res = await getRegistration(null);
 
@@ -687,6 +696,17 @@ describe('multi-tenant router documented behaviour', () => {
 
     it('returns 400 for a tenant name instead of a tenant ID', async () => {
       const res = await register('core-admin', { tenant: 'my-tenant' });
+
+      expect(res.status).toBe(400);
+      expect(axios.post).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 for a tenant ID given more than once', async () => {
+      const tenant = encodeURIComponent(tenantId.toString());
+      const res = await request(createApp())
+        .post(`/token-handler/v1/multi-tenant/clients/workspace/registrations?tenantId=${tenant}&tenantId=${tenant}`)
+        .set('Authorization', 'Bearer core-admin')
+        .send({ registrationToken: 'tenant-initial-access' });
 
       expect(res.status).toBe(400);
       expect(axios.post).not.toHaveBeenCalled();
