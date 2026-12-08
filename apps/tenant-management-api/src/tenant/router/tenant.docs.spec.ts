@@ -629,6 +629,13 @@ describe('tenant routers documented behaviour', () => {
         expect(res.status).toBe(401);
         expect(repositoryMock.find).not.toHaveBeenCalled();
       });
+
+      it('responds 429 when rate limited', async () => {
+        const res = await exhaustRateLimit(createRateLimitedApp(betaTester), (agent) =>
+          agent.get('/api/tenant/v2/creation-limit'),
+        );
+        expect(res.status).toBe(429);
+      });
     });
 
     describe('GET /api/tenant/v2/tenants', () => {

@@ -574,6 +574,7 @@ export const createTenantV2Router = ({
   );
   router.get(
     '/creation-limit',
+    rateLimitHandler,
     assertAuthenticatedHandler,
     requireBetaTesterOrAdmin,
     getCreationLimit(logger, tenantRepository, creationLimitPerUser),

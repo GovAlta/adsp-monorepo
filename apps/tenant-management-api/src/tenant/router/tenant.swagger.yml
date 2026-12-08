@@ -879,7 +879,7 @@ components:
       - Tenant service
     description: >
       Retrieves how many tenants the caller can create. Requires the core realm beta-tester or tenant-service-admin
-      role; tenant users are rejected even with those roles. Every tenant whose adminEmail is the caller's email
+      role; tenant users are rejected even with those roles. Rate limited. Every tenant whose adminEmail is the caller's email
       counts, whatever its status, archived included. POST /api/tenant/v2/tenants is refused with status 429 when
       remaining is 0. The limit is set per environment and is one tenant by default; tenant-service-admin users have
       no limit, so limit and remaining are null for them.
@@ -917,6 +917,8 @@ components:
               errorMessage: Your account has no email address, so tenants created by it cannot be counted.
       401:
         $ref: '#/components/responses/TenantUnauthorized'
+      429:
+        $ref: '#/components/responses/TenantTooManyRequests'
 /api/tenant/v2/tenants/{id}/name:
   parameters:
     - in: path
