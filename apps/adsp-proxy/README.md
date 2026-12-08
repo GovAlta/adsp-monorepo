@@ -5,12 +5,13 @@ The ADSP proxy receives ADSP API requests and forwards each request to a service
 The proxy does these things:
 
 - It keeps the `Host` header, the end-to-end headers and the body.
-- It does not forward the headers that apply to one connection only, for example `Connection` and `Keep-Alive`.
+- It does not forward the headers that apply to one connection only, for example `Connection` and `Keep-Alive`. It also does not forward `Proxy-Authorization`, because it does no proxy authentication.
 - It adds the caller address to `X-Forwarded-For`.
 - It sets `X-Forwarded-Proto` and `X-Forwarded-Port` only when the request does not have them.
 - It streams request and response bodies. It has no size limit.
 - It forwards WebSocket and socket.io upgrades.
-- It returns 421 for a host that is not in the host table.
+- It returns 421 for a host that is not in the host table, and for a malformed `Host`.
+- It returns 408 when the client does not send the whole request within `REQUEST_TIMEOUT_MS`.
 - It returns 502 when the service refuses the connection.
 - It returns 504 when the service sends no data for `timeoutMs` before the response starts. For a request with an `Expect: 100-continue` header, it returns 502 instead.
 - It closes the client connection when the service stops in the middle of a response.
@@ -19,13 +20,14 @@ The proxy does not add CORS headers, compression or security headers. It has no 
 
 ## Configuration
 
-| Variable            | Default  | Meaning                                                             |
-| ------------------- | -------- | ------------------------------------------------------------------- |
-| `HOST_TABLE`        | `[]`     | The hosts to forward, as a JSON array. See the next section.        |
-| `PORT`              | `3333`   | The port the proxy listens on.                                      |
-| `LOG_LEVEL`         | `info`   | The log level.                                                      |
-| `SHUTDOWN_DELAY_MS` | `5000`   | After `SIGTERM`, the time the proxy continues to accept requests.   |
-| `SHUTDOWN_DRAIN_MS` | `110000` | After the delay, the maximum time for in-flight requests to finish. |
+| Variable             | Default  | Meaning                                                             |
+| -------------------- | -------- | ------------------------------------------------------------------- |
+| `HOST_TABLE`         | `[]`     | The hosts to forward, as a JSON array. See the next section.        |
+| `PORT`               | `3333`   | The port the proxy listens on.                                      |
+| `LOG_LEVEL`          | `info`   | The log level.                                                      |
+| `REQUEST_TIMEOUT_MS` | `310000` | The time a client has to send the whole request. See Timeouts.      |
+| `SHUTDOWN_DELAY_MS`  | `5000`   | After `SIGTERM`, the time the proxy continues to accept requests.   |
+| `SHUTDOWN_DRAIN_MS`  | `110000` | After the delay, the maximum time for in-flight requests to finish. |
 
 ### Host table
 
@@ -39,9 +41,11 @@ The proxy does not add CORS headers, compression or security headers. It has no 
 ]
 ```
 
-- `hosts`: the `Host` values for this service. The match ignores case, the port and one trailing dot. Each host can occur in one entry only.
-- `upstream`: the Service to forward to. It must use `http`. The first DNS label must end in `-direct`. If it does not, the proxy does not start. This rule prevents a request from looping back to the proxy.
+- `hosts`: the `Host` values for this service, without a port. Each value is a host name or a bracketed IPv6 address. Each host can occur in one entry only. The match ignores case, a numeric port and one trailing dot. A `Host` with a port that is not 1 to 5 digits matches no entry.
+- `upstream`: the Service to forward to, as `http://<service>-direct:<port>`. It must be one name that ends in `-direct`, so it is a Service in the same namespace. It cannot have a path, a query, a fragment or credentials, and it cannot be `adsp-proxy-direct`. If an entry breaks these rules, the proxy does not start.
 - `timeoutMs`: optional. The default is 960000 (16 minutes).
+
+The name rule is a naming convention. It does not prove that the Service sends traffic to the right pods. The test `src/deploymentConfig.spec.ts` checks that in CI. For each upstream in the host tables, the service's template must define a `<service>-direct` Service. That Service must select the service's own API pods.
 
 Each environment has its table in `.openshift/environments/<env>/adsp-proxy.env`. That file also sets `REPLICAS=3`. Production has no file, so it runs 0 proxy pods until the production story.
 
@@ -56,13 +60,46 @@ The proxy answers `GET /health` itself when the `Host` is not in the table. Kube
 
 The `file-service-direct` Service always selects the file-service API pods. The proxy forwards to it.
 
-Changes under `.openshift/` do not start a deploy. The runbook uses `oc` commands to make each change now. It also adds the change to the environment file, so that the next deploy keeps it.
+The proxy supports these combinations:
+
+| `SERVICE_TARGET` | `PROXY_LOCK` | State                                                                                                                  |
+| ---------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `file-service`   | `off`        | Before cutover.                                                                                                        |
+| `adsp-proxy`     | `off`        | Cut over.                                                                                                              |
+| `adsp-proxy`     | `on`         | Locked down. Only the proxy can reach the file-service pods.                                                           |
+| `file-service`   | `on`         | Not valid. The Service selects pods that accept connections only from the proxy, so callers cannot reach file-service. |
+
+Move one row at a time, in the order of the table, and back in the reverse order. The test `src/deploymentConfig.spec.ts` fails when an environment file sets `PROXY_LOCK=on` without `SERVICE_TARGET=adsp-proxy`. When CS-6022 adds proxy authorization, one parameter with three values should replace these two parameters.
+
+## Forwarded headers
+
+The proxy keeps the behaviour that exists without it. It makes no decision on `X-Forwarded-*` headers. A caller can supply them, as a caller can today. The router appends to them, and the services trust them as before (`trust proxy: uniquelocal`). These headers are not authoritative. Authorization in the proxy or in a service must never use them.
+
+## Timeouts
+
+| Step                             | Limit                                                                                                                                         |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Router to proxy                  | The Route's server timeout. The file-service template sets no timeout annotation, so the router default applies.                              |
+| Client sends the request headers | Proxy: 60 s (Node's `headersTimeout`).                                                                                                        |
+| Client sends the request body    | Proxy: `REQUEST_TIMEOUT_MS`, default 310 s, then 408. file-service: 300 s (Node's default).                                                   |
+| Proxy waits for the service      | `timeoutMs` of the host, default 960 s with no data, then 504. After the response starts, the proxy closes the connection instead.            |
+| Download to the client           | The same `timeoutMs`. A client that stops reading also stops the data from the service, so the proxy closes the connection after `timeoutMs`. |
+
+The proxy deadline is 10 s longer than the deadline of the Node services, so the service stays the tighter limit. Calls from inside the cluster do not pass the router. For them, the proxy limits are the only limits before the service.
+
+## Limits to revisit
+
+- The proxy opens a new connection to the service for each request. This is a precaution against reusing a connection that the service closes at the same time, which gives a 502. Inside the cluster a new connection costs well under a millisecond. Before high-volume services move behind the proxy, use a keep-alive agent that closes idle connections before the 5 s limit of the Node services. Measure the change with the load test.
+- The host table is one line of JSON in each environment file. When more services move behind the proxy, move it into its own file.
+- A request with `Expect: 100-continue` that times out gets 502, not 504, because `http-proxy` does not report the request to the service for it.
 
 ## Runbook
 
 Use this runbook after the team merges the change that adds the proxy, and after Delivery CI deploys `adsp-proxy` to dev and UAT. Do not do these steps from a branch that is not merged.
 
-Each step changes the cluster with `oc`, and the change takes effect immediately. Some steps also need a small follow-up pull request that changes one line in `.openshift/environments/$ENV/file-service.env`. That pull request records the change, so that the next file-service deploy keeps it. Merging it does not start a deploy. Always make the `oc` change first and merge the pull request after it. If the pull request merges first, the next file-service deploy makes the change at a time that nobody chose.
+The environment file `.openshift/environments/$ENV/file-service.env` holds the state of the cutover. Every file-service deploy applies it, including the monthly rebuild of all apps. Cutover and lockdown change this file first, in a small pull request. Merging the pull request does not start a deploy, so apply the change from the repository immediately after the merge. Then the cluster always matches the repository.
+
+Rollback is the exception. It changes the cluster first with `oc`, because speed matters, and records the change in the file after.
 
 Do these steps for one environment at a time: dev first, then UAT. Set the environment before you start:
 
@@ -109,19 +146,22 @@ oc project adsp-$ENV
 
 ### 2. Cut over
 
-1. Point the `file-service` Service at the proxy:
+1. Open a pull request that adds this line to `.openshift/environments/$ENV/file-service.env`, and merge it:
    ```sh
-   oc patch svc file-service --type merge -p '{"spec":{"selector":{"app":"adsp-proxy","component":"api"}}}'
+   SERVICE_TARGET=adsp-proxy
    ```
-2. Make sure that the Service now uses the proxy pods:
+2. Pull `main`, then apply the `file-service` Service from the repository. This command applies only that Service, so the file-service pods do not restart:
+   ```sh
+   oc process -f .openshift/managed/file-service.yml --param-file .openshift/environments/$ENV/file-service.env \
+     -p INFRA_NAMESPACE=adsp-build -p NAMESPACE=adsp-$ENV -p DEPLOY_TAG=$ENV -o json \
+     | jq '.items |= map(select(.kind == "Service" and .metadata.name == "file-service"))' \
+     | oc apply -f -
+   ```
+3. Make sure that the Service now uses the proxy pods:
    ```sh
    oc get endpoints file-service -o jsonpath='{.subsets[*].addresses[*].targetRef.name}'
    ```
    Expected: every name starts with `adsp-proxy-`.
-3. Record the change: open a pull request that adds this line to `.openshift/environments/$ENV/file-service.env`, and merge it. Until it merges, the next file-service deploy points the Service back at the file-service pods.
-   ```sh
-   SERVICE_TARGET=adsp-proxy
-   ```
 
 ### 3. Check after cutover
 
@@ -224,21 +264,22 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
 
 Do this only after file-service runs through the proxy without errors for the soak period that the team agrees.
 
-1. Make sure that no NetworkPolicy in the namespace selects every pod. Allow rules from all policies that select a pod add together, so such a policy would also let other callers reach the file-service pods:
+1. Make sure that no other NetworkPolicy selects the file-service API pods. Allow rules from all policies that select a pod add together, so such a policy would also let other callers reach the pods. This command prints each policy that selects a file-service API pod:
    ```sh
-   oc get networkpolicy -n adsp-$ENV -o json | jq -r '.items[] | select(.spec.podSelector == {}) | .metadata.name'
+   POD=$(oc get pods -l app=file-service,component=api -o name | head -1)
+   oc get networkpolicy -o json \
+     | jq -r '.items[] | [.metadata.name, ([(.spec.podSelector.matchLabels // {} | to_entries[] | "\(.key)=\(.value)"), (.spec.podSelector.matchExpressions // [] | .[] | if .operator == "In" then "\(.key) in (\(.values | join(",")))" elif .operator == "NotIn" then "\(.key) notin (\(.values | join(",")))" elif .operator == "Exists" then .key else "!\(.key)" end)] | join(","))] | @tsv' \
+     | while IFS=$'\t' read -r name selector; do
+         if [ -z "$selector" ] || oc get pods -l "$selector" -o name | grep -qx "$POD"; then echo "$name"; fi
+       done
    ```
    Expected: no output. If the command prints a name, do not continue until the team decides what to do with that policy.
-2. Apply the policy. It has no effect until a pod has the lock label. If you applied the policy before, this command changes nothing:
+2. Apply the policy. It has no effect until a pod has the lock label. If you applied an earlier version, this command updates it:
    ```sh
    oc apply -f .openshift/network/adsp-proxy-lock.yml
    ```
-3. Add the label to the pod template. This replaces the file-service API pods one at a time:
-   ```sh
-   oc patch deployment file-service --type merge -p '{"spec":{"template":{"metadata":{"labels":{"adsp-proxy-lock":"on"}}}}}'
-   oc rollout status deployment/file-service
-   ```
-4. Record the change: open a pull request that adds `PROXY_LOCK=on` to `.openshift/environments/$ENV/file-service.env`, and merge it. Until it merges, the next file-service deploy starts the pods without the lock.
+3. Open a pull request that adds `PROXY_LOCK=on` to `.openshift/environments/$ENV/file-service.env`, and merge it.
+4. Pull `main`, then apply the file-service template from the repository with the steps in `.openshift/environments/README.md` (Applying changes), with `APP=file-service`. Before `oc apply`, read the `oc diff` output. Expected: the `adsp-proxy-lock` label changes from `off` to `on`, plus the image lines that every deploy shows. If the diff shows other changes, stop and find out why. The rollout replaces the file-service API pods one at a time.
 5. Make sure that a pod other than the proxy cannot connect to file-service directly. This command runs in a `verify-service` pod:
    ```sh
    oc exec deploy/verify-service -- node -e "require('http').get('http://file-service-direct:3333/', (r) => console.log(r.statusCode)).on('error', (e) => console.log(e.code)).setTimeout(5000, function () { console.log('timeout'); this.destroy(); })"
@@ -253,7 +294,7 @@ Do this only after file-service runs through the proxy without errors for the so
 
 ### 6. Roll back
 
-Make sure that no file-service deploy runs while you roll back. Do the steps in this order. If a file-service pod has the lock label and the Service selects it directly, the router cannot reach that pod.
+Rollback is for a problem, so it changes the cluster first and records the change after. Make sure that no file-service deploy runs while you roll back. Do the steps in this order. If a file-service pod has the lock label and the Service selects it directly, the router cannot reach that pod.
 
 1. If the pods have the lock label, set the label to `off` on the running pods. This takes effect immediately:
    ```sh
