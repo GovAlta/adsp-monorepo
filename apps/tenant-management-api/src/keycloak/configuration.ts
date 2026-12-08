@@ -191,6 +191,7 @@ export const createAdspMcpPublicClientConfig = (id: string): ClientRepresentatio
     'Scope restricted to configuration-admin via clientScopeMappings.',
 });
 
+// clean-code-ignore: RULE-19 constants only; covered by keycloak.spec.ts and tenant-admin-role-backfill.spec.ts
 export const TENANT_METRICS_GATEWAY_CLIENT_ID = 'urn:ads:platform:tenant-metrics-gateway';
 export const TENANT_METRICS_VIEWER_ROLE = 'tenant-metrics-viewer';
 
