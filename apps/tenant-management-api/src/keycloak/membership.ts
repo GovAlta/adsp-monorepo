@@ -1,7 +1,7 @@
 import type KcAdminClient from '@keycloak/keycloak-admin-client';
 import type MappingsRepresentation from '@keycloak/keycloak-admin-client/lib/defs/mappingsRepresentation';
 import { Logger } from 'winston';
-import { MembershipReader } from '../tenant';
+import { Membership, MembershipReader } from '../tenant';
 
 const LOG_CONTEXT = { context: 'MembershipReader' };
 const CORE_IDP_ALIAS = 'core';
@@ -29,7 +29,7 @@ export function createMembershipReader(
   signIn: (realms: string[]) => Promise<KcAdminClient>,
   batchSize = 20,
 ): MembershipReader {
-  async function findRoles(client: KcAdminClient, realm: string, coreUserId: string): Promise<string[] | null> {
+  async function findMembership(client: KcAdminClient, realm: string, coreUserId: string): Promise<Membership | null> {
     const [user] = await client.users.find({
       realm,
       idpAlias: CORE_IDP_ALIAS,
@@ -39,10 +39,10 @@ export function createMembershipReader(
     if (!user?.enabled) {
       return null;
     }
-    return toRoleNames(realm, await client.users.listRoleMappings({ realm, id: user.id }));
+    return { userId: user.id, roles: toRoleNames(realm, await client.users.listRoleMappings({ realm, id: user.id })) };
   }
 
-  async function readBatch(coreUserId: string, realms: string[]): Promise<[string, string[]][]> {
+  async function readBatch(coreUserId: string, realms: string[]): Promise<[string, Membership][]> {
     let client: KcAdminClient;
     try {
       client = await signIn(realms);
@@ -60,10 +60,10 @@ export function createMembershipReader(
     }
 
     const results = await Promise.all(
-      realms.map(async (realm): Promise<[string, string[]][]> => {
+      realms.map(async (realm): Promise<[string, Membership][]> => {
         try {
-          const roles = await findRoles(client, realm, coreUserId);
-          return roles ? [[realm, roles]] : [];
+          const membership = await findMembership(client, realm, coreUserId);
+          return membership ? [[realm, membership]] : [];
         } catch (err) {
           logger.warn(`Skipped memberships in realm '${realm}': ${err.message}`, LOG_CONTEXT);
           return [];
@@ -75,10 +75,10 @@ export function createMembershipReader(
 
   return {
     async findMemberships(coreUserId, realms) {
-      const memberships: Record<string, string[]> = {};
+      const memberships: Record<string, Membership> = {};
       for (let i = 0; i < realms.length; i += batchSize) {
-        for (const [realm, roles] of await readBatch(coreUserId, realms.slice(i, i + batchSize))) {
-          memberships[realm] = roles;
+        for (const [realm, membership] of await readBatch(coreUserId, realms.slice(i, i + batchSize))) {
+          memberships[realm] = membership;
         }
       }
       return memberships;

@@ -3,7 +3,7 @@ import { metrics, trace } from '@opentelemetry/api';
 import type { Histogram, MeterProvider } from '@opentelemetry/api';
 import { EndBenchmark, RequestBenchmark, REQ_BENCHMARK } from './types';
 import { getRouteTemplate } from '../utils/route';
-import { formatTenantAttribute } from './attributes';
+import { formatTenantAttribute, TENANT_METRIC_LABEL, toTenantMetricLabel } from './attributes';
 
 // The default OTel boundaries start at 5ms, which collapses the sub-millisecond phases into one
 // bucket and makes their quantiles meaningless. These span the measured range of all five
@@ -73,6 +73,10 @@ function getBenchmarkMetricAttributes(req: Request, metric: string): Record<stri
   const tenant = formatTenantAttribute(tenantId?.toString(), tenantName);
   if (tenant) {
     attributes['adsp.tenant'] = tenant;
+  }
+  const tenantLabel = toTenantMetricLabel(tenantId);
+  if (tenantLabel) {
+    attributes[TENANT_METRIC_LABEL] = tenantLabel;
   }
 
   return attributes;

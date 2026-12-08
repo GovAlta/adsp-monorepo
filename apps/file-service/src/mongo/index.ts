@@ -1,9 +1,13 @@
 import { AdspId, ConfigurationService, TokenProvider } from '@abgov/adsp-service-sdk';
 import { connect, connection, ConnectionStates } from 'mongoose';
 import { Logger } from 'winston';
-import { FileStorageProvider, Repositories } from '../file';
+import { FileStorageProvider, Repositories, StoredFileRepository } from '../file';
 import { MongoFileRepository } from './file';
 import { ConfigurationFileTypeRepository } from './type';
+
+interface MongoRepositories extends Repositories {
+  storedFileRepository: StoredFileRepository;
+}
 
 interface MongoRepositoryProps {
   MONGO_URI: string;
@@ -29,8 +33,8 @@ export const createRepositories = ({
   tokenProvider,
   configurationService,
   storageProvider,
-}: MongoRepositoryProps): Promise<Repositories> =>
-  new Promise<Repositories>((resolve, reject) => {
+}: MongoRepositoryProps): Promise<MongoRepositories> =>
+  new Promise<MongoRepositories>((resolve, reject) => {
     const mongoConnectionString = `${MONGO_URI}/${MONGO_DB}?retryWrites=false&ssl=${MONGO_TLS}`;
     connect(
       mongoConnectionString,
@@ -47,6 +51,7 @@ export const createRepositories = ({
           const fileRepository = new MongoFileRepository(logger, storageProvider, typeRepository);
           resolve({
             fileRepository,
+            storedFileRepository: fileRepository,
             // NOTE: Typescript seems to have issues with exported enums where enum is null at runtime.
             // Possible that express js module doesn't actually export anything for ConnectionStates and
             // type definition is wrong (or intended to be substituted at transpile time... but doesn't happen)

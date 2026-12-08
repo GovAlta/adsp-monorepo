@@ -99,6 +99,16 @@ describe('NamespaceEntity', () => {
     expect(entity.name).toEqual('test-namespace');
   });
 
+  it('falls back to the tenant ID parameter when the namespace has none', () => {
+    const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/param-tenant`;
+
+    const tenantEntity = new NamespaceEntity(validationMock, { name: 'test', definitions: {} }, tenantId);
+    const coreEntity = new NamespaceEntity(validationMock, { name: 'test', definitions: {} }, undefined);
+
+    expect(tenantEntity.tenantId).toEqual(tenantId);
+    expect(coreEntity.tenantId).toBeNull();
+  });
+
   it('can create with optional tenantId parameter', () => {
     const paramTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/param-tenant`;
     const namespaceTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/namespace-tenant`;
