@@ -30,7 +30,8 @@ import { ProvisioningTracker } from '../provisioning';
 import { MembershipReader, ServiceClient, TenantCriteria } from '../types';
 import { mapTenant } from './mappers';
 import { getMemberships } from './memberships';
-import { normalizeTenantName, validateEmailInDB, validateName } from './utils';
+import { DEFAULT_CREATION_LIMIT_PER_USER, getCreationAllowance, validateCreationLimit } from './creationLimit';
+import { normalizeTenantName, validateName } from './utils';
 import { rateLimit } from 'express-rate-limit';
 
 interface TenantRouterProps {
@@ -41,6 +42,7 @@ interface TenantRouterProps {
   auditService: AuditService;
   provisioning?: ProvisioningTracker;
   membershipReader?: MembershipReader;
+  creationLimitPerUser?: number;
 }
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
@@ -405,6 +407,7 @@ export function createTenant(
   eventService: EventService,
   auditService: AuditService,
   provisioning = new ProvisioningTracker(),
+  creationLimitPerUser = DEFAULT_CREATION_LIMIT_PER_USER,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -423,7 +426,7 @@ export function createTenant(
       await validateName(logger, tenantRepository, name);
 
       if (!user.roles.includes(TenantServiceRoles.TenantServiceAdmin)) {
-        await validateEmailInDB(logger, tenantRepository, email);
+        await validateCreationLimit(logger, tenantRepository, email, creationLimitPerUser);
       }
 
       if (existingRealm) {
@@ -472,6 +475,23 @@ export function createTenant(
   };
 }
 
+export function getCreationLimit(
+  logger: Logger,
+  tenantRepository: TenantRepository,
+  creationLimitPerUser = DEFAULT_CREATION_LIMIT_PER_USER,
+): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      const user = req.user;
+      const exempt = user.roles.includes(TenantServiceRoles.TenantServiceAdmin);
+      res.send(await getCreationAllowance(tenantRepository, user.email, exempt ? null : creationLimitPerUser));
+    } catch (err) {
+      logger.error(`Failed to get tenant creation limit with error: ${err.message}`, LOG_CONTEXT);
+      next(err);
+    }
+  };
+}
+
 export const createTenantV2Router = ({
   logger,
   realmService,
@@ -480,6 +500,7 @@ export const createTenantV2Router = ({
   auditService,
   provisioning,
   membershipReader,
+  creationLimitPerUser,
 }: TenantRouterProps): Router => {
   const router: Router = Router();
 
@@ -541,7 +562,22 @@ export const createTenantV2Router = ({
         ['body'],
       ),
     ),
-    createTenant(logger, tenantRepository, realmService, eventService, auditService, provisioning),
+    createTenant(
+      logger,
+      tenantRepository,
+      realmService,
+      eventService,
+      auditService,
+      provisioning,
+      creationLimitPerUser,
+    ),
+  );
+  router.get(
+    '/creation-limit',
+    rateLimitHandler,
+    assertAuthenticatedHandler,
+    requireBetaTesterOrAdmin,
+    getCreationLimit(logger, tenantRepository, creationLimitPerUser),
   );
 
   router.get('/tenants/:id', assertAuthenticatedHandler, getTenant(logger, tenantRepository));

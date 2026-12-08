@@ -22,6 +22,13 @@ interface Step {
 
 const FOLLOW_DEPTH = 2;
 
+// read_service_endpoint looks up its URL in the directory; the walk must never reach a real environment.
+let fetchSpy: jest.SpyInstance;
+beforeAll(() => {
+  fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new TypeError('fetch disabled in tests'));
+});
+afterAll(() => fetchSpy.mockRestore());
+
 const callKey = ({ name, arguments: args }: ToolCall) => `${name} ${JSON.stringify(args, Object.keys(args).sort())}`;
 
 function texts(result: CallToolResult): string[] {

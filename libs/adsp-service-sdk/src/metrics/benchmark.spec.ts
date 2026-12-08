@@ -112,7 +112,10 @@ describe('benchmark', () => {
 
       expect(record).toHaveBeenCalledWith(
         expect.any(Number),
-        expect.objectContaining({ 'adsp.tenant': 'Wildfire 64d4eef5abc788a358dece8c' })
+        expect.objectContaining({
+          'adsp.tenant': 'Wildfire 64d4eef5abc788a358dece8c',
+          adsp_tenant_id: '64d4eef5abc788a358dece8c',
+        })
       );
       expect(record).toHaveBeenCalledWith(
         expect.any(Number),

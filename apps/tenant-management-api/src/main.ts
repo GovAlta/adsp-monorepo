@@ -169,6 +169,7 @@ async function initializeApp() {
     configurationHandler,
     provisioning,
     membershipReader,
+    creationLimitPerUser: environment.TENANT_CREATION_LIMIT_PER_USER,
   });
 
   const rotationLinks = {

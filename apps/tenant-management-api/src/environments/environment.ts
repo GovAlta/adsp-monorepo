@@ -19,6 +19,14 @@ const callbackUrls = envalid.makeValidator<string[]>((value) => {
   return urls;
 });
 
+const wholeNumber = envalid.makeValidator<number>((value) => {
+  const number = Number(value);
+  if (value.trim() === '' || !Number.isInteger(number) || number < 0) {
+    throw new envalid.EnvError(`Expected a whole number of 0 or more: ${value}`);
+  }
+  return number;
+});
+
 export const environment = envalid.cleanEnv(
   process.env,
   {
@@ -40,13 +48,18 @@ export const environment = envalid.cleanEnv(
     API_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     // Comma separated. Production: only https://<public-url>/oauth/callback; dev and UAT also add the localhost one.
     // Deployed images set NODE_ENV=production, so there an unset value gives no redirect URIs, never a localhost one.
-    MCP_SERVER_CALLBACK_URLS: callbackUrls({ default: [], devDefault: ['http://localhost:3000/oauth/callback','http://localhost:3970/oauth/callback'] }),
+    MCP_SERVER_CALLBACK_URLS: callbackUrls({
+      default: [],
+      devDefault: ['http://localhost:3000/oauth/callback', 'http://localhost:3970/oauth/callback'],
+    }),
     CLIENT_ID: envalid.str({ default: 'urn:ads:platform:tenant-service' }),
     CLIENT_SECRET: envalid.str({ default: '' }),
     APP_ENVIRONMENT: envalid.str({ default: 'dev' }),
     TRUSTED_PROXY: envalid.str({ default: 'uniquelocal' }),
     DIRECTORY_URL: envalid.str({ default: 'https://directory-service.adsp-dev.gov.ab.ca' }),
     TENANT_RETENTION_DAYS: envalid.num({ default: 30 }),
+    // Tenants a user without tenant-service-admin may administer before self-service creation is refused; 0 turns it off.
+    TENANT_CREATION_LIMIT_PER_USER: wholeNumber({ default: 1 }),
     // Link to the rotation runbook shown in notifications; set to an empty value to omit it from emails.
     CLIENT_SECRET_ROTATION_RUNBOOK_URL: envalid.str({
       default:

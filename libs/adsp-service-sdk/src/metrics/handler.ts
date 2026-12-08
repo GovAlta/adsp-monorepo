@@ -11,7 +11,7 @@ import { adspId, AdspId } from '../utils';
 import { RequestBenchmark, REQ_BENCHMARK } from './types';
 import { getContextTrace } from '../trace';
 import { captureRouteLabel, getCapturedRouteLabel } from '../utils/route';
-import { formatTenantAttribute } from './attributes';
+import { formatTenantAttribute, TENANT_METRIC_LABEL, toTenantMetricLabel } from './attributes';
 
 function resolveTenantId(req: Request, defaultTenantId?: AdspId): string | undefined {
   const tenantId = defaultTenantId || req.tenant?.id || req.user?.tenantId;
@@ -29,9 +29,14 @@ function getMetricAttributes(req: Request, res: Response, defaultTenantId?: Adsp
     'http.response.status_code': res.statusCode || 0,
   };
 
-  const tenant = formatTenantAttribute(resolveTenantId(req, defaultTenantId), resolveTenantName(req));
+  const tenantId = resolveTenantId(req, defaultTenantId);
+  const tenant = formatTenantAttribute(tenantId, resolveTenantName(req));
   if (tenant) {
     attributes['adsp.tenant'] = tenant;
+  }
+  const tenantLabel = toTenantMetricLabel(tenantId);
+  if (tenantLabel) {
+    attributes[TENANT_METRIC_LABEL] = tenantLabel;
   }
 
   return attributes;

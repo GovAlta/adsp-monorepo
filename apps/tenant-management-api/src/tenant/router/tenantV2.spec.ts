@@ -10,11 +10,13 @@ import {
   createTenant,
   createTenantV2Router,
   deleteTenant,
+  getCreationLimit,
   getTenant,
   getTenants,
   restoreTenant,
   updateTenantName,
 } from './tenantV2';
+import { TenantCreationLimitError } from './creationLimit';
 
 describe('createTenantV2Router', () => {
   const repositoryMock = {
@@ -1225,26 +1227,70 @@ describe('createTenantV2Router', () => {
       expect(next).toBeCalledWith(expect.any(InvalidValueError));
     });
 
-    it('can call next with invalid operation for admin with existing tenant', async () => {
-      const req = {
-        body: {
-          name: tenant.name,
-        },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester] },
-        getConfiguration: jest.fn(),
-      };
-      const res = {
-        send: jest.fn(),
-      };
-      const next = jest.fn();
-      const handler = createTenant(loggerMock, repositoryMock, realmServiceMock, eventServiceMock, auditServiceMock);
+    describe('creation limit', () => {
+      const betaTester = { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' };
+      const administered = (count: number) =>
+        Array.from({ length: count }, (_, i) => new TenantEntity(repositoryMock, { ...tenant, id: `t${i}` }));
 
-      repositoryMock.find.mockResolvedValueOnce([]);
-      repositoryMock.find.mockResolvedValueOnce([new TenantEntity(repositoryMock, tenant)]);
+      async function create(user: Record<string, unknown>, limit: number | undefined, administeredCount: number) {
+        const req = { body: { name: tenant.name }, user, getConfiguration: jest.fn().mockResolvedValue([[], []]) };
+        const res = { send: jest.fn(), status: jest.fn().mockReturnThis() };
+        const next = jest.fn();
+        const handler = createTenant(
+          loggerMock,
+          repositoryMock,
+          realmServiceMock,
+          eventServiceMock,
+          auditServiceMock,
+          undefined,
+          limit,
+        );
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.find.mockResolvedValueOnce(administered(administeredCount));
+        repositoryMock.save.mockResolvedValueOnce(
+          new TenantEntity(repositoryMock, { ...tenant, status: 'provisioning' }),
+        );
+        await handler(req as unknown as Request, res as unknown as Response, next);
+        return { res, next };
+      }
 
-      await handler(req as unknown as Request, res as unknown as Response, next);
-      expect(res.send).not.toHaveBeenCalled();
-      expect(next).toBeCalledWith(expect.any(InvalidOperationError));
+      it('creates under the limit', async () => {
+        const { res, next } = await create(betaTester, 2, 1);
+
+        expect(res.status).toHaveBeenCalledWith(202);
+        expect(next).not.toHaveBeenCalled();
+        expect(repositoryMock.find).toHaveBeenCalledWith({ adminEmailEquals: betaTester.email });
+      });
+
+      it.each([
+        ['at', 2],
+        ['over', 3],
+      ])('refuses %s the limit with a 429 that names it, and saves nothing', async (_, administeredCount) => {
+        const { res, next } = await create(betaTester, 2, administeredCount);
+
+        expect(res.send).not.toHaveBeenCalled();
+        expect(repositoryMock.save).not.toHaveBeenCalled();
+        expect(next).toHaveBeenCalledWith(expect.any(TenantCreationLimitError));
+        expect(next.mock.calls[0][0]).toMatchObject({
+          message: expect.stringContaining('up to 2 tenants'),
+          extra: { statusCode: 429 },
+        });
+      });
+
+      it('keeps the limit at one tenant when none is configured', async () => {
+        const { res, next } = await create(betaTester, undefined, 1);
+
+        expect(res.send).not.toHaveBeenCalled();
+        expect(next).toHaveBeenCalledWith(expect.any(TenantCreationLimitError));
+      });
+
+      it('exempts tenant-service-admin callers', async () => {
+        const { res, next } = await create({ ...betaTester, roles: [TenantServiceRoles.TenantServiceAdmin] }, 1, 3);
+
+        expect(res.status).toHaveBeenCalledWith(202);
+        expect(next).not.toHaveBeenCalled();
+        expect(repositoryMock.find).not.toHaveBeenCalledWith({ adminEmailEquals: betaTester.email });
+      });
     });
 
     it('can call next with unauthorized for beta user specifying realm', async () => {
@@ -1377,6 +1423,54 @@ describe('createTenantV2Router', () => {
 
       await handler(req as unknown as Request, res as unknown as Response, next);
       expect(res.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getCreationLimit', () => {
+    async function getLimit(user: Record<string, unknown>, limit: number, administeredCount: number) {
+      const req = { user };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+      repositoryMock.find.mockResolvedValueOnce(
+        Array.from(
+          { length: administeredCount },
+          (_, i) => new TenantEntity(repositoryMock, { ...tenant, id: `t${i}` }),
+        ),
+      );
+      await getCreationLimit(loggerMock, repositoryMock, limit)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+      return { res, next };
+    }
+
+    it("reports the caller's limit, how many they administer and how many are left", async () => {
+      const { res } = await getLimit(
+        { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        2,
+        1,
+      );
+
+      expect(res.send).toHaveBeenCalledWith({ limit: 2, used: 1, remaining: 1 });
+      expect(repositoryMock.find).toHaveBeenCalledWith({ adminEmailEquals: 'beta-tester@test.co' });
+    });
+
+    it('reports no limit for a tenant-service-admin', async () => {
+      const { res } = await getLimit(
+        { isCore: true, roles: [TenantServiceRoles.TenantServiceAdmin], email: 'admin@test.co' },
+        1,
+        4,
+      );
+
+      expect(res.send).toHaveBeenCalledWith({ limit: null, used: 4, remaining: null });
+    });
+
+    it('calls next with invalid operation for a caller without an email', async () => {
+      const { res, next } = await getLimit({ isCore: true, roles: [TenantServiceRoles.BetaTester] }, 1, 0);
+
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
     });
   });
 });
