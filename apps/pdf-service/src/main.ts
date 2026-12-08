@@ -21,6 +21,7 @@ import {
   applyPdfMiddleware,
   combinePdfConfiguration,
   configurationSchema,
+  createPdfMetrics,
   GeneratedPdfType,
   PdfAuditActions,
   PdfGeneratedDefinition,
@@ -64,6 +65,7 @@ const initializeApp = async (): Promise<express.Application> => {
     directory,
     eventService,
     healthCheck,
+    meterProvider,
     metricsHandler,
     tenantHandler,
     tenantStrategy,
@@ -190,6 +192,7 @@ const initializeApp = async (): Promise<express.Application> => {
     eventService,
     auditService,
     directory,
+    metrics: createPdfMetrics(meterProvider?.getMeter('pdf-service')),
   });
 
   const swagger = JSON.parse(await promisify(readFile)(`${__dirname}/swagger.json`, 'utf8'));

@@ -5,6 +5,7 @@ import * as path from 'path';
 import { Logger } from 'winston';
 import { PdfJobGeneratedAuditAction, toAuditError, toPdfJobAuditDetails, toRequesterAuditActor } from '../audit';
 import { pdfGenerated, pdfGenerationFailed } from '../events';
+import { PdfMetrics } from '../metrics';
 import { PdfTemplateEntity } from '../model';
 import { PdfServiceWorkItem } from './types';
 
@@ -17,6 +18,7 @@ export interface GenerateJobProps {
   fileService: FileService;
   eventService: EventService;
   auditService: AuditService;
+  metrics?: PdfMetrics;
 }
 
 const context = 'GenerateJob';
@@ -29,10 +31,12 @@ export function createGenerateJob({
   fileService,
   eventService,
   auditService,
+  metrics,
 }: GenerateJobProps) {
   return async (
     {
       tenantId: tenantIdValue,
+      timestamp,
       jobId,
       fileType,
       filename,
@@ -81,6 +85,9 @@ export function createGenerateJob({
       const result = await fileService.upload(tenantId, fileType, recordId, pdfFilename, pdf);
 
       eventService.send(pdfGenerated(tenantId, jobId, templateId, context, result, requestedBy));
+      // Recorded with pdf-generated so the metric reconciles with the event log, including the rare case
+      // where a later terminal error also sends pdf-generation-failed.
+      metrics?.recordCompleted(tenantIdValue, templateId, 'success', timestamp);
 
       logger.info(`Generated PDF (ID: ${jobId}) file ${pdfFilename} and uploaded to file service at: ${result.urn}`, {
         context,
@@ -101,6 +108,7 @@ export function createGenerateJob({
           logger.warn(`Failed to update PDF job (ID: ${jobId}) status to failed. ${updateErr}`, { context });
         }
         eventService.send(pdfGenerationFailed(tenantId, jobId, templateId, context, requestedBy, { error: err.toString() }));
+        metrics?.recordCompleted(tenantIdValue, templateId, 'failure', timestamp);
         void auditService.record(PdfJobGeneratedAuditAction, {
           ...toPdfJobAuditDetails(auditActor, auditTarget, { error: toAuditError(err) }),
           status: 'failure',

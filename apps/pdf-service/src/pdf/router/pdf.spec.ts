@@ -1274,6 +1274,53 @@ describe('pdf', () => {
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
       expect(res.send).not.toHaveBeenCalled();
     });
+
+    describe('metrics', () => {
+      const metricsMock = {
+        recordRequested: jest.fn(),
+        recordCompleted: jest.fn(),
+      };
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId, id: 'test', name: 'tester', roles: [ServiceRoles.PdfGenerator] },
+        body: { templateId: 'test', filename: 'test.pdf', data: {} },
+        template: configuration.test,
+      };
+
+      beforeEach(() => {
+        metricsMock.recordRequested.mockReset();
+        repositoryMock.create.mockResolvedValueOnce({ id: 'job1' });
+      });
+
+      const handle = () =>
+        generatePdf(
+          serviceId,
+          repositoryMock,
+          eventServiceMock,
+          fileServiceMock,
+          queueServiceMock,
+          loggerMock,
+          auditServiceMock,
+          metricsMock,
+        )(req as unknown as Request, { send: jest.fn() } as unknown as Response, jest.fn());
+
+      it('records one requested job after the job is enqueued', async () => {
+        queueServiceMock.enqueue.mockResolvedValueOnce(null);
+
+        await handle();
+
+        expect(metricsMock.recordRequested).toHaveBeenCalledTimes(1);
+        expect(metricsMock.recordRequested).toHaveBeenCalledWith(`${tenantId}`, 'test');
+      });
+
+      it('does not record a requested job when enqueue fails', async () => {
+        queueServiceMock.enqueue.mockRejectedValueOnce(new Error('queue unavailable'));
+
+        await handle();
+
+        expect(metricsMock.recordRequested).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('getGeneratedFile', () => {
