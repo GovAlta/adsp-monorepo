@@ -1,4 +1,9 @@
-import { AdspId, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  TENANT_METRIC_LABEL,
+  toTenantMetricLabel,
+  UnauthorizedUserError,
+} from '@abgov/adsp-service-sdk';
 import { UnauthorizedError } from '@core-services/core-common';
 import type { Meter } from '@opentelemetry/api';
 import type { ErrorRequestHandler } from 'express';
@@ -13,11 +18,6 @@ export interface EventMetrics {
   recordEventIssued(tenantId: AdspId, definition: EventDefinitionEntity | undefined): void;
   /** Failures without a resolved tenant are not recorded, since they cannot be attributed to a tenant. */
   recordSubmissionFailed(tenantId: AdspId | undefined, reason: SubmissionFailureReason): void;
-}
-
-// Bare tenant id (trailing segment of the tenant URN), consistent with the SDK adsp.tenant metric label.
-function toTenantLabel(tenantId: AdspId): string {
-  return tenantId.resource.split('/').pop();
 }
 
 // Class follows the resolved definition rather than the caller, since platform services send events for tenants.
@@ -49,11 +49,15 @@ export function createEventMetrics(meter: Meter | undefined): EventMetrics {
   return {
     recordEventIssued: (tenantId, definition) => {
       const { eventClass, eventType } = classifyEvent(definition);
-      issued?.add(1, { adsp_tenant_id: toTenantLabel(tenantId), event_class: eventClass, event_type: eventType });
+      issued?.add(1, {
+        [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId),
+        event_class: eventClass,
+        event_type: eventType,
+      });
     },
     recordSubmissionFailed: (tenantId, reason) => {
       if (tenantId) {
-        failed?.add(1, { adsp_tenant_id: toTenantLabel(tenantId), reason });
+        failed?.add(1, { [TENANT_METRIC_LABEL]: toTenantMetricLabel(tenantId), reason });
       }
     },
   };
