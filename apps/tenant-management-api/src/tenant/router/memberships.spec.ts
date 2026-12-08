@@ -21,10 +21,10 @@ describe('getMemberships', () => {
     repositoryMock.find.mockResolvedValue(tenants);
   });
 
-  it('returns the tenants where the caller is a member, with their roles', async () => {
+  it("returns the tenants where the caller is a member, with the caller's account and roles in each", async () => {
     readerMock.findMemberships.mockResolvedValueOnce({
-      'realm-a': ['urn:ads:platform:tenant-service:tenant-admin'],
-      'realm-c': [],
+      'realm-a': { userId: 'a-user', roles: ['urn:ads:platform:tenant-service:tenant-admin'] },
+      'realm-c': { userId: 'c-user', roles: [] },
     });
     const res = { send: jest.fn() };
     const next = jest.fn();
@@ -43,16 +43,23 @@ describe('getMemberships', () => {
           id: 'urn:ads:platform:tenant-service:v2:/tenants/a',
           name: 'Tenant A',
           realm: 'realm-a',
+          userId: 'a-user',
           roles: ['urn:ads:platform:tenant-service:tenant-admin'],
         },
-        { id: 'urn:ads:platform:tenant-service:v2:/tenants/c', name: 'Tenant C', realm: 'realm-c', roles: [] },
+        {
+          id: 'urn:ads:platform:tenant-service:v2:/tenants/c',
+          name: 'Tenant C',
+          realm: 'realm-c',
+          userId: 'c-user',
+          roles: [],
+        },
       ],
     });
     expect(next).not.toHaveBeenCalled();
   });
 
   it('reuses the result for the same user', async () => {
-    readerMock.findMemberships.mockResolvedValue({ 'realm-a': [] });
+    readerMock.findMemberships.mockResolvedValue({ 'realm-a': { userId: 'a-user', roles: [] } });
     const handler = getMemberships(loggerMock, repositoryMock, readerMock);
 
     for (let i = 0; i < 2; i++) {

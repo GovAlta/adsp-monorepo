@@ -1009,6 +1009,70 @@ describe('createTenantV2Router', () => {
       );
     });
 
+    describe('with a workspace client registrar', () => {
+      const registrarMock = { register: jest.fn(), isRegistered: jest.fn() };
+
+      const provisionNewTenant = async () => {
+        const req = {
+          body: { name: tenant.name },
+          user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+          getConfiguration: jest.fn().mockResolvedValueOnce([[], []]),
+        };
+        const res = { send: jest.fn(), status: jest.fn().mockReturnThis() };
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.save.mockResolvedValueOnce(
+          new TenantEntity(repositoryMock, { ...tenant, status: 'provisioning' }),
+        );
+        realmServiceMock.createRealm.mockResolvedValueOnce(undefined);
+        repositoryMock.save.mockResolvedValueOnce(new TenantEntity(repositoryMock, { ...tenant, status: 'active' }));
+
+        const handler = createTenant(
+          loggerMock,
+          repositoryMock,
+          realmServiceMock,
+          eventServiceMock,
+          auditServiceMock,
+          undefined,
+          undefined,
+          registrarMock,
+        );
+        await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+
+      beforeEach(() => {
+        registrarMock.register.mockReset();
+      });
+
+      it('can register the workspace client in the new realm once the tenant is active', async () => {
+        registrarMock.register.mockResolvedValueOnce(undefined);
+
+        await provisionNewTenant();
+
+        expect(registrarMock.register).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: expect.objectContaining({ resource: `/tenants/${tenant.id}` }),
+            realm: tenant.realm,
+          }),
+        );
+        expect(realmServiceMock.deleteRealm).not.toHaveBeenCalled();
+      });
+
+      it('can keep the new tenant when registering the workspace client fails', async () => {
+        registrarMock.register.mockRejectedValueOnce(new Error('Token handler unavailable'));
+
+        await provisionNewTenant();
+
+        expect(realmServiceMock.deleteRealm).not.toHaveBeenCalled();
+        expect(repositoryMock.delete).not.toHaveBeenCalled();
+        expect(loggerMock.warn).toHaveBeenCalledWith(
+          expect.stringContaining('Token handler unavailable'),
+          expect.anything(),
+        );
+      });
+    });
+
     it('can record the client of the caller in the audit of a failed provisioning', async () => {
       const req = {
         body: {
