@@ -174,7 +174,16 @@ describe('multi-tenant router documented behaviour', () => {
     const passport = new Passport();
     passport.use('tenant', new TestBearerStrategy(bearerUsers, 'tenant'));
     const app = express();
-    app.use(session({ secret: 'test', resave: false, saveUninitialized: false, store: new session.MemoryStore() }));
+    app.use(
+      session({
+        secret: 'test',
+        resave: false,
+        saveUninitialized: false,
+        store: new session.MemoryStore(),
+        // The same cookie settings as the service's multi-tenant session.
+        cookie: { secure: 'auto', sameSite: 'lax', httpOnly: true },
+      }),
+    );
     app.use(passport.initialize());
     app.use('/token-handler/v1/multi-tenant', documented.middleware);
     app.use(
