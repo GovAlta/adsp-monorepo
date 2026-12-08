@@ -1,7 +1,7 @@
-import { adspId, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
+import { AdspId, adspId, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
 import axios from 'axios';
 import { Logger } from 'winston';
-import { FormEntity, FormSubmissionEntity, SharePointPushResult, SharePointService } from './form';
+import { FormEntity, FormSubmissionEntity, SharePointClient, SharePointPushResult, SubmissionPdfPush } from './form';
 
 const SHAREPOINT_SERVICE_ID = adspId`urn:ads:platform:sharepoint-service`;
 const REQUEST_TIMEOUT_MS = 70000;
@@ -49,20 +49,19 @@ function toFailure(err: unknown): SharePointPushResult {
   };
 }
 
-function toPushRequest(
-  form: FormEntity,
-  submission?: FormSubmissionEntity,
-  submissionPdfFileId?: string,
-): { path: 'files' | 'data'; body: unknown; fileCount: number } {
+type PushRequest = { path: 'files' | 'data'; body: unknown; fileCount: number };
+
+function toSubmissionPdfRequest({ formId, submissionId, submittedAt, fileId }: SubmissionPdfPush): PushRequest {
+  const key = submissionId ?? formId;
+  const _adsp = { key, formId, submittedAt: submittedAt?.toISOString() };
+  // The submission's own push writes the row, so this only adds the PDF's link to it once it's there.
+  const files = [{ field: SUBMISSION_PDF_FIELD, fileId }];
+  return { path: 'files', body: { submissionId: key, files, data: { _adsp }, updateRowOnly: true }, fileCount: 1 };
+}
+
+function toPushRequest(form: FormEntity, submission?: FormSubmissionEntity): PushRequest {
   const key = submission?.id ?? form.id;
   const _adsp = { key, formId: form.id, submittedAt: form.submitted?.toISOString() };
-
-  if (submissionPdfFileId) {
-    // The submission's own push writes the row, so this only adds the PDF's link to it once it's there.
-    const files = [{ field: SUBMISSION_PDF_FIELD, fileId: submissionPdfFileId }];
-    return { path: 'files', body: { submissionId: key, files, data: { _adsp }, updateRowOnly: true }, fileCount: 1 };
-  }
-
   const files = Object.entries(submission?.formFiles ?? form.files ?? {})
     .filter(([, urn]) => !!urn)
     .map(([field, urn]) => ({ field, fileId: urn.toString() }));
@@ -72,25 +71,49 @@ function toPushRequest(
     : { path: 'data', body: data, fileCount: 0 };
 }
 
-class SharePointServiceImpl implements SharePointService {
+class SharePointServiceImpl implements SharePointClient {
   constructor(
     private logger: Logger,
     private directory: ServiceDirectory,
     private tokenProvider: TokenProvider,
   ) {}
 
-  async push(
+  push(
     form: FormEntity,
     submission?: FormSubmissionEntity,
     submissionPdfFileId?: string,
   ): Promise<SharePointPushResult> {
-    const destinationId = form.definition?.sharepointConfigurationId;
+    if (submissionPdfFileId) {
+      return this.pushSubmissionPdf({
+        tenantId: form.tenantId,
+        destinationId: form.definition?.sharepointConfigurationId,
+        formId: form.id,
+        submissionId: submission?.id,
+        submittedAt: form.submitted,
+        fileId: submissionPdfFileId,
+      });
+    }
+    return this.send(form.tenantId, form.id, form.definition?.sharepointConfigurationId, () =>
+      toPushRequest(form, submission),
+    );
+  }
+
+  pushSubmissionPdf(pdf: SubmissionPdfPush): Promise<SharePointPushResult> {
+    return this.send(pdf.tenantId, pdf.formId, pdf.destinationId, () => toSubmissionPdfRequest(pdf));
+  }
+
+  private async send(
+    tenantId: AdspId,
+    formId: string,
+    destinationId: string,
+    toRequest: () => PushRequest,
+  ): Promise<SharePointPushResult> {
     try {
-      const { path, body, fileCount } = toPushRequest(form, submission, submissionPdfFileId);
+      const { path, body, fileCount } = toRequest();
 
       this.logger.debug(
-        `Pushing form (ID: ${form.id}) to SharePoint destination '${destinationId}' with ${fileCount} file(s)...`,
-        { context: 'SharePointService', tenant: form.tenantId.toString() },
+        `Pushing form (ID: ${formId}) to SharePoint destination '${destinationId}' with ${fileCount} file(s)...`,
+        { context: 'SharePointService', tenant: tenantId.toString() },
       );
 
       const baseUrl = await this.directory.getServiceUrl(SHAREPOINT_SERVICE_ID);
@@ -99,7 +122,7 @@ class SharePointServiceImpl implements SharePointService {
       const token = await this.tokenProvider.getAccessToken();
       await axios.post(url.href, body, {
         headers: { Authorization: `Bearer ${token}` },
-        params: { tenantId: form.tenantId.toString() },
+        params: { tenantId: tenantId.toString() },
         timeout: REQUEST_TIMEOUT_MS,
       });
 
@@ -114,6 +137,6 @@ export function createSharePointService(
   logger: Logger,
   directory: ServiceDirectory,
   tokenProvider: TokenProvider,
-): SharePointService {
+): SharePointClient {
   return new SharePointServiceImpl(logger, directory, tokenProvider);
 }

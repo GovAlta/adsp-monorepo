@@ -148,7 +148,7 @@
     "urn": "urn:ads:platform:sharepoint-service",
     "name": "SharePoint service",
     "title": "SharePoint service",
-    "operations": 8,
+    "operations": 9,
     "file": "sharepoint-service.json"
   },
   {

@@ -49,17 +49,46 @@ export function describeColumnStatus(column: SharepointColumnReport): string {
 const listHeading = (list: SharepointListReport) =>
   list.kind === 'main' ? 'Main list' : `Detail list: ${list.listName || list.dataPath}`;
 
+const NAME_OF_A_LIBRARY = "A document library has this name, so it can't be a detail list. Choose another name.";
+const LIST_IN_USE =
+  'This name is of a list the destination already uses, so their rows would replace each other. Choose another name.';
+
 const LIST_STATUS: Record<SharepointListReport['status'], string> = {
   ok: '',
+  found: 'Found on the site. Setup will use it, add any missing columns and save its ID.',
   notCreated: 'Not created yet.',
   notFound: 'Not found on the site. Check the list ID.',
+  notAList: NAME_OF_A_LIBRARY,
+  inUse: LIST_IN_USE,
 };
 
 const LIBRARY_STATUS: Record<SharepointDocumentLibraryReport['status'], string> = {
   ok: 'Ready',
+  found: 'Found on the site. Setup will use it and save its ID.',
   notCreated: 'Not created yet.',
   notFound: 'Not found on the site. Check the document library ID.',
   notADocumentLibrary: 'This is a list, not a document library. Use the ID of a document library.',
+};
+
+const NAME_OF_A_LIST = "A list has this name, so it can't be the document library. Choose another name.";
+
+// A name, unlike an ID, is never wrong for being a list's ID: the list just has the name the library would need.
+const describeLibrary = ({ status, libraryId }: SharepointDocumentLibraryReport) =>
+  status === 'notADocumentLibrary' && !libraryId ? NAME_OF_A_LIST : LIBRARY_STATUS[status];
+
+const describeSetupFailure = ({ errorCode }: { errorCode: string }) => {
+  switch (errorCode) {
+    case 'invalid-column-name':
+      return 'SharePoint cannot use this column name. Use letters, numbers and underscores.';
+    case 'not-a-document-library':
+      return NAME_OF_A_LIST;
+    case 'not-a-list':
+      return NAME_OF_A_LIBRARY;
+    case 'list-in-use':
+      return LIST_IN_USE;
+    default:
+      return describeTestFailure(errorCode);
+  }
 };
 
 // What the site owner has to do by hand when the app's grant can't change lists or columns.
@@ -73,7 +102,7 @@ export function manualSteps(report: SharepointVerifyReport): string[] {
         `Create a list named ${name} with these columns: ${list.columns.map(describe).join(', ')}. Then enter its ID on the destination.`,
       ];
     }
-    if (list.status === 'notFound') {
+    if (list.status === 'notFound' || list.status === 'notAList' || list.status === 'inUse') {
       return [];
     }
     return [
@@ -96,9 +125,11 @@ export function manualSteps(report: SharepointVerifyReport): string[] {
 
 const needsSetup = (report?: SharepointVerifyReport) =>
   report?.documentLibrary?.status === 'notCreated' ||
+  report?.documentLibrary?.status === 'found' ||
   !!report?.lists.some(
     ({ status, columns }) =>
       status === 'notCreated' ||
+      status === 'found' ||
       (status === 'ok' &&
         columns.some(({ status: columnStatus }) => columnStatus === 'missing' || columnStatus === 'notIndexed')),
   );
@@ -182,12 +213,6 @@ export const VerifySetupModal = ({ destination, onClose }: VerifySetupModalProps
           {describeTestFailure(result.errorCode)}
         </GoabCallout>
       )}
-      {idle && result?.listNameTaken && (
-        <GoabCallout type="important" heading="A list with that name already exists" testId="verify-setup-name-taken">
-          {result.listNameTaken.map(({ listName }) => `'${listName}'`).join(', ')} already exists on the site. Change
-          the detail list's name on the destination, or enter that list's ID if you meant to use it.
-        </GoabCallout>
-      )}
       {idle && setup && !setup.permissionDenied && (
         <GoabCallout
           type={setup.failures.length ? 'important' : 'success'}
@@ -196,15 +221,14 @@ export const VerifySetupModal = ({ destination, onClose }: VerifySetupModalProps
         >
           Created {setup.createdLists.length} lists and {setup.createdColumns.length} columns, and indexed{' '}
           {setup.indexedColumns.length} columns.
+          {setup.foundLists?.map(({ listName }) => ` Used the existing list '${listName}'.`)}
           {setup.createdLibrary && ` Created the document library '${setup.createdLibrary.libraryName}'.`}
+          {setup.foundLibrary && ` Used the existing document library '${setup.foundLibrary.libraryName}'.`}
           {setup.failures.length > 0 && (
             <ul>
               {setup.failures.map((failure, index) => (
                 <li key={index}>
-                  {failure.name ?? 'List'}:{' '}
-                  {failure.errorCode === 'invalid-column-name'
-                    ? 'SharePoint cannot use this column name. Use letters, numbers and underscores.'
-                    : describeTestFailure(failure.errorCode)}
+                  {failure.name ?? 'List'}: {describeSetupFailure(failure)}
                 </li>
               ))}
             </ul>
@@ -223,7 +247,7 @@ export const VerifySetupModal = ({ destination, onClose }: VerifySetupModalProps
       )}
       {idle && libraryUnusable && (
         <GoabCallout type="important" heading="The document library can't be used" testId="verify-setup-library">
-          {LIBRARY_STATUS[libraryStatus]}
+          {describeLibrary(report.documentLibrary)}
         </GoabCallout>
       )}
       {idle && report?.ready && (
@@ -265,7 +289,7 @@ export const VerifySetupModal = ({ destination, onClose }: VerifySetupModalProps
         <VerifyList data-testid="verify-document-library">
           <h3>Document library</h3>
           <p>{report.documentLibrary.libraryName ?? report.documentLibrary.libraryId}</p>
-          <p>{LIBRARY_STATUS[report.documentLibrary.status]}</p>
+          <p>{describeLibrary(report.documentLibrary)}</p>
         </VerifyList>
       )}
     </GoabModal>
