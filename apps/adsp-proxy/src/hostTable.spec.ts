@@ -71,8 +71,39 @@ describe('HostTable', () => {
     ['a non-integer timeout', [{ ...entry, timeoutMs: 1.5 }]],
     ['JSON that is not an array', { hosts: ['a'], upstream: 'http://a-direct:3333' }],
     ['an entry that is not an object', ['file-service']],
+    ['an upstream with a path', [{ hosts: ['a'], upstream: 'http://a-direct:3333/file/v1' }]],
+    ['an upstream with a query', [{ hosts: ['a'], upstream: 'http://a-direct:3333?x=1' }]],
+    ['an upstream with a fragment', [{ hosts: ['a'], upstream: 'http://a-direct:3333#f' }]],
+    ['an upstream with credentials', [{ hosts: ['a'], upstream: 'http://user:secret@a-direct:3333' }]],
+    ['an upstream outside the namespace', [{ hosts: ['a'], upstream: 'http://something-direct.example.com' }]],
+    ['an upstream given as a cluster name', [{ hosts: ['a'], upstream: 'http://a-direct.adsp-dev.svc:3333' }]],
+    ['the proxy itself as an upstream', [{ hosts: ['a'], upstream: 'http://adsp-proxy-direct:3333' }]],
+    ['a host that is not a valid name', [{ hosts: ['file service'], upstream: 'http://a-direct:3333' }]],
+    ['a host with a port', [{ hosts: ['file-service:3333'], upstream: 'http://a-direct:3333' }]],
   ])('rejects %s', (_name, value) => {
     expect(() => HostTable.parse(JSON.stringify(value))).toThrow(InvalidHostTableError);
+  });
+
+  it.each([
+    ['a port that is not a number', 'file-service:abc'],
+    ['a second port', 'file-service:3333:1'],
+    ['an empty port', 'file-service:'],
+    ['a port with more than 5 digits', 'file-service:333333'],
+    ['text after an IPv6 address', '[::1]x'],
+    ['a name with a space', 'file service'],
+    ['a name with a slash', 'file-service/x'],
+  ])('does not resolve a Host with %s', (_name, hostHeader) => {
+    const table = HostTable.parse(
+      JSON.stringify([{ hosts: ['file-service', '[::1]'], upstream: 'http://a-direct:3333' }]),
+    );
+
+    expect(table.resolve(hostHeader)).toBeUndefined();
+  });
+
+  it('resolves a bracketed IPv6 host with a port', () => {
+    const table = HostTable.parse(JSON.stringify([{ hosts: ['[::1]'], upstream: 'http://a-direct:3333' }]));
+
+    expect(table.resolve('[::1]:3333')?.upstream.href).toBe('http://a-direct:3333/');
   });
 
   it('rejects malformed JSON', () => {

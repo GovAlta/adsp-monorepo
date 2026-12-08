@@ -18,15 +18,38 @@ export class InvalidHostTableError extends Error {
   }
 }
 
-function normalizeHost(host: string): string {
-  const lower = host.trim().toLowerCase();
-  if (lower.startsWith('[')) {
-    const end = lower.indexOf(']');
-    return end === -1 ? lower : lower.substring(0, end + 1);
+const NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+const IPV6 = /^\[[0-9a-f:.]+\]$/;
+const PORT = /^[0-9]{1,5}$/;
+const DIRECT_SERVICE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?-direct$/;
+const PROXY_SERVICE = 'adsp-proxy-direct';
+
+// Returns the host name of a Host value in lower case, without its port and one trailing dot.
+// Returns undefined when the value is not a host name or bracketed IPv6 address with an optional numeric port.
+function parseHost(value: string): string | undefined {
+  const lower = value.trim().toLowerCase();
+  const end = lower.startsWith('[') ? lower.indexOf(']') + 1 : 0;
+  if (end === 0 && lower.startsWith('[')) {
+    return undefined;
   }
-  const colon = lower.indexOf(':');
+  const colon = lower.indexOf(':', end);
   const name = colon === -1 ? lower : lower.substring(0, colon);
-  return name.endsWith('.') ? name.substring(0, name.length - 1) : name;
+  if (colon !== -1 && !PORT.test(lower.substring(colon + 1))) {
+    return undefined;
+  }
+  if (end > 0) {
+    return name.length === end && IPV6.test(name) ? name : undefined;
+  }
+  const withoutDot = name.endsWith('.') ? name.substring(0, name.length - 1) : name;
+  return NAME.test(withoutDot) ? withoutDot : undefined;
+}
+
+function parseTableHost(value: unknown, index: number): string {
+  const host = typeof value === 'string' ? parseHost(value) : undefined;
+  if (!host || (value as string).trim().toLowerCase().replace(/\.$/, '') !== host) {
+    throw new InvalidHostTableError(`entry ${index} has a host that is not a host name without a port.`);
+  }
+  return host;
 }
 
 function parseUpstream(value: unknown, index: number): URL {
@@ -39,9 +62,14 @@ function parseUpstream(value: unknown, index: number): URL {
   if (upstream.protocol !== 'http:') {
     throw new InvalidHostTableError(`entry ${index} upstream must use http.`);
   }
-  // Forwarding to anything but a -direct Service could lead back to the proxy itself.
-  if (!upstream.hostname.split('.')[0].endsWith('-direct')) {
-    throw new InvalidHostTableError(`entry ${index} upstream must be a -direct Service.`);
+  if (upstream.username || upstream.password || upstream.pathname !== '/' || upstream.search || upstream.hash) {
+    throw new InvalidHostTableError(`entry ${index} upstream must have only a scheme, a host and a port.`);
+  }
+  // This enforces the naming convention only: the upstream is a Service in this namespace named <service>-direct.
+  // That the Service selects the service's own pods, and not the proxy, is set by its template and checked by
+  // deploymentConfig.spec.ts.
+  if (!DIRECT_SERVICE.test(upstream.hostname) || upstream.hostname === PROXY_SERVICE) {
+    throw new InvalidHostTableError(`entry ${index} upstream must be a <service>-direct Service in this namespace.`);
   }
   return upstream;
 }
@@ -80,10 +108,7 @@ export class HostTable {
         timeoutMs: parseTimeout(entry.timeoutMs, index),
       };
       for (const host of entry.hosts) {
-        const key = typeof host === 'string' ? normalizeHost(host) : '';
-        if (!key) {
-          throw new InvalidHostTableError(`entry ${index} has a blank host.`);
-        }
+        const key = parseTableHost(host, index);
         if (targets.has(key)) {
           throw new InvalidHostTableError(`host ${key} is listed more than once.`);
         }
@@ -98,6 +123,7 @@ export class HostTable {
   }
 
   resolve(hostHeader: string | undefined): ProxyTarget | undefined {
-    return hostHeader ? this.targets.get(normalizeHost(hostHeader)) : undefined;
+    const host = hostHeader ? parseHost(hostHeader) : undefined;
+    return host ? this.targets.get(host) : undefined;
   }
 }
