@@ -9,6 +9,8 @@ import {
   FileTypeEntity,
   FileStorageProvider,
   FileTypeRepository,
+  StoredFileRepository,
+  StoredFileTotal,
 } from '../file';
 import { fileSchema } from './schema';
 import { FileDoc } from './types';
@@ -27,7 +29,7 @@ interface QueryProps {
   };
 }
 
-export class MongoFileRepository implements FileRepository {
+export class MongoFileRepository implements FileRepository, StoredFileRepository {
   private model: Model<FileDoc>;
 
   constructor(
@@ -102,6 +104,23 @@ export class MongoFileRepository implements FileRepository {
     return new Promise<boolean>((resolve, reject) =>
       this.model.findOneAndDelete({ _id: entity.id }, null, (err, doc) => (err ? reject(err) : resolve(!!doc)))
     );
+  }
+
+  async getStoredTotals(): Promise<StoredFileTotal[]> {
+    const results = await this.model
+      .aggregate<{ _id: { spaceId: string; typeId: string }; files: number; bytes: number }>([
+        { $match: { deleted: false } },
+        {
+          $group: {
+            _id: { spaceId: '$spaceId', typeId: '$typeId' },
+            files: { $sum: 1 },
+            bytes: { $sum: '$size' },
+          },
+        },
+      ])
+      .exec();
+
+    return results.map(({ _id, files, bytes }) => ({ tenantId: _id.spaceId, typeId: _id.typeId, files, bytes }));
   }
 
   fromDoc(type: FileTypeEntity, values: FileDoc): FileEntity {

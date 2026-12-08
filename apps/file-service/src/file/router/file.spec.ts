@@ -5,9 +5,10 @@ import { Logger } from 'winston';
 import { Mock, It } from 'moq.ts';
 import { downloadFile, getFiles, uploadFile } from '.';
 import { FileEntity, FileTypeEntity } from '..';
-import { FileType, ServiceUserRoles } from '../types';
+import { FileRecord, FileType, ServiceUserRoles } from '../types';
+import { FileMetrics } from '../metrics';
 import { createFileRouter, deleteFile, deleteFiles, fileOperation, getFile, getType, getTypes } from './file';
-import { Readable } from 'stream';
+import { Readable, Writable } from 'stream';
 
 jest.mock('file-type', () => ({ fileTypeFromBuffer: jest.fn() }));
 
@@ -1272,6 +1273,214 @@ describe('file router', () => {
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(next).toBeCalledWith(expect.any(InvalidOperationError));
+    });
+  });
+
+  describe('metrics', () => {
+    const metricsMock: jest.Mocked<FileMetrics> = {
+      recordUpload: jest.fn(),
+      recordUploadFailure: jest.fn(),
+      recordDownload: jest.fn(),
+      recordDeletion: jest.fn(),
+    };
+    const user = { tenantId, id: 'tester', name: 'Tester', roles: ['test-updater', 'test-reader'] };
+    const createFile = (values: Partial<FileRecord> = {}) =>
+      new FileEntity(storageProviderMock, fileRepositoryMock, new FileTypeEntity(fileType), {
+        tenantId,
+        id: 'metrics-file',
+        filename: 'test.txt',
+        recordId: 'test-123',
+        deleted: false,
+        scanned: true,
+        size: 10,
+        created: new Date(),
+        createdBy: { id: 'tester', name: 'Tester' },
+        ...values,
+      });
+    const createResponse = () =>
+      Object.assign(
+        new Writable({
+          write(_chunk, _encoding, callback) {
+            callback();
+          },
+        }),
+        { setHeader: jest.fn(), status: jest.fn() },
+      );
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it('counts an upload once the file is stored', () => {
+      const uploaded = createFile();
+      const req = { user, fileEntity: uploaded };
+
+      uploadFile(apiId, loggerMock, eventServiceMock, auditServiceMock, metricsMock)(
+        req as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordUpload).toHaveBeenCalledWith(uploaded, 'upload');
+      expect(metricsMock.recordUploadFailure).not.toHaveBeenCalled();
+    });
+
+    it('counts an upload without a file as a failure and not an upload', () => {
+      const req = { user, tenant: { id: tenantId } };
+
+      uploadFile(apiId, loggerMock, eventServiceMock, auditServiceMock, metricsMock)(
+        req as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordUploadFailure).toHaveBeenCalledWith(
+        tenantId,
+        undefined,
+        expect.any(InvalidOperationError),
+      );
+      expect(metricsMock.recordUpload).not.toHaveBeenCalled();
+    });
+
+    it('counts a download with its length after the stream completes', async () => {
+      const downloaded = createFile();
+      const req = { user, query: {}, fileEntity: downloaded, range: jest.fn(() => undefined), method: 'GET' };
+      storageProviderMock.readFile.mockResolvedValueOnce(Readable.from(['0123456789']));
+
+      await downloadFile(loggerMock, auditServiceMock, metricsMock)(
+        req as unknown as Request,
+        createResponse() as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDownload).toHaveBeenCalledWith(downloaded, 10);
+    });
+
+    it('counts the range length of a ranged download', async () => {
+      const downloaded = createFile();
+      const range = Object.assign([{ start: 2, end: 5 }], { type: 'bytes' });
+      const req = { user, query: {}, fileEntity: downloaded, range: jest.fn(() => range), method: 'GET' };
+      storageProviderMock.readFile.mockResolvedValueOnce(Readable.from(['2345']));
+
+      await downloadFile(loggerMock, auditServiceMock, metricsMock)(
+        req as unknown as Request,
+        createResponse() as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDownload).toHaveBeenCalledWith(downloaded, 4);
+    });
+
+    it('does not count a download whose stream fails', async () => {
+      const req = { user, query: {}, fileEntity: createFile(), range: jest.fn(() => undefined), method: 'GET' };
+      const stream = new Readable({
+        read() {
+          this.destroy(new Error('Connection reset'));
+        },
+      });
+      storageProviderMock.readFile.mockResolvedValueOnce(stream);
+
+      await downloadFile(loggerMock, auditServiceMock, metricsMock)(
+        req as unknown as Request,
+        createResponse() as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDownload).not.toHaveBeenCalled();
+    });
+
+    it('does not count a HEAD request as a download', async () => {
+      const req = { user, query: {}, fileEntity: createFile(), range: jest.fn(() => undefined), method: 'HEAD' };
+      storageProviderMock.readFile.mockResolvedValueOnce(Readable.from(['0123456789']));
+
+      await downloadFile(loggerMock, auditServiceMock, metricsMock)(
+        req as unknown as Request,
+        createResponse() as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDownload).not.toHaveBeenCalled();
+    });
+
+    it('counts an explicit deletion', async () => {
+      const deleted = createFile();
+      fileRepositoryMock.save.mockResolvedValueOnce(deleted);
+
+      await deleteFile(apiId, loggerMock, eventServiceMock, auditServiceMock, metricsMock)(
+        { user, fileEntity: deleted } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDeletion).toHaveBeenCalledWith(deleted, 'explicit');
+    });
+
+    it('does not count a file already marked for deletion again', async () => {
+      const deleted = createFile({ deleted: true });
+      fileRepositoryMock.save.mockResolvedValueOnce(deleted);
+
+      await deleteFile(apiId, loggerMock, eventServiceMock, auditServiceMock, metricsMock)(
+        { user, fileEntity: deleted } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDeletion).not.toHaveBeenCalled();
+    });
+
+    it('does not count a deletion that fails to save', async () => {
+      fileRepositoryMock.save.mockRejectedValueOnce(new Error('Database unavailable'));
+
+      await deleteFile(apiId, loggerMock, eventServiceMock, auditServiceMock, metricsMock)(
+        { user, fileEntity: createFile() } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDeletion).not.toHaveBeenCalled();
+    });
+
+    it('counts each file of a multiple file deletion', async () => {
+      const first = createFile({ id: 'file-1' });
+      const second = createFile({ id: 'file-2' });
+      fileRepositoryMock.get.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+      fileRepositoryMock.save.mockImplementation((e) => Promise.resolve(e));
+
+      await deleteFiles(apiId, loggerMock, eventServiceMock, auditServiceMock, fileRepositoryMock, metricsMock)(
+        { user, query: { files: 'file-1,file-2' } } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordDeletion).toHaveBeenCalledWith(first, 'explicit');
+      expect(metricsMock.recordDeletion).toHaveBeenCalledWith(second, 'explicit');
+    });
+
+    it('counts a copy as an upload from copy', async () => {
+      fileRepositoryMock.save.mockImplementation((e) => Promise.resolve(e));
+      storageProviderMock.copyFile.mockResolvedValueOnce(true);
+
+      await fileOperation(apiId, loggerMock, eventServiceMock, auditServiceMock, metricsMock)(
+        { user, fileEntity: createFile(), body: { operation: 'copy' } } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordUpload).toHaveBeenCalledWith(expect.any(FileEntity), 'copy');
+    });
+
+    it('does not count a failed copy', async () => {
+      fileRepositoryMock.save.mockImplementation((e) => Promise.resolve(e));
+      storageProviderMock.copyFile.mockResolvedValueOnce(false);
+      storageProviderMock.deleteFile.mockResolvedValueOnce(true);
+
+      await fileOperation(apiId, loggerMock, eventServiceMock, auditServiceMock, metricsMock)(
+        { user, fileEntity: createFile(), body: { operation: 'copy' } } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(metricsMock.recordUpload).not.toHaveBeenCalled();
     });
   });
 });

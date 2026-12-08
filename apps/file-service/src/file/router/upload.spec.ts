@@ -89,6 +89,7 @@ describe('upload', () => {
 
       await engine._handleFile(req as unknown as Request, multerFile as Express.Multer.File, cb);
       expect(req['fileEntity']).toBe(file);
+      expect(req['uploadFileTypeId']).toBe('test');
       expect(cb).toHaveBeenCalled();
     });
 
@@ -151,6 +152,21 @@ describe('upload', () => {
   });
 
   describe('uploadSingleFile', () => {
+    const metricsMock = {
+      recordUpload: jest.fn(),
+      recordUploadFailure: jest.fn(),
+      recordDownload: jest.fn(),
+      recordDeletion: jest.fn(),
+    };
+    const failingUpload = (err: unknown) =>
+      ({
+        single: jest.fn(() => (_req: Request, _res: Response, callback: NextFunction) => callback(err)),
+      }) as unknown as multer.Multer;
+
+    beforeEach(() => {
+      metricsMock.recordUploadFailure.mockReset();
+    });
+
     it('maps file size errors to 413', () => {
       const upload = {
         single: jest.fn(() => (_req: Request, _res: Response, callback: NextFunction) =>
@@ -164,6 +180,43 @@ describe('upload', () => {
       expect(next).toHaveBeenCalledWith(
         expect.objectContaining({ extra: expect.objectContaining({ statusCode: 413 }) }),
       );
+    });
+
+    it('counts a rejected upload with the resolved file type', () => {
+      const req = { tenant: { id: tenantId }, uploadFileTypeId: 'test' };
+      const next = jest.fn();
+
+      uploadSingleFile(failingUpload(new multer.MulterError('LIMIT_FILE_SIZE')), metricsMock)(
+        req as unknown as Request,
+        {} as Response,
+        next,
+      );
+
+      expect(metricsMock.recordUploadFailure).toHaveBeenCalledWith(
+        tenantId,
+        'test',
+        expect.objectContaining({ extra: expect.objectContaining({ statusCode: 413 }) }),
+      );
+    });
+
+    it('counts a storage failure with the error passed on', () => {
+      const req = { tenant: { id: tenantId } };
+      const next = jest.fn();
+      const err = new Error('Storage provider failed to save uploaded file.');
+
+      uploadSingleFile(failingUpload(err), metricsMock)(req as unknown as Request, {} as Response, next);
+
+      expect(metricsMock.recordUploadFailure).toHaveBeenCalledWith(tenantId, undefined, err);
+      expect(next).toHaveBeenCalledWith(err);
+    });
+
+    it('does not count a successful upload as a failure', () => {
+      const next = jest.fn();
+
+      uploadSingleFile(failingUpload(undefined), metricsMock)({} as Request, {} as Response, next);
+
+      expect(metricsMock.recordUploadFailure).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith();
     });
   });
 
