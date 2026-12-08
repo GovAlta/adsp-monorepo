@@ -70,7 +70,11 @@ describe('tenant routers documented behaviour', () => {
   const tenantAdmin = user('tenant-admin', [TenantServiceRoles.TenantAdmin]);
   const plain = user('plain', []);
 
-  function createApp(currentUser: User | null, routers = { createTenantRouter, createTenantV2Router }): Express {
+  function createApp(
+    currentUser: User | null,
+    routers = { createTenantRouter, createTenantV2Router },
+    { creationLimitPerUser }: { creationLimitPerUser?: number } = {},
+  ): Express {
     const app = express();
     app.use(documented.middleware);
     app.use(express.json());
@@ -90,6 +94,7 @@ describe('tenant routers documented behaviour', () => {
         realmService: realmServiceMock as never,
         eventService: eventServiceMock,
         auditService: auditServiceMock,
+        creationLimitPerUser,
       }),
     );
     app.use(
@@ -101,6 +106,7 @@ describe('tenant routers documented behaviour', () => {
         eventService: eventServiceMock,
         auditService: auditServiceMock,
         membershipReader: membershipReaderMock,
+        creationLimitPerUser,
       }),
     );
     app.use(createErrorHandler(loggerMock));
@@ -220,6 +226,21 @@ describe('tenant routers documented behaviour', () => {
         expect(res.status).toBe(400);
         expect(res.body.errorMessage).toContain('already been used');
       });
+
+      it('responds 429 when a beta-tester has reached the creation limit', async () => {
+        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+        const res = await request(createApp(existingAdmin)).post('/api/tenant/v1').send({ name: 'New Tenant' });
+        expect(res.status).toBe(429);
+        expect(res.body.errorMessage).toContain('up to 1 tenant');
+      });
+
+      it('uses the configured creation limit', async () => {
+        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+        const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 2 }))
+          .post('/api/tenant/v1')
+          .send({ name: 'New Tenant' });
+        expect(res.status).toBe(202);
+      });
     });
 
     describe('DELETE /api/tenant/v1', () => {
@@ -316,7 +337,9 @@ describe('tenant routers documented behaviour', () => {
       });
 
       it('responds 404 to a tenant user without a tenant ID', async () => {
-        const res = await request(createApp(user('no-tenant', [], { tenantId: undefined }))).get('/api/tenant/v1/realm/test-realm');
+        const res = await request(createApp(user('no-tenant', [], { tenantId: undefined }))).get(
+          '/api/tenant/v1/realm/test-realm',
+        );
         expect(res.status).toBe(404);
       });
 
@@ -372,7 +395,9 @@ describe('tenant routers documented behaviour', () => {
       });
 
       it('responds 404 to a tenant user without a tenant ID', async () => {
-        const res = await request(createApp(user('no-tenant', [], { tenantId: undefined }))).post(`/api/tenant/v1/${path}`).send(found);
+        const res = await request(createApp(user('no-tenant', [], { tenantId: undefined })))
+          .post(`/api/tenant/v1/${path}`)
+          .send(found);
         expect(res.status).toBe(404);
       });
       it.each([{ $ne: null }, { $regex: '.*' }, ['admin@other.co'], ''])(
@@ -570,6 +595,49 @@ describe('tenant routers documented behaviour', () => {
         expect(res.status).toBe(401);
       });
     });
+    describe('GET /api/tenant/v2/creation-limit', () => {
+      it("returns a beta-tester's limit, how many tenants they administer and how many are left", async () => {
+        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+        const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 2 })).get(
+          '/api/tenant/v2/creation-limit',
+        );
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ limit: 2, used: 1, remaining: 1 });
+      });
+
+      it('returns no limit for a tenant-service-admin', async () => {
+        const res = await request(createApp({ ...serviceAdmin, email: 'admin@test.co' } as User)).get(
+          '/api/tenant/v2/creation-limit',
+        );
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ limit: null, used: 1, remaining: null });
+      });
+
+      it('responds 400 for a caller without an email', async () => {
+        const res = await request(createApp({ ...betaTester, email: undefined } as User)).get(
+          '/api/tenant/v2/creation-limit',
+        );
+        expect(res.status).toBe(400);
+      });
+
+      it.each([
+        ['a core user without the beta-tester role', core('member', [])],
+        ['a tenant user', user('tester', [TenantServiceRoles.BetaTester])],
+        ['a request without a bearer token', null],
+      ])('responds 401 to %s', async (_case, caller) => {
+        const res = await request(createApp(caller)).get('/api/tenant/v2/creation-limit');
+        expect(res.status).toBe(401);
+        expect(repositoryMock.find).not.toHaveBeenCalled();
+      });
+
+      it('responds 429 when rate limited', async () => {
+        const res = await exhaustRateLimit(createRateLimitedApp(betaTester), (agent) =>
+          agent.get('/api/tenant/v2/creation-limit'),
+        );
+        expect(res.status).toBe(429);
+      });
+    });
+
     describe('GET /api/tenant/v2/tenants', () => {
       it('allows an anonymous request with name criteria, without the administrator email', async () => {
         const res = await request(createApp(null)).get('/api/tenant/v2/tenants?name=Other');
@@ -669,10 +737,31 @@ describe('tenant routers documented behaviour', () => {
         expect(res.status).toBe(400);
       });
 
-      it('responds 400 when a beta-tester is already the administrator of a tenant', async () => {
+      it('responds 429, naming the limit, when a beta-tester has reached the creation limit', async () => {
         const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
         const res = await request(createApp(existingAdmin)).post('/api/tenant/v2/tenants').send({ name: 'New Tenant' });
-        expect(res.status).toBe(400);
+        expect(res.status).toBe(429);
+        expect(res.body.errorMessage).toContain('You can create up to 1 tenant and you already administer 1.');
+        expect(repositoryMock.save).not.toHaveBeenCalled();
+      });
+
+      it('uses the configured creation limit', async () => {
+        const existingAdmin = { ...betaTester, email: 'admin@test.co' } as User;
+        const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 2 }))
+          .post('/api/tenant/v2/tenants')
+          .send({ name: 'New Tenant' });
+        expect(res.status).toBe(202);
+      });
+
+      it('lets a tenant-service-admin create past the creation limit', async () => {
+        const res = await request(
+          createApp({ ...serviceAdmin, email: 'admin@test.co' } as User, undefined, {
+            creationLimitPerUser: 0,
+          }),
+        )
+          .post('/api/tenant/v2/tenants')
+          .send({ name: 'New Tenant' });
+        expect(res.status).toBe(202);
       });
 
       it.each([
