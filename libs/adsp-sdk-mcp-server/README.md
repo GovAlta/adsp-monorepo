@@ -630,17 +630,17 @@ for a tenant but can't approve one:
    without `Dev`, `UAT`, `Test` or `Prod` as a word. It must be free, by an anonymous
    `GET /api/tenant/v2/tenants?name=`; tenants still being set up aren't listed there, so a clash with one only shows
    when the tenant is created. If the server already holds a sign-in for the caller (from `list_my_tenants`, say),
-   its token must carry the core-realm role `beta-tester` or `tenant-service-admin`, and the caller must have a
-   tenant left under the creation limit (`GET /api/tenant/v2/creation-limit`), or the call is refused. If it
-   doesn't, the call asks for no separate sign-in: the page's sign-in in step 3 gives the server its token.
+   the caller must have a tenant left under the creation limit (`GET /api/tenant/v2/creation-limit`), or the call is
+   refused. Any core-realm user can create tenants; no role is needed. If the server holds no sign-in, the call asks
+   for no separate sign-in: the page's sign-in in step 3 gives the server its token.
 2. **Confirmation link.** The call answers with JSON-RPC error `-32042` carrying one `url` elicitation,
    `<MCP_PUBLIC_URL>/tenants/confirm?state=<state>`; the error message has the same link. Calling again with the same
    name before it is used returns the same link.
 3. **The page.** `GET /tenants/confirm` creates nothing. It sends the browser through the server's own sign-in
    (`/oauth/start`, PKCE, `urn:ads:platform:adsp-mcp-server`), and `/oauth/callback` hands back to the page only if
    the signed-in `sub` is the caller's. That sign-in keeps the server's token for the caller, as the one
-   `list_my_tenants` asks for does. Without `beta-tester` or `tenant-service-admin` on it, or with no tenant left
-   under the creation limit, the page says so and offers no **Create**. Otherwise it shows the name, the environment (`ADSP_ENVIRONMENT_NAME`) and that the user becomes the
+   `list_my_tenants` asks for does. With no tenant left under the creation limit, the page says so and offers no
+   **Create**. Otherwise it shows the name, the environment (`ADSP_ENVIRONMENT_NAME`) and that the user becomes the
    tenant's administrator and only the ADSP team can archive it, with **Create** and **Cancel**.
 4. **Create.** Only a `POST /tenants/confirm` from the page, with its one-time form token, calls
    `POST /api/tenant/v2/tenants` with the server's token for the caller. The server remembers the tenant id for the

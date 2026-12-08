@@ -1,7 +1,6 @@
 import { HttpRequestError } from '@abgov/adsp-cli';
 import * as express from 'express';
 import type { ServerSignIn } from '../signIn/serverSignIn';
-import { canCreateTenants } from './createRoles';
 import { hasNoTenantsLeft, tenantCount } from './creationLimit';
 import type { CreationConfirmations, TenantConfirmation } from './creationConfirmations';
 import type { TenantServiceClient } from './tenantService';
@@ -15,8 +14,8 @@ const LINK_EXPIRED =
 const CANCELLED = 'Tenant creation was cancelled; nothing was created. Return to your AI client.';
 const SIGN_IN_EXPIRED =
   'Your ADSP sign-in expired before the tenant was created. Return to your AI client and ask it to create the tenant again.';
-const NO_ROLE =
-  "Your ADSP account can't create tenants. Ask the ADSP team for the beta-tester role, then ask your AI client again.";
+const NOT_ALLOWED =
+  "ADSP didn't let your account create the tenant, so nothing was created. If this keeps happening, contact the ADSP team.";
 const NAME_REFUSED =
   'tenant-service refused the name; another tenant may have taken it. Return to your AI client and choose another name.';
 const LIMIT_REACHED = (limit: number, used: number) =>
@@ -137,7 +136,7 @@ export function createConfirmationRoutes({
       const status = err instanceof HttpRequestError ? err.status : undefined;
       console.error(`[adsp-sdk-mcp-server] Tenant creation failed with status ${status ?? 'unknown'}.`);
       if (status === 401 || status === 403) {
-        sendMessage(res, 400, NO_ROLE);
+        sendMessage(res, 400, NOT_ALLOWED);
       } else if (status === 429) {
         // tenant-service's reason names the limit, which this server doesn't know.
         sendMessage(res, 429, escapeHtml((err as Error).message));
@@ -198,10 +197,10 @@ export function createConfirmationRoutes({
       answeringFailures(res, async () => {
         const confirmation = await confirmations.find(state);
         if (confirmation) {
-          // The page's sign-in may be the caller's first, so the role is checked here, not only by the tool.
+          // The page's sign-in may be the caller's first, so the limit is checked here, not only by the tool.
           const token = await signIn.findToken(tokenRequestFor(confirmation.callerSub));
-          if (!token || !canCreateTenants(token.accessToken)) {
-            sendMessage(res, 400, token ? NO_ROLE : SIGN_IN_EXPIRED);
+          if (!token) {
+            sendMessage(res, 400, SIGN_IN_EXPIRED);
             return;
           }
           const limit = await tenants.getCreationLimit(token.accessToken);

@@ -24,7 +24,7 @@ const SERVER_CLIENT_ID = 'urn:ads:platform:adsp-mcp-server';
 const PAGE_SIGN_IN_STATE = 'p'.repeat(43);
 const PUBLIC_URL = 'https://mcp.example.test';
 const tokenWithRoles = (roles: string[]) => sign({ sub: 'user-1', realm_access: { roles } }, 'test-secret');
-const SERVER_TOKEN = tokenWithRoles(['beta-tester']);
+const SERVER_TOKEN = tokenWithRoles([]);
 
 describe('createConfirmationRoutes', () => {
   let signIn: jest.Mocked<ServerSignIn>;
@@ -156,14 +156,13 @@ describe('createConfirmationRoutes', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
     });
 
-    it("says the role is missing, with no Create button, when the signed-in user can't create tenants", async () => {
+    it('shows the Create button to a signed-in core user with no realm roles', async () => {
       signIn.findToken.mockResolvedValue({ accessToken: tokenWithRoles(['offline_access']) });
 
-      const { response, html, formToken } = await signedInPage();
+      const { response, formToken } = await signedInPage();
 
-      expect(response.status).toBe(400);
-      expect(html).toContain('beta-tester');
-      expect(formToken).toBeUndefined();
+      expect(response.status).toBe(200);
+      expect(formToken).toBeDefined();
       expect(signIn.findToken).toHaveBeenCalledWith({
         callerSub: 'user-1',
         realm: CORE_REALM,
@@ -254,7 +253,8 @@ describe('createConfirmationRoutes', () => {
     );
 
     it.each([
-      [401, 'beta-tester'],
+      [401, 'ADSP team'],
+      [403, 'ADSP team'],
       [400, 'name'],
     ])('explains a %i from tenant-service and reports no creation', async (status, text) => {
       tenants.create.mockRejectedValue(new MockHttpRequestError(status, 'refused'));
