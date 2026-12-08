@@ -71,6 +71,11 @@ const auditServiceMock = {
   droppedEventCount: 0,
 };
 
+const metricsMock = {
+  recordEventIssued: jest.fn(),
+  recordSubmissionFailed: jest.fn(),
+};
+
 const mockApp: Application = express();
 
 describe('applyEventMiddleware', () => {
@@ -88,14 +93,16 @@ describe('applyEventMiddleware', () => {
       configurationService: configurationServiceMock,
       eventService: eventServiceMock,
       auditService: auditServiceMock,
+      metrics: metricsMock,
     };
 
     const result = applyEventMiddleware(mockApp, props);
 
-    const routerProps = { eventService: props.eventService, logger: props.logger };
+    const routerProps = { eventService: props.eventService, logger: props.logger, metrics: metricsMock };
     const slicedProps = { ...props };
     delete slicedProps.eventService;
     delete slicedProps.auditService;
+    delete slicedProps.metrics;
     const jobsProps = { ...slicedProps, events: props.eventService.getItems() };
 
     expect(createEventRouter).toHaveBeenCalledWith(expect.objectContaining(routerProps));
@@ -116,6 +123,7 @@ describe('applyEventMiddleware', () => {
       configurationService: configurationServiceMock,
       eventService: eventServiceMock,
       auditService: auditServiceMock,
+      metrics: metricsMock,
     });
 
     const [eventRouterProps] = (createEventRouter as jest.Mock).mock.calls.at(-1);

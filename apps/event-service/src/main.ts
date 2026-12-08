@@ -28,6 +28,7 @@ import { ACCESS_SERVICE_ID, AccessAuditActions, createAccessAuditJob, LoginFailu
 import {
   applyEventMiddleware,
   configurationSchema,
+  createEventMetrics,
   EventServiceAuditActions,
   EventServiceRoles,
   Namespace,
@@ -226,6 +227,7 @@ const initializeApp = async (): Promise<express.Application> => {
     configurationService,
     eventService,
     auditService,
+    metrics: createEventMetrics(meterProvider?.getMeter('event-service')),
   });
 
   const swagger = JSON.parse(await promisify(readFile)(`${__dirname}/swagger.json`, 'utf8'));
