@@ -80,7 +80,16 @@ export { Channel } from './notification';
 export type { Template, NotificationType, NotificationTypeEvent } from './notification';
 export type { ValueDefinition } from './value';
 export type { ServiceRegistration, ServiceRole } from './registration';
-export { benchmark, startBenchmark, ServiceMetricsValueDefinition, CacheName, recordCacheResult } from './metrics';
+export {
+  benchmark,
+  startBenchmark,
+  ServiceMetricsValueDefinition,
+  CacheName,
+  recordCacheResult,
+  TENANT_METRIC_LABEL,
+  requireTenantMetricLabel,
+  toTenantMetricLabel,
+} from './metrics';
 export { instrumentJob } from './jobs';
 export type { InstrumentJobOptions } from './jobs';
 export { getContextTrace, instrumentAxios } from './trace';

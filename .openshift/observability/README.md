@@ -240,11 +240,11 @@ underscores, counters gain `_total`, and a millisecond histogram gains `_millise
 
 | Metric | Labels | Answers |
 |---|---|---|
-| `http_server_request_count_total` | `http_request_method`, `http_route`, `http_response_status_code`, `adsp_tenant` | Request rate, by route and status. |
+| `http_server_request_count_total` | `http_request_method`, `http_route`, `http_response_status_code`, `adsp_tenant`, `adsp_tenant_id` | Request rate, by route and status. |
 | `http_server_request_duration_milliseconds` | as above | Latency per route. |
 | `http_server_request_errors_total` | as above | 5xx rate. 4xx is not an error here; the caller owns those. |
 | `http_server_request_active` | `http_request_method` | In-flight requests. Method only -- the route is not known when a request starts, and the increment and decrement have to carry identical labels. |
-| `adsp_benchmark_duration_milliseconds` | `benchmark_name`, `http_request_method`, `http_route`, `adsp_tenant` | Where time goes inside a request: operation handling, tenant and configuration retrieval, validation. |
+| `adsp_benchmark_duration_milliseconds` | `benchmark_name`, `http_request_method`, `http_route`, `adsp_tenant`, `adsp_tenant_id` | Where time goes inside a request: operation handling, tenant and configuration retrieval, validation. |
 | `adsp_cache_lookups_total` | `adsp_cache_name`, `adsp_cache_result` | Whether the SDK's caches are working. `adsp_cache_name` is one of `configuration`, `directory`, `tenant`, `issuer`, `jwks-client`, plus any a service registers itself. |
 | `adsp_job_duration_milliseconds` | `adsp_job_name`, `adsp_job_result` | Scheduled job runtime, run rate (`_count`) and failure rate (`adsp_job_result="error"`). |
 | `platform_healthcheck_duration_milliseconds` | `cache_hit` | Cost of the health endpoint, split by whether it answered from its 120s cache. |
@@ -252,9 +252,10 @@ underscores, counters gain `_total`, and a millisecond histogram gains `_millise
 | `platform_healthcheck_dependency_failures_total` | `dependency` | Count of failed dependency checks. |
 
 Label sets are deliberately small and fixed. Route labels come from the Express route template, never
-the request path, and tenants appear as a single `adsp_tenant` label combining name and id rather than
+the request path, and tenants appear as an `adsp_tenant` label combining name and id rather than
 as a raw URN -- a URN contains regex metacharacters that Grafana's `:regex` formatter escapes into
-PromQL that will not parse.
+PromQL that will not parse. `adsp_tenant_id` carries the same bare id on its own, for the tenant
+metrics filter; it is one-to-one with `adsp_tenant`, so it adds no series.
 
 ### Replicas and collector replicas
 
