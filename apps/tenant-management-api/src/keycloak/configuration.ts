@@ -191,6 +191,24 @@ export const createAdspMcpPublicClientConfig = (id: string): ClientRepresentatio
     'Scope restricted to configuration-admin via clientScopeMappings.',
 });
 
+export const TENANT_METRICS_GATEWAY_CLIENT_ID = 'urn:ads:platform:tenant-metrics-gateway';
+export const TENANT_METRICS_VIEWER_ROLE = 'tenant-metrics-viewer';
+
+/**
+ * The tenant metrics gateway checks this role, through the memberships endpoint, before it shows a user a tenant's
+ * usage charts. The gateway doesn't register itself as a service, so new realms get its client and role from here.
+ */
+export const TENANT_METRICS_GATEWAY_SERVICE_CLIENT: { serviceId: AdspId; roles: ServiceRole[] } = {
+  serviceId: AdspId.parse(TENANT_METRICS_GATEWAY_CLIENT_ID),
+  roles: [
+    {
+      role: TENANT_METRICS_VIEWER_ROLE,
+      description: 'Tenant metrics viewer role that allows viewing usage charts of the tenant in tenant Grafana.',
+      inTenantAdmin: true,
+    },
+  ],
+};
+
 export const ADSP_CLI_CI_CLIENT_ID = 'adsp-cli-ci';
 
 export const MASTER_REALM = 'master';
