@@ -1,0 +1,448 @@
+components:
+  securitySchemes:
+    multiTenantSessionCookie:
+      type: apiKey
+      in: cookie
+      name: adsp_tk_mt_session
+  parameters:
+    TokenHandlerMultiTenantClientId:
+      name: clientId
+      description: ID of a token handler client of the tenant, or of the core configuration.
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+      example: my-client
+  responses:
+    TokenHandlerMultiTenantNoSession:
+      description: >-
+        No user is signed in on the multi-tenant session cookie, the user is not signed in to the tenant in the path on
+        this session, or the tenant's tokens could not be refreshed (they are then removed from the session).
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Unauthorized
+    TokenHandlerMultiTenantBadRequest:
+      description: Request is invalid, for example a parameter failed validation or the X-XSRF-TOKEN header doesn't match.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TokenHandlerError'
+          example:
+            errorMessage: Request must include valid CSRF token.
+    TokenHandlerMultiTenantNotFound:
+      description: The client, tenant or target doesn't exist, or the target isn't a target of the tenant's client.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TokenHandlerError'
+          example:
+            errorMessage: tenant with ID 'no-such-tenant' could not be found.
+  schemas:
+    TokenHandlerMultiTenantSession:
+      type: object
+      properties:
+        id:
+          type: string
+          description: >-
+            ID of the user in access service, from the core realm if the user signed in to it, otherwise from the first
+            tenant the user signed in to.
+        name:
+          type: string
+        email:
+          type: string
+        tenants:
+          type: array
+          items:
+            type: object
+            properties:
+              tenantId:
+                type: string
+                description: URN of the tenant, or `core` for the core realm.
+              roles:
+                type: array
+                description: Roles of the user in the tenant, from the access token.
+                items:
+                  type: string
+              expiry:
+                type: string
+                format: date-time
+                description: When the tenant's tokens expire, based on the expiry of the refresh token.
+              authenticatedBy:
+                type: string
+                description: ID of the token handler client that the user signed in to the tenant with.
+      example:
+        id: 0a1b2c3d-4e5f-6789-abcd-ef0123456789
+        name: Test User
+        email: test.user@gov.ab.ca
+        tenants:
+          - tenantId: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+            roles:
+              - urn:ads:platform:form-service:form-admin
+            expiry: '2026-12-04T20:30:00.000Z'
+            authenticatedBy: my-client
+
+/token-handler/v1/multi-tenant/clients/{clientId}/auth:
+  get:
+    tags:
+      - Multi-tenant
+    description: >-
+      Starts sign in to a tenant for a session that holds the tokens of several tenants for one person, and redirects
+      to access service. Signing in to another tenant adds that tenant's tokens to the session and keeps the others.
+      The multi-tenant endpoints have their own session cookie and don't share sessions with the other token handler
+      endpoints.
+    security: []
+    parameters:
+      - $ref: '#/components/parameters/TokenHandlerMultiTenantClientId'
+      - name: tenant
+        description: >-
+          Name or URN of the tenant to sign in to, or `core` to sign in to the core realm with a client registered there
+          (see the core-registration endpoint). Once the user has signed in to the core realm, the session's lifetime
+          follows the core realm's tokens.
+        in: query
+        required: true
+        schema:
+          type: string
+        example: my-tenant
+      - name: callbackUrl
+        description: >-
+          URL of the callback endpoint on the frontend site, which must be a valid redirect URI of the client in access
+          service.
+        in: query
+        required: true
+        schema:
+          type: string
+        example: https://myapp.example.ca/token-handler/multi-tenant/clients/my-client/callback
+    responses:
+      302:
+        description: >-
+          Redirect to sign in at access service. If the user signed in to the core realm on the session, the tenant is
+          first checked against the user's tenant memberships, and the request is instead redirected to the client's
+          failure URL with an `error` query parameter: `not_member` if the user isn't a member of the tenant,
+          `membership_unavailable` if the memberships couldn't be read (the session is kept), or `session_expired` if
+          the core realm's tokens couldn't be refreshed (the session is ended).
+      400:
+        $ref: '#/components/responses/TokenHandlerMultiTenantBadRequest'
+      404:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNotFound'
+
+/token-handler/v1/multi-tenant/clients/{clientId}/callback:
+  get:
+    tags:
+      - Multi-tenant
+    description: >-
+      Completes sign in, adds the tenant's tokens to the session, and redirects to the client's success URL, or to its
+      failure URL if sign in failed. The session gets a new ID and a CSRF token (the XSRF-TOKEN cookie) with its first
+      tenant.
+    security: []
+    parameters:
+      - $ref: '#/components/parameters/TokenHandlerMultiTenantClientId'
+    responses:
+      302:
+        description: >-
+          Redirect to the client's success or failure URL. If the user signed in to the core realm on the session and
+          the tenant's account isn't the core user's linked account in the tenant, the tenant isn't added and the
+          failure URL has the `error` query parameter `account_mismatch`.
+      400:
+        $ref: '#/components/responses/TokenHandlerMultiTenantBadRequest'
+      404:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNotFound'
+
+/token-handler/v1/multi-tenant/clients/{clientId}/core-registration:
+  post:
+    tags:
+      - Multi-tenant
+    description: >-
+      Registers a client of the core configuration in the core realm, so that multi-tenant sessions can sign in to the
+      core realm with it (the tenant `core` on the auth endpoint). This is done once per environment; registering again
+      replaces the client in access service and its credentials.
+
+
+      Requires a bearer token from the core realm with the token-handler-admin role. Tokens from tenant realms are not
+      accepted.
+    parameters:
+      - $ref: '#/components/parameters/TokenHandlerMultiTenantClientId'
+    requestBody:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              registrationToken:
+                type: string
+                description: Initial access token created in the core realm for registering the client.
+            required:
+              - registrationToken
+          example:
+            registrationToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    responses:
+      200:
+        description: The client is registered in the core realm.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                registered:
+                  type: boolean
+            example:
+              registered: true
+      400:
+        $ref: '#/components/responses/TokenHandlerMultiTenantBadRequest'
+      401:
+        description: Request does not include a valid bearer token from the core realm. Tenant realm tokens are not accepted.
+        content:
+          text/plain:
+            schema:
+              type: string
+            example: Unauthorized
+      403:
+        description: The core realm user doesn't have the token-handler-admin role.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenHandlerError'
+            example:
+              errorMessage: 'User (ID: 0a1b2c3d-4e5f-6789-abcd-ef0123456789) not permitted to register client in core realm.'
+      404:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNotFound'
+
+/token-handler/v1/multi-tenant/clients/{clientId}/registrations:
+  get:
+    tags:
+      - Multi-tenant
+    description: >-
+      Retrieves whether a client of the core configuration is registered in a tenant's realm, so that a platform service
+      can register it only where it's missing. Registering again would replace the client and end its sign-ins.
+
+
+      Requires a bearer token from the core realm with the token-handler-admin role.
+    parameters:
+      - $ref: '#/components/parameters/TokenHandlerMultiTenantClientId'
+      - name: tenantId
+        description: URN of the tenant.
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+        example: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+    responses:
+      200:
+        description: Whether the client is registered in the tenant's realm.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                registered:
+                  type: boolean
+            example:
+              registered: false
+      400:
+        $ref: '#/components/responses/TokenHandlerMultiTenantBadRequest'
+      401:
+        description: Request does not include a valid bearer token from the core realm. Tenant realm tokens are not accepted.
+        content:
+          text/plain:
+            schema:
+              type: string
+            example: Unauthorized
+      403:
+        description: The core realm user doesn't have the token-handler-admin role.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenHandlerError'
+            example:
+              errorMessage: 'User (ID: 0a1b2c3d-4e5f-6789-abcd-ef0123456789) not permitted to get client registration for tenant.'
+      404:
+        description: The tenant doesn't exist, or the client isn't a client of the core configuration.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenHandlerError'
+            example:
+              errorMessage: client with ID 'my-client' could not be found.
+  post:
+    tags:
+      - Multi-tenant
+    description: >-
+      Registers a client of the core configuration in a tenant's realm, so that a platform application's client can be
+      set up for every tenant without the tenant's admins. Registering again replaces the client in access service and
+      its credentials. Sends the client-registered event for the tenant. A tenant's own clients are registered by its
+      admins with `POST /token-handler/v1/clients/{clientId}`.
+
+
+      Requires a bearer token from the core realm with the token-handler-admin role. Tokens from tenant realms are not
+      accepted.
+    parameters:
+      - $ref: '#/components/parameters/TokenHandlerMultiTenantClientId'
+      - name: tenantId
+        description: >-
+          URN of the tenant to register the client in. Tenant names aren't accepted, because they can change and are
+          matched loosely.
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+        example: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+    requestBody:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              registrationToken:
+                type: string
+                description: Initial access token created in the tenant's realm for registering the client.
+            required:
+              - registrationToken
+          example:
+            registrationToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    responses:
+      200:
+        description: The client is registered in the tenant's realm.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                registered:
+                  type: boolean
+            example:
+              registered: true
+      400:
+        $ref: '#/components/responses/TokenHandlerMultiTenantBadRequest'
+      401:
+        description: Request does not include a valid bearer token from the core realm. Tenant realm tokens are not accepted.
+        content:
+          text/plain:
+            schema:
+              type: string
+            example: Unauthorized
+      403:
+        description: The core realm user doesn't have the token-handler-admin role.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenHandlerError'
+            example:
+              errorMessage: 'User (ID: 0a1b2c3d-4e5f-6789-abcd-ef0123456789) not permitted to register client for tenant.'
+      404:
+        description: The tenant doesn't exist, or the client isn't a client of the core configuration.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenHandlerError'
+            example:
+              errorMessage: client with ID 'my-client' could not be found.
+
+/token-handler/v1/multi-tenant/logout:
+  get:
+    tags:
+      - Multi-tenant
+    description: Ends the multi-tenant session, with the tokens of every tenant in it, and redirects to the site root.
+    security:
+      - multiTenantSessionCookie: []
+    responses:
+      302:
+        description: Redirect to the site root.
+
+/token-handler/v1/multi-tenant/session:
+  get:
+    tags:
+      - Multi-tenant
+    description: Retrieves the signed in user and the tenants on the multi-tenant session.
+    security:
+      - multiTenantSessionCookie: []
+    responses:
+      200:
+        description: Request completed successfully.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenHandlerMultiTenantSession'
+      401:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNoSession'
+
+/token-handler/v1/multi-tenant/tenants/{tenant}/targets/{targetId}/{targetPath}:
+  parameters:
+    - name: tenant
+      description: >-
+        Name (as it is, or in kebab-case) or URN of a tenant that the user signed in to on the session, or `core` for
+        the core realm, which uses the targets of the core realm client the user signed in with. If the core realm's
+        tokens can't be refreshed, the whole session is ended. A tenant named "core" is addressed by its URN.
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+      example: my-tenant
+    - name: targetId
+      description: ID of the target of the client that the user signed in to the tenant with.
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+      example: form-service
+    - name: targetPath
+      description: >-
+        Request path on the upstream, relative to the base URL of the upstream in the directory service. It can have
+        any number of segments, which OpenAPI cannot express. Paths with dot segments or encoded path separators are
+        rejected. The query string is passed on unchanged.
+      in: path
+      required: true
+      schema:
+        type: string
+      example: form/v1/forms
+  get:
+    tags:
+      - Multi-tenant
+    description: >-
+      Proxies a GET request to the upstream of the target with the user's access token in the tenant. The token is
+      refreshed if it is about to expire. Requests with other methods (POST, PUT, PATCH, DELETE) are proxied the same
+      way and need the X-XSRF-TOKEN header.
+    security:
+      - multiTenantSessionCookie: []
+    responses:
+      200:
+        description: Request completed successfully by the upstream.
+      400:
+        $ref: '#/components/responses/TokenHandlerMultiTenantBadRequest'
+      401:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNoSession'
+      404:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNotFound'
+      default:
+        description: Any other response is the response of the upstream.
+  post:
+    tags:
+      - Multi-tenant
+    description: >-
+      Proxies a POST request to the upstream of the target with the user's access token in the tenant. The X-XSRF-TOKEN
+      header is required.
+    security:
+      - multiTenantSessionCookie: []
+    parameters:
+      - $ref: '#/components/parameters/TokenHandlerCsrfToken'
+    responses:
+      200:
+        description: Request completed successfully by the upstream.
+      400:
+        $ref: '#/components/responses/TokenHandlerMultiTenantBadRequest'
+      401:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNoSession'
+      404:
+        $ref: '#/components/responses/TokenHandlerMultiTenantNotFound'
+      default:
+        description: Any other response is the response of the upstream.

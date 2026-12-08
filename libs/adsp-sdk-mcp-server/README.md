@@ -5,7 +5,7 @@ An MCP (Model Context Protocol) server that gives an AI coding assistant grounde
 (`@abgov/adsp-service-sdk`), instead of guessing.
 
 It bundles the ADSP documentation site content, the OpenAPI specs of ADSP services, and a curated reference of every
-`@abgov/adsp-service-sdk` export, and exposes them via fourteen tools, plus `list_my_tenants` and `create_tenant` and `create_tenant` on the hosted server
+`@abgov/adsp-service-sdk` export, and exposes them via fifteen tools, plus `list_my_tenants` and `create_tenant` on the hosted server
 ([HTTP transport](#http-transport)):
 
 - `find_adsp_services` — match a product need, in the user's own words, to the ADSP services that provide it, so an
@@ -51,7 +51,27 @@ It bundles the ADSP documentation site content, the OpenAPI specs of ADSP servic
   optionally within one service. Returns `related` and `next`.
 - `read_service_endpoint` — one endpoint as its service's OpenAPI spec defines it: description, parameters, request
   body and responses with schema references inlined. `access` quotes the description's sentences about roles,
-  tenancy and anonymous access; structured role metadata is planned (CS-5731). Returns `related` and `next`.
+  tenancy and anonymous access; structured role metadata is planned (CS-5731). **Live for one field:** `url`, the
+  endpoint's full URL in the user's environment, from the directory service; left out when the directory can't be
+  reached. Returns `related` and `next`.
+- `resolve_service_url` — **live, no sign-in.** Resolves a platform service or API URN, such as
+  `urn:ads:platform:file-service` or `urn:ads:platform:tenant-service:v2`, to its URL in the user's environment;
+  without a URN, lists every platform directory entry. Also returns which directory it used and why. Tenant
+  namespaces aren't supported. See [Which environment the directory tools use](#which-environment-the-directory-tools-use).
+
+### Which environment the directory tools use
+
+`resolve_service_url` and the `url` on `read_service_endpoint` read the platform entries of the directory service
+(`GET /directory/v2/namespaces/platform/entries`), which needs no token, so neither asks the user to sign in. Each
+result's `directory` says which directory was used and where it came from:
+
+| Transport | Directory                                                                                                                                                                  |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| stdio     | `ADSP_DIRECTORY_SERVICE_URL` if set, else the preset for `ADSP_ENV`, else the environment from the last `npx @abgov/adsp-cli login --env`, else `prod`, as `adsp-cli` does |
+| HTTP      | The instance's `ADSP_DIRECTORY_SERVICE_URL`, which the server needs to start. Each hosted instance serves one environment                                                  |
+
+Over stdio, a `source` of `the prod default` means nothing chose an environment, so check it before trusting a prod
+URL.
 
 ### Building a browser app
 
@@ -178,7 +198,8 @@ The `initialize` result carries an `instructions` string (`src/instructions.ts`,
 no single tool description says: call `find_adsp_services` before designing a capability, and ask the user when a
 result has `ask` set; which tool answers which kind of question; how the live tools sign in, and that
 `get_adsp_mcp_server_info` tells how fresh the bundled content is. The sign-in part depends on the transport: over
-stdio, the two live tools need `npx @abgov/adsp-cli login`; over HTTP, `list_my_tenants` comes first for work in an
+stdio, `list_service_roles` and `get_service_configuration_schema` need `npx @abgov/adsp-cli login`, and
+`resolve_service_url` needs none; over HTTP, `list_my_tenants` comes first for work in an
 existing tenant, a new tenant goes straight to `create_tenant`, and the user signs in through their AI client. Clients such
 as Claude Code use it to decide when to search this server's deferred tools. It must not restate a tool description;
 `server.spec.ts` fails if it shares six or more consecutive words with one.
@@ -388,7 +409,8 @@ up to three), not on each result, and suggests reading the top endpoint (`query:
 ```
 
 `read_service_endpoint` keeps the endpoint's own fields (`service`, `serviceUrn`, `method`, `path`, `deprecated`,
-`access`, `description`, `tags`, `parameters`, `requestBody`, `responses`, `security`) and adds `related` and `next`
+`access`, `description`, `tags`, `parameters`, `requestBody`, `responses`, `security`), adds `url` when the directory
+answers, and adds `related` and `next`
 at the top level (`POST /file/v1/files` on `file-service`):
 
 ```json
@@ -608,7 +630,8 @@ for a tenant but can't approve one:
    without `Dev`, `UAT`, `Test` or `Prod` as a word. It must be free, by an anonymous
    `GET /api/tenant/v2/tenants?name=`; tenants still being set up aren't listed there, so a clash with one only shows
    when the tenant is created. If the server already holds a sign-in for the caller (from `list_my_tenants`, say),
-   its token must carry the core-realm role `beta-tester` or `tenant-service-admin`, or the call is refused. If it
+   its token must carry the core-realm role `beta-tester` or `tenant-service-admin`, and the caller must have a
+   tenant left under the creation limit (`GET /api/tenant/v2/creation-limit`), or the call is refused. If it
    doesn't, the call asks for no separate sign-in: the page's sign-in in step 3 gives the server its token.
 2. **Confirmation link.** The call answers with JSON-RPC error `-32042` carrying one `url` elicitation,
    `<MCP_PUBLIC_URL>/tenants/confirm?state=<state>`; the error message has the same link. Calling again with the same
@@ -616,12 +639,14 @@ for a tenant but can't approve one:
 3. **The page.** `GET /tenants/confirm` creates nothing. It sends the browser through the server's own sign-in
    (`/oauth/start`, PKCE, `urn:ads:platform:adsp-mcp-server`), and `/oauth/callback` hands back to the page only if
    the signed-in `sub` is the caller's. That sign-in keeps the server's token for the caller, as the one
-   `list_my_tenants` asks for does. Without `beta-tester` or `tenant-service-admin` on it, the page says so and offers
-   no **Create**. Otherwise it shows the name, the environment (`ADSP_ENVIRONMENT_NAME`) and that the user becomes the
+   `list_my_tenants` asks for does. Without `beta-tester` or `tenant-service-admin` on it, or with no tenant left
+   under the creation limit, the page says so and offers no **Create**. Otherwise it shows the name, the environment (`ADSP_ENVIRONMENT_NAME`) and that the user becomes the
    tenant's administrator and only the ADSP team can archive it, with **Create** and **Cancel**.
 4. **Create.** Only a `POST /tenants/confirm` from the page, with its one-time form token, calls
    `POST /api/tenant/v2/tenants` with the server's token for the caller. The server remembers the tenant id for the
    caller and name for 24 hours and tells the caller's client, on its `GET /mcp` stream, that the link was answered.
+   If tenant-service refuses with `429` because the limit was reached meanwhile, the page shows tenant-service's
+   reason.
 5. **Progress.** No call waits for provisioning. Calling `create_tenant` again with the same name reports
    `provisioning`, `active` with the realm, or `failed` when tenant-service answers `404` because the tenant was rolled
    back.
@@ -629,9 +654,12 @@ for a tenant but can't approve one:
 The `state` is random (256 bits), works once, expires 10 minutes after the link was issued, and is bound to the
 caller, the name, the environment and the elicitation. Confirmations live in the sign-in store (`SIGNIN_STORE`), so
 they work across replicas with `redis`. The page's form can only post back to this server
-(`form-action 'self'`), and the page is never cached, framed or sent as a referrer. The per-user creation limit
-(CS-5903) and creating a second tenant for a user who already administers one (CS-5866) are not part of this tool
-yet.
+(`form-action 'self'`), and the page is never cached, framed or sent as a referrer.
+
+The creation limit is tenant-service's (`TENANT_CREATION_LIMIT_PER_USER`, one tenant per user by default;
+`tenant-service-admin` has none), counted from every tenant the user administers, archived included. This server
+only reads it, so the limit is still enforced when tenant-service doesn't have the endpoint (a `404` skips the
+check).
 
 Connecting each supported client, with `<url>` standing for `<MCP_PUBLIC_URL>/mcp`:
 
@@ -729,7 +757,7 @@ OpenTelemetry SDK isn't loaded. Stdio mode never exports metrics.
 
 Every label takes a value from a fixed set:
 
-- `mcp.tool.name`: one of the fourteen tool names, or `unknown` for any name the server doesn't have.
+- `mcp.tool.name`: one of the fifteen tool names, or `unknown` for any name the server doesn't have.
 - `mcp.method.name`: an MCP method such as `initialize`, `tools/list` or `tools/call`; `other` for any other method;
   `batch` for a JSON-RPC batch; `unparsed` when the body wasn't valid JSON-RPC or was too large.
 - `error.type` on `mcp.request.duration`: `aborted` when the client disconnected before the response was written; the

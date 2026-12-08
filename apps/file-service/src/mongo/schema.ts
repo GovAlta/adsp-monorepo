@@ -61,3 +61,6 @@ export const fileSchema = new Schema({
   },
   digest: String,
 });
+
+// Supports the stored files and bytes aggregate per tenant and file type.
+fileSchema.index({ spaceId: 1, typeId: 1, deleted: 1 });

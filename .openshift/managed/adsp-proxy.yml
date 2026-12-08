@@ -1,0 +1,209 @@
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: adsp-proxy
+  annotations:
+    tags: core-services, adsp-proxy
+    template.openshift.io/provider-display-name: platform team
+    description: ADSP proxy
+labels:
+  application: adsp-proxy
+parameters:
+  - name: APP_NAME
+    displayName: App Name
+    value: adsp-proxy
+    required: true
+  - name: INFRA_NAMESPACE
+    description: Name of the infrastructure project.
+    displayName: Infra Namespace
+    value: core-services-infra
+    required: true
+  - name: NAMESPACE
+    description: Namespace of the environment.
+    displayName: Namespace
+    value: core-services-dev
+    required: true
+  - name: BUILD_TAG
+    description: Name of the ImageStreamTag to build.
+    displayName: Build Tag
+    value: latest
+  - name: DEPLOY_TAG
+    description: Name of the ImageStreamTag to deploy.
+    displayName: Deploy Tag
+    value: latest
+  - name: HOST_TABLE
+    description: >-
+      JSON array of {hosts, upstream, timeoutMs} entries. Each upstream must be a -direct Service. Empty means the
+      proxy forwards nothing.
+    displayName: Host Table
+    value: "[]"
+  - name: LOG_LEVEL
+    description: Log level.
+    displayName: Log Level
+    value: info
+  - name: REPLICAS
+    description: >-
+      Number of proxy pods. Production runs 0 until the production cutover story, because the namespace has little
+      quota left; dev and UAT set 3.
+    displayName: Replicas
+    value: "0"
+objects:
+  # ImageStream is here for reference.
+  # There is a single ImageStream created in the infra project.
+  - apiVersion: v1
+    kind: ImageStream
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-infra: "true"
+      name: ${APP_NAME}
+      namespace: ${INFRA_NAMESPACE}
+    spec:
+      tags:
+        - name: ${BUILD_TAG}
+          from:
+            kind: DockerImage
+            name: ghcr.io/govalta/${APP_NAME}:${BUILD_TAG}
+          referencePolicy:
+            type: Local
+
+  # A swapped service Service (for example file-service with SERVICE_TARGET=adsp-proxy) selects these pods by
+  # app and component, so the component label must stay api.
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-dev: "true"
+        apply-test: "true"
+        apply-uat: "true"
+        apply-prod: "true"
+      name: ${APP_NAME}
+      namespace: ${NAMESPACE}
+      annotations:
+        image.openshift.io/triggers: |-
+          [
+            {
+              "from": {
+                "kind": "ImageStreamTag",
+                "name": "${APP_NAME}:${DEPLOY_TAG}",
+                "namespace": "${INFRA_NAMESPACE}"
+              },
+              "fieldPath": "spec.template.spec.containers[0].image",
+              "paused": true
+            }
+          ]
+    spec:
+      replicas: ${{REPLICAS}}
+      selector:
+        matchLabels:
+          app: ${APP_NAME}
+          component: api
+      template:
+        metadata:
+          labels:
+            app: ${APP_NAME}
+            component: api
+        spec:
+          containers:
+            - image: >-
+                image-registry.openshift-image-registry.svc:5000/adsp-build/${APP_NAME}@${DEPLOY_TAG}
+              env:
+                - name: PORT
+                  value: "3333"
+                - name: LOG_LEVEL
+                  value: ${LOG_LEVEL}
+                - name: HOST_TABLE
+                  value: ${HOST_TABLE}
+              imagePullPolicy: IfNotPresent
+              name: ${APP_NAME}
+              ports:
+                - containerPort: 3333
+                  name: http
+                  protocol: TCP
+              resources:
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              readinessProbe:
+                httpGet:
+                  path: /health
+                  port: 3333
+                  scheme: HTTP
+                initialDelaySeconds: 2
+                # Generous, so a busy pod is not taken out and its load moved onto the others.
+                timeoutSeconds: 3
+                periodSeconds: 5
+                successThreshold: 1
+                failureThreshold: 6
+              livenessProbe:
+                httpGet:
+                  path: /health
+                  port: 3333
+                  scheme: HTTP
+                initialDelaySeconds: 60
+                timeoutSeconds: 2
+                periodSeconds: 60
+                successThreshold: 1
+                failureThreshold: 5
+          dnsPolicy: ClusterFirst
+          restartPolicy: Always
+          schedulerName: default-scheduler
+          securityContext: {}
+          # Lets in-flight uploads and downloads finish; the proxy stops accepting after 5 s and drains for up to 110 s.
+          terminationGracePeriodSeconds: 120
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 25%
+          maxSurge: 25%
+      revisionHistoryLimit: 10
+      progressDeadlineSeconds: 600
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-dev: "true"
+        apply-test: "true"
+        apply-uat: "true"
+        apply-prod: "true"
+      name: ${APP_NAME}
+      namespace: ${NAMESPACE}
+    spec:
+      maxUnavailable: 1
+      selector:
+        matchLabels:
+          app: ${APP_NAME}
+          component: api
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-dev: "true"
+        apply-test: "true"
+        apply-uat: "true"
+        apply-prod: "true"
+      name: ${APP_NAME}
+      namespace: ${NAMESPACE}
+    spec:
+      ports:
+        - name: http
+          port: 3333
+          protocol: TCP
+          targetPort: 3333
+      selector:
+        app: ${APP_NAME}
+        component: api
+      sessionAffinity: None
+      type: ClusterIP

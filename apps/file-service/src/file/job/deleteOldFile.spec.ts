@@ -267,4 +267,50 @@ describe('Delete old files', () => {
       }),
     );
   });
+
+  it.each([
+    [true, [['retention']]],
+    [false, []],
+  ])('counts a retention deletion only when the file is marked deleted (%s)', async (deleted, reasons) => {
+    const metrics = {
+      recordUpload: jest.fn(),
+      recordUploadFailure: jest.fn(),
+      recordDownload: jest.fn(),
+      recordDeletion: jest.fn(),
+    };
+    const marked = new FileEntity(null, null, null, {
+      tenantId,
+      id: 'file-1',
+      filename: 'test.txt',
+      recordId: 'my-record-1',
+      size: 100,
+      created: new Date(),
+      createdBy: { id: 'user-1', name: 'testy' },
+      scanned: true,
+      deleted,
+      infected: false,
+    });
+    jest.spyOn(entity, 'markForDeletion').mockResolvedValue(marked);
+
+    const deleteJob = createDeleteOldFilesJob({
+      apiId: adspId`urn:ads:platform:file-service`,
+      serviceId: adspId`urn:ads:platform:file-service`,
+      logger,
+      fileRepository: fileServiceMock,
+      configurationService: configurationService as unknown as ConfigurationService,
+      tenantService: tenantServiceMock,
+      tokenProvider: tokenProviderMock,
+      eventService: eventServiceMock,
+      auditService: auditServiceMock,
+      metrics,
+    });
+
+    configurationService.getConfiguration.mockResolvedValueOnce({
+      a: { id: 'a', rules: { retention: { active: true, deleteInDays: 12 } } },
+    });
+
+    await deleteJob();
+
+    expect(metrics.recordDeletion.mock.calls.map(([, reason]) => [reason])).toEqual(reasons);
+  });
 });

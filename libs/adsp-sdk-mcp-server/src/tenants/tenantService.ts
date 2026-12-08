@@ -12,12 +12,21 @@ export interface TenantRecord extends CreatedTenant {
   realm?: string;
 }
 
+/** limit and remaining are null for a tenant-service-admin, who has no limit. */
+export interface CreationLimit {
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+}
+
 export interface TenantServiceClient {
   /** Anonymous. tenant-service leaves out tenants still provisioning, so a POST can still find the name taken. */
   isNameFree(name: string): Promise<boolean>;
   create(accessToken: string, name: string): Promise<CreatedTenant>;
   /** Undefined on a 404: provisioning failed and the tenant was rolled back. */
   get(accessToken: string, id: string): Promise<TenantRecord | undefined>;
+  /** Undefined on a 404, from a tenant-service without the endpoint; tenant-service still enforces the limit. */
+  getCreationLimit(accessToken: string): Promise<CreationLimit | undefined>;
 }
 
 interface TenantResponse {
@@ -41,13 +50,15 @@ async function errorMessage(response: Response): Promise<string> {
 }
 
 export function createTenantServiceClient(directoryServiceUrl: string, timeoutMs = 10_000): TenantServiceClient {
-  async function tenantsUrl(path = ''): Promise<URL> {
-    const serviceUrl = (await getServiceUrls(directoryServiceUrl))[TENANT_SERVICE_URN];
-    if (!serviceUrl) {
+  async function serviceUrl(path: string): Promise<URL> {
+    const url = (await getServiceUrls(directoryServiceUrl))[TENANT_SERVICE_URN];
+    if (!url) {
       throw new ServiceNotInDirectoryError(TENANT_SERVICE_URN);
     }
-    return new URL(`${serviceUrl.replace(/\/+$/, '')}/tenants${path}`);
+    return new URL(`${url.replace(/\/+$/, '')}${path}`);
   }
+
+  const tenantsUrl = (path = '') => serviceUrl(`/tenants${path}`);
 
   async function send(url: URL, init: RequestInit = {}, { notFoundOk = false } = {}): Promise<Response> {
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -89,6 +100,19 @@ export function createTenantServiceClient(directoryServiceUrl: string, timeoutMs
       }
       const tenant = (await response.json()) as TenantResponse;
       return { id: rawId(tenant.id), name: tenant.name, realm: tenant.realm, status: tenant.status };
+    },
+
+    async getCreationLimit(accessToken) {
+      const response = await send(
+        await serviceUrl('/creation-limit'),
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+        { notFoundOk: true },
+      );
+      if (response.status === 404) {
+        return undefined;
+      }
+      const { limit, used, remaining } = (await response.json()) as CreationLimit;
+      return { limit, used, remaining };
     },
   };
 }

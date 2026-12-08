@@ -1,0 +1,39 @@
+{
+  "name": "unified-workspace-service",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/unified-workspace-service/src",
+  "projectType": "application",
+  "prefix": "unified-workspace-service",
+  "tags": [],
+  "targets": {
+    "build": {
+      "executor": "@nx/webpack:webpack",
+      "options": {
+        "webpackConfig": "apps/unified-workspace-service/webpack.config.js",
+        "outputPath": "dist/apps/unified-workspace-service",
+        "main": "apps/unified-workspace-service/src/main.ts",
+        "tsConfig": "apps/unified-workspace-service/tsconfig.app.json",
+        "assets": [],
+        "target": "node",
+        "compiler": "tsc",
+        "babelUpwardRootMode": true,
+        "externalDependencies": "none"
+      },
+      "configurations": {
+        "production": { "optimization": true, "extractLicenses": true, "inspect": false }
+      }
+    },
+    "serve": {
+      "executor": "@nx/js:node",
+      "options": { "buildTarget": "unified-workspace-service:build" }
+    },
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
+      "options": { "jestConfig": "apps/unified-workspace-service/jest.config.ts" }
+    },
+    "lint": {
+      "inputs": ["default", "^default", "{workspaceRoot}/eslint.config.mjs"]
+    }
+  }
+}

@@ -12,6 +12,7 @@ import { ConfirmedEventService } from '../event';
 import { PlatformHealthCheck } from '../healthCheck';
 import { ServiceRegistration } from '../registration';
 import { TenantService } from '../tenant';
+import type { AutoInstrumentationOptions } from '../trace';
 import { AdspId } from '../utils';
 
 export interface LogOptions {
@@ -41,6 +42,15 @@ export interface TracingOptions {
    * @memberof TracingOptions
    */
   headers?: Record<string, string>;
+  /**
+   * Auto-instrumentation: HTTP, Express, Mongoose, PostgreSQL, Redis and amqplib spans, all on by
+   * default. Set to false to turn all of them off, or set individual instrumentations to false,
+   * e.g. `{ redis: false }`. Database statements are never recorded.
+   *
+   * @type {boolean | AutoInstrumentationOptions}
+   * @memberof TracingOptions
+   */
+  autoInstrumentation?: boolean | AutoInstrumentationOptions;
 }
 
 export type TracingConfiguration = TracingOptions | string;

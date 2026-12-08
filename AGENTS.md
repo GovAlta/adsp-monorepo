@@ -123,6 +123,8 @@ Nx CLI is installed local to the project. Use `npx` to run `nx` cli commands.
 
 > **🤖 Agent workflow**: Use `@adsp-code` (orchestrator) to plan → implement → review → test. Or invoke specialists directly: `@adsp-plan`, `@adsp-impl`, `@clean-code`, `@unit-testing`, `@release-review`.
 
+> **🧾 Tester handoff**: Run the `adsp-test-handoff` skill ([.claude/skills/adsp-test-handoff/SKILL.md](.claude/skills/adsp-test-handoff/SKILL.md)) with a ticket key to post its test scenarios, Postman collection, unit test evidence and UAT results on the Jira ticket for testers.
+
 **Quick commands:**
 ```bash
 nx build <project-name>        # Build a project

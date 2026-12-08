@@ -50,6 +50,7 @@ describe('createConfirmationRoutes', () => {
       isNameFree: jest.fn(),
       create: jest.fn().mockResolvedValue({ id: 'tenant-1', name: 'Child Care', status: 'provisioning' }),
       get: jest.fn(),
+      getCreationLimit: jest.fn().mockResolvedValue({ limit: 1, used: 0, remaining: 1 }),
     };
     confirmations = createCreationConfirmations({ store: createMemorySignInStore(), environment: 'UAT' });
     notify = jest.fn();
@@ -170,6 +171,30 @@ describe('createConfirmationRoutes', () => {
       });
     });
 
+    it('says the creation limit is reached, with no Create button, when the caller has no tenants left', async () => {
+      tenants.getCreationLimit.mockResolvedValue({ limit: 1, used: 1, remaining: 0 });
+
+      const { response, html, formToken } = await signedInPage();
+
+      expect(response.status).toBe(429);
+      expect(html).toContain('up to 1 tenant and you already administer 1');
+      expect(html).toContain('ADSP team');
+      expect(formToken).toBeUndefined();
+      expect(tenants.getCreationLimit).toHaveBeenCalledWith(SERVER_TOKEN);
+    });
+
+    it.each([
+      ['no limit, for a tenant-service-admin', { limit: null, used: 3, remaining: null }],
+      ['an unknown limit, from an older tenant-service', undefined],
+    ])('shows Create with %s', async (_, limit) => {
+      tenants.getCreationLimit.mockResolvedValue(limit);
+
+      const { response, formToken } = await signedInPage();
+
+      expect(response.status).toBe(200);
+      expect(formToken).toBeDefined();
+    });
+
     it('answers with an expired-link page once the confirmation is gone', async () => {
       const response = await get(`/test/signed-in?state=${'u'.repeat(43)}`);
 
@@ -239,6 +264,22 @@ describe('createConfirmationRoutes', () => {
 
       expect(response.status).toBe(400);
       expect(await response.text()).toContain(text);
+      expect(notify).not.toHaveBeenCalled();
+      await expect(confirmations.findCreated('user-1', 'Child Care')).resolves.toBeUndefined();
+    });
+
+    it("shows tenant-service's reason when it refuses for the creation limit, and reports no creation", async () => {
+      tenants.create.mockRejectedValue(
+        new MockHttpRequestError(429, 'You can create up to 1 tenant and you already administer 1. <b>Ask</b>'),
+      );
+      const { formToken } = await signedInPage();
+
+      const response = await post({ token: formToken, action: 'create' });
+      const html = await response.text();
+
+      expect(response.status).toBe(429);
+      expect(html).toContain('You can create up to 1 tenant and you already administer 1.');
+      expect(html).toContain('&lt;b&gt;Ask&lt;/b&gt;');
       expect(notify).not.toHaveBeenCalled();
       await expect(confirmations.findCreated('user-1', 'Child Care')).resolves.toBeUndefined();
     });

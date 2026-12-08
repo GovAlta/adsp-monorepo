@@ -76,6 +76,7 @@
         "targetName": "lint"
       },
       "include": [
+        "apps/adsp-proxy/**/*",
         "apps/agent-service/**/*",
         "apps/api-docs-app/**/*",
         "apps/audit-service/**/*",
@@ -119,6 +120,8 @@
         "apps/tenant-management-webapp/**/*",
         "apps/tenant-management-webapp-e2e/**/*",
         "apps/token-handler/**/*",
+        "apps/unified-workspace-app/**/*",
+        "apps/unified-workspace-service/**/*",
         "apps/value-service/**/*",
         "apps/verify-service/**/*",
         "libs/adsp-cli/**/*",
