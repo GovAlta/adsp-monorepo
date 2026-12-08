@@ -83,6 +83,7 @@ describe('Overview', () => {
     jest.mocked(useLinks).mockReturnValue({
       environment: 'adsp-dev',
       tenantAdminUrl: 'https://adsp-dev.gov.ab.ca',
+      subscriberAppUrl: null,
       groups: [],
     });
   });
@@ -162,7 +163,9 @@ describe('Overview', () => {
   });
 
   test('hides the Manage button when the tenant admin URL is unknown', async () => {
-    jest.mocked(useLinks).mockReturnValue({ environment: null, tenantAdminUrl: null, groups: [] });
+    jest
+      .mocked(useLinks)
+      .mockReturnValue({ environment: null, tenantAdminUrl: null, subscriberAppUrl: null, groups: [] });
     const { container } = await renderOverview(baseSession);
 
     expect(container.querySelector('.tenant-card goa-button')).toBeNull();

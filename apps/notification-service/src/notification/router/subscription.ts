@@ -546,6 +546,30 @@ export function getSubscriberByUserId(repository: SubscriptionRepository): Reque
   };
 }
 
+export function getSubscriberForUser(repository: SubscriptionRepository): RequestHandler {
+  return async (req, _res, next) => {
+    try {
+      const user = req.user;
+      const tenantId = req.tenant.id;
+      const { userId } = req.query as { userId: string };
+
+      const entity = await repository.getSubscriber(tenantId, userId, true);
+      if (!entity) {
+        throw new NotFoundError('Subscriber', userId);
+      }
+
+      if (!entity.canUpdate(user)) {
+        throw new UnauthorizedUserError('access subscriber', user);
+      }
+
+      req[SUBSCRIBER_KEY] = entity;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
 export function updateSubscriber(apiId: AdspId, eventService: EventService, auditor: NotificationAuditor): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -919,6 +943,14 @@ export const createSubscriptionRouter = ({
     '/subscribers/my-subscriber',
     assertHasTenant,
     getSubscriberByUserId(subscriptionRepository),
+    getSubscriberDetails(apiId, subscriptionRepository)
+  );
+
+  subscriptionRouter.get(
+    '/subscribers/for-user',
+    assertHasTenant,
+    createValidationHandler(query('userId').isString()),
+    getSubscriberForUser(subscriptionRepository),
     getSubscriberDetails(apiId, subscriptionRepository)
   );
 

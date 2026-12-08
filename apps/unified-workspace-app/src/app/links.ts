@@ -15,10 +15,11 @@ export interface LinkGroup {
 export interface WorkspaceLinks {
   environment: string | null;
   tenantAdminUrl: string | null;
+  subscriberAppUrl: string | null;
   groups: LinkGroup[];
 }
 
-const NO_LINKS: WorkspaceLinks = { environment: null, tenantAdminUrl: null, groups: [] };
+const NO_LINKS: WorkspaceLinks = { environment: null, tenantAdminUrl: null, subscriberAppUrl: null, groups: [] };
 
 let request: Promise<WorkspaceLinks> | null = null;
 
