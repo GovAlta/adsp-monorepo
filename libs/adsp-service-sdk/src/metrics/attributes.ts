@@ -26,8 +26,11 @@ function toTenantIdSegment(tenantId?: AdspId | string | null): string | undefine
  *
  * Tenant formats differ by signal on purpose:
  * - business metrics: `adsp_tenant_id` = bare id, which reports and rollups select on;
- * - HTTP metrics: `adsp.tenant` = `<name> <id>` (see {@link formatTenantAttribute}) for readable Grafana legends;
- * - spans and logs: the full tenant URN, for exact-match filtering.
+ * - HTTP and benchmark metrics: `adsp_tenant_id` = bare id for the tenant filter, plus `adsp.tenant` =
+ *   `<name> <id>` (see {@link formatTenantAttribute}) for readable Grafana legends;
+ * - spans: the full tenant URN, for exact-match filtering.
+ *
+ * Wherever `adsp_tenant_id` appears, including structured logs, it holds this bare id, so signals join on it.
  */
 export function toTenantMetricLabel(tenantId?: AdspId | string | null): string | undefined {
   return toTenantIdSegment(tenantId);
