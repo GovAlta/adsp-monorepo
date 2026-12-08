@@ -25,7 +25,12 @@ const renderMyTenants = async (sessionOverride: Partial<SessionResponse>, body: 
 
 describe('MyTenants', () => {
   beforeEach(() => {
-    jest.mocked(useLinks).mockReturnValue({ environment: 'adsp-dev', tenantAdminUrl: null, groups: [] });
+    jest.mocked(useLinks).mockReturnValue({
+      environment: 'adsp-dev',
+      tenantAdminUrl: null,
+      subscriberAppUrl: null,
+      groups: [],
+    });
   });
 
   test('lists the tenants a user belongs to, with their role', async () => {

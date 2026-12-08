@@ -70,11 +70,11 @@ export function createApp(sessionMiddleware: RequestHandler = defaultSession): e
   app.use('/api/announcements', createAnnouncementsRouter());
   app.use('/api/links', createLinksRouter());
   app.use('/api/catalogue', createCatalogueRouter());
+  app.use('/api/subscriptions', createSubscriptionsRouter());
 
   // Cross-tenant data stays with platform users until the owning services can scope it per user.
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
   app.use('/api/audit', requirePlatformRole, createAuditRouter());
-  app.use('/api/subscriptions', requirePlatformRole, createSubscriptionsRouter());
   app.use('/api/feedback', requirePlatformRole, createFeedbackRouter());
   app.use('/api/notifications', requirePlatformRole, createNotificationsRouter());
   app.use('/api/forms', requirePlatformRole, createFormsRouter());

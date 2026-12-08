@@ -103,6 +103,7 @@ export function createLinksRouter(): Router {
     res.json({
       environment: process.env.ENVIRONMENT_NAME ?? null,
       tenantAdminUrl: findServiceUrl('tenant-app') ?? null,
+      subscriberAppUrl: findServiceUrl('subscriber-app') ?? null,
       groups,
     });
   });
