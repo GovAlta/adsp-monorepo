@@ -209,7 +209,7 @@ export function Overview({ session }: OverviewProps) {
                                 )
                               }
                             >
-                              Open
+                              Manage
                             </GoabButton>
                           )}
                         </div>

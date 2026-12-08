@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useLinks } from '../links';
 import type { SessionResponse } from '../types';
 import { MyTenants } from './MyTenants';
@@ -18,8 +18,9 @@ const tenantAdmin = ['urn:ads:platform:tenant-service:tenant-admin'];
 
 const renderMyTenants = async (sessionOverride: Partial<SessionResponse>, body: object) => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => body }) as unknown as typeof fetch;
-  render(<MyTenants session={{ ...session, ...sessionOverride }} />);
-  await waitFor(() => expect(screen.queryByText('Loading live tenant data…')).toBeNull());
+  const view = render(<MyTenants session={{ ...session, ...sessionOverride }} />);
+  await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
+  return view;
 };
 
 describe('MyTenants', () => {
@@ -60,6 +61,7 @@ describe('MyTenants', () => {
 
     expect(screen.getByText('Other Tenants')).toBeTruthy();
     expect(screen.getByText('Gamma')).toBeTruthy();
+    expect(screen.queryByText(/Only visible to Platform Admins and Operators/)).toBeNull();
   });
 
   test('says when memberships could not be loaded instead of showing no tenants', async () => {
@@ -73,5 +75,88 @@ describe('MyTenants', () => {
     await renderMyTenants({}, { tenants: [], membershipsAvailable: true });
 
     expect(screen.getByText(/You aren't a member of any tenant yet/)).toBeTruthy();
+  });
+
+  test('lists inactive tenants under the Inactive tab', async () => {
+    const { container } = await renderMyTenants(
+      {},
+      {
+        tenants: [
+          { id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin },
+          { id: 't2', name: 'Deleted Co', realm: 'deleted-co', status: 'deleted', roles: tenantAdmin },
+        ],
+        membershipsAvailable: true,
+      },
+    );
+
+    expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
+      'Active (1)',
+      'Inactive (1)',
+    ]);
+    expect(screen.getByText('Deleted Co')).toBeTruthy();
+  });
+
+  test('filters tenants by name or realm', async () => {
+    const { container } = await renderMyTenants(
+      {},
+      {
+        tenants: [
+          { id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin },
+          { id: 't2', name: 'Beta', realm: 'beta', status: 'active', roles: [] },
+        ],
+        membershipsAvailable: true,
+      },
+    );
+
+    fireEvent(
+      container.querySelector('goa-input') as Element,
+      new CustomEvent('_change', { detail: { name: 'search', value: 'beta' } }),
+    );
+
+    expect(screen.queryByText('Alpha')).toBeNull();
+    expect(screen.getByText('Beta')).toBeTruthy();
+  });
+
+  test('says no tenants match the search, not that the user has none', async () => {
+    const { container } = await renderMyTenants(
+      {},
+      {
+        tenants: [{ id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin }],
+        membershipsAvailable: true,
+      },
+    );
+
+    fireEvent(
+      container.querySelector('goa-input') as Element,
+      new CustomEvent('_change', { detail: { name: 'search', value: 'zzz' } }),
+    );
+
+    expect(screen.getByText('No tenants match "zzz"')).toBeTruthy();
+    expect(screen.queryByText(/You aren't a member of any active tenant/)).toBeNull();
+  });
+
+  test('keeps the tab counts and page summary stable while searching', async () => {
+    const { container } = await renderMyTenants(
+      {},
+      {
+        tenants: [
+          { id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin },
+          { id: 't2', name: 'Beta', realm: 'beta', status: 'active', roles: [] },
+          { id: 't3', name: 'Deleted Co', realm: 'deleted-co', status: 'deleted', roles: tenantAdmin },
+        ],
+        membershipsAvailable: true,
+      },
+    );
+
+    fireEvent(
+      container.querySelector('goa-input') as Element,
+      new CustomEvent('_change', { detail: { name: 'search', value: 'alpha' } }),
+    );
+
+    expect(screen.getByText('3 tenants · 2 active · 1 inactive')).toBeTruthy();
+    expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
+      'Active (2)',
+      'Inactive (1)',
+    ]);
   });
 });

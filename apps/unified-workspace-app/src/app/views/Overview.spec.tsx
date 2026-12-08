@@ -161,7 +161,7 @@ describe('Overview', () => {
     );
   });
 
-  test('hides the Open button when the tenant admin URL is unknown', async () => {
+  test('hides the Manage button when the tenant admin URL is unknown', async () => {
     jest.mocked(useLinks).mockReturnValue({ environment: null, tenantAdminUrl: null, groups: [] });
     const { container } = await renderOverview(baseSession);
 
