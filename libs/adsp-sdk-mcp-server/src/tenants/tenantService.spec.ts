@@ -136,3 +136,27 @@ describe('get', () => {
     await expect(client().get('server-token', '64f0c0ffee')).rejects.toMatchObject({ status: 401 });
   });
 });
+
+describe('getCreationLimit', () => {
+  it("reads the caller's creation limit with the token", async () => {
+    fetchSpy.mockResolvedValue(json({ limit: 2, used: 1, remaining: 1 }));
+
+    await expect(client().getCreationLimit('server-token')).resolves.toEqual({ limit: 2, used: 1, remaining: 1 });
+
+    const { url, init } = requestAt(0);
+    expect(url.href).toBe(`${TENANT_SERVICE_URL}/creation-limit`);
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer server-token');
+  });
+
+  it('is undefined on a 404, from a tenant-service that predates the endpoint', async () => {
+    fetchSpy.mockResolvedValue(json({}, 404));
+
+    await expect(client().getCreationLimit('server-token')).resolves.toBeUndefined();
+  });
+
+  it('throws other failures with their status', async () => {
+    fetchSpy.mockResolvedValue(json({}, 401));
+
+    await expect(client().getCreationLimit('server-token')).rejects.toMatchObject({ status: 401 });
+  });
+});

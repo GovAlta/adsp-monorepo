@@ -27,6 +27,7 @@ interface TenantMiddlewareProps {
   realmService: RealmService;
   provisioning: ProvisioningTracker;
   membershipReader?: MembershipReader;
+  creationLimitPerUser?: number;
 }
 
 export function applyTenantMiddleware(
@@ -40,9 +41,17 @@ export function applyTenantMiddleware(
     realmService,
     provisioning,
     membershipReader,
+    creationLimitPerUser,
   }: TenantMiddlewareProps,
 ): Application {
-  const tenantRouter = createTenantRouter({ tenantRepository, eventService, realmService, auditService, provisioning });
+  const tenantRouter = createTenantRouter({
+    tenantRepository,
+    eventService,
+    realmService,
+    auditService,
+    provisioning,
+    creationLimitPerUser,
+  });
   const tenantV2Router = createTenantV2Router({
     logger,
     tenantRepository,
@@ -51,6 +60,7 @@ export function applyTenantMiddleware(
     auditService,
     provisioning,
     membershipReader,
+    creationLimitPerUser,
   });
 
   app.use(

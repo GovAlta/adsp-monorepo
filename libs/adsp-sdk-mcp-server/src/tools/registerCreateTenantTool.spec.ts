@@ -41,6 +41,7 @@ beforeEach(() => {
     isNameFree: jest.fn().mockResolvedValue(true),
     create: jest.fn(),
     get: jest.fn(),
+    getCreationLimit: jest.fn().mockResolvedValue({ limit: 1, used: 0, remaining: 1 }),
   };
   tenantCreation = {
     environment: 'UAT',
@@ -143,6 +144,55 @@ describe('create_tenant', () => {
     caller.findCoreToken.mockResolvedValue({ accessToken: tokenWithRoles(['tenant-service-admin']) });
 
     await expect(call({ name: 'Child Care' })).rejects.toBeInstanceOf(UrlElicitationRequiredError);
+  });
+
+  describe('creation limit', () => {
+    it('refuses before the confirmation when the signed-in caller has no tenants left', async () => {
+      tenants.getCreationLimit.mockResolvedValue({ limit: 2, used: 2, remaining: 0 });
+
+      const result = await call({ name: 'Child Care' });
+
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain('limit of 2 tenants');
+      expect(textOf(result)).toContain('ADSP team');
+      expect(tenantCreation.openConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('checks the limit with the caller token', async () => {
+      const accessToken = tokenWithRoles(['beta-tester']);
+      caller.findCoreToken.mockResolvedValue({ accessToken });
+
+      await call({ name: 'Child Care' }).catch(() => undefined);
+
+      expect(tenants.getCreationLimit).toHaveBeenCalledWith(accessToken);
+    });
+
+    it.each([
+      ['a tenant left', { limit: 2, used: 1, remaining: 1 }],
+      ['no limit, for a tenant-service-admin', { limit: null, used: 5, remaining: null }],
+      ['an unknown limit, from an older tenant-service', undefined],
+    ])('opens the confirmation with %s', async (_, limit) => {
+      tenants.getCreationLimit.mockResolvedValue(limit);
+
+      await expect(call({ name: 'Child Care' })).rejects.toBeInstanceOf(UrlElicitationRequiredError);
+    });
+
+    it('leaves the check to the confirmation page when the server has no sign-in for the caller yet', async () => {
+      caller.findCoreToken.mockResolvedValue(undefined);
+
+      await expect(call({ name: 'Child Care' })).rejects.toBeInstanceOf(UrlElicitationRequiredError);
+      expect(tenants.getCreationLimit).not.toHaveBeenCalled();
+    });
+
+    it('drops a rejected token so the next call asks the caller to sign in again', async () => {
+      tenants.getCreationLimit.mockRejectedValue(new MockHttpRequestError(401, 'unauthorized'));
+
+      const result = await call({ name: 'Child Care' });
+
+      expect(result.isError).toBe(true);
+      expect(caller.forgetCoreToken).toHaveBeenCalled();
+      expect(tenantCreation.openConfirmation).not.toHaveBeenCalled();
+    });
   });
 
   describe('after the caller created the tenant', () => {

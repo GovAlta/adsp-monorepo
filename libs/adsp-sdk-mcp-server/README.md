@@ -630,7 +630,8 @@ for a tenant but can't approve one:
    without `Dev`, `UAT`, `Test` or `Prod` as a word. It must be free, by an anonymous
    `GET /api/tenant/v2/tenants?name=`; tenants still being set up aren't listed there, so a clash with one only shows
    when the tenant is created. If the server already holds a sign-in for the caller (from `list_my_tenants`, say),
-   its token must carry the core-realm role `beta-tester` or `tenant-service-admin`, or the call is refused. If it
+   its token must carry the core-realm role `beta-tester` or `tenant-service-admin`, and the caller must have a
+   tenant left under the creation limit (`GET /api/tenant/v2/creation-limit`), or the call is refused. If it
    doesn't, the call asks for no separate sign-in: the page's sign-in in step 3 gives the server its token.
 2. **Confirmation link.** The call answers with JSON-RPC error `-32042` carrying one `url` elicitation,
    `<MCP_PUBLIC_URL>/tenants/confirm?state=<state>`; the error message has the same link. Calling again with the same
@@ -638,12 +639,14 @@ for a tenant but can't approve one:
 3. **The page.** `GET /tenants/confirm` creates nothing. It sends the browser through the server's own sign-in
    (`/oauth/start`, PKCE, `urn:ads:platform:adsp-mcp-server`), and `/oauth/callback` hands back to the page only if
    the signed-in `sub` is the caller's. That sign-in keeps the server's token for the caller, as the one
-   `list_my_tenants` asks for does. Without `beta-tester` or `tenant-service-admin` on it, the page says so and offers
-   no **Create**. Otherwise it shows the name, the environment (`ADSP_ENVIRONMENT_NAME`) and that the user becomes the
+   `list_my_tenants` asks for does. Without `beta-tester` or `tenant-service-admin` on it, or with no tenant left
+   under the creation limit, the page says so and offers no **Create**. Otherwise it shows the name, the environment (`ADSP_ENVIRONMENT_NAME`) and that the user becomes the
    tenant's administrator and only the ADSP team can archive it, with **Create** and **Cancel**.
 4. **Create.** Only a `POST /tenants/confirm` from the page, with its one-time form token, calls
    `POST /api/tenant/v2/tenants` with the server's token for the caller. The server remembers the tenant id for the
    caller and name for 24 hours and tells the caller's client, on its `GET /mcp` stream, that the link was answered.
+   If tenant-service refuses with `429` because the limit was reached meanwhile, the page shows tenant-service's
+   reason.
 5. **Progress.** No call waits for provisioning. Calling `create_tenant` again with the same name reports
    `provisioning`, `active` with the realm, or `failed` when tenant-service answers `404` because the tenant was rolled
    back.
@@ -651,9 +654,12 @@ for a tenant but can't approve one:
 The `state` is random (256 bits), works once, expires 10 minutes after the link was issued, and is bound to the
 caller, the name, the environment and the elicitation. Confirmations live in the sign-in store (`SIGNIN_STORE`), so
 they work across replicas with `redis`. The page's form can only post back to this server
-(`form-action 'self'`), and the page is never cached, framed or sent as a referrer. The per-user creation limit
-(CS-5903) and creating a second tenant for a user who already administers one (CS-5866) are not part of this tool
-yet.
+(`form-action 'self'`), and the page is never cached, framed or sent as a referrer.
+
+The creation limit is tenant-service's (`TENANT_CREATION_LIMIT_PER_USER`, one tenant per user by default;
+`tenant-service-admin` has none), counted from every tenant the user administers, archived included. This server
+only reads it, so the limit is still enforced when tenant-service doesn't have the endpoint (a `404` skips the
+check).
 
 Connecting each supported client, with `<url>` standing for `<MCP_PUBLIC_URL>/mcp`:
 

@@ -1,19 +1,9 @@
-import { InvalidOperationError, InvalidValueError } from '@core-services/core-common';
+import { InvalidValueError } from '@core-services/core-common';
 import { Logger } from 'winston';
 import { TenantRepository } from '../repository';
 import { TENANT_NAME_IN_USE_MESSAGE } from '../types';
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
-
-export const validateEmailInDB = async (logger: Logger, repository: TenantRepository, email: string): Promise<void> => {
-  logger.debug(`Validate - has user created tenant realm before?`, LOG_CONTEXT);
-  const isTenantAdmin = !!(await repository.find({ adminEmailEquals: email }))[0];
-
-  if (isTenantAdmin) {
-    const errorMessage = `${email} is the tenant admin in our record. One user can create only one realm.`;
-    throw new InvalidOperationError(errorMessage);
-  }
-};
 
 /**
  * Trims a tenant name and collapses repeated spaces, so the name is checked and stored in one form.
