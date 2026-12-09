@@ -22,7 +22,8 @@ Run one stack per environment, owned by the platform team.
 `observability-stack.yml` deploys all three components together:
 
 - Tempo with persistent local storage and OTLP ingest (`4317`/`4318`)
-- OpenTelemetry Collector with retry queue, batching, and environment tagging
+- OpenTelemetry Collector with retry queue, batching, environment tagging, and per-pod routing of
+  metrics across replicas (see [Replicas and collector replicas](#replicas-and-collector-replicas))
 - Grafana with a pre-provisioned Tempo datasource and route
 - A Cluster Prometheus datasource for OpenShift cluster monitoring, scoped to the namespace; see
   [Cluster metrics](#cluster-metrics)
@@ -266,18 +267,38 @@ as `exported_instance` because `instance` is the scrape target. Without a per-re
 a service produced identical label sets and the exporter kept only the last writer, so counters read
 low and `increase()` mistook the drops for resets.
 
-A pod's series is not pinned to one collector replica. OTLP goes through the load-balanced service, so
-successive exports from one pod land on different collectors and each collector keeps the last value
-it received; measured in dev on 2026-12-04, 155 of 195 `http_server_request_count_total` series were
-on both collector targets, 110 of them with different values. Counters are cumulative, so the larger
-value is the current one. Totals for reports therefore take the max across collector targets first,
-then sum the pods:
+Each pod's metric series is exposed by one collector replica. OTLP ingest goes through the
+load-balanced service, so an export can land on any replica. That replica's `load_balancing/metrics`
+exporter forwards it, by a hash of its resource attributes (which include `service.instance.id`), to
+the owning replica's `otlp/routed` receiver on port `4319`. Replicas are found through the headless
+`otel-collector-metrics` service, which lists only ready pods. Only the owning replica runs the metrics
+processors and the Prometheus exporter for that pod.
+
+Before this routing, successive exports from one pod landed on different collectors and each kept the
+last value it received; measured in dev on 2026-12-04, 155 of 195 `http_server_request_count_total`
+series were on both collector targets, 110 of them with different values, and totals had to take
+`max without (instance)` first. Totals for reports now sum the pods directly:
 
 ```promql
-sum without (service_instance_id, exported_instance) (
-  max without (instance) (http_server_request_count_total{service_name="form-service"})
+sum without (instance, service_instance_id, exported_instance) (
+  http_server_request_count_total{service_name="form-service"}
 )
 ```
+
+To check that no pod is exposed twice, this returns no series:
+
+```promql
+count without (instance) (http_server_request_count_total) > 1
+```
+
+When the set of ready collector replicas changes (rollout, scale or restart), about 1/N of the pods
+move to another replica. The replica that lost a pod keeps exposing its last value until the
+Prometheus exporter expires it (`metric_expiration`, 5 minutes by default), so for up to 5 minutes the
+check above can return series and summed totals read high. `max without (instance)` stays correct
+during that window.
+
+Span metrics and service graph metrics are not routed. Each replica derives them from the spans it
+received, so they are partial counts per replica and summing across replicas is already correct.
 
 Dashboard panels aggregate with `sum by (...)` or `histogram_quantile(... sum by (le) ...)`, which
 drops the per-pod labels, so this change does not alter them.

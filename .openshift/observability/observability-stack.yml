@@ -526,6 +526,12 @@ objects:
                 endpoint: 0.0.0.0:4317
               http:
                 endpoint: 0.0.0.0:4318
+          # Metrics forwarded by load_balancing/metrics below, from this or another replica. A
+          # separate port keeps routed metrics out of the ingest pipeline, so they are not routed again.
+          otlp/routed:
+            protocols:
+              grpc:
+                endpoint: 0.0.0.0:4319
 
         processors:
           memory_limiter:
@@ -563,6 +569,20 @@ objects:
               initial_interval: 1s
               max_interval: 30s
               max_elapsed_time: 300s
+          # OTLP ingest is load-balanced across replicas, and each replica's Prometheus exporter keeps
+          # the last cumulative value it received. Routing on the resource (which carries
+          # service.instance.id, the pod) sends every export from a pod to the same replica, so each
+          # pod's series is exposed by one replica only. The headless service resolves to ready pods.
+          load_balancing/metrics:
+            routing_key: resource
+            protocol:
+              otlp:
+                tls:
+                  insecure: true
+            resolver:
+              dns:
+                hostname: ${COLLECTOR_NAME}-metrics
+                port: '4319'
           prometheus:
             endpoint: 0.0.0.0:8889
             # Every resource attribute becomes a label; the audit alerts group by deployment_environment.
@@ -625,8 +645,15 @@ objects:
               receivers: [otlp]
               processors: [memory_limiter, filter/drop-low-value-http-spans, resource, batch]
               exporters: [otlp_grpc, service_graph, span_metrics]
+            metrics/ingest:
+              receivers: [otlp]
+              processors: [memory_limiter]
+              exporters: [load_balancing/metrics]
+            # Span metrics and service graph are derived from the spans this replica received. They
+            # are partial counts per replica, so summing across replicas is already correct; they
+            # are not routed.
             metrics:
-              receivers: [otlp, service_graph, span_metrics]
+              receivers: [otlp/routed, service_graph, span_metrics]
               processors: [memory_limiter, resource, batch]
               exporters: [prometheus]
   - apiVersion: apps/v1
@@ -677,6 +704,9 @@ objects:
                   protocol: TCP
                 - containerPort: 4318
                   name: otlp-http
+                  protocol: TCP
+                - containerPort: 4319
+                  name: otlp-routed
                   protocol: TCP
                 - containerPort: 8889
                   name: metrics
@@ -759,10 +789,10 @@ objects:
           port: 13133
           targetPort: health
           protocol: TCP
-  # Headless sibling of the service above, used only as a Prometheus DNS-SD target. The ClusterIP
-  # service load-balances, which is correct for OTLP ingest and wrong for scraping: each replica
-  # holds its own spanmetrics and servicegraph counters, so a load-balanced scrape captures a
-  # random subset of the series.
+  # Headless sibling of the service above, resolving to each ready replica. Prometheus uses it as a
+  # DNS-SD target and load_balancing/metrics uses it to find the replicas to route metrics to. The
+  # ClusterIP service load-balances, which is correct for OTLP ingest and wrong for both: each replica
+  # holds its own counters, so a load-balanced scrape captures a random subset of the series.
   - apiVersion: v1
     kind: Service
     metadata:
@@ -776,6 +806,10 @@ objects:
       selector:
         app: ${COLLECTOR_NAME}
       ports:
+        - name: otlp-routed
+          port: 4319
+          targetPort: otlp-routed
+          protocol: TCP
         - name: metrics
           port: 8889
           targetPort: metrics
