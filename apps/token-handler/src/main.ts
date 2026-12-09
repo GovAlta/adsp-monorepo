@@ -19,7 +19,7 @@ import {
   configurationSchema,
   createRestrictedDirectory,
 } from './token';
-import { createBuilderPreviewClient } from './builder';
+import { createPlatformClients } from './platform-clients';
 import { applyMultiTenantMiddleware, CoreRealmConfiguration, createCoreRealmRepository } from './multi-tenant';
 import { createRedisRepository } from './redis';
 
@@ -68,6 +68,10 @@ const initializeApp = async (): Promise<express.Application> => {
     storeSecret: environment.STORE_SECRET,
   });
   const coreRealmRepository = createCoreRealmRepository({ redisClient, storeSecret: environment.STORE_SECRET });
+  const platformClients = createPlatformClients({
+    builderAppUrl: environment.BUILDER_APP_URL,
+    unifiedWorkspaceAppUrl: environment.UNIFIED_WORKSPACE_APP_URL,
+  });
 
   const {
     configurationHandler,
@@ -115,13 +119,8 @@ const initializeApp = async (): Promise<express.Application> => {
             );
       },
       // Register core clients that are provided to all tenants.
-      serviceConfigurations: environment.BUILDER_APP_URL
-        ? [
-            {
-              serviceId,
-              configuration: { clients: createBuilderPreviewClient(environment.BUILDER_APP_URL) },
-            },
-          ]
+      serviceConfigurations: Object.keys(platformClients).length
+        ? [{ serviceId, configuration: { clients: platformClients } }]
         : [],
       enableConfigurationInvalidation: true,
       useLongConfigurationCacheTTL: true,

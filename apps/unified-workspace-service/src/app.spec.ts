@@ -1,10 +1,8 @@
 import type { RequestHandler } from 'express';
-import * as jwt from 'jsonwebtoken';
 import * as request from 'supertest';
 import { adspGet, getServiceToken } from './adsp/client';
 import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
-import { refreshTokens } from './auth/oidc';
 import type { PlatformRole } from './session/router';
 
 jest.mock('./adsp/client', () => ({
@@ -13,17 +11,12 @@ jest.mock('./adsp/client', () => ({
   adspGet: jest.fn(),
 }));
 
-jest.mock('./auth/oidc', () => ({
-  ...jest.requireActual('./auth/oidc'),
-  refreshTokens: jest.fn().mockRejectedValue(new Error('HTTP 400: invalid_grant')),
-  revokeRefreshToken: jest.fn().mockResolvedValue(undefined),
-}));
-
 const signedInAs =
   (platformRole?: PlatformRole): RequestHandler =>
   (req, _res, next) => {
-    const user = platformRole && { sub: 'user-1', email: 'pat@gov.ab.ca', roles: [], platformRole };
-    req.session = { user, accessToken: user && 'user-token' } as unknown as typeof req.session;
+    if (platformRole) {
+      req.user = { id: 'user-1', name: 'Pat', email: 'pat@gov.ab.ca', roles: [], platformRole, token: 'user-token' };
+    }
     next();
   };
 
@@ -204,48 +197,10 @@ describe('GET /api/links', () => {
   });
 });
 
-describe('POST /api/auth/logout', () => {
-  it('signs out a user whose token can no longer be refreshed', async () => {
-    process.env.KEYCLOAK_ISSUER = 'https://access.example/auth/realms/core';
-    const expired = jwt.sign({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) - 60 }, 'secret');
-    const destroy = jest.fn((done: () => void) => done());
-    const expiredSession: RequestHandler = (req, _res, next) => {
-      req.session = {
-        user: { sub: 'user-1', roles: [], platformRole: 'none' },
-        accessToken: expired,
-        refreshToken: 'refresh-1',
-        destroy,
-      } as unknown as typeof req.session;
-      next();
-    };
-
-    const res = await request(createApp(expiredSession)).post('/api/auth/logout');
-
-    expect(res.status).toBe(200);
-    expect(destroy).toHaveBeenCalledTimes(1);
-    expect(refreshTokens).not.toHaveBeenCalled();
-  });
-});
-
-describe('sign-in routes', () => {
-  it('are rate limited to 100 requests per 5 minutes', async () => {
-    const app = createApp(signedInAs());
-    for (let i = 0; i < 100; i++) {
-      await request(app).get('/api/auth/config');
-    }
-
-    const res = await request(app).get('/api/auth/config');
-
-    expect(res.status).toBe(429);
-  });
-});
-
 describe('API rate limits', () => {
   it('limits each user to 600 API requests per 5 minutes', async () => {
     const signedInAsHeader: RequestHandler = (req, _res, next) => {
-      req.session = {
-        user: { sub: req.get('x-test-user'), roles: [], platformRole: 'none' },
-      } as unknown as typeof req.session;
+      req.user = { id: req.get('x-test-user') ?? '', roles: [], platformRole: 'none', token: 't' };
       next();
     };
     const app = createApp(signedInAsHeader);

@@ -18,6 +18,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     fetch('/api/session')
       .then((r) => {
+        // Token Handler answers 401 when nobody is signed in.
+        if (r.status === 401) return { authenticated: false, platformRoles: [], tenants: [], shell: 'public' };
         if (!r.ok) throw new Error('API unavailable');
         return r.json();
       })

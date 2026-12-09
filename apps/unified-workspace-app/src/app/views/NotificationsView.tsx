@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { apiFetch } from '../tokenHandler';
 import type { SessionResponse } from '../types';
 
 interface NotificationsViewProps {
@@ -81,7 +82,7 @@ export function NotificationsView({ session: _session }: NotificationsViewProps)
     setSendSuccess('');
     setSending(true);
     try {
-      const res = await fetch('/api/notifications/send', {
+      const res = await apiFetch('/api/notifications/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ typeId: selectedType || null, subject: subject.trim(), body: body.trim() }),

@@ -1,11 +1,22 @@
 import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { TenantConnectionsProvider } from '../TenantConnectionsContext';
 import type { SessionResponse } from '../types';
+import { useApi } from '../useApi';
 import { AuthenticatedShell } from './AuthenticatedShell';
 
 jest.mock('../links', () => ({
   useLinks: () => ({ environment: 'adsp-dev', tenantAdminUrl: null, groups: [] }),
 }));
 jest.mock('./useUnreadAnnouncements', () => ({ useUnreadAnnouncements: () => 0 }));
+jest.mock('../components/TenantConnectionsNotice', () => ({ TenantConnectionsNotice: () => null }));
+jest.mock('../useApi', () => ({
+  useApi: jest.fn(() => ({ data: undefined, loading: true, error: null, reload: jest.fn() })),
+}));
+jest.mock('../TenantConnectionsContext', () => ({
+  TenantConnectionsProvider: jest.fn(({ children }: { children: ReactNode }) => children),
+  TenantConnectionsGate: ({ children }: { children: ReactNode }) => children,
+}));
 
 function mockView(name: string) {
   return { [name]: () => `${name} view` };
@@ -38,6 +49,27 @@ const adminSession: SessionResponse = { ...baseSession, shell: 'operator', platf
 describe('AuthenticatedShell', () => {
   afterEach(() => {
     window.location.hash = '';
+  });
+
+  test("connects to the user's member tenants, with the session's cookie check", () => {
+    jest.mocked(useApi).mockReturnValueOnce({
+      data: {
+        tenants: [
+          { id: 'urn:t1', name: 'Alpha', roles: ['admin'] },
+          { id: 'urn:t2', name: 'Beta', roles: null },
+        ],
+      },
+      loading: false,
+      error: null,
+      reload: jest.fn(),
+    });
+
+    render(<AuthenticatedShell session={{ ...baseSession, cookieCheckUrl: 'https://kc.example/check' }} />);
+
+    expect(jest.mocked(TenantConnectionsProvider).mock.lastCall?.[0]).toMatchObject({
+      memberTenantIds: ['urn:t1'],
+      cookieCheckUrl: 'https://kc.example/check',
+    });
   });
 
   test('opens the overview by default', () => {

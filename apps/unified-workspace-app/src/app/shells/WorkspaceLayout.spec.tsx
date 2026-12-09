@@ -1,11 +1,13 @@
 import { fireEvent, render } from '@testing-library/react';
 import { useLinks } from '../links';
 import type { WorkspaceLinks } from '../links';
+import { signOut } from '../tokenHandler';
 import type { SessionResponse } from '../types';
 import { visibleSections } from './sections';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 jest.mock('../links');
+jest.mock('../tokenHandler', () => ({ ...jest.requireActual('../tokenHandler'), signOut: jest.fn() }));
 
 const workspaceLinks: WorkspaceLinks = {
   environment: 'adsp-dev',
@@ -62,12 +64,6 @@ const renderLayout = (overrides: Partial<React.ComponentProps<typeof WorkspaceLa
 
 const headingsOf = (container: HTMLElement) =>
   Array.from(container.querySelectorAll('goa-side-menu-heading')).map((heading) => heading.textContent);
-
-const logoutMock = () => {
-  const fetchMock = jest.fn().mockResolvedValue({ json: async () => ({ realmLogoutUrl: '#signed-out' }) });
-  global.fetch = fetchMock;
-  return fetchMock;
-};
 
 describe('WorkspaceLayout', () => {
   beforeEach(() => {
@@ -406,13 +402,14 @@ describe('WorkspaceLayout', () => {
     expect(container.querySelector('goa-side-menu > a[href="#announcements"] goa-badge')).toBeNull();
   });
 
-  test('posts to the logout endpoint when the header Sign out is selected', () => {
-    const fetchMock = logoutMock();
+  test('ends the Token Handler session when the header Sign out is selected', () => {
+    sessionStorage.setItem('adsp-tenant-sign-in', '{}');
     const { container } = renderLayout();
 
     fireEvent(container.querySelector('.workspace__signout goa-button') as HTMLElement, new CustomEvent('_click'));
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
+    expect(signOut).toHaveBeenCalled();
+    expect(sessionStorage.getItem('adsp-tenant-sign-in')).toBeNull();
   });
 
   test('offers Sign out in the menu for the smallest screens', () => {
@@ -421,17 +418,15 @@ describe('WorkspaceLayout', () => {
     expect(container.querySelector('goa-side-menu > a.workspace__nav-signout')?.textContent).toBe('Sign out');
   });
 
-  test('posts to the logout endpoint when the menu Sign out is selected', () => {
-    const fetchMock = logoutMock();
+  test('ends the Token Handler session when the menu Sign out is selected', () => {
     const { container } = renderLayout();
 
     fireEvent.click(container.querySelector('a.workspace__nav-signout') as HTMLElement);
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
+    expect(signOut).toHaveBeenCalled();
   });
 
   test('keeps the page hash unchanged when the menu Sign out is selected', () => {
-    logoutMock();
     window.location.hash = '#tenants';
     const { container } = renderLayout();
 

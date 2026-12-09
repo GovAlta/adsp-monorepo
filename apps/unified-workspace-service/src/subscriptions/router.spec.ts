@@ -3,7 +3,6 @@ import type { RequestHandler } from 'express';
 import * as request from 'supertest';
 import { adspGet, getServiceToken } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
-import '../auth/session';
 import { createSubscriptionsRouter } from './router';
 
 jest.mock('../adsp/client', () => ({
@@ -12,19 +11,18 @@ jest.mock('../adsp/client', () => ({
   getServiceToken: jest.fn(),
 }));
 
-const withSession =
-  (session: { accessToken?: string } = {}): RequestHandler =>
+const withUser =
+  (user: { accessToken?: string } = {}): RequestHandler =>
   (req, _res, next) => {
-    req.session = {
-      user: session.accessToken ? { sub: 'user-1', email: 'pat@gov.ab.ca', roles: [] } : undefined,
-      accessToken: session.accessToken,
-    } as unknown as typeof req.session;
+    if (user.accessToken) {
+      req.user = { id: 'user-1', email: 'pat@gov.ab.ca', roles: [], platformRole: 'none', token: user.accessToken };
+    }
     next();
   };
 
-function createApp(session?: { accessToken?: string }) {
+function createApp(user?: { accessToken?: string }) {
   const app = express();
-  app.use(withSession(session));
+  app.use(withUser(user));
   app.use('/api/subscriptions', createSubscriptionsRouter());
   return app;
 }
