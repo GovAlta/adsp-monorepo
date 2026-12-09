@@ -52,6 +52,7 @@
     "form-gateway": "Backend for the form app; product teams call form-service directly.",
     "subscriber-gateway": "Backend for the subscriber app; product teams call notification-service directly.",
     "tenant-management-gateway": "Backend for the tenant admin web app; its routes overlap tenant-service.",
+    "tenant-metrics-gateway": "Sign-in gateway in front of tenant Grafana; users reach it from a link, and it has no API for product teams.",
     "unified-workspace-service": "Backend for the ADSP Unified Workspace app; product teams call the platform services directly."
   }
 }
