@@ -138,6 +138,18 @@ describe('form audit', () => {
         retentionClass: 'compliance',
         resourceType: 'registration',
       }),
+      'sharepoint.push-failed': expect.objectContaining({
+        category: 'runtime',
+        severity: 'warning',
+        retentionClass: 'standard',
+        resourceType: 'form',
+      }),
+      'sharepoint.push-retried': expect.objectContaining({
+        category: 'runtime',
+        severity: 'info',
+        retentionClass: 'standard',
+        resourceType: 'form',
+      }),
     });
   });
 

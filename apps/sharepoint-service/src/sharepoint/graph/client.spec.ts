@@ -201,20 +201,25 @@ describe('GraphClient', () => {
       expect(columns[10].indexed).toBe(true);
     });
 
-    it('finds a list by its name', async () => {
-      axiosMock.get.mockResolvedValueOnce({ data: { value: [{ id: 'list-9', displayName: "Bo's members" }] } });
+    it('finds a list by its name, with its template', async () => {
+      axiosMock.get.mockResolvedValueOnce({
+        data: { value: [{ id: 'list-9', displayName: "Bo's members", list: { template: 'genericList' } }] },
+      });
 
-      expect(await client.findListIdByName('token-1', siteId, "Bo's members")).toBe('list-9');
+      expect(await client.findListByName('token-1', siteId, "Bo's members")).toEqual({
+        id: 'list-9',
+        template: 'genericList',
+      });
       expect(axiosMock.get).toHaveBeenCalledWith(`${siteUrl}/lists`, {
         ...auth,
-        params: { $filter: "displayName eq 'Bo''s members'", $select: 'id,displayName' },
+        params: { $filter: "displayName eq 'Bo''s members'", $select: 'id,displayName,list' },
       });
     });
 
     it('returns null when no list has the name', async () => {
       axiosMock.get.mockResolvedValueOnce({ data: { value: [] } });
 
-      expect(await client.findListIdByName('token-1', siteId, 'Members')).toBeNull();
+      expect(await client.findListByName('token-1', siteId, 'Members')).toBeNull();
     });
 
     it('creates a generic list and returns its ID', async () => {

@@ -1,6 +1,7 @@
 import { adspId } from '@abgov/adsp-service-sdk';
 import { DomainEvent } from '@core-services/core-common';
 import { Logger } from 'winston';
+import { SharePointPushFailedAuditAction } from '../audit';
 import { SHAREPOINT_PUSH_FAILED } from '../events';
 import { createSubmissionPdfJob } from './submissionPdf';
 
@@ -15,6 +16,7 @@ describe('createSubmissionPdfJob', () => {
   const submissionRepository = { get: jest.fn(), find: jest.fn(), save: jest.fn(), delete: jest.fn() };
   const sharepointService = { push: jest.fn() };
   const eventService = { send: jest.fn() };
+  const auditService = { record: jest.fn(), query: jest.fn(), flush: jest.fn(), droppedEventCount: 0 };
 
   const aForm = (definition: Record<string, unknown> = {}, props: Record<string, unknown> = {}) => ({
     id: 'form-1',
@@ -56,6 +58,7 @@ describe('createSubmissionPdfJob', () => {
     submissionRepository,
     sharepointService,
     eventService,
+    auditService,
   });
 
   beforeEach(() => {
@@ -63,6 +66,7 @@ describe('createSubmissionPdfJob', () => {
     repository.get.mockResolvedValue(aForm());
     submissionRepository.get.mockResolvedValue(aSubmission());
     sharepointService.push.mockResolvedValue({ success: true });
+    auditService.record.mockResolvedValue({ status: 'recorded', eventId: 'event-1' });
   });
 
   describe('when the PDF is generated', () => {
@@ -149,12 +153,34 @@ describe('createSubmissionPdfJob', () => {
       );
     });
 
+    it('records the failure in the audit log, without attempts', async () => {
+      await job(anEvent('pdf-generation-failed'));
+
+      expect(auditService.record).toHaveBeenCalledTimes(1);
+      expect(auditService.record).toHaveBeenCalledWith(
+        SharePointPushFailedAuditAction,
+        expect.objectContaining({
+          tenantId,
+          status: 'failure',
+          resource: { type: 'form', id: 'form-1' },
+          metadata: {
+            part: 'submission-pdf',
+            destinationId: 'hr-intake',
+            submissionId: 'submission-1',
+            errorCode: 'pdf-generation-failed',
+            attempts: undefined,
+          },
+        }),
+      );
+    });
+
     it('sends nothing when the form has no SharePoint destination', async () => {
       repository.get.mockResolvedValue(aForm({ sharepointConfigurationId: undefined }));
 
       await job(anEvent('pdf-generation-failed'));
 
       expect(eventService.send).not.toHaveBeenCalled();
+      expect(auditService.record).not.toHaveBeenCalled();
     });
   });
 

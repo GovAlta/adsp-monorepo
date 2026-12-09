@@ -89,6 +89,26 @@ A user can be the administrator of only one tenant, unless a `tenant-service-adm
 
 Each tenant has its own Keycloak realm, which signs the access tokens of the tenant's users and service accounts. Platform services read the token issuer to work out which tenant a request is for. A new realm is created when a tenant is created, with the administrator given the `tenant-admin` role and clients for the platform apps and services. A `tenant-service-admin` can instead associate a tenant with an existing realm. Archiving a tenant disables its realm, so users can no longer sign in, but doesn't delete it. A realm is only deleted when its tenant is purged.
 
+The `tenant-admin` role is a composite role. In a new realm it includes the client roles that platform services register as part of it, and the `tenant-metrics-viewer` role of the bearer-only `urn:ads:platform:tenant-metrics-gateway` client, which allows viewing the tenant's usage metrics. A role registered later only reaches realms created after it, so add it to the existing realms with the script below.
+
+#### Add a tenant-admin role to existing realms
+
+`tools/keycloak/backfill-tenant-admin-role.mjs` adds a service's bearer-only client, a client role, and the role's entry in `tenant-admin` to each tenant realm, where they are missing. It never changes or removes existing clients or roles, so it's safe to re-run.
+
+1. **Dry run.** From the repository root:
+
+   ```bash
+   node tools/keycloak/backfill-tenant-admin-role.mjs --url <keycloak-root-url> --client-id <admin-client-id> \
+     --service urn:ads:platform:tenant-metrics-gateway --role tenant-metrics-viewer \
+     --description 'Tenant metrics viewer role that allows viewing usage charts of the tenant in tenant Grafana.'
+   ```
+
+   The URL has no `/auth`. Use the description that new realms get, so all realms match. The admin client is a `master` realm client with `view-realm`, `view-clients` and `manage-clients` on every tenant realm; `tenant-realm-admin` doesn't work, because its roles are trimmed. Instead of `--client-secret` you can set `KEYCLOAK_ADMIN_CLIENT_SECRET`. Instead of a client you can set `KEYCLOAK_ADMIN_TOKEN` to an admin access token, such as a tenant administrator's own token, which only works for their realm (`--realms <realm>`). Each realm is reported as would be added or updated, with what it's missing (`client`, `role`, `tenant-admin`), or as already matching. Realms without the `urn:ads:platform:tenant-service` client and its `tenant-admin` role aren't tenant realms and are skipped. `master` and `core` are always skipped; `--exclude` skips more, and `--realms` processes only the realms listed.
+
+2. **Try one realm** with `--realms <realm> --apply`. Sign in to that realm as a tenant administrator and check that the access token lists the role under `resource_access`, for example `resource_access["urn:ads:platform:tenant-metrics-gateway"].roles`.
+3. **Apply to every realm** with `--apply`. A failed realm is reported with its reason and the others still run; the exit status is 1 if any failed. Fix the cause and re-run.
+4. **Verify.** Run the dry run again. Every realm should be reported as already matching.
+
 ## Events
 
 Tenant service sends the following domain events under the `tenant-service` namespace. It doesn't consume events.

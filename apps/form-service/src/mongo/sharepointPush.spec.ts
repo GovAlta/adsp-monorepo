@@ -71,6 +71,15 @@ describe('MongoSharePointPushRepository', () => {
       expect(await repo.claimDue(now, leaseMs)).toMatchObject({ id: 'due', submissionPdfFileId: pdfUrn });
     });
 
+    it('keeps the destination and submission time of a submission PDF push', async () => {
+      await repo.create(aPush('due', minutes(-1), { destinationId: 'hr-intake', submittedAt: minutes(-30) }));
+
+      expect(await repo.claimDue(now, leaseMs)).toMatchObject({
+        destinationId: 'hr-intake',
+        submittedAt: minutes(-30),
+      });
+    });
+
     it('does not hand the same push to a second claim while it is leased', async () => {
       await repo.create(aPush('due', minutes(-1)));
 

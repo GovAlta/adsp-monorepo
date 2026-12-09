@@ -16,11 +16,13 @@ import { NotificationWorkItem, Providers } from './types';
 import { applyNotificationMiddleware } from './index';
 import { SubscriptionRepository, Repositories } from './repository';
 import { VerifyService } from './verify';
+import { NotificationMetrics } from './metrics';
 
 jest.mock('./job');
 jest.mock('./router');
 
 describe('applyNotificationMiddleware', () => {
+  const metrics = {} as NotificationMetrics;
   let app: Partial<Application>;
   let serviceId: AdspId;
   let logger: Logger;
@@ -78,6 +80,7 @@ describe('applyNotificationMiddleware', () => {
       queueService,
       verifyService,
       providers,
+      metrics,
       isConnected: repositories.isConnected,
       subscriptionRepository: repositories.subscriptionRepository,
     });
@@ -95,6 +98,7 @@ describe('applyNotificationMiddleware', () => {
       queueService,
       subscriptionRepository: repositories.subscriptionRepository,
       providers,
+      metrics,
     });
   });
 
@@ -115,6 +119,7 @@ describe('applyNotificationMiddleware', () => {
       queueService,
       verifyService,
       providers,
+      metrics,
       isConnected: repositories.isConnected,
       subscriptionRepository: repositories.subscriptionRepository,
     });
@@ -148,6 +153,7 @@ describe('applyNotificationMiddleware', () => {
       queueService,
       verifyService,
       providers,
+      metrics,
       isConnected: repositories.isConnected,
       subscriptionRepository: repositories.subscriptionRepository,
     });

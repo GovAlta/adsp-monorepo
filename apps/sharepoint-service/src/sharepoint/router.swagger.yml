@@ -416,7 +416,11 @@ components:
                 type: string
               status:
                 type: string
-                enum: [ok, notCreated, notFound]
+                enum: [ok, found, notCreated, notFound, notAList, inUse]
+                description: >-
+                  For a detail list with a name and no ID: found means a list has the name but its ID isn't saved on
+                  the destination yet (listId is that list's ID, and setup saves it); notAList means a document library
+                  has the name; inUse means the list with the name is one the destination already uses.
               columns:
                 type: array
                 items:
@@ -446,6 +450,8 @@ components:
           type: object
           description: >-
             Only when the destination sets a document library ID or name. ready is false unless its status is ok.
+            found means a document library has the name but its ID isn't saved on the destination yet; libraryId is
+            that library's ID, and setup saves it.
           properties:
             libraryId:
               type: string
@@ -453,7 +459,7 @@ components:
               type: string
             status:
               type: string
-              enum: [ok, notCreated, notFound, notADocumentLibrary]
+              enum: [ok, found, notCreated, notFound, notADocumentLibrary]
           required: [status]
       required: [ready, lists]
       example:
@@ -487,9 +493,36 @@ components:
                 type: string
               listId:
                 type: string
+        foundLists:
+          type: array
+          description: >-
+            Existing lists with a detail list's name, used instead of creating them. Save their list IDs on the
+            destination.
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+                description: Index of the detail list in the destination's detailLists.
+              dataPath:
+                type: string
+              listName:
+                type: string
+              listId:
+                type: string
         createdLibrary:
           type: object
           description: The document library that was created from documentFilesLibraryName. Save its ID on the destination.
+          properties:
+            libraryName:
+              type: string
+            libraryId:
+              type: string
+        foundLibrary:
+          type: object
+          description: >-
+            An existing document library with the name in documentFilesLibraryName, used instead of creating one. Save its
+            ID on the destination.
           properties:
             libraryName:
               type: string
@@ -525,8 +558,9 @@ components:
               errorCode:
                 type: string
                 description: >-
-                  For example library-name-taken, when a list or library already has the document library's name.
-                  It is never taken over.
+                  For example not-a-document-library, when an ordinary list has the document library's name, or
+                  not-a-list, when a document library has a detail list's name. Neither is used. list-in-use: the list
+                  with a detail list's name is one the destination already uses.
         permissionDenied:
           type: boolean
           description: >-
@@ -534,13 +568,14 @@ components:
             add.
         report:
           $ref: '#/components/schemas/VerifyResult'
-      required: [createdLists, createdColumns, indexedColumns, failures, permissionDenied, report]
+      required: [createdLists, foundLists, createdColumns, indexedColumns, failures, permissionDenied, report]
       example:
         createdLists:
           - index: 0
             dataPath: dependents
             listName: Grant dependents
             listId: 6b1e7c2d-4f3a-4e8b-9c0d-1a2b3c4d5e6f
+        foundLists: []
         createdColumns:
           - listId: 6b1e7c2d-4f3a-4e8b-9c0d-1a2b3c4d5e6f
             name: ParentItem
@@ -634,6 +669,71 @@ components:
         $ref: '#/components/responses/SharePointUnauthorized'
       403:
         $ref: '#/components/responses/SharePointAdminForbidden'
+
+/sharepoint/v1/connections/{connectionId}/lookup:
+  parameters:
+    - $ref: '#/components/parameters/ConnectionId'
+  post:
+    tags:
+      - Connection
+    description: >-
+      Looks a name up on the connection's site, so an admin can see whether a document library or detail list with that
+      name already exists before saving a destination. Reads list names and templates only, never rows. Reads the
+      tenant's configuration fresh. Requires the sharepoint-admin role in the tenant.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              kind:
+                type: string
+                enum: [list, documentLibrary]
+                description: What the name should belong to.
+            required: [name, kind]
+          example:
+            name: Applicant documents
+            kind: documentLibrary
+    responses:
+      200:
+        description: >-
+          found with the list ID when something of the right kind has the name, wrongKind when the name belongs to the
+          other kind (a list for a document library, or the other way round), and notFound when nothing has it.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [found, notFound, wrongKind]
+                listId:
+                  type: string
+              required: [status]
+            example:
+              status: found
+              listId: 8e090b37-94c4-4ff6-9ee8-fe12fa06ce63
+      400:
+        $ref: '#/components/responses/SharePointBadRequest'
+      401:
+        $ref: '#/components/responses/SharePointUnauthorized'
+      403:
+        $ref: '#/components/responses/SharePointAdminForbidden'
+      404:
+        description: The tenant has no connection with the ID.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharePointErrorMessage'
+      409:
+        $ref: '#/components/responses/SharePointCredentialConflict'
+      502:
+        $ref: '#/components/responses/SharePointUpstreamFailure'
 
 /sharepoint/v1/destinations/{destinationId}/data:
   parameters:
@@ -835,9 +935,12 @@ components:
     tags:
       - Destination
     description: >-
-      Creates the detail lists that have a list name but no list ID and the document library named in
-      documentFilesLibraryName when it has no ID, adds the missing columns, and indexes the row key and parent
-      reference columns. Only adds; existing columns are never changed or deleted. The caller saves the new list and
+      For each detail list that has a list name but no list ID, uses the existing list with that name or creates it.
+      A document library with the name is refused (not-a-list), as is a list the destination already uses
+      (list-in-use), since their rows would replace each other's. When the destination names a document library in
+      documentFilesLibraryName without an ID, uses the existing document library with that name or creates it. Adds
+      the missing columns, and indexes the row key and parent reference columns. Only adds; existing columns are never
+      changed or deleted. The caller saves the new and found list and
       library IDs on the destination. Needs an owner or fullcontrol grant on the site; with a write grant it reports
       permissionDenied instead. Reads the tenant's configuration fresh. Requires the sharepoint-admin role in the
       tenant.
@@ -857,36 +960,6 @@ components:
       404:
         $ref: '#/components/responses/SharePointDestinationNotFound'
       409:
-        description: >-
-          credential-not-set or credential-unreadable: the connection's secret must be entered. list-name-taken: a list
-          with a detail list's name already exists on the site. It is never reused by name; enter its ID on the detail
-          list instead.
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: '#/components/schemas/SharePointFailure'
-                - type: object
-                  properties:
-                    lists:
-                      type: array
-                      items:
-                        type: object
-                        properties:
-                          index:
-                            type: integer
-                          dataPath:
-                            type: string
-                          listName:
-                            type: string
-                          listId:
-                            type: string
-            example:
-              errorCode: list-name-taken
-              lists:
-                - index: 0
-                  dataPath: dependents
-                  listName: Grant dependents
-                  listId: 6b1e7c2d-4f3a-4e8b-9c0d-1a2b3c4d5e6f
+        $ref: '#/components/responses/SharePointCredentialConflict'
       502:
         $ref: '#/components/responses/SharePointUpstreamFailure'

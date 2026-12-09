@@ -10,6 +10,7 @@ import {
 } from '@abgov/adsp-service-sdk';
 import { DomainEventWorkItem, WorkQueueService } from '@core-services/core-common';
 import { NotificationAuditor } from '../audit';
+import { NotificationMetrics } from '../metrics';
 import { createProcessEventJob } from './processEvent';
 import { SubscriptionRepository } from '../repository';
 import { NotificationWorkItem, Providers } from '../types';
@@ -28,6 +29,7 @@ interface JobProps {
   queueService: WorkQueueService<NotificationWorkItem>;
   subscriptionRepository: SubscriptionRepository;
   providers: Providers;
+  metrics: NotificationMetrics;
 }
 
 export const createJobs = ({
@@ -43,12 +45,14 @@ export const createJobs = ({
   queueService,
   subscriptionRepository,
   providers,
+  metrics,
 }: JobProps): void => {
   const sendNotificationJob = createSendNotificationJob({
     logger,
     eventService,
     auditor,
     providers,
+    metrics,
   });
 
   const processEventJob = createProcessEventJob({
@@ -61,6 +65,7 @@ export const createJobs = ({
     eventService,
     subscriptionRepository,
     queueService,
+    metrics,
   });
 
   events.subscribe(({ item, retryOnError, done }) => processEventJob(item, retryOnError, done));

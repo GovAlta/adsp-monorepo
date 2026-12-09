@@ -8,6 +8,8 @@ import {
   deleteSharepointDestination,
   fetchSharepointCredentialStatusSuccess,
   fetchSharepointFormsSuccess,
+  lookUpSharepointName,
+  lookUpSharepointNameSuccess,
   setUpSharepointDestination,
   setUpSharepointDestinationSuccess,
   testSharepointDestination,
@@ -22,6 +24,7 @@ import {
   deleteSharepointConnectionSaga,
   deleteSharepointDestinationSaga,
   fetchSharepointFormsSaga,
+  lookUpSharepointNameSaga,
   setUpSharepointDestinationSaga,
   testSharepointDestinationSaga,
   updateSharepointConnectionSaga,
@@ -45,6 +48,40 @@ const jsonHeaders = { headers: { Authorization: 'Bearer token', 'Content-Type': 
 const authHeaders = { headers: { Authorization: 'Bearer token' } };
 
 describe('sharepoint sagas', () => {
+  describe('looking a name up on the site', () => {
+    const lookupUrl = 'https://sharepoint.example/sharepoint/v1/connections/hr-site/lookup';
+    const action = lookUpSharepointName('hr-site', 'Applicant documents', 'documentLibrary');
+
+    it('asks the SharePoint service and stores what it found', () =>
+      expectSaga(lookUpSharepointNameSaga, action)
+        .withState(state)
+        .provide([
+          [matchers.call.fn(getAccessToken), 'token'],
+          [matchers.call.fn(axios.post), { data: { status: 'found', listId: 'library-7' } }],
+        ])
+        .call(axios.post, lookupUrl, { name: 'Applicant documents', kind: 'documentLibrary' }, authHeaders)
+        .put(lookUpSharepointNameSuccess(action.key, { status: 'found', listId: 'library-7' }))
+        .run());
+
+    it('stores the error code when the lookup fails', () =>
+      expectSaga(lookUpSharepointNameSaga, action)
+        .withState(state)
+        .provide([
+          [matchers.call.fn(getAccessToken), 'token'],
+          [
+            matchers.call.fn(axios.post),
+            throwError(
+              Object.assign(new Error('Conflict'), {
+                isAxiosError: true,
+                response: { status: 409, data: { errorCode: 'credential-not-set' } },
+              }),
+            ),
+          ],
+        ])
+        .put(lookUpSharepointNameSuccess(action.key, { errorCode: 'credential-not-set' }))
+        .run());
+  });
+
   it('saves a connection and then its secret', () =>
     expectSaga(updateSharepointConnectionSaga, updateSharepointConnection(connection, 's3cret'))
       .withState(state)
@@ -343,6 +380,35 @@ describe('sharepoint sagas', () => {
         .run();
     });
 
+    it('saves the ID of an existing document library that setup used', () => {
+      const setup = {
+        createdLists: [],
+        foundLibrary: { libraryName: 'Applicant documents', libraryId: 'existing-library' },
+        createdColumns: [],
+        indexedColumns: [],
+        failures: [],
+        permissionDenied: false,
+      };
+      const saved = { ...withDetailList, documentFilesLibraryId: 'existing-library' };
+      return expectSaga(setUpSharepointDestinationSaga, setUpSharepointDestination('hr-intake'))
+        .withState(stateWith)
+        .provide([
+          [matchers.call.fn(getAccessToken), 'token'],
+          [matchers.call.fn(axios.post), { data: { ...setup, report } }],
+          [
+            matchers.call.fn(axios.patch),
+            { data: { latest: { configuration: { destinations: { 'hr-intake': saved } } } } },
+          ],
+        ])
+        .call(
+          axios.patch,
+          configUrl,
+          { operation: 'UPDATE', update: { destinations: { 'hr-intake': saved } } },
+          jsonHeaders,
+        )
+        .run();
+    });
+
     it('does not save the destination when setup created no lists or library', () =>
       expectSaga(setUpSharepointDestinationSaga, setUpSharepointDestination('hr-intake'))
         .withState(stateWith)
@@ -365,23 +431,38 @@ describe('sharepoint sagas', () => {
         .not.call.fn(axios.patch)
         .run());
 
-    it('keeps the last report and records the lists whose names are taken', () => {
-      const lists = [{ index: 0, dataPath: 'pets', listName: 'Pets', listId: 'existing' }];
+    it('saves the IDs of the existing lists setup used for detail lists by name', () => {
+      const setup = {
+        createdLists: [{ index: 0, dataPath: 'pets', listName: 'Pets', listId: 'new-list' }],
+        foundLists: [{ index: 1, dataPath: withDetailList.detailLists[1].dataPath, listName: 'X', listId: 'found' }],
+        createdColumns: [],
+        indexedColumns: [],
+        failures: [],
+        permissionDenied: false,
+      };
+      const saved = {
+        ...withDetailList,
+        detailLists: [
+          { ...withDetailList.detailLists[0], listId: 'new-list' },
+          { ...withDetailList.detailLists[1], listId: 'found' },
+        ],
+      };
       return expectSaga(setUpSharepointDestinationSaga, setUpSharepointDestination('hr-intake'))
         .withState(stateWith)
         .provide([
           [matchers.call.fn(getAccessToken), 'token'],
+          [matchers.call.fn(axios.post), { data: { ...setup, report } }],
           [
-            matchers.call.fn(axios.post),
-            throwError(
-              Object.assign(new Error('Conflict'), {
-                isAxiosError: true,
-                response: { status: 409, data: { errorCode: 'list-name-taken', lists } },
-              }),
-            ),
+            matchers.call.fn(axios.patch),
+            { data: { latest: { configuration: { destinations: { 'hr-intake': saved } } } } },
           ],
         ])
-        .put(setUpSharepointDestinationSuccess('hr-intake', { report, listNameTaken: lists }))
+        .call(
+          axios.patch,
+          configUrl,
+          { operation: 'UPDATE', update: { destinations: { 'hr-intake': saved } } },
+          jsonHeaders,
+        )
         .run();
     });
 

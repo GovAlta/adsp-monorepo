@@ -113,6 +113,19 @@ Subscriber and subscription changes record the user or service account (ID, name
 
 Contact information changes and notification type changes made directly in the configuration service are not recorded by notification service. Notifications can be high volume, so audit events are sent in batches of up to 100 events. Audit failures are logged and do not fail the operation. The service account of notification service needs the `audit-writer` role of `urn:ads:platform:audit-service`. Set `NOTIFICATION_AUDIT_ENABLED` to `false` to disable recording; when unset it follows the SDK `AUDIT_ENABLED` variable (on by default).
 
+## Metrics
+Notification service queue workers record the following OpenTelemetry metrics for tenant usage reporting. They are exported with the meter provider configured by `OTEL_EXPORTER_OTLP_ENDPOINT`. Every series carries `adsp_tenant_id`, the trailing segment of the tenant URN (for example `64d4eef5abc788a358dece8c`). Recipient addresses, correlation and generation IDs, and error text are never labels.
+
+| Metric | Type | Labels | Recorded when |
+|:-|:-|:-|:-|
+| `adsp.notification.requested` | Counter | `adsp_tenant_id`, `notification_type_id`, `channel` | A notification work item is generated and queued; one per item. |
+| `adsp.notification.sent` | Counter | `adsp_tenant_id`, `notification_type_id`, `channel` | The channel provider accepts the notification. Sent means accepted by the provider, not delivered to the recipient. |
+| `adsp.notification.send.failures` | Counter | `adsp_tenant_id`, `notification_type_id`, `channel`, `terminal` | Every failed provider send attempt. `terminal` is `true` when no retry follows (matching `notification-send-failed`); a `false` failure may later succeed. |
+| `adsp.notification.processing.duration` | Histogram (seconds) | `adsp_tenant_id`, `channel` | A successful send, measured from when the work item was generated (`generatedAt`). Buckets: 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300 and 600 seconds. |
+| `adsp.notification.processing.duration.max` | Gauge (seconds) | `adsp_tenant_id`, `channel` | The maximum processing duration since the previous collection, reset after each collection. A tenant and channel that has sent before reports `0` for a window without sends, so a stale maximum is not repeated. |
+
+Use the histogram `_sum` divided by `_count` for a weighted average processing time. Each worker replica reports its own series, so aggregate across replicas when querying. Work items queued before `generatedAt` was introduced are counted as sent but have no processing duration.
+
 ## Code examples
 ### Create a notification type
 Users with the subscription-admin or configuration-admin role can create notification types for their tenant. The definition is validated, including its channels, events, and templates. The service responds `409` if a type with the ID already exists.

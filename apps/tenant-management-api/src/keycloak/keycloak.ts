@@ -28,11 +28,24 @@ import {
   MEMBERSHIP_READER_REALM_ROLES,
   WORKSPACE_REGISTRAR_REALM_ROLES,
   ROTATION_NOTICE_JOB_REALM_ROLES,
+  TENANT_METRICS_GATEWAY_SERVICE_CLIENT,
 } from './configuration';
 import { IdentityProviderResponse } from './type';
 
 const LOG_CONTEXT = { context: 'RealmService' };
 export const DEFAULT_IDP_NAME = 'goa-ad';
+
+// Services whose client and roles every new realm gets, even though the service doesn't register them.
+const BUILT_IN_SERVICE_CLIENTS: ServiceClient[] = [TENANT_METRICS_GATEWAY_SERVICE_CLIENT];
+
+// A registered service with the same ID replaces its built-in entry, so the realm doesn't get the client twice.
+function withBuiltInServiceClients(registeredClients: ServiceClient[]): ServiceClient[] {
+  const registeredIds = new Set(registeredClients.map(({ serviceId }) => serviceId.toString()));
+  return [
+    ...registeredClients,
+    ...BUILT_IN_SERVICE_CLIENTS.filter(({ serviceId }) => !registeredIds.has(serviceId.toString())),
+  ];
+}
 
 // A master realm service account that gets a `<scopePrefix><realm>` scope for each new realm.
 interface RealmScopeClient {
@@ -554,8 +567,12 @@ export class KeycloakRealmServiceImpl implements RealmService {
     );
   }
 
-  async createRealm(serviceClients: ServiceClient[], { name, realm, adminEmail }: Omit<Tenant, 'id'>): Promise<void> {
+  async createRealm(
+    registeredClients: ServiceClient[],
+    { name, realm, adminEmail }: Omit<Tenant, 'id'>,
+  ): Promise<void> {
     this.logger.info(`Creating realm '${realm}' for tenant '${name}'...`, LOG_CONTEXT);
+    const serviceClients = withBuiltInServiceClients(registeredClients);
     const brokerClientSecret = uuidv4();
     const tenantPublicClientId = uuidv4();
     const subscriberAppPublicClientId = uuidv4();

@@ -13,6 +13,7 @@ export const environment = envalid.cleanEnv(
     REQUEST_TIMEOUT_MS: envalid.num({ default: 310000 }),
     SHUTDOWN_DELAY_MS: envalid.num({ default: 5000 }),
     SHUTDOWN_DRAIN_MS: envalid.num({ default: 110000 }),
+    UPSTREAM_IDLE_TIMEOUT_MS: envalid.num({ default: 4000 }),
   },
   {
     reporter: ({ errors }) => {

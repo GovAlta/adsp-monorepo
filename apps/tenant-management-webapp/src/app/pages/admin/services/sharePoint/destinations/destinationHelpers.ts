@@ -9,6 +9,29 @@ export const ITEM_KEY_COLUMN = 'AdspItemKey';
 
 const isComplete = (mapping: SharepointFieldMapping) => !!mapping.source && !!mapping.target;
 
+export type DetailListChoice = 'id' | 'name';
+
+// A list chosen by ID has no name. A list by name may also hold the ID that Check or setup found for it.
+export const detailListChoiceOf = ({ listId, listName }: SharepointDetailList): DetailListChoice =>
+  listName === undefined && listId !== undefined ? 'id' : 'name';
+
+// While editing, a detail list keeps the ID and name of the option it isn't on, so switching back restores them.
+export type EditedDetailList = SharepointDetailList & { other?: Pick<SharepointDetailList, 'listId' | 'listName'> };
+
+export const withDetailListChoice = (list: EditedDetailList, choice: DetailListChoice): EditedDetailList => {
+  if (detailListChoiceOf(list) === choice) {
+    return list;
+  }
+  const { listId, listName, other, ...rest } = list;
+  const restored = other ?? (choice === 'id' ? { listId } : {});
+  return {
+    ...rest,
+    listId: restored.listId ?? (choice === 'id' ? '' : undefined),
+    listName: restored.listName ?? (choice === 'name' ? '' : undefined),
+    other: { listId, listName },
+  };
+};
+
 function validateDetailLists(destination: SharepointDestination): string | undefined {
   const detailLists = destination.detailLists ?? [];
   if (detailLists.length === 0) {
@@ -18,8 +41,12 @@ function validateDetailLists(destination: SharepointDestination): string | undef
     return 'Detail lists need "Update existing rows" turned on.';
   }
   for (const list of detailLists) {
-    if (!list.listId?.trim() && !list.listName?.trim()) {
-      return 'Each detail list needs a list name or a SharePoint list ID.';
+    const byId = detailListChoiceOf(list) === 'id';
+    if (byId && !list.listId?.trim()) {
+      return 'Enter the SharePoint list ID of each detail list chosen by ID.';
+    }
+    if (!byId && !list.listName?.trim()) {
+      return 'Enter the list name of each detail list chosen by name.';
     }
     if (!list.dataPath.trim()) {
       return 'Each detail list needs the path of its array in the data.';
@@ -42,6 +69,12 @@ function validateDetailLists(destination: SharepointDestination): string | undef
   const names = detailLists.map(({ listName }) => listName?.trim().toLowerCase()).filter(Boolean);
   if (new Set(names).size !== names.length) {
     return 'Two detail lists use the same list name.';
+  }
+  const listIds = [destination.listId, ...detailLists.map(({ listId }) => listId)]
+    .map((id) => id?.trim())
+    .filter(Boolean);
+  if (new Set(listIds).size !== listIds.length) {
+    return 'A detail list uses the same SharePoint list as the main list or another detail list.';
   }
   return undefined;
 }
@@ -103,8 +136,6 @@ const FAILURE_DESCRIPTIONS: Record<string, string> = {
     'The document library was not found on the site. Check the document library ID, or leave it empty to use Documents.',
   'not-a-document-library':
     'The document library ID belongs to a list, not a document library. Use the ID of a document library.',
-  'library-name-taken':
-    'A list or library with this name already exists on the site. Enter its ID as the document library ID if it is the one to use, or change the name.',
   'library-not-created': 'The document library could not be created. Run setup again.',
   'adsp:save-failed': 'The destination could not be saved, so it was not verified. Try saving again.',
 };

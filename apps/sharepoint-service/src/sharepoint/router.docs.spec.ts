@@ -20,7 +20,7 @@ import { RowIdentityMissingError } from './mapper';
 import { SharePointPusher } from './push';
 import { ServiceRoles } from './roles';
 import { createSharePointRouter } from './router';
-import { ListNameTakenError, SharePointSetup } from './setup';
+import { SharePointSetup } from './setup';
 import { SharePointConfiguration } from './types';
 
 // Verifies the request validation, roles, and error responses documented in router.swagger.yml by sending requests
@@ -411,12 +411,11 @@ describe('SharePoint router documented behaviour', () => {
       expect(res.status).toBe(404);
     });
 
-    it('responds 409 when a list with the same name exists', async () => {
-      const lists = [{ index: 0, dataPath: 'dependents', listName: 'Grant dependents', listId: 'list-2' }];
-      setup.setUp.mockRejectedValueOnce(new ListNameTakenError(lists));
+    it('responds 409 when the connection has no secret', async () => {
+      setup.setUp.mockRejectedValueOnce(new CredentialNotSetError('intake-site'));
       const res = await request(createApp(admin)).post(path);
       expect(res.status).toBe(409);
-      expect(res.body).toEqual({ errorCode: 'list-name-taken', lists });
+      expect(res.body).toEqual({ errorCode: 'credential-not-set' });
     });
 
     it('responds 502 when Graph fails', async () => {

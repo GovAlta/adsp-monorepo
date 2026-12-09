@@ -246,6 +246,8 @@ export const sharePointPushSchema = new Schema(
     formId: { type: String, required: true },
     submissionId: { type: String, required: false },
     submissionPdfFileId: { type: String, required: false },
+    destinationId: { type: String, required: false },
+    submittedAt: { type: Date, required: false },
     attempts: { type: Number, required: true },
     nextAttemptAt: { type: Date, required: true, index: true },
     lastErrorCode: { type: String, required: false },
