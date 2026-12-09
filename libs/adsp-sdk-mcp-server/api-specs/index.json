@@ -100,7 +100,7 @@
     "urn": "urn:ads:platform:notification-service",
     "name": "Notification service",
     "title": "Notification service",
-    "operations": 23,
+    "operations": 22,
     "file": "notification-service.json"
   },
   {

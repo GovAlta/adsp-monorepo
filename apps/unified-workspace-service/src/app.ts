@@ -8,7 +8,6 @@ import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
 import { createMetricsRouter } from './metrics/router';
 import { createAuditRouter } from './audit/router';
-import { createSubscriptionsRouter } from './subscriptions/router';
 import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
 import { createAnnouncementsRouter } from './announcements/router';
@@ -56,7 +55,6 @@ export function createApp(authenticate: RequestHandler): express.Express {
   app.use('/api/announcements', createAnnouncementsRouter());
   app.use('/api/links', createLinksRouter());
   app.use('/api/catalogue', createCatalogueRouter());
-  app.use('/api/subscriptions', createSubscriptionsRouter());
 
   // Cross-tenant data stays with platform users until the owning services can scope it per user.
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
