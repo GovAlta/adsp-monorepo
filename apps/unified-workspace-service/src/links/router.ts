@@ -73,7 +73,7 @@ export function createLinksRouter(): Router {
   const router = Router();
 
   router.get('/', (req, res) => {
-    const platformRole = req.session.user?.platformRole;
+    const platformRole = req.user?.platformRole;
     const isPlatformUser = platformRole === 'admin' || platformRole === 'operator';
 
     const groups: LinkGroup[] = [

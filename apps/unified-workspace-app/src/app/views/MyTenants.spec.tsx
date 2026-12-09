@@ -1,9 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useLinks } from '../links';
+import { getServicesInUse } from '../servicesInUse';
+import { useTenantConnections } from '../TenantConnectionsContext';
+import type { ConnectionState } from '../tenantConnections';
 import type { SessionResponse } from '../types';
 import { MyTenants } from './MyTenants';
 
 jest.mock('../links');
+jest.mock('../servicesInUse', () => ({ getServicesInUse: jest.fn() }));
+jest.mock('../TenantConnectionsContext', () => ({
+  useTenantConnections: jest.fn(() => ({ mode: 'frames', states: {}, connect: jest.fn() })),
+}));
 
 const session: SessionResponse = {
   authenticated: true,
@@ -163,5 +170,52 @@ describe('MyTenants', () => {
       'Active (2)',
       'Inactive (1)',
     ]);
+  });
+
+  describe('tenant connections', () => {
+    const oneMemberTenant = {
+      tenants: [{ id: 'urn:t1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin }],
+      membershipsAvailable: true,
+    };
+    const connectedTo = (state: ConnectionState, connect = jest.fn()) =>
+      jest.mocked(useTenantConnections).mockReturnValue({ mode: 'frames', states: { 'urn:t1': state }, connect });
+
+    test('offers Connect for a tenant whose silent sign-in failed, and opens it on click', async () => {
+      const connect = jest.fn();
+      connectedTo('failed', connect);
+      const { container } = await renderMyTenants({}, oneMemberTenant);
+
+      expect(screen.getByText("We couldn't connect to this tenant automatically")).toBeTruthy();
+      const button = Array.from(container.querySelectorAll('goa-button')).find((b) => b.textContent === 'Connect');
+      fireEvent(button as Element, new CustomEvent('_click'));
+      expect(connect).toHaveBeenCalledWith('urn:t1');
+    });
+
+    test('shows the services in use of a connected tenant', async () => {
+      connectedTo('connected');
+      jest.mocked(getServicesInUse).mockResolvedValue({ inUse: ['Form', 'Event'], unchecked: [] });
+      const { container } = await renderMyTenants({}, oneMemberTenant);
+
+      await waitFor(() => expect(container.querySelector('goa-badge[content="Form"]')).not.toBeNull());
+      expect(container.querySelector('goa-badge[content="Event"]')).not.toBeNull();
+      expect(getServicesInUse).toHaveBeenCalledWith('urn:t1');
+    });
+
+    test("says when services couldn't be checked with the user's access", async () => {
+      connectedTo('connected');
+      jest.mocked(getServicesInUse).mockResolvedValue({ inUse: [], unchecked: ['File', 'Form'] });
+      await renderMyTenants({}, oneMemberTenant);
+
+      expect(await screen.findByText("Your access in this tenant can't check: File, Form")).toBeTruthy();
+      expect(screen.queryByText('No services in use yet')).toBeNull();
+    });
+
+    test("doesn't offer Connect for a tenant that refused the sign-in", async () => {
+      connectedTo('refused');
+      const { container } = await renderMyTenants({}, oneMemberTenant);
+
+      expect(container.querySelector(`goa-badge[content="Can't connect"]`)).not.toBeNull();
+      expect(screen.queryByText('Connect')).toBeNull();
+    });
   });
 });

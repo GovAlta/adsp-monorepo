@@ -156,6 +156,7 @@ The endpoints under `/token-handler/v1/multi-tenant` keep the tokens of several 
 - **Requests.** The tenant in the path selects the tokens; `core` selects the core realm's tokens and the targets of the core realm client. A tenant that the user hasn't signed in to on the session responds 401. If the core realm's tokens can't be refreshed, the whole session ends. Path checks, header handling and allowed upstream domains are those of the other target endpoints.
 - **Refresh.** Tokens are refreshed per tenant. If a tenant's tokens can't be refreshed, only that tenant is removed from the session and the request responds 401; the other tenants keep working.
 - **Reverse proxy.** As for the other endpoints, the frontend site proxies `/token-handler/` to the token handler, so the session cookie is set for the frontend's site.
+- **ADSP Unified Workspace.** The workspace's client, `unified-workspace`, is added to the core configuration when `UNIFIED_WORKSPACE_APP_URL` is set. Its targets are the workspace's own service, used with the core realm's tokens, and the platform services it reads in each tenant.
 
 ## Events
 

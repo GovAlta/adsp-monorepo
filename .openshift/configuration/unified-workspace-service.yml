@@ -11,8 +11,6 @@ items:
     data:
       DIRECTORY_URL: https://directory-service.adsp-dev.gov.ab.ca
       KEYCLOAK_ISSUER: https://access.adsp-dev.gov.ab.ca/auth/realms/core
-      KEYCLOAK_AUDIENCE: urn:ads:platform:unified-workspace-app
-      APP_BASE_URL: https://unified-workspace-app-adsp-dev.apps.aro-01.int.gov.ab.ca
       ENVIRONMENT_NAME: adsp-dev
       LOG_LEVEL: debug
       GRAFANA_URL: ''
@@ -26,7 +24,5 @@ items:
         component: api
       name: unified-workspace-service
     stringData:
-      KEYCLOAK_CLIENT_SECRET:
       KEYCLOAK_SERVICE_CLIENT_ID: urn:ads:platform:unified-workspace-service
       KEYCLOAK_SERVICE_CLIENT_SECRET:
-      SESSION_SECRET:

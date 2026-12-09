@@ -12,6 +12,8 @@ import {
   GoabText,
 } from '@abgov/react-components';
 import { useLinks } from '../links';
+import { clearRedirectChain } from '../tenantConnections';
+import { signOut } from '../tokenHandler';
 import type { SessionResponse } from '../types';
 import type { WorkspaceSection } from './sections';
 import { SECTION_GROUPS } from './sections';
@@ -21,6 +23,12 @@ const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
 const DEPLOYMENT_GUIDE_URL = 'https://govalta.github.io/adsp-monorepo/platform/deployment.html';
 const DUPLICATED_LINK_GROUPS = ['services'];
 
+// The next sign-in in this tab connects to the tenants again.
+function endSession() {
+  clearRedirectChain();
+  signOut();
+}
+
 interface WorkspaceLayoutProps {
   session: SessionResponse;
   sections: WorkspaceSection[];
@@ -28,16 +36,6 @@ interface WorkspaceLayoutProps {
   onNavigate: (hash: string) => void;
   unreadAnnouncements?: number;
   children: ReactNode;
-}
-
-async function signOut() {
-  try {
-    const res = await fetch('/api/auth/logout', { method: 'POST' });
-    const data = await res.json();
-    window.location.href = data.realmLogoutUrl ?? '/';
-  } catch {
-    window.location.href = '/';
-  }
 }
 
 function platformRoleLabel(session: SessionResponse): string | null {
@@ -143,7 +141,7 @@ export function WorkspaceLayout({
               </span>
             </div>
             <span className="workspace__signout">
-              <GoabButton type="secondary" size="compact" leadingIcon="log-out" onClick={signOut}>
+              <GoabButton type="secondary" size="compact" leadingIcon="log-out" onClick={endSession}>
                 Sign out
               </GoabButton>
             </span>
@@ -203,7 +201,7 @@ export function WorkspaceLayout({
               className="workspace__nav-signout"
               onClick={(event) => {
                 event.preventDefault();
-                signOut();
+                endSession();
               }}
             >
               <span aria-hidden="true">

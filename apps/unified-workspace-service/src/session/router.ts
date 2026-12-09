@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import * as https from 'node:https';
 import * as fs from 'node:fs';
-import '../auth/session';
+import { environment } from '../environments/environment';
 
 const PLATFORM_ROLES = [
   'platform:operator',
@@ -114,17 +114,28 @@ export type PlatformRole = 'admin' | 'operator' | 'none';
 // Roles on the workspace's own Keycloak client, used where RoleBindings can't be read (local runs and UAT).
 const PLATFORM_ADMIN_CLIENT_ROLE = 'platform-admin';
 const PLATFORM_OPERATOR_CLIENT_ROLE = 'platform-operator';
+// The role is worked out on every request, so a failed RoleBindings read is only retried after a minute.
+const RBAC_RETRY_MS = 60 * 1000;
+let rbacUnavailableUntil = 0;
+
+function platformRoleFromClientRoles(keycloakRoles: string[]): PlatformRole {
+  const clientRole = (role: string) => `${environment.PLATFORM_ROLE_CLIENT_ID}:${role}`;
+  if (keycloakRoles.includes(clientRole(PLATFORM_ADMIN_CLIENT_ROLE))) return 'admin';
+  if (keycloakRoles.includes(clientRole(PLATFORM_OPERATOR_CLIENT_ROLE))) return 'operator';
+  return 'none';
+}
 
 export async function getPlatformRole(email: string, keycloakRoles: string[]): Promise<PlatformRole> {
+  if (Date.now() < rbacUnavailableUntil) {
+    return platformRoleFromClientRoles(keycloakRoles);
+  }
   if (!rbacCache || Date.now() - rbacCache.fetchedAt > RBAC_TTL) {
     try {
       const { admins, operators } = await fetchRbacFromCluster();
       rbacCache = { admins, operators, fetchedAt: Date.now() };
     } catch {
-      const clientRole = (role: string) => `${process.env.KEYCLOAK_AUDIENCE}:${role}`;
-      if (keycloakRoles.includes(clientRole(PLATFORM_ADMIN_CLIENT_ROLE))) return 'admin';
-      if (keycloakRoles.includes(clientRole(PLATFORM_OPERATOR_CLIENT_ROLE))) return 'operator';
-      return 'none';
+      rbacUnavailableUntil = Date.now() + RBAC_RETRY_MS;
+      return platformRoleFromClientRoles(keycloakRoles);
     }
   }
 
@@ -138,9 +149,18 @@ export function createSessionRouter(): Router {
   const router = Router();
 
   router.get('/', (req, res) => {
-    const user = req.session?.user;
+    const user = req.user;
+    // Keycloak's own check, the one keycloak-js uses, for whether its cookies reach a frame on this site.
+    const cookieCheckUrl = `${environment.KEYCLOAK_ISSUER}/protocol/openid-connect/3p-cookies/step1.html`;
     if (!user) {
-      res.json({ authenticated: false, platformRoles: [], tenants: [], shell: 'public', platformRole: 'none' });
+      res.json({
+        authenticated: false,
+        platformRoles: [],
+        tenants: [],
+        shell: 'public',
+        platformRole: 'none',
+        cookieCheckUrl,
+      });
       return;
     }
     const platformRoles = user.roles.filter((r) => PLATFORM_ROLES.includes(r));
@@ -149,11 +169,12 @@ export function createSessionRouter(): Router {
     const shell = platformRole !== 'none' ? 'operator' : shellFor(platformRoles);
     res.json({
       authenticated: true,
-      user: { sub: user.sub, email: user.email, name: user.name },
+      user: { sub: user.id, email: user.email, name: user.name },
       platformRoles,
       tenants: [],
       shell,
       platformRole,
+      cookieCheckUrl,
     });
   });
 

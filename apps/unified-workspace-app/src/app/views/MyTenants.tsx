@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   GoabBadge,
   GoabButton,
@@ -17,6 +17,8 @@ import { LoadState } from '../components/LoadState';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { useLinks } from '../links';
+import { getServicesInUse } from '../servicesInUse';
+import { useTenantConnections } from '../TenantConnectionsContext';
 import { parseRoles, roleLabel } from '../tenantRoles';
 import type { SessionResponse } from '../types';
 import { useApi } from '../useApi';
@@ -119,6 +121,70 @@ function TenantRoleDetails({ roles }: { roles: string[] }) {
   );
 }
 
+function ServicesInUse({ tenantId }: { tenantId: string }) {
+  const [services, setServices] = useState<{ inUse: string[]; unchecked: string[] }>();
+
+  useEffect(() => {
+    let active = true;
+    getServicesInUse(tenantId).then((result) => active && setServices(result));
+    return () => {
+      active = false;
+    };
+  }, [tenantId]);
+
+  if (!services) return null;
+  const { inUse, unchecked } = services;
+  return (
+    <div className="tenant-services">
+      {inUse.length > 0 && (
+        <div className="chip-row">
+          {inUse.map((name) => (
+            <GoabBadge key={name} type="information" emphasis="subtle" content={name} />
+          ))}
+        </div>
+      )}
+      {inUse.length === 0 && unchecked.length === 0 && (
+        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+          No services in use yet
+        </GoabText>
+      )}
+      {unchecked.length > 0 && (
+        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+          {`Your access in this tenant can't check: ${unchecked.join(', ')}`}
+        </GoabText>
+      )}
+    </div>
+  );
+}
+
+function TenantConnection({ tenantId }: { tenantId: string }) {
+  const { states, connect } = useTenantConnections();
+  const state = states[tenantId];
+  if (!state) return null;
+
+  return (
+    <div className="tenant-connection">
+      {state === 'connecting' && <GoabBadge type="default" content="Connecting…" />}
+      {state === 'connected' && <ServicesInUse tenantId={tenantId} />}
+      {state === 'failed' && (
+        <>
+          <GoabText tag="span" size="body-s" color="secondary" mt="none" mb="none">
+            We couldn't connect to this tenant automatically
+          </GoabText>
+          <GoabButton size="compact" type="secondary" onClick={() => connect(tenantId)}>
+            Connect
+          </GoabButton>
+        </>
+      )}
+      {state === 'refused' && (
+        <span title="Your account in this tenant doesn't match your sign-in">
+          <GoabBadge type="important" content="Can't connect" />
+        </span>
+      )}
+    </div>
+  );
+}
+
 function TenantListItem({ tenant, showRoles }: { tenant: TenantRow; showRoles: boolean }) {
   return (
     <GoabContainer type="non-interactive" padding="compact">
@@ -151,6 +217,7 @@ function TenantListItem({ tenant, showRoles }: { tenant: TenantRow; showRoles: b
           <OpenButton realm={tenant.realm} />
         </div>
       </div>
+      {showRoles && <TenantConnection tenantId={tenant.id} />}
       {showRoles && <TenantRoleDetails roles={tenant.roles ?? []} />}
     </GoabContainer>
   );

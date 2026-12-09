@@ -58,6 +58,8 @@ export const createEnvironment = (
       UPSTREAM_ALLOWED_DOMAINS: domainList({ default: [] }),
       // Public URL of the builder app; the builder preview client is registered in the core configuration if set.
       BUILDER_APP_URL: envalid.url({ default: '' }),
+      // Public URL of the ADSP Unified Workspace; its client is registered in the core configuration if set.
+      UNIFIED_WORKSPACE_APP_URL: envalid.url({ default: '' }),
     },
     {
       reporter: ({ errors }) => {

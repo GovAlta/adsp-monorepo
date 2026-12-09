@@ -1,3 +1,5 @@
+import { environment } from '../environments/environment';
+
 // Cache service account token to avoid a token request on every API call
 let cachedToken: string | null = null;
 let tokenExpiresAt = 0;
@@ -6,13 +8,11 @@ export async function getServiceToken(): Promise<string> {
   if (cachedToken && Date.now() < tokenExpiresAt - 30_000) {
     return cachedToken;
   }
-  const issuer = process.env.KEYCLOAK_ISSUER;
-  // Use the dedicated service account client; fall back to the app client for local dev
-  const clientId = process.env.KEYCLOAK_SERVICE_CLIENT_ID ?? process.env.KEYCLOAK_AUDIENCE;
-  const clientSecret = process.env.KEYCLOAK_SERVICE_CLIENT_SECRET ?? process.env.KEYCLOAK_CLIENT_SECRET;
-  if (!issuer || !clientId || !clientSecret) {
-    throw new Error('Missing KEYCLOAK_ISSUER, KEYCLOAK_SERVICE_CLIENT_ID, or KEYCLOAK_SERVICE_CLIENT_SECRET env vars');
-  }
+  const {
+    KEYCLOAK_ISSUER: issuer,
+    KEYCLOAK_SERVICE_CLIENT_ID: clientId,
+    KEYCLOAK_SERVICE_CLIENT_SECRET: clientSecret,
+  } = environment;
   const tokenUrl = `${issuer}/protocol/openid-connect/token`;
   const body = new URLSearchParams({
     grant_type: 'client_credentials',

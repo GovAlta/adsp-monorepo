@@ -15,8 +15,9 @@ jest.mock('../adsp/client', () => ({
 const signedInAs =
   (platformRole?: PlatformRole): RequestHandler =>
   (req, _res, next) => {
-    const user = platformRole && { sub: 'user-1', email: 'pat@gov.ab.ca', roles: [], platformRole };
-    req.session = { user } as unknown as typeof req.session;
+    if (platformRole) {
+      req.user = { id: 'user-1', email: 'pat@gov.ab.ca', roles: [], platformRole, token: 'user-token' };
+    }
     next();
   };
 
