@@ -1,0 +1,208 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { emptyCatalogue, StoredCatalogue } from '@core-services/permission-catalogue';
+import { formCatalogue } from '@core-services/permission-catalogue/testing';
+import { TemporaryNotification } from '@abgov/ui-components-common';
+import { CoreSessionExpiredError } from '@lib/coreSession';
+import { Provider } from 'react-redux';
+import configureStore from 'redux-mock-store';
+import { CatalogueConflictError, PermissionCatalogueApi } from './permissionCatalogueApi';
+import { PermissionCatalogueTab } from './PermissionCatalogueTab';
+
+const goaElement = (testId: string) =>
+  document.querySelector(`[testid="${testId}"], [data-testid="${testId}"]`) as Element;
+const change = (testId: string, value: string) =>
+  fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
+const rows = () => document.querySelectorAll('[data-testid^="permission-row-"]');
+const click = (testId: string) => fireEvent(goaElement(testId), new CustomEvent('_click'));
+const store = configureStore([])({ session: { indicator: { show: false } } });
+const renderTab = (api: PermissionCatalogueApi, onSignIn?: () => void) =>
+  render(
+    <Provider store={store}>
+      <PermissionCatalogueTab api={api} onSignIn={onSignIn} />
+    </Provider>,
+  );
+
+const stored = (overrides: Partial<StoredCatalogue> = {}): StoredCatalogue => ({
+  revision: 4,
+  lastUpdated: '2026-12-10T16:20:00.123Z',
+  activeRevision: 4,
+  catalogue: formCatalogue(),
+  ...overrides,
+});
+
+const createApi = (): jest.Mocked<PermissionCatalogueApi> => ({
+  get: jest.fn().mockResolvedValue(stored()),
+  save: jest.fn(),
+});
+
+describe('PermissionCatalogueTab', () => {
+  it('shows a row for each permission', async () => {
+    renderTab(createApi());
+
+    await waitFor(() => expect(rows()).toHaveLength(23));
+    expect(screen.getByTestId('permission-row-formSubmission.setDisposition').textContent).toContain(
+      'POST /form/v1/forms/:formId/submissions/:submissionId',
+    );
+  });
+
+  it('filters the rows by the search', async () => {
+    renderTab(createApi());
+    await waitFor(() => expect(rows()).toHaveLength(23));
+
+    change('permission-search', 'disposition');
+
+    await waitFor(() => expect(rows()).toHaveLength(1));
+  });
+
+  it('filters the rows by service', async () => {
+    const api = createApi();
+    const catalogue = formCatalogue();
+    catalogue.groups.push({ id: 'files', service: 'urn:ads:platform:file-service', name: 'Files' });
+    catalogue.permissions.push({
+      id: 'file.upload',
+      name: 'Upload files',
+      description: 'Upload new files.',
+      service: 'urn:ads:platform:file-service',
+      group: 'files',
+      endpoints: [{ method: 'POST', path: '/file/v1/files' }],
+    });
+    api.get.mockResolvedValueOnce(stored({ catalogue }));
+    renderTab(api);
+    await waitFor(() => expect(rows()).toHaveLength(24));
+
+    change('permission-service-filter', 'urn:ads:platform:file-service');
+
+    await waitFor(() => expect(rows()).toHaveLength(1));
+  });
+
+  it('says so when the catalogue is empty', async () => {
+    const api = createApi();
+    api.get.mockResolvedValueOnce(stored({ revision: null, lastUpdated: null, activeRevision: null, catalogue: emptyCatalogue() }));
+
+    renderTab(api);
+
+    expect(await screen.findByText('No permissions yet.')).toBeTruthy();
+  });
+
+  it('shows the message of a failed load', async () => {
+    const api = createApi();
+    api.get.mockRejectedValueOnce(new Error('Configuration service is not available.'));
+
+    renderTab(api);
+
+    expect(await screen.findByText('Configuration service is not available.')).toBeTruthy();
+  });
+
+  describe('saving', () => {
+    let show: jest.SpyInstance;
+    const lastChange = { userId: 'u-1', userName: 'Jane Admin', at: '2026-12-10T16:20:00.000Z' };
+
+    beforeEach(() => {
+      show = jest.spyOn(TemporaryNotification, 'show').mockReturnValue('id');
+    });
+
+    afterEach(() => show.mockRestore());
+
+    const openEdit = async (api: PermissionCatalogueApi, id: string) => {
+      renderTab(api);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+      click(`permission-edit-${id}`);
+      await waitFor(() => expect(goaElement('permission-modal')).toBeTruthy());
+    };
+
+    it('shows the rule that a change breaks and does not save', async () => {
+      const api = createApi();
+      await openEdit(api, 'form.create');
+
+      change('endpoint-method-0', 'GET');
+      click('permission-save');
+
+      expect(
+        await screen.findByText(
+          "GET /form/v1/forms on urn:ads:platform:form-service is in both 'form.read' and 'form.create'.",
+        ),
+      ).toBeTruthy();
+      expect(api.save).not.toHaveBeenCalled();
+    });
+
+    it('saves with the loaded revision and without lastChange', async () => {
+      const api = createApi();
+      api.get.mockResolvedValue(stored({ catalogue: { ...formCatalogue(), lastChange } }));
+      api.save.mockResolvedValueOnce({ revision: 5, lastUpdated: '2026-12-10T16:25:00.000Z', changed: true });
+      await openEdit(api, 'form.read');
+
+      change('permission-name', 'Read forms');
+      click('permission-save');
+
+      await waitFor(() => expect(api.save).toHaveBeenCalled());
+      const request = api.save.mock.calls[0][0];
+      expect(request.expectedRevision).toBe(4);
+      expect(request.expectedLastUpdated).toBe('2026-12-10T16:20:00.123Z');
+      expect(request.catalogue.lastChange).toBeUndefined();
+      expect(request.catalogue.permissions[4].name).toBe('Read forms');
+      await waitFor(() =>
+        expect(show).toHaveBeenCalledWith('Permission catalogue saved.', expect.objectContaining({ type: 'success' })),
+      );
+    });
+
+    it('shows the conflict message and keeps the dialog open', async () => {
+      const api = createApi();
+      api.save.mockRejectedValueOnce(new CatalogueConflictError('Revision 4 is not the latest revision.'));
+      await openEdit(api, 'form.read');
+
+      change('permission-name', 'Read forms');
+      click('permission-save');
+
+      expect(
+        await screen.findByText(
+          'Another admin changed the catalogue. Your change was not saved. Reload to see the latest version.',
+        ),
+      ).toBeTruthy();
+      expect(goaElement('permission-modal')).toBeTruthy();
+    });
+
+    it('asks the admin to sign in again when the core session expired', async () => {
+      const api = createApi();
+      const onSignIn = jest.fn();
+      api.save.mockRejectedValueOnce(new CoreSessionExpiredError());
+      renderTab(api, onSignIn);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+      click('permission-edit-form.read');
+      await waitFor(() => expect(goaElement('permission-modal')).toBeTruthy());
+
+      change('permission-name', 'Read forms');
+      click('permission-save');
+
+      expect(await screen.findByText('Your ADSP admin session expired. Sign in again, then save.')).toBeTruthy();
+      click('catalogue-sign-in');
+      expect(onSignIn).toHaveBeenCalled();
+    });
+
+    it('asks for confirmation before a delete, and cancel makes no save', async () => {
+      const api = createApi();
+      renderTab(api);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      click('permission-delete-form.read');
+      await waitFor(() => expect(goaElement('delete-confirmation')).toBeTruthy());
+      click('delete-cancel');
+
+      expect(api.save).not.toHaveBeenCalled();
+    });
+
+    it('saves the catalogue without the permission when the delete is confirmed', async () => {
+      const api = createApi();
+      api.save.mockResolvedValueOnce({ revision: 5, lastUpdated: '2026-12-10T16:25:00.000Z', changed: true });
+      renderTab(api);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      click('permission-delete-form.read');
+      await waitFor(() => expect(goaElement('delete-confirmation')).toBeTruthy());
+      click('delete-confirm');
+
+      await waitFor(() => expect(api.save).toHaveBeenCalled());
+      expect(api.save.mock.calls[0][0].catalogue.permissions.map(({ id }) => id)).not.toContain('form.read');
+    });
+  });
+});

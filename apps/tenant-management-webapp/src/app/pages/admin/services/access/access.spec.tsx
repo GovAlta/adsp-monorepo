@@ -7,6 +7,10 @@ import { fireEvent, render, waitFor } from '@testing-library/react';
 import { KeycloakApi } from '@store/config/models';
 
 import AccessPage from './access';
+import { useCoreSession } from './permissionCatalogue/useCoreSession';
+
+jest.mock('./permissionCatalogue/useCoreSession', () => ({ useCoreSession: jest.fn() }));
+const useCoreSessionMock = useCoreSession as jest.Mock;
 
 jest.mock('@store/agent/actions', () => ({
   answerFromAccessGuide: (threadId: string, topic: string, context: Record<string, unknown>, content: unknown) => ({
@@ -44,6 +48,10 @@ describe('Access Page', () => {
   };
 
   const mockStore = configureStore([thunk]);
+
+  beforeEach(() => {
+    useCoreSessionMock.mockReturnValue({ session: null, checked: true, client: {} });
+  });
 
   // jsdom has no scrollIntoView; the agent chat auto-scrolls after a delay that slow runners can reach.
   beforeAll(() => {
@@ -655,5 +663,39 @@ describe('Access Page', () => {
 
     expect(queryByTestId('access-ai-agent-tab-btn')).toBeNull();
     expect(queryByTestId('access-service-agent-chat')).toBeNull();
+  });
+
+  describe('Permission Catalogue tab', () => {
+    const renderPage = () =>
+      render(
+        <Provider
+          store={mockStore({
+            config: { keycloakApi: mockKeycloak, tenantApi: { host: 'foo' }, serviceUrls: {}, featureFlags: {} },
+            access: { users: {}, metrics: {}, roles: {} },
+            user: { jwt: { token: '' } },
+            session: { realm: 'core', indicator: { show: false } },
+            tenant: { realm: 'mock-realm' },
+          })}
+        >
+          <AccessPage />
+        </Provider>,
+      );
+    const session = (roles: string[]) => ({ token: 't', roles, userId: 'u', userName: 'U' });
+
+    it('is shown for a core session with the adsp-admin role', () => {
+      useCoreSessionMock.mockReturnValue({ session: session(['adsp-admin']), checked: true, client: {} });
+
+      expect(renderPage().queryByTestId('permission-catalogue-tab-btn')).not.toBeNull();
+    });
+
+    it('is hidden without a core session', () => {
+      expect(renderPage().queryByTestId('permission-catalogue-tab-btn')).toBeNull();
+    });
+
+    it('is hidden for a core session without the adsp-admin role', () => {
+      useCoreSessionMock.mockReturnValue({ session: session(['offline_access']), checked: true, client: {} });
+
+      expect(renderPage().queryByTestId('permission-catalogue-tab-btn')).toBeNull();
+    });
   });
 });

@@ -1,0 +1,178 @@
+import React, { FunctionComponent, useState } from 'react';
+import {
+  GoabButton,
+  GoabButtonGroup,
+  GoabDropdown,
+  GoabDropdownItem,
+  GoabFormItem,
+  GoabInput,
+  GoabModal,
+  GoabTextArea,
+} from '@abgov/react-components';
+import type { GoabDropdownOnChangeDetail, GoabInputOnChangeDetail, GoabTextAreaOnChangeDetail } from '@abgov/ui-components-common';
+import type { HttpMethod, Permission, PermissionCatalogue } from '@core-services/permission-catalogue';
+import styled from 'styled-components';
+import { SaveError, SaveErrorCallout } from './SaveErrorCallout';
+
+const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+interface Props {
+  catalogue: PermissionCatalogue;
+  permission?: Permission;
+  error?: SaveError | null;
+  onSave: (permission: Permission, originalId?: string) => void;
+  onCancel: () => void;
+  onSignIn?: () => void;
+}
+
+const copy = (permission: Permission): Permission => ({
+  ...permission,
+  endpoints: permission.endpoints.map((endpoint) => ({ ...endpoint })),
+});
+
+const empty = (): Permission => ({
+  id: '',
+  name: '',
+  description: '',
+  service: '',
+  group: '',
+  endpoints: [{ method: 'GET', path: '' }],
+});
+
+export const PermissionModal: FunctionComponent<Props> = ({
+  catalogue,
+  permission,
+  error,
+  onSave,
+  onCancel,
+  onSignIn,
+}) => {
+  const [form, setForm] = useState<Permission>(() => (permission ? copy(permission) : empty()));
+  const set = (values: Partial<Permission>) => setForm((current) => ({ ...current, ...values }));
+  const setEndpoint = (index: number, values: Partial<Permission['endpoints'][number]>) =>
+    setForm((current) => ({
+      ...current,
+      endpoints: current.endpoints.map((endpoint, i) => (i === index ? { ...endpoint, ...values } : endpoint)),
+    }));
+  const groups = catalogue.groups.filter(({ service }) => service === form.service);
+
+  return (
+    <GoabModal
+      testId="permission-modal"
+      open={true}
+      heading={permission ? 'Edit permission' : 'Add permission'}
+      onClose={onCancel}
+      actions={
+        <GoabButtonGroup alignment="end">
+          <GoabButton type="secondary" onClick={onCancel} testId="permission-cancel">
+            Cancel
+          </GoabButton>
+          <GoabButton type="primary" onClick={() => onSave(form, permission?.id)} testId="permission-save">
+            Save
+          </GoabButton>
+        </GoabButtonGroup>
+      }
+    >
+      <SaveErrorCallout error={error} onSignIn={onSignIn} />
+      <GoabFormItem label="ID" helpText="resource.operation, for example file.upload. It cannot change later.">
+        <GoabInput
+          name="permission-id"
+          value={form.id}
+          readonly={!!permission}
+          width="100%"
+          onChange={(detail: GoabInputOnChangeDetail) => set({ id: detail.value })}
+          testId="permission-id"
+        />
+      </GoabFormItem>
+      <GoabFormItem label="Name">
+        <GoabInput
+          name="permission-name"
+          value={form.name}
+          width="100%"
+          onChange={(detail: GoabInputOnChangeDetail) => set({ name: detail.value })}
+          testId="permission-name"
+        />
+      </GoabFormItem>
+      <GoabFormItem label="Description">
+        <GoabTextArea
+          name="permission-description"
+          value={form.description}
+          width="100%"
+          onChange={(detail: GoabTextAreaOnChangeDetail) => set({ description: detail.value })}
+          testId="permission-description"
+        />
+      </GoabFormItem>
+      <GoabFormItem label="Service" helpText="Service URN, for example urn:ads:platform:file-service.">
+        <GoabInput
+          name="permission-service"
+          value={form.service}
+          width="100%"
+          onChange={(detail: GoabInputOnChangeDetail) => set({ service: detail.value, group: '' })}
+          testId="permission-service"
+        />
+      </GoabFormItem>
+      <GoabFormItem label="Group">
+        <GoabDropdown
+          name="permission-group"
+          value={form.group}
+          onChange={(detail: GoabDropdownOnChangeDetail) => set({ group: detail.value })}
+          testId="permission-group"
+        >
+          {groups.map(({ id, name }) => (
+            <GoabDropdownItem key={id} value={id} label={name} />
+          ))}
+        </GoabDropdown>
+      </GoabFormItem>
+      <GoabFormItem label="Endpoints">
+        {form.endpoints.map(({ method, path }, index) => (
+          <EndpointRow key={index}>
+            <GoabDropdown
+              name={`endpoint-method-${index}`}
+              value={method}
+              width="12ch"
+              onChange={(detail: GoabDropdownOnChangeDetail) => setEndpoint(index, { method: detail.value as HttpMethod })}
+              testId={`endpoint-method-${index}`}
+            >
+              {METHODS.map((value) => (
+                <GoabDropdownItem key={value} value={value} label={value} />
+              ))}
+            </GoabDropdown>
+            <GoabInput
+              name={`endpoint-path-${index}`}
+              value={path}
+              width="100%"
+              placeholder="/file/v1/files/:fileId"
+              onChange={(detail: GoabInputOnChangeDetail) => setEndpoint(index, { path: detail.value })}
+              testId={`endpoint-path-${index}`}
+            />
+            <GoabButton
+              type="tertiary"
+              size="compact"
+              disabled={form.endpoints.length === 1}
+              onClick={() => set({ endpoints: form.endpoints.filter((_, i) => i !== index) })}
+              testId={`endpoint-remove-${index}`}
+            >
+              Remove
+            </GoabButton>
+          </EndpointRow>
+        ))}
+        <GoabButton
+          type="tertiary"
+          size="compact"
+          leadingIcon="add"
+          onClick={() => set({ endpoints: [...form.endpoints, { method: 'GET', path: '' }] })}
+          testId="endpoint-add"
+        >
+          Add endpoint
+        </GoabButton>
+      </GoabFormItem>
+    </GoabModal>
+  );
+};
+
+const EndpointRow = styled.div`
+  display: flex;
+  gap: var(--goa-space-s);
+  align-items: center;
+  margin-bottom: var(--goa-space-s);
+`;
