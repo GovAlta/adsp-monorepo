@@ -15,6 +15,9 @@ items:
       # Public URL of the gateway: its Route. <GATEWAY_URL>/gateway/callback must be a valid redirect URI, and
       # <GATEWAY_URL>/gateway/signed-out a valid post logout redirect URI, of the gateway's client in the core realm.
       GATEWAY_URL: https://tenant-metrics-gateway.example.ca
+      # Core realm identity provider to send users to, skipping the core realm's sign-in choices. Leave it out to show
+      # the choices, for users whose core account comes from another identity provider.
+      CORE_IDP_HINT: goa-ad
       # Tenant Grafana (CS-6053), reachable only from the gateway. Its auth proxy takes X-WEBAUTH-USER, with
       # X-WEBAUTH-NAME and X-WEBAUTH-ROLE as the Name and Role headers, and its root URL is GATEWAY_URL.
       GRAFANA_URL: http://tenant-grafana:3000

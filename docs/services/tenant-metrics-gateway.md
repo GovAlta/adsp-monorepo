@@ -55,20 +55,21 @@ The tenant metrics filter reads the grants from the gateway's Redis for every Gr
 
 ## Configuration
 
-| Setting                                         | Description                                                                                                        |
-| :---------------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
-| `KEYCLOAK_ROOT_URL`                             | Keycloak root URL, without `/auth`.                                                                                |
-| `DIRECTORY_URL`                                 | Directory service URL.                                                                                             |
-| `CLIENT_ID`                                     | The gateway's client in the core realm. Default `urn:ads:platform:tenant-metrics-gateway`.                         |
-| `CLIENT_SECRET`                                 | Secret of that client.                                                                                             |
-| `GATEWAY_URL`                                   | Public URL of the gateway.                                                                                         |
-| `GRAFANA_URL`                                   | Tenant Grafana, reachable only from the gateway.                                                                   |
-| `DASHBOARD_PATH`                                | Path of the tenant usage dashboard. Default `/d/tenant-usage/tenant-usage`.                                        |
-| `SESSION_SECRET`, `STORE_SECRET`, `SECRET_SALT` | Required, at least 16 characters each; the gateway doesn't start without them. Changing one ends current sessions. |
-| `SESSION_IDLE_SECONDS`                          | A session ends after this long without a request. Default 1800.                                                    |
-| `RECHECK_SECONDS`                               | Grants are checked again on the first request after this long. Default 300.                                        |
-| `GRANT_TTL_SECONDS`                             | Grants expire after this long without a check. Default 600; must be longer than `RECHECK_SECONDS`.                 |
-| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`    | The gateway's Redis.                                                                                               |
+| Setting                                         | Description                                                                                                                                                   |
+| :---------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `KEYCLOAK_ROOT_URL`                             | Keycloak root URL, without `/auth`.                                                                                                                           |
+| `DIRECTORY_URL`                                 | Directory service URL.                                                                                                                                        |
+| `CLIENT_ID`                                     | The gateway's client in the core realm. Default `urn:ads:platform:tenant-metrics-gateway`.                                                                    |
+| `CLIENT_SECRET`                                 | Secret of that client.                                                                                                                                        |
+| `GATEWAY_URL`                                   | Public URL of the gateway.                                                                                                                                    |
+| `CORE_IDP_HINT`                                 | Identity provider of the core realm to send users to, such as `goa-ad`, skipping the core realm's sign-in choices. Empty by default, which shows the choices. |
+| `GRAFANA_URL`                                   | Tenant Grafana, reachable only from the gateway.                                                                                                              |
+| `DASHBOARD_PATH`                                | Path of the tenant usage dashboard. Default `/d/tenant-usage/tenant-usage`.                                                                                   |
+| `SESSION_SECRET`, `STORE_SECRET`, `SECRET_SALT` | Required, at least 16 characters each; the gateway doesn't start without them. Changing one ends current sessions.                                            |
+| `SESSION_IDLE_SECONDS`                          | A session ends after this long without a request. Default 1800.                                                                                               |
+| `RECHECK_SECONDS`                               | Grants are checked again on the first request after this long. Default 300.                                                                                   |
+| `GRANT_TTL_SECONDS`                             | Grants expire after this long without a check. Default 600; must be longer than `RECHECK_SECONDS`.                                                            |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`    | The gateway's Redis.                                                                                                                                          |
 
 ### Core realm client
 

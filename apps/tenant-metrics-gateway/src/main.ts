@@ -71,6 +71,7 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
     clientId: environment.CLIENT_ID,
     clientSecret: environment.CLIENT_SECRET,
     gatewayUrl: environment.GATEWAY_URL,
+    idpHint: environment.CORE_IDP_HINT || undefined,
   });
 
   const grantStore = createRedisGrantStore(redisClient);

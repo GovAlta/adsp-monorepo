@@ -27,6 +27,8 @@ interface CoreOidcClientProps {
   clientId: string;
   clientSecret: string;
   gatewayUrl: string;
+  // Identity provider of the core realm to send users to (kc_idp_hint), skipping its sign-in choices.
+  idpHint?: string;
 }
 
 /**
@@ -39,6 +41,7 @@ export function createCoreOidcClient({
   clientId,
   clientSecret,
   gatewayUrl,
+  idpHint,
 }: CoreOidcClientProps): CoreOidcClient {
   const issuer = `${keycloakRootUrl.replace(/\/$/, '')}/auth/realms/${realm}`;
   const redirectUri = new URL(CALLBACK_PATH, gatewayUrl).href;
@@ -68,6 +71,9 @@ export function createCoreOidcClient({
       url.searchParams.set('nonce', nonce);
       url.searchParams.set('code_challenge', challenge);
       url.searchParams.set('code_challenge_method', 'S256');
+      if (idpHint) {
+        url.searchParams.set('kc_idp_hint', idpHint);
+      }
       return url.href;
     },
     exchangeCode: (code, verifier) =>

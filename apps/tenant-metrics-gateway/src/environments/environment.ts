@@ -43,6 +43,9 @@ export const createEnvironment = (
       // with.
       CLIENT_ID: envalid.str({ default: 'urn:ads:platform:tenant-metrics-gateway' }),
       CLIENT_SECRET: envalid.str(testSecret('CLIENT_SECRET')),
+      // Core realm identity provider to send users to, e.g. goa-ad, skipping the core realm's sign-in choices. Empty
+      // shows the choices, for users whose core account comes from another identity provider.
+      CORE_IDP_HINT: envalid.str({ default: '' }),
       // Public URL of the gateway. Users come back to <GATEWAY_URL>/gateway/callback after signing in.
       GATEWAY_URL: envalid.url({ default: 'http://localhost:3353' }),
       SESSION_SECRET: secret(testSecret('SESSION_SECRET')),

@@ -40,6 +40,23 @@ describe('oidc', () => {
     });
   });
 
+  it('sends the user straight to an identity provider of the core realm when one is set', () => {
+    const hinted = createCoreOidcClient({
+      keycloakRootUrl: 'https://access.example',
+      clientId: 'urn:ads:platform:tenant-metrics-gateway',
+      clientSecret: 'secret',
+      gatewayUrl: 'https://metrics.example',
+      idpHint: 'goa-ad',
+    });
+
+    const url = new URL(hinted.authorizationUrl({ state: 's', nonce: 'n', challenge: 'c' }));
+
+    expect(url.searchParams.get('kc_idp_hint')).toBe('goa-ad');
+    expect(
+      new URL(oidc.authorizationUrl({ state: 's', nonce: 'n', challenge: 'c' })).searchParams.has('kc_idp_hint'),
+    ).toBe(false);
+  });
+
   it('exchanges the code with the verifier and the client secret', async () => {
     axiosMock.post.mockResolvedValueOnce({
       data: { access_token: 'access', refresh_token: 'refresh', id_token: 'id', expires_in: 300 },
