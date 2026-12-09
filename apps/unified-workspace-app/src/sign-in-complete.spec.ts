@@ -2,6 +2,8 @@
 const { complete } = require('./sign-in-complete.js');
 
 const CHAIN_KEY = 'adsp-tenant-sign-in';
+const MODE_KEY = 'adsp-tenant-sign-in-mode';
+const CHECK_URL = 'https://kc.example/realms/core/protocol/openid-connect/3p-cookies/step1.html';
 
 function memoryStorage(initial: Record<string, unknown> = {}) {
   const items: Record<string, string> = Object.fromEntries(
@@ -17,31 +19,45 @@ function memoryStorage(initial: Record<string, unknown> = {}) {
 function fakeWindow(
   search: string,
   frame: 'top' | 'frame' | 'popup' = 'top',
-  { responses = {}, savedMode = null }: { responses?: Record<string, unknown>; savedMode?: string | null } = {},
+  { responses = {}, cookieCheck = null }: { responses?: Record<string, unknown>; cookieCheck?: string | null } = {},
 ) {
-  const elements: Record<string, { textContent: string; style: { width: string } }> = {};
-  const element = (id: string) => (elements[id] ??= { textContent: '', style: { width: '' } });
+  const elements: Record<string, { textContent: string }> = {};
+  const element = (id: string) => (elements[id] ??= { textContent: '' });
   const fetch = jest.fn(async (url: string) =>
     url in responses ? { ok: true, json: async () => responses[url] } : { ok: false, json: async () => ({}) },
   );
+  const listeners: Array<(event: unknown) => void> = [];
+  const frames: Array<{ src: string; hidden: boolean; contentWindow: object; remove: jest.Mock }> = [];
   const win = {
     location: { origin: 'https://w.example.ca', search, replace: jest.fn() },
-    document: { getElementById: element },
-    localStorage: { getItem: () => savedMode },
+    document: {
+      getElementById: element,
+      createElement: () => ({ src: '', hidden: false, contentWindow: {}, remove: jest.fn() }),
+      body: {
+        // Keycloak's check page answers the frame's parent once it loads.
+        appendChild: (checkFrame: (typeof frames)[number]) => {
+          frames.push(checkFrame);
+          const answer = { data: cookieCheck, origin: 'https://kc.example', source: checkFrame.contentWindow };
+          if (cookieCheck) setTimeout(() => listeners.forEach((listener) => listener(answer)));
+        },
+      },
+    },
+    addEventListener: (_type: string, listener: (event: unknown) => void) => listeners.push(listener),
+    removeEventListener: (_type: string, listener: (event: unknown) => void) =>
+      listeners.splice(listeners.indexOf(listener), 1),
     fetch,
     close: jest.fn(),
     opener: frame === 'popup' ? { postMessage: jest.fn() } : null,
   } as Record<string, unknown>;
   win.parent = frame === 'frame' ? { postMessage: jest.fn() } : win;
-  return { win: win as never, elements, fetch, location: win.location as { replace: jest.Mock } };
+  return { win: win as never, elements, fetch, frames, location: win.location as { replace: jest.Mock } };
 }
 
 const chain = (current: string, queue: string[], extra = {}) => ({
-  current: { tenantId: current, name: `Tenant ${current}`, url: `/sign-in/${current}` },
-  queue: queue.map((tenantId) => ({ tenantId, name: `Tenant ${tenantId}`, url: `/sign-in/${tenantId}` })),
+  current: { tenantId: current, url: `/sign-in/${current}` },
+  queue: queue.map((tenantId) => ({ tenantId, url: `/sign-in/${tenantId}` })),
   results: {},
   retried: {},
-  total: 1 + queue.length,
   startedAt: 1,
   ...extra,
 });
@@ -80,8 +96,8 @@ describe('sign-in complete page', () => {
 
   describe('after the core sign-in', () => {
     const TH = '/token-handler/v1/multi-tenant';
-    const responses = (tenantSignIn: string) => ({
-      '/api/session': { authenticated: true, tenantSignIn },
+    const responses = () => ({
+      '/api/session': { authenticated: true, cookieCheckUrl: CHECK_URL },
       '/api/tenants?pageSize=1000': {
         tenants: [
           { id: 'urn:t1', name: 'Alpha', roles: [] },
@@ -91,43 +107,76 @@ describe('sign-in complete page', () => {
       },
       [`${TH}/session`]: { tenants: [{ tenantId: 'core' }, { tenantId: 'urn:t2' }] },
     });
+    const pickedStorage = (mode: string) => {
+      const storage = memoryStorage();
+      storage.setItem(MODE_KEY, mode);
+      return storage;
+    };
+
+    afterEach(() => jest.useRealTimers());
 
     it("starts the redirect chain here, so the workspace doesn't show before it", async () => {
-      const storage = memoryStorage();
-      const { win, elements, location } = fakeWindow('', 'top', { responses: responses('redirects') });
+      const storage = pickedStorage('redirects');
+      const { win, elements, location } = fakeWindow('', 'top', { responses: responses() });
 
       await complete(win, storage);
 
       const started = storage.read(CHAIN_KEY);
-      expect(started).toMatchObject({ current: { tenantId: 'urn:t1', name: 'Alpha' }, queue: [], total: 1 });
+      expect(started).toMatchObject({ current: { tenantId: 'urn:t1' }, queue: [] });
       expect(started.current.url).toBe(
         `${TH}/clients/unified-workspace/auth?tenant=${encodeURIComponent('urn:t1')}&callbackUrl=` +
           encodeURIComponent(`https://w.example.ca${TH}/clients/unified-workspace/callback`),
       );
       expect(location.replace).toHaveBeenCalledWith(started.current.url);
       expect(elements.title.textContent).toBe('Connecting your tenants');
-      expect(elements.status.textContent).toBe('Signing in to Alpha');
     });
 
-    it('opens the workspace in frames mode, chosen in this browser or by the service', async () => {
-      const chosen = fakeWindow('', 'top', { responses: responses('redirects'), savedMode: 'frames' });
-      const configured = fakeWindow('', 'top', { responses: responses('frames') });
+    it.each([
+      ['supported', 'frames'],
+      ['unsupported', 'redirects'],
+    ])('checks the browser in a hidden frame, and on %s picks %s for the tab', async (cookieCheck, mode) => {
+      const storage = memoryStorage();
+      const { win, frames, location } = fakeWindow('', 'top', { responses: responses(), cookieCheck });
 
-      await complete(chosen.win, memoryStorage());
-      await complete(configured.win, memoryStorage());
+      await complete(win, storage);
 
-      expect(chosen.location.replace).toHaveBeenCalledWith('/');
-      expect(configured.location.replace).toHaveBeenCalledWith('/');
-      expect(configured.fetch).not.toHaveBeenCalledWith('/api/tenants?pageSize=1000');
+      expect(frames[0]).toMatchObject({ src: CHECK_URL, hidden: true });
+      expect(frames[0].remove).toHaveBeenCalled();
+      expect(storage.getItem(MODE_KEY)).toBe(mode);
+      expect(location.replace).toHaveBeenCalledWith(mode === 'frames' ? '/' : storage.read(CHAIN_KEY).current.url);
+    });
+
+    it("uses redirects when Keycloak's check doesn't answer within 3 seconds", async () => {
+      jest.useFakeTimers();
+      const storage = memoryStorage();
+      const { win, frames, location } = fakeWindow('', 'top', { responses: responses() });
+
+      const completed = complete(win, storage);
+      await jest.advanceTimersByTimeAsync(3000);
+      await completed;
+
+      expect(frames[0].remove).toHaveBeenCalled();
+      expect(storage.getItem(MODE_KEY)).toBe('redirects');
+      expect(location.replace).toHaveBeenCalledWith(storage.read(CHAIN_KEY).current.url);
+    });
+
+    it('uses the mode this tab already picked, without checking again', async () => {
+      const { win, frames, fetch, location } = fakeWindow('', 'top', { responses: responses() });
+
+      await complete(win, pickedStorage('frames'));
+
+      expect(frames).toEqual([]);
+      expect(fetch).not.toHaveBeenCalledWith('/api/tenants?pageSize=1000');
+      expect(location.replace).toHaveBeenCalledWith('/');
     });
 
     it('opens the workspace when every member tenant is already connected, or when a lookup fails', async () => {
-      const connected = responses('redirects');
+      const connected = responses();
       connected[`${TH}/session`] = { tenants: [{ tenantId: 'urn:t1' }, { tenantId: 'urn:t2' }] };
       const allConnected = fakeWindow('', 'top', { responses: connected });
-      const failing = fakeWindow('', 'top', { responses: { '/api/session': { tenantSignIn: 'redirects' } } });
+      const failing = fakeWindow('', 'top', { responses: { '/api/session': {} } });
 
-      await complete(allConnected.win, memoryStorage());
+      await complete(allConnected.win, pickedStorage('redirects'));
       await complete(failing.win, memoryStorage());
 
       expect(allConnected.location.replace).toHaveBeenCalledWith('/');
@@ -135,7 +184,7 @@ describe('sign-in complete page', () => {
     });
   });
 
-  it('records each tenant in a redirect chain and goes on to the next, showing which and how far along', () => {
+  it('records each tenant in a redirect chain and goes on to the next', () => {
     const storage = memoryStorage({ [CHAIN_KEY]: chain('t1', ['t2']) });
     const { win, elements, location } = fakeWindow('');
 
@@ -143,9 +192,6 @@ describe('sign-in complete page', () => {
 
     expect(location.replace).toHaveBeenCalledWith('/sign-in/t2');
     expect(elements.title.textContent).toBe('Connecting your tenants');
-    expect(elements.status.textContent).toBe('Signing in to Tenant t2');
-    expect(elements.count.textContent).toBe('2 of 2');
-    expect(elements.progress.style.width).toBe('50%');
     expect(storage.read(CHAIN_KEY)).toMatchObject({ results: { t1: null }, current: { tenantId: 't2' }, queue: [] });
   });
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { TenantConnectionsNotice } from '../components/TenantConnectionsNotice';
 import { TenantConnectionsGate, TenantConnectionsProvider } from '../TenantConnectionsContext';
 import type { SessionResponse } from '../types';
 import { useApi } from '../useApi';
@@ -44,12 +45,10 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
 export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
   const [activeHash, navigate] = useHashNavigation();
   const unreadAnnouncements = useUnreadAnnouncements(activeHash);
-  const tenantsApi = useApi<{ tenants?: Array<{ id: string; name: string; roles: string[] | null }> }>(
-    '/api/tenants?pageSize=1000',
-  );
-  const memberTenants = tenantsApi.loading
+  const tenantsApi = useApi<{ tenants?: Array<{ id: string; roles: string[] | null }> }>('/api/tenants?pageSize=1000');
+  const memberTenantIds = tenantsApi.loading
     ? undefined
-    : (tenantsApi.data?.tenants ?? []).filter((tenant) => tenant.roles).map(({ id, name }) => ({ id, name }));
+    : (tenantsApi.data?.tenants ?? []).filter((tenant) => tenant.roles).map(({ id }) => id);
   const sections = visibleSections(session);
   // The hash comes from the URL, so only a visible section with its own view is rendered.
   const view =
@@ -58,7 +57,7 @@ export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
       : undefined;
 
   return (
-    <TenantConnectionsProvider memberTenants={memberTenants} sessionMode={session.tenantSignIn}>
+    <TenantConnectionsProvider memberTenantIds={memberTenantIds} cookieCheckUrl={session.cookieCheckUrl}>
       <TenantConnectionsGate>
         <WorkspaceLayout
           session={session}
@@ -67,6 +66,7 @@ export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
           onNavigate={navigate}
           unreadAnnouncements={unreadAnnouncements}
         >
+          <TenantConnectionsNotice />
           {view ? view(session) : <NotFound />}
         </WorkspaceLayout>
       </TenantConnectionsGate>

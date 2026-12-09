@@ -1,6 +1,7 @@
 import * as express from 'express';
 import * as fs from 'node:fs';
 import * as request from 'supertest';
+import { environment } from '../environments/environment';
 import { createSessionRouter, getPlatformRole } from './router';
 
 const CLIENT_ID = 'urn:ads:platform:unified-workspace-app';
@@ -52,10 +53,12 @@ describe('GET /api/session', () => {
     return app;
   }
 
-  it.each([true, false])('tells the app how to sign in to tenants (signed in: %s)', async (signedIn) => {
+  it.each([true, false])("gives the app Keycloak's cookie check (signed in: %s)", async (signedIn) => {
     const res = await request(createApp(signedIn)).get('/api/session');
 
-    expect(res.body.tenantSignIn).toBe('redirects');
+    expect(res.body.cookieCheckUrl).toBe(
+      `${environment.KEYCLOAK_ISSUER}/protocol/openid-connect/3p-cookies/step1.html`,
+    );
   });
 
   it("describes the signed-in user from the forwarded token's claims", async () => {

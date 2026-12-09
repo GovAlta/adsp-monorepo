@@ -5,7 +5,7 @@ export interface SessionResponse {
   tenants: TenantSummary[];
   shell: 'public' | 'authenticated' | 'operator';
   platformRole?: 'admin' | 'operator' | 'none';
-  tenantSignIn?: 'frames' | 'redirects';
+  cookieCheckUrl?: string;
 }
 
 export interface TenantSummary {

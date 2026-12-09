@@ -159,31 +159,30 @@ function ServicesInUse({ tenantId }: { tenantId: string }) {
 
 function TenantConnection({ tenantId }: { tenantId: string }) {
   const { states, connect } = useTenantConnections();
-  switch (states[tenantId]) {
-    case 'connecting':
-      return <GoabBadge type="default" content="Connecting…" />;
-    case 'connected':
-      return <ServicesInUse tenantId={tenantId} />;
-    case 'failed':
-      return (
-        <GoabCallout type="information" size="medium">
-          <GoabText tag="div" size="body-s" mt="none" mb="xs">
+  const state = states[tenantId];
+  if (!state) return null;
+
+  return (
+    <div className="tenant-connection">
+      {state === 'connecting' && <GoabBadge type="default" content="Connecting…" />}
+      {state === 'connected' && <ServicesInUse tenantId={tenantId} />}
+      {state === 'failed' && (
+        <>
+          <GoabText tag="span" size="body-s" color="secondary" mt="none" mb="none">
             We couldn't connect to this tenant automatically
           </GoabText>
           <GoabButton size="compact" type="secondary" onClick={() => connect(tenantId)}>
             Connect
           </GoabButton>
-        </GoabCallout>
-      );
-    case 'refused':
-      return (
+        </>
+      )}
+      {state === 'refused' && (
         <span title="Your account in this tenant doesn't match your sign-in">
           <GoabBadge type="important" content="Can't connect" />
         </span>
-      );
-    default:
-      return null;
-  }
+      )}
+    </div>
+  );
 }
 
 function TenantListItem({ tenant, showRoles }: { tenant: TenantRow; showRoles: boolean }) {

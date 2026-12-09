@@ -585,6 +585,19 @@ button {
   --goa-details-content-padding-top: 0;
   --goa-details-margin-bottom: 0;
 }
+.tenant-connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--goa-space-s);
+  margin: var(--goa-space-s) 0;
+}
+.tenant-connections-notice {
+  margin-bottom: var(--goa-space-l);
+}
+.tenant-connections-notice p {
+  margin: 0 0 var(--goa-space-s);
+}
 .tenant-roles__row {
   display: flex;
   align-items: baseline;
@@ -623,9 +636,4 @@ button {
 .loading-screen h1 {
   margin: 0;
   font: var(--goa-typography-heading-l);
-}
-.loading-screen p {
-  margin: 0;
-  font-size: 1.125rem;
-  color: var(--goa-color-text-secondary);
 }

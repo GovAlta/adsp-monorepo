@@ -8,22 +8,21 @@ function Probe() {
   return <span>{JSON.stringify(states)}</span>;
 }
 
-const tenants = [
-  { id: 't1', name: 'One' },
-  { id: 't2', name: 'Two' },
-];
+const tenants = ['t1', 't2'];
 
-const renderWith = (sessionMode: 'frames' | 'redirects') =>
-  render(
-    <TenantConnectionsProvider memberTenants={tenants} sessionMode={sessionMode}>
+// The mode this tab picked from the cookie check; undefined leaves the check to run.
+const renderWith = (picked?: 'frames' | 'redirects', cookieCheckUrl?: string) => {
+  if (picked) sessionStorage.setItem('adsp-tenant-sign-in-mode', picked);
+  return render(
+    <TenantConnectionsProvider memberTenantIds={tenants} cookieCheckUrl={cookieCheckUrl}>
       <TenantConnectionsGate>
         <Probe />
       </TenantConnectionsGate>
     </TenantConnectionsProvider>,
   );
+};
 
 beforeEach(() => {
-  localStorage.clear();
   sessionStorage.clear();
   jest.restoreAllMocks();
   jest
@@ -44,13 +43,15 @@ it('frames: counts tenants already signed in as connected and signs in to the re
 });
 
 it('redirects: starts the chain for the tenants not yet signed in, and keeps the workspace hidden', async () => {
+  const check = jest.spyOn(connections, 'checkSignInMode');
   const start = jest.spyOn(connections, 'startRedirectChain').mockImplementation(() => undefined);
 
   renderWith('redirects');
 
-  await waitFor(() => expect(start).toHaveBeenCalledWith([{ id: 't2', name: 'Two' }]));
+  await waitFor(() => expect(start).toHaveBeenCalledWith(['t2']));
   expect(screen.getByText('Connecting your tenants')).toBeTruthy();
   expect(screen.queryByText(/connected/)).toBeNull();
+  expect(check).not.toHaveBeenCalled();
 });
 
 it("redirects: shows a finished chain's results and doesn't start another", async () => {
@@ -68,7 +69,7 @@ it("redirects: shows a finished chain's results and doesn't start another", asyn
 it('redirects: shows the workspace straight away when this tab already finished a chain', () => {
   sessionStorage.setItem(
     'adsp-tenant-sign-in',
-    JSON.stringify({ current: null, queue: [], results: { t2: null }, retried: {}, total: 1, startedAt: 1 }),
+    JSON.stringify({ current: null, queue: [], results: { t2: null }, retried: {}, startedAt: 1 }),
   );
 
   renderWith('redirects');
@@ -76,10 +77,27 @@ it('redirects: shows the workspace straight away when this tab already finished 
   expect(screen.queryByText('Connecting your tenants')).toBeNull();
 });
 
+it('keeps the workspace hidden while it checks the browser, then signs in with the mode it picked', async () => {
+  let pick: (mode: 'frames' | 'redirects') => void = () => undefined;
+  const check = jest.spyOn(connections, 'checkSignInMode').mockReturnValue(new Promise((resolve) => (pick = resolve)));
+  const connect = jest.spyOn(connections, 'connectTenants').mockImplementation(async (ids, onState) => {
+    ids.forEach((id) => onState(id, 'connected'));
+  });
+
+  renderWith(undefined, 'https://kc.example/check');
+
+  expect(check).toHaveBeenCalledWith('https://kc.example/check');
+  expect(screen.getByText('Connecting your tenants')).toBeTruthy();
+  pick('frames');
+  await waitFor(() => expect(screen.getByText('{"t1":"connected","t2":"connected"}')).toBeTruthy());
+  expect(connect.mock.calls[0][0]).toEqual(['t2']);
+});
+
 it("waits for the member tenants before connecting, so a chain isn't started for an empty list", async () => {
+  sessionStorage.setItem('adsp-tenant-sign-in-mode', 'redirects');
   const getSession = jest.spyOn(tokenHandler, 'getTokenHandlerSession');
   const { rerender } = render(
-    <TenantConnectionsProvider memberTenants={undefined} sessionMode="redirects">
+    <TenantConnectionsProvider memberTenantIds={undefined}>
       <Probe />
     </TenantConnectionsProvider>,
   );
@@ -87,10 +105,37 @@ it("waits for the member tenants before connecting, so a chain isn't started for
 
   const start = jest.spyOn(connections, 'startRedirectChain').mockImplementation(() => undefined);
   rerender(
-    <TenantConnectionsProvider memberTenants={tenants} sessionMode="redirects">
+    <TenantConnectionsProvider memberTenantIds={tenants}>
       <Probe />
     </TenantConnectionsProvider>,
   );
 
-  await waitFor(() => expect(start).toHaveBeenCalledWith([{ id: 't2', name: 'Two' }]));
+  await waitFor(() => expect(start).toHaveBeenCalledWith(['t2']));
 });
+
+it.each(['frames', 'redirects'] as const)(
+  '%s: connect all signs in to every tenant that failed, in the main window',
+  async (picked) => {
+    sessionStorage.setItem('adsp-tenant-sign-in-mode', picked);
+    jest.spyOn(connections, 'connectTenants').mockImplementation(async (ids, onState) => {
+      ids.forEach((id) => onState(id, 'failed'));
+    });
+    jest
+      .spyOn(connections, 'readRedirectChain')
+      .mockReturnValue({ states: { t2: 'failed' }, startedAt: 1, firstRead: false });
+    const start = jest.spyOn(connections, 'startRedirectChain').mockImplementation(() => undefined);
+    function ConnectAll() {
+      const { states, connectAll } = useTenantConnections();
+      return states.t2 === 'failed' ? <button onClick={connectAll}>Connect all</button> : null;
+    }
+    render(
+      <TenantConnectionsProvider memberTenantIds={tenants}>
+        <ConnectAll />
+      </TenantConnectionsProvider>,
+    );
+
+    (await screen.findByText('Connect all')).click();
+
+    expect(start).toHaveBeenLastCalledWith(['t2']);
+  },
+);

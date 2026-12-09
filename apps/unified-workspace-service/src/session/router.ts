@@ -150,7 +150,8 @@ export function createSessionRouter(): Router {
 
   router.get('/', (req, res) => {
     const user = req.user;
-    const tenantSignIn = environment.TENANT_SIGN_IN_MODE;
+    // Keycloak's own check, the one keycloak-js uses, for whether its cookies reach a frame on this site.
+    const cookieCheckUrl = `${environment.KEYCLOAK_ISSUER}/protocol/openid-connect/3p-cookies/step1.html`;
     if (!user) {
       res.json({
         authenticated: false,
@@ -158,7 +159,7 @@ export function createSessionRouter(): Router {
         tenants: [],
         shell: 'public',
         platformRole: 'none',
-        tenantSignIn,
+        cookieCheckUrl,
       });
       return;
     }
@@ -173,7 +174,7 @@ export function createSessionRouter(): Router {
       tenants: [],
       shell,
       platformRole,
-      tenantSignIn,
+      cookieCheckUrl,
     });
   });
 

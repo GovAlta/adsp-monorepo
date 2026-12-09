@@ -1,10 +1,11 @@
-// Token Handler returns every sign-in here. A hidden frame or the Connect popup reports back to the workspace; after the
-// core sign-in the page starts the redirect chain, and in a chain it goes on to the next tenant. Plain script, so the
-// URLs and storage keys repeat the ones in src/app/tokenHandler.ts and src/app/tenantConnections.ts.
+// Token Handler returns every sign-in here. A hidden frame or the Connect popup reports to the workspace, the core
+// sign-in picks the mode and starts the redirect chain, and a chain goes on to the next tenant. Plain script, so the URLs,
+// storage keys and cookie check repeat those in src/app/tokenHandler.ts and src/app/tenantConnections.ts.
 (function () {
   var CHAIN_KEY = 'adsp-tenant-sign-in';
   var MODE_KEY = 'adsp-tenant-sign-in-mode';
   var MODES = ['frames', 'redirects'];
+  var COOKIE_CHECK_TIMEOUT_MS = 3000;
   var TOKEN_HANDLER_PATH = '/token-handler/v1/multi-tenant';
   var CLIENT_PATH = TOKEN_HANDLER_PATH + '/clients/unified-workspace';
   var RETRIED_ERRORS = ['membership_unavailable'];
@@ -28,16 +29,9 @@
     return chain.current && chain.current.url;
   }
 
-  // Shows which tenant is next and how far along the chain is, on the page the browser keeps showing until it moves on.
-  function showProgress(win, chain) {
-    var done = Object.keys(chain.results).length;
-    var el = function (id) {
-      return win.document.getElementById(id);
-    };
-    el('title').textContent = 'Connecting your tenants';
-    el('status').textContent = 'Signing in to ' + chain.current.name;
-    el('count').textContent = done + 1 + ' of ' + chain.total;
-    el('progress').style.width = Math.round((done / chain.total) * 100) + '%';
+  // The browser keeps showing this page until the next tenant's sign-in loads.
+  function showConnecting(win) {
+    win.document.getElementById('title').textContent = 'Connecting your tenants';
   }
 
   function getJson(win, url) {
@@ -57,12 +51,52 @@
     );
   }
 
+  // Keycloak's check page answers its parent with whether Keycloak's cookies reached it; no answer counts as blocked.
+  function checkThirdPartyCookies(win, url) {
+    return new Promise(function (resolve) {
+      var frame = win.document.createElement('iframe');
+      var keycloakOrigin = new URL(url).origin;
+      var done = function (supported) {
+        win.removeEventListener('message', onMessage);
+        clearTimeout(timer);
+        frame.remove();
+        resolve(supported);
+      };
+      var onMessage = function (event) {
+        if (event.origin === keycloakOrigin && event.source === frame.contentWindow) {
+          done(event.data === 'supported');
+        }
+      };
+      var timer = setTimeout(function () {
+        done(false);
+      }, COOKIE_CHECK_TIMEOUT_MS);
+      frame.hidden = true;
+      frame.src = url;
+      win.addEventListener('message', onMessage);
+      win.document.body.appendChild(frame);
+    });
+  }
+
+  // Frames where the cookie check passes, otherwise redirects; the pick is kept for the tab.
+  function signInMode(win, storage, session) {
+    var picked = storage.getItem(MODE_KEY);
+    if (MODES.indexOf(picked) >= 0) return Promise.resolve(picked);
+
+    var check = session.cookieCheckUrl ? checkThirdPartyCookies(win, session.cookieCheckUrl) : Promise.resolve(false);
+    return check.then(function (supported) {
+      var mode = supported ? 'frames' : 'redirects';
+      storage.setItem(MODE_KEY, mode);
+      return mode;
+    });
+  }
+
   // Resolves the first sign-in of a new chain, or '/' when there's nothing to connect or the workspace should do it.
   function startChain(win, storage) {
-    var saved = win.localStorage.getItem(MODE_KEY);
     return getJson(win, '/api/session')
       .then(function (session) {
-        var mode = MODES.indexOf(saved) >= 0 ? saved : session.tenantSignIn || 'redirects';
+        return signInMode(win, storage, session);
+      })
+      .then(function (mode) {
         if (mode !== 'redirects') return null;
         return Promise.all([getJson(win, '/api/tenants?pageSize=1000'), getJson(win, TOKEN_HANDLER_PATH + '/session')]);
       })
@@ -76,7 +110,7 @@
             return tenant.roles && signedIn.indexOf(tenant.id) < 0;
           })
           .map(function (tenant) {
-            return { tenantId: tenant.id, name: tenant.name, url: signInUrl(win, tenant.id) };
+            return { tenantId: tenant.id, url: signInUrl(win, tenant.id) };
           });
         if (!entries.length) return '/';
 
@@ -85,11 +119,10 @@
           queue: entries.slice(1),
           results: {},
           retried: {},
-          total: entries.length,
           startedAt: Date.now(),
         };
         storage.setItem(CHAIN_KEY, JSON.stringify(chain));
-        showProgress(win, chain);
+        showConnecting(win);
         return chain.current.url;
       })
       .catch(function () {
@@ -119,7 +152,7 @@
 
     var next = advance(chain, error);
     storage.setItem(CHAIN_KEY, JSON.stringify(chain));
-    if (next) showProgress(win, chain);
+    if (next) showConnecting(win);
     win.location.replace(next || '/');
   }
 

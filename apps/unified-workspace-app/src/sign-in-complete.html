@@ -85,24 +85,6 @@
         font-size: 1.125rem;
         color: #6f6f6f;
       }
-      .track {
-        width: 20rem;
-        max-width: 80vw;
-        height: 0.5rem;
-        margin-top: 0.75rem;
-        background: #c8eefa;
-        border-radius: 0.25rem;
-        overflow: hidden;
-      }
-      #progress {
-        width: 0;
-        height: 100%;
-        background: #0081a2;
-        transition: width 0.3s ease;
-      }
-      #count {
-        font-size: 0.875rem;
-      }
     </style>
   </head>
   <body>
@@ -116,9 +98,6 @@
     <main>
       <div class="spinner" aria-hidden="true"></div>
       <h1 id="title">Signing you in</h1>
-      <p id="status" role="status"></p>
-      <div class="track" aria-hidden="true"><div id="progress"></div></div>
-      <p id="count"></p>
     </main>
     <script src="/sign-in-complete.js"></script>
   </body>

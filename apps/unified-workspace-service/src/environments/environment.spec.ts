@@ -32,14 +32,6 @@ describe('createEnvironment', () => {
     expect(invalidNames({ ...valid, DIRECTORY_URL: '' })).toEqual(['DIRECTORY_URL']);
   });
 
-  it('signs in to tenants with redirects unless set to frames', () => {
-    expect(createEnvironment(valid, jest.fn()).TENANT_SIGN_IN_MODE).toBe('redirects');
-    expect(createEnvironment({ ...valid, TENANT_SIGN_IN_MODE: 'frames' }, jest.fn()).TENANT_SIGN_IN_MODE).toBe(
-      'frames',
-    );
-    expect(invalidNames({ ...valid, TENANT_SIGN_IN_MODE: 'parallel' })).toEqual(['TENANT_SIGN_IN_MODE']);
-  });
-
   it('uses fixed secrets in tests', () => {
     const env = createEnvironment({ NODE_ENV: 'test' }, jest.fn());
 

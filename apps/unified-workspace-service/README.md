@@ -20,7 +20,6 @@ which keeps their session and forwards their core realm token with each `/api` r
 | `KEYCLOAK_ISSUER` | Issuer URL of the core realm |
 | `KEYCLOAK_SERVICE_CLIENT_ID`, `KEYCLOAK_SERVICE_CLIENT_SECRET` | The service account used for platform-only views |
 | `PLATFORM_ROLE_CLIENT_ID` | Keycloak client whose roles give a platform role where RoleBindings can't be read |
-| `TENANT_SIGN_IN_MODE` | How the app signs in to each tenant: `redirects` (default) or `frames` |
 
 The service doesn't start unless `DIRECTORY_URL` and `KEYCLOAK_ISSUER` are URLs and `KEYCLOAK_SERVICE_CLIENT_SECRET` is
 at least 16 characters.

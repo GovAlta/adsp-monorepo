@@ -16,7 +16,6 @@ items:
       GRAFANA_URL: ''
       RABBITMQ_URL: ''
       EXTRA_APP_LINKS: '[]'
-      TENANT_SIGN_IN_MODE: redirects
   - apiVersion: v1
     kind: Secret
     metadata:

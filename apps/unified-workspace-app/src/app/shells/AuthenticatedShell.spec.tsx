@@ -9,6 +9,7 @@ jest.mock('../links', () => ({
   useLinks: () => ({ environment: 'adsp-dev', tenantAdminUrl: null, groups: [] }),
 }));
 jest.mock('./useUnreadAnnouncements', () => ({ useUnreadAnnouncements: () => 0 }));
+jest.mock('../components/TenantConnectionsNotice', () => ({ TenantConnectionsNotice: () => null }));
 jest.mock('../useApi', () => ({
   useApi: jest.fn(() => ({ data: undefined, loading: true, error: null, reload: jest.fn() })),
 }));
@@ -50,7 +51,7 @@ describe('AuthenticatedShell', () => {
     window.location.hash = '';
   });
 
-  test("connects to the user's member tenants, in the session's sign-in mode", () => {
+  test("connects to the user's member tenants, with the session's cookie check", () => {
     jest.mocked(useApi).mockReturnValueOnce({
       data: {
         tenants: [
@@ -63,11 +64,11 @@ describe('AuthenticatedShell', () => {
       reload: jest.fn(),
     });
 
-    render(<AuthenticatedShell session={{ ...baseSession, tenantSignIn: 'frames' }} />);
+    render(<AuthenticatedShell session={{ ...baseSession, cookieCheckUrl: 'https://kc.example/check' }} />);
 
     expect(jest.mocked(TenantConnectionsProvider).mock.lastCall?.[0]).toMatchObject({
-      memberTenants: [{ id: 'urn:t1', name: 'Alpha' }],
-      sessionMode: 'frames',
+      memberTenantIds: ['urn:t1'],
+      cookieCheckUrl: 'https://kc.example/check',
     });
   });
 

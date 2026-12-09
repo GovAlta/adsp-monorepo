@@ -1,9 +1,11 @@
 import {
+  checkSignInMode,
+  checkThirdPartyCookies,
   connectTenants,
+  pickedSignInMode,
   readRedirectChain,
   redirectChainFinished,
   reportConnections,
-  resolveSignInMode,
   signInInFrame,
   signInToWorkspace,
   startRedirectChain,
@@ -96,41 +98,75 @@ describe('connectTenants', () => {
   });
 });
 
-describe('resolveSignInMode', () => {
-  beforeEach(() => localStorage.clear());
+describe('checkSignInMode', () => {
+  beforeEach(() => sessionStorage.clear());
 
-  it('uses the session mode unless this browser chose one', () => {
-    expect(resolveSignInMode('redirects', '')).toBe('redirects');
-    expect(resolveSignInMode('redirects', '?tenantSignIn=frames')).toBe('frames');
-    expect(resolveSignInMode('redirects', '')).toBe('frames');
-    expect(resolveSignInMode('redirects', '?tenantSignIn=default')).toBe('redirects');
+  it('uses frames where the cookie check passes, and redirects where it fails or there is no check', async () => {
+    await expect(checkSignInMode('https://kc.example/check', async () => true)).resolves.toBe('frames');
+    await expect(checkSignInMode('https://kc.example/check', async () => false)).resolves.toBe('redirects');
+    await expect(checkSignInMode(undefined, async () => true)).resolves.toBe('redirects');
   });
 
-  it('ignores an unknown choice', () => {
-    expect(resolveSignInMode('frames', '?tenantSignIn=parallel')).toBe('frames');
+  it('keeps the pick for the tab', async () => {
+    expect(pickedSignInMode()).toBeUndefined();
+
+    await checkSignInMode('https://kc.example/check', async () => true);
+
+    expect(pickedSignInMode()).toBe('frames');
+  });
+});
+
+describe('checkThirdPartyCookies', () => {
+  const CHECK_URL = 'https://kc.example/realms/core/protocol/openid-connect/3p-cookies/step1.html';
+
+  afterEach(() => {
+    jest.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  const post = (data: unknown, origin: string, source?: MessageEventSource | null) =>
+    window.dispatchEvent(new MessageEvent('message', { data, origin, source }));
+
+  it.each([
+    ['supported', true],
+    ['unsupported', false],
+  ])("answers Keycloak's %s from its hidden frame, then removes the frame", async (answer, supported) => {
+    const result = checkThirdPartyCookies(CHECK_URL);
+    const frame = document.querySelector('iframe') as HTMLIFrameElement;
+    expect(frame.getAttribute('src')).toBe(CHECK_URL);
+    expect(frame.hidden).toBe(true);
+
+    post(answer, 'https://kc.example', frame.contentWindow);
+
+    await expect(result).resolves.toBe(supported);
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('ignores messages from another origin or another window, and fails when Keycloak does not answer', async () => {
+    jest.useFakeTimers();
+    const result = checkThirdPartyCookies(CHECK_URL, window, 3_000);
+    const frame = document.querySelector('iframe') as HTMLIFrameElement;
+
+    post('supported', 'https://evil.example', frame.contentWindow);
+    post('supported', 'https://kc.example', window);
+    jest.advanceTimersByTime(3_000);
+
+    await expect(result).resolves.toBe(false);
   });
 });
 
 describe('redirect chain', () => {
   beforeEach(() => sessionStorage.clear());
 
-  it('starts with the first tenant and queues the rest, with their names for the connecting page', () => {
+  it('starts with the first tenant and queues the rest', () => {
     const win = { location: { assign: jest.fn() } } as unknown as Window;
 
-    startRedirectChain(
-      [
-        { id: 't1', name: 'One' },
-        { id: 't2', name: 'Two' },
-      ],
-      sessionStorage,
-      win,
-    );
+    startRedirectChain(['t1', 't2'], sessionStorage, win);
 
     const chain = JSON.parse(sessionStorage.getItem(CHAIN_KEY) as string);
     expect(chain).toMatchObject({
-      current: { tenantId: 't1', name: 'One' },
-      queue: [{ tenantId: 't2', name: 'Two' }],
-      total: 2,
+      current: { tenantId: 't1' },
+      queue: [{ tenantId: 't2' }],
       results: {},
     });
     expect((win.location.assign as jest.Mock).mock.calls[0][0]).toBe(chain.current.url);
@@ -153,7 +189,6 @@ describe('redirect chain', () => {
         queue: [],
         results: { t1: null, t2: 'not_member' },
         retried: {},
-        total: 2,
         startedAt: 5,
         finishedAt: 9,
       }),
@@ -171,7 +206,6 @@ describe('redirect chain', () => {
         queue: [{ tenantId: 't3', url: '/t3' }],
         results: { t1: null },
         retried: {},
-        total: 3,
         startedAt: 5,
       }),
     );
@@ -182,13 +216,15 @@ describe('redirect chain', () => {
 });
 
 describe('signInToWorkspace', () => {
-  it('forgets the last chain, so a sign-in after the session expired connects the tenants again', () => {
+  it('forgets the last chain and cookie check, so a sign-in after the session expired starts afresh', () => {
     sessionStorage.setItem(CHAIN_KEY, JSON.stringify({ current: null, queue: [], results: { t1: null } }));
+    sessionStorage.setItem('adsp-tenant-sign-in-mode', 'frames');
     const win = { location: { assign: jest.fn() } } as unknown as Window;
 
     signInToWorkspace(sessionStorage, win);
 
     expect(sessionStorage.getItem(CHAIN_KEY)).toBeNull();
+    expect(sessionStorage.getItem('adsp-tenant-sign-in-mode')).toBeNull();
     expect((win.location.assign as jest.Mock).mock.calls[0][0]).toContain(
       '/clients/unified-workspace/auth?tenant=core',
     );

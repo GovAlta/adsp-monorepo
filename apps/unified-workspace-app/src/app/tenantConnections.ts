@@ -5,6 +5,7 @@ export type ConnectionState = 'connecting' | 'connected' | 'failed' | 'refused';
 type SignIn = (url: string) => Promise<string | null>;
 
 const SIGN_IN_TIMEOUT_MS = 20_000;
+const COOKIE_CHECK_TIMEOUT_MS = 3_000;
 const MODE_KEY = 'adsp-tenant-sign-in-mode';
 const CHAIN_KEY = 'adsp-tenant-sign-in';
 const MODES: SignInMode[] = ['frames', 'redirects'];
@@ -83,31 +84,54 @@ export async function connectTenants(
   }
 }
 
-// `?tenantSignIn=frames|redirects` keeps a choice in this browser for comparing the two; `default` clears it. It's
-// read when the app loads, because signing in drops the query.
-export function rememberSignInModeChoice(search = window.location.search, storage: Storage = window.localStorage) {
-  const requested = new URLSearchParams(search).get('tenantSignIn');
-  if (requested === 'default') storage.removeItem(MODE_KEY);
-  if (MODES.includes(requested as SignInMode)) storage.setItem(MODE_KEY, requested as string);
+// Undefined until this tab has checked the browser with checkSignInMode.
+export function pickedSignInMode(storage: Storage = sessionStorage): SignInMode | undefined {
+  const picked = storage.getItem(MODE_KEY) as SignInMode | null;
+  return picked && MODES.includes(picked) ? picked : undefined;
 }
 
-export function resolveSignInMode(
-  sessionMode: SignInMode = 'redirects',
-  search = window.location.search,
-  storage: Storage = window.localStorage,
-): SignInMode {
-  rememberSignInModeChoice(search, storage);
-  const saved = storage.getItem(MODE_KEY) as SignInMode | null;
-  return saved && MODES.includes(saved) ? saved : sessionMode;
-}
-
-export function startRedirectChain(
-  tenants: Array<{ id: string; name: string }>,
-  storage: Storage = sessionStorage,
+// Keycloak's check page answers its parent with whether Keycloak's cookies reached it; no answer counts as blocked.
+export function checkThirdPartyCookies(
+  url: string,
   win: Window = window,
-) {
-  const [current, ...queue] = tenants.map(({ id, name }) => ({ tenantId: id, name, url: signInUrl(id) }));
-  const chain = { current, queue, results: {}, retried: {}, total: tenants.length, startedAt: Date.now() };
+  timeoutMs = COOKIE_CHECK_TIMEOUT_MS,
+): Promise<boolean> {
+  const frame = win.document.createElement('iframe');
+  frame.hidden = true;
+  frame.src = url;
+  const keycloakOrigin = new URL(url).origin;
+  return new Promise((resolve) => {
+    const done = (supported: boolean) => {
+      win.removeEventListener('message', onMessage);
+      clearTimeout(timer);
+      frame.remove();
+      resolve(supported);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin === keycloakOrigin && event.source === frame.contentWindow) {
+        done(event.data === 'supported');
+      }
+    };
+    const timer = setTimeout(() => done(false), timeoutMs);
+    win.addEventListener('message', onMessage);
+    win.document.body.appendChild(frame);
+  });
+}
+
+// Frames only sign in where Keycloak's cookies reach a frame on this site. The pick is kept for the tab.
+export async function checkSignInMode(
+  cookieCheckUrl: string | undefined,
+  check: (url: string) => Promise<boolean> = checkThirdPartyCookies,
+  storage: Storage = sessionStorage,
+): Promise<SignInMode> {
+  const mode = cookieCheckUrl && (await check(cookieCheckUrl)) ? 'frames' : 'redirects';
+  storage.setItem(MODE_KEY, mode);
+  return mode;
+}
+
+export function startRedirectChain(tenantIds: string[], storage: Storage = sessionStorage, win: Window = window) {
+  const [current, ...queue] = tenantIds.map((tenantId) => ({ tenantId, url: signInUrl(tenantId) }));
+  const chain = { current, queue, results: {}, retried: {}, startedAt: Date.now() };
   storage.setItem(CHAIN_KEY, JSON.stringify(chain));
   win.location.assign(current.url);
 }
@@ -144,9 +168,10 @@ export function readRedirectChain(storage: Storage = sessionStorage) {
 
 export const clearRedirectChain = (storage: Storage = sessionStorage) => storage.removeItem(CHAIN_KEY);
 
-// A tab can outlive its session, so the last chain is forgotten and the tenants are connected again after sign-in.
+// A tab can outlive its session, so the last chain and cookie check are forgotten and redone after sign-in.
 export function signInToWorkspace(storage: Storage = sessionStorage, win: Window = window) {
   clearRedirectChain(storage);
+  storage.removeItem(MODE_KEY);
   win.location.assign(signInUrl('core'));
 }
 
