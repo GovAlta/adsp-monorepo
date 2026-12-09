@@ -418,7 +418,7 @@ overwritten. Export and commit when you are happy with a change.
 | `adsp-service-overview.json` | Is a service healthy, and which routes are slow or failing? |
 | `configuration-service-performance.json` | The same, narrowed to configuration-service, plus its internal benchmark phases. |
 | `adsp-service-dependencies.json` | What is a service waiting on? Outbound latency per callee, service graph edges, event bus depth. |
-| `adsp-service-telemetry.json` | What are a service's databases, message consumers and background jobs doing, and what span volume does it emit? MongoDB, PostgreSQL, Redis, RabbitMQ handler/publish spans, SDK job runs and Tempo drill-down. |
+| `adsp-service-telemetry.json` | What are a service's HTTP traffic, databases, message consumers and background jobs doing, and what span volume does it emit? HTTP by tenant, MongoDB, PostgreSQL, Redis, RabbitMQ handler/publish spans, SDK job runs and Tempo drill-down. |
 | `adsp-event-bus-rabbitmq.json` | Is the event bus about to block, and are domain events flowing without loss? Broker-side view. |
 | `adsp-workload-health.json` | Are pods running, restarting or short of replicas, and what CPU, memory and network do they use? From `Cluster Prometheus`, so it covers every workload in the namespace, not only SDK services. |
 
