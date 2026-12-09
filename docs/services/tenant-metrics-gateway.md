@@ -80,6 +80,10 @@ The gateway's client in the core realm, `urn:ads:platform:tenant-metrics-gateway
 - Valid redirect URI `<GATEWAY_URL>/gateway/callback`.
 - An audience mapper for `urn:ads:platform:tenant-service` in the access token, so tenant service accepts the user's token for memberships.
 
+### Redis
+
+The gateway's Redis holds the sessions and grants. Like other services' Redis, it isn't applied by Delivery CI: apply the `component=database` objects of `.openshift/managed/tenant-metrics-gateway.yml` once per environment, with the network policy `.openshift/network/tenant-metrics-gateway-redis.yml`, so that only the gateway (and the tenant metrics filter) can connect to it. Redis keeps no volume; after a restart users sign in again without a prompt and their grants are checked again.
+
 ### Tenant Grafana
 
 Grafana trusts the gateway's headers, so it must accept requests only from the gateway. Its auth proxy uses `X-WEBAUTH-USER` as the user name, with `Name:X-WEBAUTH-NAME Role:X-WEBAUTH-ROLE` as headers, signs users up automatically as Viewers, and has its root URL set to `GATEWAY_URL`. Names are sent as printable ASCII, so accented letters lose their accents.
