@@ -1465,35 +1465,3 @@ components:
       404:
         $ref: '#/components/responses/SubscriptionNotFound'
 
-/subscription/v1/subscribers/for-user:
-  parameters:
-    - name: userId
-      description: ID of the user to retrieve the subscriber record for.
-      in: query
-      required: true
-      schema:
-        type: string
-    - name: includeSubscriptions
-      description: Flag indicating whether to include subscriptions or not.
-      in: query
-      required: false
-      schema:
-        type: boolean
-    - $ref: '#/components/parameters/SubscriptionTenantId'
-  get:
-    tags:
-      - Subscription
-    description: >
-      Retrieves the subscriber record for a given user ID in the tenant, along with their current subscriptions
-      if requested. Available to a subscription admin or application acting across tenants.
-    responses:
-      200:
-        description: User subscriber and subscriptions information retrieved successfully
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MySubscriberDetails'
-      401:
-        $ref: '#/components/responses/SubscriptionUnauthorized'
-      404:
-        $ref: '#/components/responses/SubscriptionNotFound'

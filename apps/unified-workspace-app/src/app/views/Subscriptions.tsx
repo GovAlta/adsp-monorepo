@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { GoabBadge, GoabButton, GoabCallout, GoabDropdown, GoabDropdownItem } from '@abgov/react-components';
 import { DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
@@ -6,6 +6,8 @@ import { FilterBar } from '../components/FilterBar';
 import { LoadState } from '../components/LoadState';
 import { PageHeader } from '../components/PageHeader';
 import { useLinks } from '../links';
+import { tenantFetch } from '../tokenHandler';
+import { useTenantConnections } from '../TenantConnectionsContext';
 import { useApi } from '../useApi';
 
 const ALL_TENANTS = 'all';
@@ -16,6 +18,39 @@ interface Subscription {
   typeName: string;
   channels: string[];
   subscriberId: string;
+}
+
+interface MemberTenant {
+  id: string;
+  name: string;
+  roles: string[] | null;
+}
+
+interface SubscriberDetails {
+  id: string;
+  subscriptions?: Array<{ typeId: string; type?: { name?: string; channels?: string[] } }>;
+}
+
+// Reads with the user's own per-tenant token, proxied by Token Handler, so it needs no service account.
+async function getTenantSubscriptions(tenant: MemberTenant): Promise<Subscription[]> {
+  try {
+    const res = await tenantFetch(
+      tenant.id,
+      'notification-service',
+      '/subscription/v1/subscribers/my-subscriber?includeSubscriptions=true',
+    );
+    if (!res.ok) return [];
+    const details: SubscriberDetails = await res.json();
+    return (details.subscriptions ?? []).map((subscription) => ({
+      tenantId: tenant.id,
+      tenantName: tenant.name,
+      typeName: subscription.type?.name ?? subscription.typeId,
+      channels: subscription.type?.channels ?? [],
+      subscriberId: details.id,
+    }));
+  } catch {
+    return [];
+  }
 }
 
 function ManageSubscriptionButton({ subscriberId }: { subscriberId: string }) {
@@ -66,9 +101,38 @@ function SubscriptionsTable({ subscriptions }: { subscriptions: Subscription[] }
 export function Subscriptions() {
   const [search, setSearch] = useState('');
   const [tenantFilter, setTenantFilter] = useState(ALL_TENANTS);
-  const api = useApi<{ subscriptions?: Subscription[]; membershipsAvailable?: boolean }>('/api/subscriptions');
-  const subscriptions = api.data?.subscriptions ?? [];
-  const membershipsAvailable = api.data?.membershipsAvailable !== false;
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [loadingSubscriptions, setLoadingSubscriptions] = useState(true);
+  const tenantsApi = useApi<{ tenants?: MemberTenant[]; membershipsAvailable?: boolean }>('/api/tenants?pageSize=1000');
+  const { states } = useTenantConnections();
+  const membershipsAvailable = tenantsApi.data?.membershipsAvailable !== false;
+
+  const memberTenants = useMemo(
+    () => (tenantsApi.data?.tenants ?? []).filter((tenant) => tenant.roles),
+    [tenantsApi.data],
+  );
+
+  useEffect(() => {
+    if (tenantsApi.loading) return;
+    const connected = memberTenants.filter((tenant) => states[tenant.id] === 'connected');
+    if (connected.length === 0) {
+      setSubscriptions([]);
+      setLoadingSubscriptions(false);
+      return;
+    }
+    let active = true;
+    setLoadingSubscriptions(true);
+    Promise.all(connected.map(getTenantSubscriptions)).then((results) => {
+      if (!active) return;
+      setSubscriptions(results.flat());
+      setLoadingSubscriptions(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [memberTenants, states, tenantsApi.loading]);
+
+  const loading = tenantsApi.loading || loadingSubscriptions;
 
   const tenantOptions = Array.from(new Map(subscriptions.map((s) => [s.tenantId, s.tenantName])).entries()).sort(
     (a, b) => a[1].localeCompare(b[1]),
@@ -88,7 +152,7 @@ export function Subscriptions() {
     <div className="page">
       <PageHeader
         title="Subscriptions"
-        description={api.loading ? 'Loading…' : `${subscriptions.length} subscriptions across ${tenantCount} tenants`}
+        description={loading ? 'Loading…' : `${subscriptions.length} subscriptions across ${tenantCount} tenants`}
         actions={
           subscriptions.length > 0 ? (
             <FilterBar search={search} onSearch={setSearch} placeholder="Search by tenant or subscription type">
@@ -109,7 +173,7 @@ export function Subscriptions() {
         }
       />
 
-      <LoadState loading={api.loading} error={api.error} onRetry={api.reload}>
+      <LoadState loading={loading} error={tenantsApi.error} onRetry={tenantsApi.reload}>
         {!membershipsAvailable && (
           <GoabCallout type="important">
             Your tenant memberships couldn't be loaded, so subscriptions in tenants you belong to may be missing. Sign

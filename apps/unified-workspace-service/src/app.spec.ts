@@ -34,14 +34,7 @@ beforeAll(async () => {
   await loadDirectory('https://directory.example');
 });
 
-const signedInRoutes = [
-  '/api/tenants',
-  '/api/discovery',
-  '/api/announcements',
-  '/api/links',
-  '/api/catalogue',
-  '/api/subscriptions',
-];
+const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links', '/api/catalogue'];
 
 const platformRoutes = [
   '/api/metrics/platform',
