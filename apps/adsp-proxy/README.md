@@ -84,12 +84,13 @@ The proxy keeps the behaviour that exists without it. It makes no decision on `X
 | Client sends the request body    | Proxy: `REQUEST_TIMEOUT_MS`, default 310 s, then 408. file-service: 300 s (Node's default).                                                   |
 | Proxy waits for the service      | `timeoutMs` of the host, default 960 s with no data, then 504. After the response starts, the proxy closes the connection instead.            |
 | Download to the client           | The same `timeoutMs`. A client that stops reading also stops the data from the service, so the proxy closes the connection after `timeoutMs`. |
+| Idle connection to the service   | Proxy: 4 s without a request, then the proxy closes it. The Node services close it after 5 s.                                                 |
 
 The proxy deadline is 10 s longer than the deadline of the Node services, so the service stays the tighter limit. Calls from inside the cluster do not pass the router. For them, the proxy limits are the only limits before the service.
 
 ## Limits to revisit
 
-- The proxy opens a new connection to the service for each request. This is a precaution against reusing a connection that the service closes at the same time, which gives a 502. Inside the cluster a new connection costs well under a millisecond. Before high-volume services move behind the proxy, use a keep-alive agent that closes idle connections before the 5 s limit of the Node services. Measure the change with the load test.
+- The proxy reuses connections to the service, and it closes a connection after 4 s without a request (`UPSTREAM_IDLE_TIMEOUT_MS` in `src/upstreamAgent.ts`). The Node services close an idle connection after 5 s, so the proxy closes it first. If the service closes the connection first, the next request on it can get 502. Before a service with a keep-alive timeout under 5 s moves behind the proxy, lower this value.
 - The host table is one line of JSON in each environment file. When more services move behind the proxy, move it into its own file.
 - A request with `Expect: 100-continue` that times out gets 502, not 504, because `http-proxy` does not report the request to the service for it.
 

@@ -1,9 +1,9 @@
 import { createLogger } from '@core-services/core-common';
-import * as http from 'http';
 import { environment } from './environments/environment';
 import { HostTable } from './hostTable';
 import { createProxyServer } from './proxyServer';
 import { createShutdown } from './shutdown';
+import { createUpstreamAgent } from './upstreamAgent';
 
 const logger = createLogger('adsp-proxy', environment.LOG_LEVEL);
 
@@ -23,10 +23,7 @@ const server = createProxyServer({
   hostTable,
   logger,
   isReady: () => ready,
-  // A precaution, not a fix for a failure seen in testing. Node services close idle keep-alive connections after 5 s.
-  // Reusing a connection that the service is closing gives the client a 502. A new connection per request costs well
-  // under a millisecond inside the cluster. Revisit before high-volume services move behind the proxy (README, Limits).
-  agent: new http.Agent({ keepAlive: false }),
+  agent: createUpstreamAgent(),
   requestTimeoutMs: environment.REQUEST_TIMEOUT_MS,
 });
 
