@@ -22,7 +22,7 @@ function ManageSubscriptionButton({ subscriberId }: { subscriberId: string }) {
   const { subscriberAppUrl } = useLinks();
   if (!subscriberAppUrl) return null;
 
-  const href = `${subscriberAppUrl}/subscriptions/${subscriberId}`;
+  const href = `${subscriberAppUrl}/${subscriberId}`;
   return (
     <GoabButton size="compact" trailingIcon="open" onClick={() => window.open(href, '_blank', 'noopener,noreferrer')}>
       Manage

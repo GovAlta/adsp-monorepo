@@ -74,7 +74,7 @@ describe('Subscriptions', () => {
     fireEvent(screen.getAllByText('Manage')[0], new CustomEvent('_click'));
 
     expect(open).toHaveBeenCalledWith(
-      'https://subscriber.example.ca/subscriptions/2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
+      'https://subscriber.example.ca/2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
       '_blank',
       'noopener,noreferrer',
     );
