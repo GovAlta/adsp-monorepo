@@ -77,6 +77,14 @@ describe('environment', () => {
     expect(Object.keys(onInvalid.mock.calls[0][0])).toEqual(['BUILDER_APP_URL']);
   });
 
+  it('publishes platform clients to the shared configuration unless a local run turns it off', () => {
+    expect(createEnvironment(valid, onInvalid).PUBLISH_PLATFORM_CLIENTS).toBe(true);
+    expect(createEnvironment({ ...valid, PUBLISH_PLATFORM_CLIENTS: 'false' }, onInvalid).PUBLISH_PLATFORM_CLIENTS).toBe(
+      false
+    );
+    expect(onInvalid).not.toHaveBeenCalled();
+  });
+
   it('can parse allowed upstream domains', () => {
     const environment = createEnvironment(
       { ...valid, UPSTREAM_ALLOWED_DOMAINS: 'form-service, *.apps.example.ca' },

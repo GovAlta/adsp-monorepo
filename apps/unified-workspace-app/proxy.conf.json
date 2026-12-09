@@ -1,7 +1,15 @@
 [
   {
+    "context": ["/token-handler/v1/multi-tenant"],
+    "target": "http://localhost:3600",
+    "secure": false
+  },
+  {
     "context": ["/api"],
-    "target": "http://localhost:3000",
+    "target": "http://localhost:3600",
+    "pathRewrite": {
+      "^/api": "/token-handler/v1/multi-tenant/tenants/core/targets/unified-workspace-service/api"
+    },
     "secure": false
   }
 ]
