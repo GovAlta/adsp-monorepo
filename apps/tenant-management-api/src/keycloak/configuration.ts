@@ -222,8 +222,11 @@ export const MASTER_REALM = 'master';
  */
 export const ROTATION_NOTICE_JOB_REALM_ROLES = ['view-realm', 'view-clients', 'query-clients', 'manage-clients'];
 
-/** Roles on a tenant realm's `<realm>-realm` client that the membership reader's `<prefix><realm>` scope holds. */
-export const MEMBERSHIP_READER_REALM_ROLES = ['view-users'];
+/**
+ * Roles on a tenant realm's `<realm>-realm` client that the membership reader's `<prefix><realm>` scope holds. It reads
+ * users and their roles, and looks up a client by its client ID for that client's effective roles.
+ */
+export const MEMBERSHIP_READER_REALM_ROLES = ['view-users', 'query-clients'];
 
 /**
  * Roles on a tenant realm's `<realm>-realm` client that the unified workspace registrar's `<prefix><realm>` scope
