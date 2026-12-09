@@ -378,7 +378,7 @@ describe('KeycloakRealmService', () => {
               attributes: {
                 'pkce.code.challenge.method': 'S256',
                 'access.token.lifespan': '600',
-                'client.session.idle.timeout': '3600',
+                'client.offline.session.idle.timeout': '36000',
               },
               redirectUris: ['https://mcp.example.test/oauth/callback', 'http://localhost:3000/oauth/callback'],
               webOrigins: [],

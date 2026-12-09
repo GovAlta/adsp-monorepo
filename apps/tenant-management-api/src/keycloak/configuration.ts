@@ -181,7 +181,8 @@ export const createAdspMcpPublicClientConfig = (id: string): ClientRepresentatio
     // ADSP_MCP_CLIENT_ID configured to expect these lifespans in seconds.
     // instead of using the realm settings
     'access.token.lifespan': '600',
-    'client.session.idle.timeout': '3600',
+    // The MCP server signs in with offline_access; an offline session unused for 10 hours ends.
+    'client.offline.session.idle.timeout': '36000',
   },
   // Only the hosted MCP server signs in here; loopback URIs would let any local process obtain the same token.
   redirectUris: environment.MCP_SERVER_CALLBACK_URLS,
