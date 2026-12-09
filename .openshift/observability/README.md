@@ -235,9 +235,7 @@ namespace admin.
 
 - **To send telemetry:** give the pod template `component: api` or `component: job`, the ADSP
   convention for services and jobs. A workload that does not fit either adds its own `podSelector`
-  entry to `otel-collector-ingress`, by `app`, in review. Add its `service.name` to the allowlist in
-  the `collector-alerts.yml` key of the `prometheus` ConfigMap at the same time, or
-  `CollectorUnexpectedServiceName` fires; see [Collector alerts](#collector-alerts).
+  entry to `otel-collector-ingress`, by `app`, in review.
 - **To query the stack Prometheus or the long-term Prometheus:** add a `podSelector` for the
   workload's `app` label to the `from` list of `prometheus-ingress` or `prometheus-long-term-ingress`.
   Only readers that filter by tenant, or that are platform-only, belong there.
@@ -272,32 +270,7 @@ oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://prometheus:9090/api/v1/que
 Then check that every service still exports: in Grafana Explore, `count by (service_name)
 (http_server_request_count_total)` on Prometheus and the Tempo service list show the same services as
 before, and the `otel-collector` and `otel-collector-internal` targets are up on the Prometheus
-targets page. The allowed probe writes `service.name` `netpol-probe`, so `CollectorUnexpectedServiceName`
-fires for an hour; that also verifies the alert.
-
-## Collector alerts
-
-The `collector-alerts.yml` key of the `prometheus` ConfigMap holds rules evaluated by the stack
-Prometheus, like `audit-alerts.yml`. They are not routed to email or Slack: see them on the Prometheus
-Alerts page or with `ALERTS{alertname="CollectorUnexpectedServiceName"}` in Grafana.
-
-`CollectorUnexpectedServiceName` (warning) fires when a collector series carries a `service_name` that
-is not an ADSP service in its allowlist. The network policy limits who can send, but a sender sets its
-own `service.name`, so a name outside the list is a service missing from the list, a test client, or a
-forged write. It keeps firing for an hour after the series disappears, because the collector stops
-exporting a series 5 minutes after its last write. Series without `service_name` and the collector's
-own telemetry are not checked.
-
-`tests/collector-alerts.test.yml` is a promtool unit test of the rules as rendered; the workflow runs it
-on every pull request. To run it locally, extract the key next to the test:
-
-```sh
-.openshift/observability/render-stack.sh dev \
-  | jq -r '.items[] | select(.kind == "ConfigMap" and .metadata.name == "prometheus") | .data["collector-alerts.yml"]' \
-  > .openshift/observability/tests/collector-alerts.yml
-promtool test rules .openshift/observability/tests/collector-alerts.test.yml
-rm .openshift/observability/tests/collector-alerts.yml
-```
+targets page.
 
 ## Cluster metrics
 

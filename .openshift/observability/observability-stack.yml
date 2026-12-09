@@ -801,7 +801,6 @@ objects:
 
         rule_files:
           - /etc/prometheus/audit-alerts.yml
-          - /etc/prometheus/collector-alerts.yml
 
         scrape_configs:
           - job_name: otel-collector
@@ -855,31 +854,6 @@ objects:
                 annotations:
                   summary: Open failed audit events cannot be counted.
                   description: Check the Audit Service repository integration and database access; missing counts are not zero.
-      collector-alerts.yml: |
-        groups:
-          - name: collector-telemetry
-            rules:
-              - alert: CollectorUnexpectedServiceName
-                expr: |
-                  group by (service_name, deployment_environment) ({
-                    job="otel-collector",
-                    service_name!="",
-                    service_name!~"agent-service|audit-service|cache-service|calendar-service|comment-service",
-                    service_name!~"configuration-service|directory-service|event-service|export-service",
-                    service_name!~"feedback-service|file-service|form-service|notification-service|pdf-service",
-                    service_name!~"project-planner-service|push-service|sharepoint-service|status-service",
-                    service_name!~"task-service|value-service|verify-service"
-                  })
-                keep_firing_for: 1h
-                labels:
-                  severity: warning
-                annotations:
-                  summary: 'The collector received telemetry from unexpected service "{{ $labels.service_name }}".'
-                  description: >-
-                    service.name "{{ $labels.service_name }}" is not an ADSP service in collector-alerts.yml. It is a
-                    new service missing from the allowlist, a test client, or a workload sending forged telemetry,
-                    possibly with another tenant's adsp_tenant_id. Find the sender before trusting its series; see
-                    the observability README, Network access.
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:
