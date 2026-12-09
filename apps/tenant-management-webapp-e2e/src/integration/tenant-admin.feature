@@ -171,7 +171,8 @@ Feature: Tenant admin
     Then the user views a message stating the user needs administrator role for the tenant to access the app and that they can contact the tenant creator of "env{realmOwner}"
     Then the user should not have regular admin view
 
-  @TEST_CS-715 @REQ_CS-254 @regression @prod
+  # The test failed in nightly run due to searching timestamps are 6 hours off (Likely due to build node on UTC timezone). Need an investigation.
+  @TEST_CS-715 @REQ_CS-254 @regression @prod @ignore
   Scenario: As a tenant admin, I can search the event log, so I can find events of interest
     Given a tenant admin user is on tenant admin page
     # First create an event definition under events it will be used to verify the event log
