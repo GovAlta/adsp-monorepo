@@ -83,11 +83,14 @@ export const environment = envalid.cleanEnv(
     // a new realm: the rotation notice scope and the membership reader scope.
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
-    // Master client with full scope off that reads tenant memberships through per-realm view-users scopes. Without a
-    // secret, GET /api/tenant/v2/memberships isn't served.
+    // Master client with full scope off that reads tenant memberships through per-realm view-users and query-clients
+    // scopes. Without a secret, GET /api/tenant/v2/memberships isn't served.
     TENANT_MEMBERSHIP_READER_CLIENT_ID: envalid.str({ default: 'tenant-membership-reader' }),
     TENANT_MEMBERSHIP_READER_CLIENT_SECRET: envalid.str({ default: '' }),
     TENANT_MEMBERSHIP_READER_SCOPE_PREFIX: envalid.str({ default: 'membership-reader-' }),
+    // Comma separated client IDs whose callers get fresh memberships instead of the 5-minute cached result, matched on
+    // the token's azp. For callers that check access with it, such as the tenant metrics gateway.
+    TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS: envalid.str({ default: '' }),
     // ID of the workspace's client in token handler's core configuration. With the registrar's secret, it's registered
     // in new tenant realms and by the workspace registrations backfill.
     TOKEN_HANDLER_UNIFIED_WORKSPACE_CLIENT_ID: envalid.str({ default: '' }),

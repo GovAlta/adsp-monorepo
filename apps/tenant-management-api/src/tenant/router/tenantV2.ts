@@ -43,6 +43,7 @@ interface TenantRouterProps {
   auditService: AuditService;
   provisioning?: ProvisioningTracker;
   membershipReader?: MembershipReader;
+  membershipCacheSkipClients?: string[];
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
 }
@@ -533,13 +534,18 @@ export const createTenantV2Router = ({
   auditService,
   provisioning,
   membershipReader,
+  membershipCacheSkipClients,
   creationLimitPerUser,
   workspaceRegistrar,
 }: TenantRouterProps): Router => {
   const router: Router = Router();
 
   if (membershipReader) {
-    router.get('/memberships', assertAuthenticatedHandler, getMemberships(logger, tenantRepository, membershipReader));
+    router.get(
+      '/memberships',
+      assertAuthenticatedHandler,
+      getMemberships(logger, tenantRepository, membershipReader, membershipCacheSkipClients),
+    );
   }
 
   if (workspaceRegistrar) {
