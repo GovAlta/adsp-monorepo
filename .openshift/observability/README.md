@@ -196,14 +196,16 @@ refused.
 
 | Policy | Pods | Allowed from (same namespace) | Ports |
 |---|---|---|---|
-| `otel-collector-ingress` | `app=otel-collector` | `component=api` or `component=job` | 4317, 4318 (OTLP); 14250, 14268, 6831/UDP (Jaeger, CS-6049) |
+| `otel-collector-ingress` | `app=otel-collector` | `component=api` or `component=job` | 4317, 4318 (OTLP) |
+| | | `app=otel-collector` (metric routing, CS-6049) | 4319 |
 | | | `app=prometheus` (scrape) | 8889, 8888 |
 | `prometheus-ingress` | `app=prometheus` | `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
-| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write); `app=tenant-management-gateway` (CS-6038); `app=tenant-metrics-filter` (CS-6052) | 9090 |
+| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write); `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
 
 - ADSP services, gateways and jobs already label their pods `component: api` or `component: job`, so no
-  service needs a redeploy. Frontends, databases and RabbitMQ do not, and cannot send telemetry.
-- Rules for CS-6037 and CS-6052 select nothing until those are deployed.
+  service needs a redeploy. Databases, RabbitMQ and `component: app` frontends do not, and cannot send
+  telemetry (`api-docs-app` still carries `component: api`).
+- Rules for CS-6037, CS-6049 and CS-6052 have no effect until those ports or pods are deployed.
 - Kubelet probes, `oc port-forward`, `oc exec` and the Grafana Route are not affected.
 - The deploy account's `edit` role covers NetworkPolicies, so the workflow applies them.
 
@@ -233,6 +235,7 @@ oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://prometheus:9090/api/v1/que
 ```
 
 Then check in Grafana that Tempo and Prometheus still show every service.
+
 ## Cluster metrics
 
 The `Cluster Prometheus` datasource (uid `cluster-prometheus`) reads pod, container and deployment

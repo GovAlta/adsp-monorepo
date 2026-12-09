@@ -1370,12 +1370,13 @@ objects:
               protocol: TCP
             - port: 4318
               protocol: TCP
-            - port: 14250
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${COLLECTOR_NAME}
+          ports:
+            - port: 4319
               protocol: TCP
-            - port: 14268
-              protocol: TCP
-            - port: 6831
-              protocol: UDP
         - from:
             - podSelector:
                 matchLabels:
@@ -1431,7 +1432,7 @@ objects:
                   app: ${PROMETHEUS_NAME}
             - podSelector:
                 matchLabels:
-                  app: tenant-management-gateway
+                  app: ${GRAFANA_NAME}
             - podSelector:
                 matchLabels:
                   app: tenant-metrics-filter
