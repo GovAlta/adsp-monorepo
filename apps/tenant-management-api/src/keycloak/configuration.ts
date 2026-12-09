@@ -224,9 +224,10 @@ export const ROTATION_NOTICE_JOB_REALM_ROLES = ['view-realm', 'view-clients', 'q
 
 /**
  * Roles on a tenant realm's `<realm>-realm` client that the membership reader's `<prefix><realm>` scope holds. It reads
- * users and their roles, and looks up a client by its client ID for that client's effective roles.
+ * users and their roles, and looks up a client by its client ID for that client's effective roles. The lookup needs
+ * view-clients: Keycloak lists only the clients the caller may view, so with query-clients alone it finds none.
  */
-export const MEMBERSHIP_READER_REALM_ROLES = ['view-users', 'query-clients'];
+export const MEMBERSHIP_READER_REALM_ROLES = ['view-users', 'view-clients'];
 
 /**
  * Roles on a tenant realm's `<realm>-realm` client that the unified workspace registrar's `<prefix><realm>` scope
