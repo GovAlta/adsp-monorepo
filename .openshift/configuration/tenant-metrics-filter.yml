@@ -1,6 +1,7 @@
 apiVersion: v1
 kind: List
 items:
+  # Optional: the filter runs with its defaults without these.
   - apiVersion: v1
     kind: ConfigMap
     metadata:
@@ -9,9 +10,11 @@ items:
         component: api
       name: tenant-metrics-filter
     data:
-      KEYCLOAK_ROOT_URL: https://access.adsp-dev.gov.ab.ca
-      DIRECTORY_URL: https://directory-service.adsp-dev.gov.ab.ca
-      LOG_LEVEL: debug
+      LOG_LEVEL: info
+      # Prometheus, only to parse queries; data goes through the prom-label-proxy sidecar.
+      PROMETHEUS_URL: http://prometheus:9090
+      # Comma separated Prometheus metric names tenants may query, instead of the built-in usage metrics.
+      # APPROVED_METRICS: adsp_form_submissions_total,adsp_file_uploads_total
   - apiVersion: v1
     kind: Secret
     metadata:
@@ -19,6 +22,7 @@ items:
         app: tenant-metrics-filter
         component: api
       name: tenant-metrics-filter
+    # Optional second lock next to the network policy: tenant Grafana's data source then sends the same value in the
+    # X-Tenant-Metrics-Token header.
     stringData:
-      CLIENT_ID: urn:ads:platform:tenant-metrics-filter
-      CLIENT_SECRET:
+      GRAFANA_TOKEN:
