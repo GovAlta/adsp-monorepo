@@ -244,12 +244,15 @@ describe('KeycloakRealmService', () => {
       };
 
       const testerRole = { id: 'tester-role-123' };
+      const viewerRole = { id: 'tenant-metrics-viewer-role-123' };
 
       keycloakClientMock.clients.find
         .mockResolvedValueOnce([{ id: 'tenant-service-client-123' }])
         // createAdspCliAdminScope looks up adsp-cli before createTenantAdminComposite runs
         .mockResolvedValueOnce([{ id: 'adsp-cli-client-123' }])
         .mockResolvedValueOnce([{ id: 'test-service-client-123' }])
+        // the built-in tenant metrics gateway comes after the registered services
+        .mockResolvedValueOnce([{ id: 'tenant-metrics-gateway-client-123' }])
         .mockResolvedValueOnce([{ id: 'realm-management-client-123' }])
         // grantClientScopeMappings for adsp-cli: adsp-cli, config-service, agent-service (not in realm → []), directory-service
         .mockResolvedValueOnce([{ id: 'adsp-cli-client-123' }])
@@ -266,6 +269,7 @@ describe('KeycloakRealmService', () => {
       keycloakClientMock.clients.findRole
         .mockResolvedValueOnce({ id: 'tenant-admin-role-123', name: 'tenant-admin' })
         .mockResolvedValueOnce(testerRole)
+        .mockResolvedValueOnce(viewerRole)
         .mockResolvedValueOnce({ id: 'manage-clients-role-123', name: 'manage-clients' })
         .mockResolvedValueOnce({ id: 'manage-users-role-123', name: 'manage-users' })
         // grantClientScopeMappings for adsp-cli: configuration-admin from config-service, directory-admin from directory-service
@@ -319,7 +323,22 @@ describe('KeycloakRealmService', () => {
       );
       expect(keycloakClientMock.roles.createComposite).toHaveBeenCalledWith(
         expect.objectContaining({ roleId: 'tenant-admin-role-123' }),
-        expect.arrayContaining([testerRole]),
+        expect.arrayContaining([testerRole, viewerRole]),
+      );
+      expect(keycloakClientMock.realms.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clients: expect.arrayContaining([
+            expect.objectContaining({ clientId: 'urn:ads:platform:tenant-metrics-gateway', bearerOnly: true }),
+          ]),
+          roles: {
+            client: expect.objectContaining({
+              'urn:ads:platform:tenant-metrics-gateway': [expect.objectContaining({ name: 'tenant-metrics-viewer' })],
+            }),
+          },
+        }),
+      );
+      expect(keycloakClientMock.clients.findRole).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'tenant-metrics-gateway-client-123', roleName: 'tenant-metrics-viewer' }),
       );
       expect(keycloakClientMock.clientScopes.findOneByName).toHaveBeenCalledWith(
         expect.objectContaining({ realm, name: 'adsp-cli-admin' }),
@@ -421,6 +440,33 @@ describe('KeycloakRealmService', () => {
       expect(keycloakClientMock.realms.findOne).toHaveBeenCalledWith(expect.objectContaining({ realm }));
     });
 
+    it('can use the registered tenant metrics gateway instead of the built-in one', async () => {
+      // Stop after the realm is created; only the realm payload matters here.
+      const stopAfterRealmCreate = jest
+        .fn()
+        .mockResolvedValueOnce(keycloakClientMock)
+        .mockRejectedValueOnce(new Error('stop'));
+      const registeredGateway = {
+        serviceId: adspId`urn:ads:platform:tenant-metrics-gateway`,
+        roles: [{ role: 'tenant-metrics-viewer', description: 'Registered viewer role.', inTenantAdmin: true }],
+      };
+
+      await expect(
+        new KeycloakRealmServiceImpl(loggerMock, 'https://access-service', 'core', stopAfterRealmCreate).createRealm(
+          [registeredGateway],
+          { realm: 'my-tenant-realm', adminEmail: 'test-admin@gov.ab.ca', name: 'My tenant' },
+        ),
+      ).rejects.toThrow('stop');
+
+      const realmConfig = keycloakClientMock.realms.create.mock.calls[0][0];
+      expect(
+        realmConfig.clients.filter(({ clientId }) => clientId === 'urn:ads:platform:tenant-metrics-gateway'),
+      ).toHaveLength(1);
+      expect(realmConfig.roles.client['urn:ads:platform:tenant-metrics-gateway']).toEqual([
+        { name: 'tenant-metrics-viewer', description: 'Registered viewer role.' },
+      ]);
+    });
+
     it('can throw for missing broker client', async () => {
       const name = 'My tenant';
       const adminEmail = 'test-admin@gov.ab.ca';
@@ -431,12 +477,15 @@ describe('KeycloakRealmService', () => {
       };
 
       const testerRole = { id: 'tester-role-123' };
+      const viewerRole = { id: 'tenant-metrics-viewer-role-123' };
 
       keycloakClientMock.clients.find
         .mockResolvedValueOnce([{ id: 'tenant-service-client-123' }])
         // createAdspCliAdminScope looks up adsp-cli before createTenantAdminComposite runs
         .mockResolvedValueOnce([{ id: 'adsp-cli-client-123' }])
         .mockResolvedValueOnce([{ id: 'test-service-client-123' }])
+        // the built-in tenant metrics gateway comes after the registered services
+        .mockResolvedValueOnce([{ id: 'tenant-metrics-gateway-client-123' }])
         .mockResolvedValueOnce([{ id: 'realm-management-client-123' }])
         .mockResolvedValueOnce([{ id: 'adsp-cli-client-123' }])
         .mockResolvedValueOnce([{ id: 'config-service-client-123' }])
@@ -452,6 +501,7 @@ describe('KeycloakRealmService', () => {
       keycloakClientMock.clients.findRole
         .mockResolvedValueOnce({ id: 'tenant-admin-role-123', name: 'tenant-admin' })
         .mockResolvedValueOnce(testerRole)
+        .mockResolvedValueOnce(viewerRole)
         .mockResolvedValueOnce({ id: 'manage-clients-role-123', name: 'manage-clients' })
         .mockResolvedValueOnce({ id: 'manage-users-role-123', name: 'manage-users' })
         .mockResolvedValueOnce({ id: 'config-admin-role-123', name: 'configuration-admin' })
@@ -489,12 +539,15 @@ describe('KeycloakRealmService', () => {
       };
 
       const testerRole = { id: 'tester-role-123' };
+      const viewerRole = { id: 'tenant-metrics-viewer-role-123' };
 
       keycloakClientMock.clients.find
         .mockResolvedValueOnce([{ id: 'tenant-service-client-123' }])
         // createAdspCliAdminScope looks up adsp-cli before createTenantAdminComposite runs
         .mockResolvedValueOnce([{ id: 'adsp-cli-client-123' }])
         .mockResolvedValueOnce([{ id: 'test-service-client-123' }])
+        // the built-in tenant metrics gateway comes after the registered services
+        .mockResolvedValueOnce([{ id: 'tenant-metrics-gateway-client-123' }])
         .mockResolvedValueOnce([{ id: 'realm-management-client-123' }])
         .mockResolvedValueOnce([{ id: 'adsp-cli-client-123' }])
         .mockResolvedValueOnce([{ id: 'config-service-client-123' }])
@@ -510,6 +563,7 @@ describe('KeycloakRealmService', () => {
       keycloakClientMock.clients.findRole
         .mockResolvedValueOnce({ id: 'tenant-admin-role-123', name: 'tenant-admin' })
         .mockResolvedValueOnce(testerRole)
+        .mockResolvedValueOnce(viewerRole)
         .mockResolvedValueOnce({ id: 'manage-clients-role-123', name: 'manage-clients' })
         .mockResolvedValueOnce({ id: 'manage-users-role-123', name: 'manage-users' })
         .mockResolvedValueOnce({ id: 'config-admin-role-123', name: 'configuration-admin' })
