@@ -20,14 +20,15 @@ The proxy does not add CORS headers, compression or security headers. It has no 
 
 ## Configuration
 
-| Variable             | Default  | Meaning                                                             |
-| -------------------- | -------- | ------------------------------------------------------------------- |
-| `HOST_TABLE`         | `[]`     | The hosts to forward, as a JSON array. See the next section.        |
-| `PORT`               | `3333`   | The port the proxy listens on.                                      |
-| `LOG_LEVEL`          | `info`   | The log level.                                                      |
-| `REQUEST_TIMEOUT_MS` | `310000` | The time a client has to send the whole request. See Timeouts.      |
-| `SHUTDOWN_DELAY_MS`  | `5000`   | After `SIGTERM`, the time the proxy continues to accept requests.   |
-| `SHUTDOWN_DRAIN_MS`  | `110000` | After the delay, the maximum time for in-flight requests to finish. |
+| Variable                   | Default  | Meaning                                                                                                     |
+| -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `HOST_TABLE`               | `[]`     | The hosts to forward, as a JSON array. See the next section.                                                |
+| `PORT`                     | `3333`   | The port the proxy listens on.                                                                              |
+| `LOG_LEVEL`                | `info`   | The log level.                                                                                              |
+| `REQUEST_TIMEOUT_MS`       | `310000` | The time a client has to send the whole request. See Timeouts.                                              |
+| `SHUTDOWN_DELAY_MS`        | `5000`   | After `SIGTERM`, the time the proxy continues to accept requests.                                           |
+| `SHUTDOWN_DRAIN_MS`        | `110000` | After the delay, the maximum time for in-flight requests to finish.                                         |
+| `UPSTREAM_IDLE_TIMEOUT_MS` | `4000`   | The time after which the proxy closes a connection to a service that has no request. See Limits to revisit. |
 
 ### Host table
 
@@ -90,7 +91,7 @@ The proxy deadline is 10 s longer than the deadline of the Node services, so the
 
 ## Limits to revisit
 
-- The proxy reuses connections to the service, and it closes a connection after 4 s without a request (`UPSTREAM_IDLE_TIMEOUT_MS` in `src/upstreamAgent.ts`). The Node services close an idle connection after 5 s, so the proxy closes it first. If the service closes the connection first, the next request on it can get 502. Before a service with a keep-alive timeout under 5 s moves behind the proxy, lower this value.
+- The proxy reuses connections to the service, and it closes a connection after 4 s without a request (`UPSTREAM_IDLE_TIMEOUT_MS`). The Node services close an idle connection after 5 s, so the proxy closes it first. If the service closes the connection first, the next request on it can get 502. Before a service with a keep-alive timeout under 5 s moves behind the proxy, lower this value.
 - The host table is one line of JSON in each environment file. When more services move behind the proxy, move it into its own file.
 - A request with `Expect: 100-continue` that times out gets 502, not 504, because `http-proxy` does not report the request to the service for it.
 

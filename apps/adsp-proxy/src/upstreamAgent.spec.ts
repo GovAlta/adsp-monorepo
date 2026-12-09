@@ -1,7 +1,7 @@
 import * as http from 'http';
 import type { Socket } from 'net';
 import { close, Proxy, send, startProxy, startUpstream, Upstream } from './testing/helpers';
-import { UPSTREAM_IDLE_TIMEOUT_MS } from './upstreamAgent';
+import { environment } from './environments/environment';
 
 const PUBLIC_HOST = 'file-service.adsp-dev.gov.ab.ca';
 
@@ -80,7 +80,7 @@ describe('upstream connections', () => {
     expect(res.body).toBe('ok');
   });
 
-  it('closes idle connections sooner than a Node service does by default', () => {
-    expect(UPSTREAM_IDLE_TIMEOUT_MS).toBeLessThan(new http.Server().keepAliveTimeout);
+  it('closes idle connections sooner than a Node service does, by default', () => {
+    expect(environment.UPSTREAM_IDLE_TIMEOUT_MS).toBeLessThan(new http.Server().keepAliveTimeout);
   });
 });

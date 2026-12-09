@@ -2,6 +2,7 @@ import * as http from 'http';
 import type { AddressInfo, LookupFunction } from 'net';
 import type { HostTableEntry } from '../hostTable';
 import { HostTable } from '../hostTable';
+import { environment } from '../environments/environment';
 import { createProxyServer } from '../proxyServer';
 import { createUpstreamAgent } from '../upstreamAgent';
 
@@ -16,8 +17,8 @@ const loopbackLookup: LookupFunction = (_hostname, options, callback) => {
   }
 };
 
-export function loopbackAgent(idleTimeoutMs?: number): http.Agent {
-  return createUpstreamAgent({ lookup: loopbackLookup, idleTimeoutMs });
+export function loopbackAgent(idleTimeoutMs = environment.UPSTREAM_IDLE_TIMEOUT_MS): http.Agent {
+  return createUpstreamAgent({ idleTimeoutMs, lookup: loopbackLookup });
 }
 
 export async function listen(server: http.Server): Promise<number> {

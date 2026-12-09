@@ -23,7 +23,7 @@ const server = createProxyServer({
   hostTable,
   logger,
   isReady: () => ready,
-  agent: createUpstreamAgent(),
+  agent: createUpstreamAgent({ idleTimeoutMs: environment.UPSTREAM_IDLE_TIMEOUT_MS }),
   requestTimeoutMs: environment.REQUEST_TIMEOUT_MS,
 });
 
