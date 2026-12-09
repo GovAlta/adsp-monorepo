@@ -184,7 +184,7 @@ oc project adsp-$ENV
    oc logs -l app=adsp-proxy --tail=20 | grep 'Proxied request'
    ```
    Expected: lines with `"target":"file-service-direct:3333"`.
-3. Upload and download a 100 MiB file. Use the host from §4 Part B, not the public host. Cloudflare is in front of the public host, and it rejects a large upload with `413`.
+3. Upload and download a 100 MiB file through the public host. Cloudflare is in front of the public host, and it rejected an upload of 1 GiB with `413`.
 4. Generate a PDF in TMW and download it. pdf-service stores the PDF through file-service, so this checks a call from another service.
 5. Count the failed and incomplete requests in the last 10 minutes:
    ```sh
@@ -229,8 +229,6 @@ The local Artillery CLI does not start in this repository (a `csv-parse` module 
 
 #### Part B: a few large files
 
-UAT has only the public route, so Part B cannot run in UAT as written. Decide how to run it before the UAT cutover.
-
 Use files of 100 MiB, not larger. file-service keeps the whole upload in memory to detect the file type, and each pod has a memory limit of `1Gi`. A 1 GiB upload stops the pod with `OOMKilled`, also without the proxy.
 
 1. Create a 100 MiB test file. Git ignores `*.bin` files in this folder.
@@ -244,9 +242,9 @@ Use files of 100 MiB, not larger. file-service keeps the whole upload in memory 
      curl -s -X POST "$KEYCLOAK_URL/auth/realms/$REALM/protocol/openid-connect/token" \
        -d grant_type=client_credentials -d client_id=$CLIENT_ID -d client_secret=$ARTILLERY_CLIENT_SECRET | jq -r .access_token
    }
-   HOST=file-service-internal-adsp-dev.apps.aro-01.int.gov.ab.ca
+   HOST=$([ "$ENV" = uat ] && echo file-service.adsp-uat.alberta.ca || echo file-service.adsp-dev.gov.ab.ca)
    ```
-   Do not use the public host. Cloudflare is in front of it, and it rejects a large upload with `413`. The internal route goes to the same `file-service` Service.
+   This is the public host of the environment. Cloudflare is in front of it. Cloudflare accepts an upload of 100 MiB, but it rejected an upload of 1 GiB with `413`. Use the same host for the direct run and for the proxy run.
 3. In a second terminal, record the proxy memory every 10 seconds while steps 4 to 6 run:
    ```sh
    while true; do oc adm top pods -l app=adsp-proxy --no-headers; sleep 10; done
