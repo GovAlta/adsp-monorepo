@@ -19,6 +19,10 @@ module.exports = {
       name: 'Client',
       description: 'Clients of a realm and their secret rotation status and actions.',
     },
+    {
+      name: 'Permission catalogue',
+      description: 'Permissions that registered applications can grant to their roles, managed by ADSP admins.',
+    },
   ],
   components: {
     securitySchemes: {

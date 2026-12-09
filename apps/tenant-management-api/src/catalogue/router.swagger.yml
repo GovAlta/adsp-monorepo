@@ -1,0 +1,229 @@
+components:
+  responses:
+    CatalogueUnauthorized:
+      description: Request does not include a valid bearer token.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Unauthorized
+    CatalogueForbidden:
+      description: >
+        User is not a core-realm user with the adsp-admin realm role. Tenant users always get this response, even
+        with a role of the same name in their tenant realm.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CatalogueError'
+          example:
+            errorMessage: 'User (ID: 3f2b8c1e-5d4a-4f6b-9c7e-1a2b3c4d5e6f) not permitted to manage the permission catalogue.'
+  schemas:
+    CatalogueError:
+      type: object
+      properties:
+        errorMessage:
+          type: string
+    CatalogueEndpoint:
+      type: object
+      properties:
+        method:
+          type: string
+          enum: [GET, POST, PUT, PATCH, DELETE]
+        path:
+          type: string
+          description: Parameterized API path, for example /file/v1/files/:fileId.
+      required: [method, path]
+    CataloguePermission:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Stable identifier in the form resource.operation, for example file.upload.
+        name:
+          type: string
+        description:
+          type: string
+        service:
+          type: string
+          description: URN of the service that has the endpoints.
+        group:
+          type: string
+          description: ID of a group of the same service.
+        endpoints:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CatalogueEndpoint'
+      required: [id, name, description, service, group, endpoints]
+    CatalogueGroup:
+      type: object
+      properties:
+        id:
+          type: string
+        service:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+      required: [id, service, name]
+    PermissionCatalogue:
+      type: object
+      properties:
+        lastChange:
+          type: object
+          description: The admin who saved the revision, and when. The API sets it; a value in a request is ignored.
+          properties:
+            userId:
+              type: string
+            userName:
+              type: string
+            at:
+              type: string
+              format: date-time
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogueGroup'
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CataloguePermission'
+      required: [groups, permissions]
+
+paths:
+  /api/permission-catalogue/v1/catalogue:
+    get:
+      tags:
+        - Permission catalogue
+      description: >
+        Retrieves the latest revision of the permission catalogue. Requires a core-realm user with the adsp-admin realm
+        role. When no catalogue exists yet, the revision fields are null and the catalogue is empty.
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision:
+                    type: integer
+                    nullable: true
+                  lastUpdated:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  activeRevision:
+                    type: integer
+                    nullable: true
+                  catalogue:
+                    $ref: '#/components/schemas/PermissionCatalogue'
+              example:
+                revision: 4
+                lastUpdated: '2026-12-10T16:20:00.123Z'
+                activeRevision: 4
+                catalogue:
+                  groups:
+                    - id: files
+                      service: urn:ads:platform:file-service
+                      name: Files
+                  permissions:
+                    - id: file.upload
+                      name: Upload files
+                      description: Upload new files to the File Service.
+                      service: urn:ads:platform:file-service
+                      group: files
+                      endpoints:
+                        - method: POST
+                          path: /file/v1/files
+        401:
+          $ref: '#/components/responses/CatalogueUnauthorized'
+        403:
+          $ref: '#/components/responses/CatalogueForbidden'
+    put:
+      tags:
+        - Permission catalogue
+      description: >
+        Saves the permission catalogue as a new revision and makes it the active revision. Requires a core-realm user
+        with the adsp-admin realm role. Send the revision and lastUpdated time that you read. If the content is equal to
+        the latest revision, no revision is made and changed is false.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedRevision:
+                  type: integer
+                  nullable: true
+                  description: The revision that you read. null when no catalogue exists yet.
+                expectedLastUpdated:
+                  type: string
+                  format: date-time
+                  nullable: true
+                  description: The lastUpdated time of the revision that you read. null when no catalogue exists yet.
+                catalogue:
+                  $ref: '#/components/schemas/PermissionCatalogue'
+              required: [expectedRevision, expectedLastUpdated, catalogue]
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision:
+                    type: integer
+                  lastUpdated:
+                    type: string
+                    format: date-time
+                  changed:
+                    type: boolean
+              example:
+                revision: 5
+                lastUpdated: '2026-12-10T16:25:00.456Z'
+                changed: true
+        400:
+          description: The request is not valid, or the catalogue breaks a rule. errors lists each rule that failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  errorMessage:
+                    type: string
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        path:
+                          type: string
+                        message:
+                          type: string
+              example:
+                errorMessage: The permission catalogue is not valid.
+                errors:
+                  - path: permissions[5].endpoints[0]
+                    message: "GET /form/v1/forms on urn:ads:platform:form-service is in both 'form.read' and 'form.create'."
+        401:
+          $ref: '#/components/responses/CatalogueUnauthorized'
+        403:
+          $ref: '#/components/responses/CatalogueForbidden'
+        409:
+          description: Another change to the catalogue was saved after you read it. Read the catalogue again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogueError'
+              example:
+                errorMessage: Revision 4 is not the latest revision of platform:permission-catalogue. The latest revision is 5.
+        413:
+          description: The request body is larger than 1 MB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogueError'
