@@ -185,6 +185,37 @@ const response = await fetch(`${configurationServiceUrl}/configuration/v2/config
 const { latest } = await response.json();
 ```
 
+### Create a revision only if nobody else changed the configuration
+
+Two clients can read the same latest revision and then save. To stop the second save from replacing the first, send the revision that you read with `CREATE-REVISION`:
+
+- `expectedRevision`: the latest revision number that you read. Use `null` when no revision exists yet.
+- `expectedLastUpdated`: the `lastUpdated` time of that revision. An `UPDATE` or `REPLACE` changes this time but not the revision number.
+- `configuration`: the content of the new revision. Without it, the new revision is a copy of the latest revision.
+- `setActive`: `true` makes the new revision the active revision. If a later revision is already active, it stays active.
+
+If another client changed the configuration after you read it, the service responds with 409 and does not create a revision. Read the configuration again, then apply your change to the new latest revision.
+
+```typescript
+const response = await fetch(`${configurationServiceUrl}/configuration/v2/configuration/${namespace}/${name}`, {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    operation: 'CREATE-REVISION',
+    expectedRevision: latest.revision,
+    expectedLastUpdated: latest.lastUpdated,
+    configuration: { ...latest.configuration, ...changes },
+    setActive: true,
+  }),
+});
+if (response.status === 409) {
+  // Read the configuration again and apply the change to the new latest revision.
+}
+```
+
 ### Set the active revision
 
 ```typescript
@@ -198,3 +229,5 @@ const response = await fetch(`${configurationServiceUrl}/configuration/v2/config
 });
 const { active } = await response.json();
 ```
+
+Add `forwardOnly: true` to only move the active revision forward. If a later revision is already active, it stays active, and `active` in the response gives that revision. Use this when several clients can activate revisions at the same time.

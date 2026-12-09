@@ -27,8 +27,13 @@ export const revisionSchema = new Schema({
     type: SchemaTypes.Mixed,
     required: true,
   },
-});
-revisionSchema.index({ namespace: 1, name: 1, tenant: 1, revision: 1 });
+},
+  // An empty configuration must be stored as {}, as the update path stores it.
+  { minimize: false },
+);
+// Descending revision gives this unique index a key pattern different from the old non-unique index, so the two can
+// exist together while the old one is dropped.
+revisionSchema.index({ namespace: 1, name: 1, tenant: 1, revision: -1 }, { unique: true });
 
 export const activeRevisionSchema = new Schema({
   namespace: {

@@ -206,11 +206,35 @@ components:
       required: [operation, property]
     CreateRevisionOperation:
       type: object
-      description: Creates a new latest revision with a copy of the configuration of the current latest revision.
+      description: >
+        Creates a new latest revision. Without `configuration`, the new revision is a copy of the configuration of the
+        current latest revision. The optional precondition fields make the request fail with 409 when the latest
+        revision is not the one the caller read.
       properties:
         operation:
           type: string
           enum: [CREATE-REVISION]
+        expectedRevision:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: >
+            The latest revision number the caller read. The request fails with 409 when it is not the latest revision.
+            `null` means the caller expects that no revision exists yet.
+        expectedLastUpdated:
+          type: string
+          format: date-time
+          description: >
+            The `lastUpdated` time of the latest revision the caller read. The request fails with 409 when it is
+            different, which happens when an UPDATE or REPLACE changed that revision.
+        configuration:
+          type: object
+          description: The content of the new revision. It must match the schema of the configuration definition.
+        setActive:
+          type: boolean
+          description: >
+            Makes the new revision the active revision. The active revision only moves forward this way: if a later
+            revision is already active, it stays active.
       required: [operation]
     SetActiveRevisionOperation:
       type: object
@@ -227,6 +251,11 @@ components:
           type: number
           deprecated: true
           description: Deprecated; use revision instead.
+        forwardOnly:
+          type: boolean
+          description: >
+            Only moves the active revision forward. If the active revision is already later than `revision`, it stays
+            active and the response gives it.
       required: [operation]
 
 /configuration/v2/configuration/{namespace}:
@@ -465,6 +494,15 @@ components:
               summary: Create a revision
               value:
                 operation: CREATE-REVISION
+            create-revision-with-precondition:
+              summary: Create an active revision from new content, if nobody changed the latest revision
+              value:
+                operation: CREATE-REVISION
+                expectedRevision: 4
+                expectedLastUpdated: '2026-12-10T16:20:00.123Z'
+                configuration:
+                  theme: light
+                setActive: true
             set-active-revision:
               summary: Set the active revision
               value:
@@ -529,6 +567,16 @@ components:
         $ref: '#/components/responses/ConfigurationUnauthorized'
       403:
         $ref: '#/components/responses/ConfigurationForbidden'
+      409:
+        description: >
+          CREATE-REVISION failed its precondition: the latest revision is not the one in `expectedRevision` or
+          `expectedLastUpdated`, or another request created the same revision number first.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigurationError'
+            example:
+              errorMessage: Revision 3 is not the latest revision of app:settings. The latest revision is 4.
   delete:
     tags:
       - Configuration

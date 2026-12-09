@@ -1,5 +1,5 @@
 import { adspId, AdspId, AuditService, EventService, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
-import { InvalidOperationError, UnauthorizedError } from '@core-services/core-common';
+import { ConflictError, InvalidOperationError, UnauthorizedError } from '@core-services/core-common';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
 import { ConfigurationEntity } from '../model';
@@ -60,6 +60,8 @@ describe('router', () => {
     getActiveRevision: jest.fn(),
     clearActiveRevision: jest.fn(),
     setActiveRevision: jest.fn(),
+    setActiveRevisionForward: jest.fn(),
+    createRevision: jest.fn(),
   };
 
   beforeEach(() => {
@@ -1380,6 +1382,157 @@ describe('router', () => {
       expect(eventServiceMock.send).toHaveBeenCalledTimes(1);
     });
 
+    describe('SET-ACTIVE-REVISION with forwardOnly', () => {
+      const user = { isCore: true, roles: [ConfigurationServiceRoles.ConfigurationAdmin] } as User;
+      const createEntity = (entityTenantId?: AdspId, active = 4) => ({
+        tenantId: entityTenantId,
+        namespace,
+        name,
+        getActiveRevision: jest.fn().mockResolvedValue({ revision: active }),
+        setActiveRevision: jest.fn((_user: User, revision: number, _options?: unknown) =>
+          Promise.resolve({ revision }),
+        ),
+      });
+      const run = async (entity: unknown, body: Record<string, unknown>) => {
+        const handler = configurationOperations(apiId, loggerMock as Logger, eventServiceMock);
+        const res = { send: jest.fn() };
+        await handler(
+          { entity, user, params: { namespace, name }, query: {}, body } as unknown as Request,
+          res as unknown as Response,
+          jest.fn(),
+        );
+        return res;
+      };
+
+      beforeEach(() => eventServiceMock.send.mockClear());
+
+      it('passes forwardOnly to the entity', async () => {
+        const entity = createEntity(tenantId);
+
+        await run(entity, { operation: 'SET-ACTIVE-REVISION', revision: 5, forwardOnly: true });
+
+        expect(entity.setActiveRevision).toHaveBeenCalledWith(user, 5, { forwardOnly: true });
+      });
+
+      it('keeps a later active revision and responds with it', async () => {
+        const entity = createEntity(tenantId, 6);
+
+        const res = await run(entity, { operation: 'SET-ACTIVE-REVISION', revision: 5, forwardOnly: true });
+
+        expect(entity.setActiveRevision).not.toHaveBeenCalled();
+        expect(res.send).toHaveBeenCalledWith({ namespace, name, active: 6 });
+      });
+
+      it('sends no active-revision-set event for core configuration', async () => {
+        const entity = createEntity();
+
+        await run(entity, { operation: 'SET-ACTIVE-REVISION', revision: 5 });
+
+        expect(entity.setActiveRevision).toHaveBeenCalled();
+        expect(eventServiceMock.send).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('CREATE-REVISION with options', () => {
+      const user = { isCore: false, roles: [ConfigurationServiceRoles.ConfigurationAdmin], tenantId } as User;
+      const createEntity = (entityTenantId?: AdspId) => {
+        const entity = {
+          tenantId: entityTenantId,
+          namespace,
+          name,
+          createRevision: jest.fn((_user: User, _options?: unknown) => Promise.resolve(entity)),
+          getActiveRevision: jest.fn(),
+          latest: { revision: 5, configuration: {}, created: new Date() },
+        };
+        return entity;
+      };
+      const createRequest = (entity: unknown, body: Record<string, unknown>) =>
+        ({ entity, user, params: { namespace, name }, query: {}, body }) as unknown as Request;
+
+      beforeEach(() => {
+        eventServiceMock.send.mockClear();
+      });
+
+      it('passes the precondition, configuration and setActive to createRevision', async () => {
+        const handler = configurationOperations(apiId, loggerMock as Logger, eventServiceMock);
+        const entity = createEntity(tenantId);
+        const body = {
+          operation: 'CREATE-REVISION',
+          expectedRevision: 4,
+          expectedLastUpdated: '2026-12-10T16:20:00.123Z',
+          configuration: { value: 'new' },
+          setActive: true,
+        };
+
+        await handler(createRequest(entity, body), { send: jest.fn() } as unknown as Response, jest.fn());
+
+        expect(entity.createRevision).toHaveBeenCalledWith(user, {
+          expectedRevision: 4,
+          expectedLastUpdated: '2026-12-10T16:20:00.123Z',
+          configuration: { value: 'new' },
+          setActive: true,
+        });
+      });
+
+      it('passes no options for a plain CREATE-REVISION', async () => {
+        const handler = configurationOperations(apiId, loggerMock as Logger, eventServiceMock);
+        const entity = createEntity(tenantId);
+
+        await handler(
+          createRequest(entity, { operation: 'CREATE-REVISION' }),
+          { send: jest.fn() } as unknown as Response,
+          jest.fn(),
+        );
+
+        expect(entity.createRevision.mock.calls[0][1]).toEqual({});
+      });
+
+      it('sends active-revision-set when setActive is true for tenant configuration', async () => {
+        const handler = configurationOperations(apiId, loggerMock as Logger, eventServiceMock);
+        const entity = createEntity(tenantId);
+        entity.getActiveRevision.mockResolvedValueOnce({ revision: 4 }).mockResolvedValueOnce({ revision: 5 });
+
+        await handler(
+          createRequest(entity, { operation: 'CREATE-REVISION', expectedRevision: 4, setActive: true }),
+          { send: jest.fn() } as unknown as Response,
+          jest.fn(),
+        );
+
+        expect(eventServiceMock.send).toHaveBeenCalledWith(
+          expect.objectContaining({ name: 'active-revision-set', payload: expect.objectContaining({ revision: 5, from: 4 }) }),
+        );
+      });
+
+      it('sends no events for core configuration', async () => {
+        const handler = configurationOperations(apiId, loggerMock as Logger, eventServiceMock);
+        const entity = createEntity();
+
+        await handler(
+          createRequest(entity, { operation: 'CREATE-REVISION', expectedRevision: 4, setActive: true }),
+          { send: jest.fn() } as unknown as Response,
+          jest.fn(),
+        );
+
+        expect(eventServiceMock.send).not.toHaveBeenCalled();
+      });
+
+      it('passes a ConflictError to next', async () => {
+        const handler = configurationOperations(apiId, loggerMock as Logger, eventServiceMock);
+        const entity = createEntity(tenantId);
+        const error = new ConflictError('Revision 3 is not the latest revision.');
+        entity.createRevision.mockRejectedValueOnce(error);
+        const next = jest.fn();
+
+        await handler(
+          createRequest(entity, { operation: 'CREATE-REVISION', expectedRevision: 3 }),
+          { send: jest.fn() } as unknown as Response,
+          next,
+        );
+
+        expect(next).toHaveBeenCalledWith(error);
+      });
+    });
+
     it('fails when trying to set nonexistent revision', async () => {
       const handler = configurationOperations(apiId, loggerMock as Logger, eventServiceMock);
 
@@ -1391,6 +1544,8 @@ describe('router', () => {
         name,
         getActiveRevision: jest.fn(),
         setActiveRevision: jest.fn(),
+        setActiveRevisionForward: jest.fn(),
+        createRevision: jest.fn(),
         latest: null,
       };
 
