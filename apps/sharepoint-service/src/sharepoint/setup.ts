@@ -1,7 +1,7 @@
 import { AdspId } from '@abgov/adsp-service-sdk';
 import { resolveDestination } from './destinations';
-import { SharePointError } from './errors';
-import { ColumnKind, GraphClient, GraphTokenProvider, ListColumn } from './graph';
+import { ConnectionNotFoundError, SharePointError } from './errors';
+import { ColumnKind, FoundList, GraphClient, GraphTokenProvider, ListColumn } from './graph';
 import { LibraryDriveResolver } from './libraryDrives';
 import { ITEM_KEY_COLUMN } from './mapper';
 import {
@@ -15,7 +15,9 @@ import { withToken } from './withToken';
 
 export type ColumnPurpose = 'key' | 'parent' | 'folder' | 'mapped';
 export type ColumnStatus = 'ok' | 'missing' | 'notIndexed' | 'wrongType';
-export type ListStatus = 'ok' | 'notCreated' | 'notFound';
+// found: a list has the detail list's name but its ID isn't saved on the destination yet.
+// inUse: the name is of a list the destination already uses, so their rows would replace each other.
+export type ListStatus = 'ok' | 'found' | 'notCreated' | 'notFound' | 'notAList' | 'inUse';
 
 export interface ColumnReport {
   name: string;
@@ -39,7 +41,8 @@ export interface ListReport {
 export interface DocumentLibraryReport {
   libraryId?: string;
   libraryName?: string;
-  status: 'ok' | 'notCreated' | 'notFound' | 'notADocumentLibrary';
+  // found: a library has the name but its ID isn't saved on the destination yet.
+  status: 'ok' | 'found' | 'notCreated' | 'notFound' | 'notADocumentLibrary';
 }
 
 export interface VerifyResult {
@@ -53,33 +56,38 @@ const LIBRARY_STATUS: Record<string, DocumentLibraryReport['status']> = {
   'not-a-document-library': 'notADocumentLibrary',
 };
 
-export interface CreatedList {
+export type ListKind = 'list' | 'documentLibrary';
+
+export type LookupResult = { status: 'found'; listId: string } | { status: 'notFound' | 'wrongKind' };
+
+// Graph names every library template ...Library, such as webPageLibrary for Site Pages; none of them is a list.
+const isKind = ({ template = '' }: FoundList, kind: ListKind) =>
+  kind === 'documentLibrary' ? template === 'documentLibrary' : !template.endsWith('Library');
+
+export interface NamedList {
   index: number;
   dataPath: string;
   listName: string;
   listId: string;
 }
 
-export interface CreatedLibrary {
+export interface NamedLibrary {
   libraryName: string;
   libraryId: string;
 }
 
 export interface SetupResult {
-  createdLists: CreatedList[];
-  createdLibrary?: CreatedLibrary;
+  createdLists: NamedList[];
+  // Existing lists with a detail list's name, used instead of creating them.
+  foundLists: NamedList[];
+  createdLibrary?: NamedLibrary;
+  // An existing library with the destination's library name, used instead of creating one.
+  foundLibrary?: NamedLibrary;
   createdColumns: { listId: string; name: string }[];
   indexedColumns: { listId: string; name: string }[];
   failures: { listId?: string; name?: string; errorCode: string }[];
   permissionDenied: boolean;
   report: VerifyResult;
-}
-
-export class ListNameTakenError extends Error {
-  constructor(public readonly lists: CreatedList[]) {
-    super('A list with the same name already exists on the site.');
-    Object.setPrototypeOf(this, ListNameTakenError.prototype);
-  }
 }
 
 class PermissionDeniedError extends Error {}
@@ -180,6 +188,10 @@ function planLists(destination: SharePointDestination, detailListIds: Map<number
   ];
 }
 
+const nameOf = ({ listName, dataPath }: PlannedList) => listName ?? dataPath;
+
+type NamedListLookup = { status: 'found'; listId: string } | { status: 'notCreated' | 'notAList' | 'inUse' };
+
 function planLibrary(destination: SharePointDestination, createdLibraryId?: string): PlannedLibrary | undefined {
   const libraryId = destination.documentFilesLibraryId ?? createdLibraryId;
   const libraryName = destination.documentFilesLibraryName;
@@ -234,13 +246,40 @@ export class SharePointSetup {
     }
   }
 
+  private findByName(tenantId: AdspId, connection: SharePointConnection, name: string): Promise<FoundList | null> {
+    return this.call(tenantId, connection, (token) => this.graph.findListByName(token, connection.siteId, name));
+  }
+
+  // A list another list of the destination uses is refused, since re-pushes would replace each other's rows.
+  private async findNamedList(
+    tenantId: AdspId,
+    connection: SharePointConnection,
+    name: string,
+    inUse: Set<string>,
+  ): Promise<NamedListLookup> {
+    const found = await this.findByName(tenantId, connection, name);
+    if (!found) {
+      return { status: 'notCreated' };
+    }
+    if (!isKind(found, 'list')) {
+      return { status: 'notAList' };
+    }
+    return inUse.has(found.id) ? { status: 'inUse' } : { status: 'found', listId: found.id };
+  }
+
   private async checkLibrary(
     tenantId: AdspId,
     connection: SharePointConnection,
     library: PlannedLibrary,
   ): Promise<DocumentLibraryReport> {
     if (!library.libraryId) {
-      return { ...library, status: 'notCreated' };
+      const found = await this.findByName(tenantId, connection, library.libraryName);
+      if (!found) {
+        return { ...library, status: 'notCreated' };
+      }
+      return isKind(found, 'documentLibrary')
+        ? { ...library, libraryId: found.id, status: 'found' }
+        : { ...library, status: 'notADocumentLibrary' };
     }
     try {
       await this.drives.driveFor(tenantId, connection, library.libraryId, { fresh: true });
@@ -262,7 +301,14 @@ export class SharePointSetup {
   ): Promise<{ report: VerifyResult; existing: Map<string, ListColumn[]> }> {
     const existing = new Map<string, ListColumn[]>();
     const lists: ListReport[] = [];
-    for (const { kind, listId, listName, dataPath, columns } of planned) {
+    const inUse = new Set(planned.map(({ listId }) => listId).filter(Boolean));
+    for (const list of planned) {
+      const { kind, listName, dataPath, columns } = list;
+      const lookup = list.listId ? null : await this.findNamedList(tenantId, connection, nameOf(list), inUse);
+      const listId = lookup?.status === 'found' ? lookup.listId : list.listId;
+      if (listId) {
+        inUse.add(listId);
+      }
       const identity = {
         kind,
         ...(listId ? { listId } : {}),
@@ -273,13 +319,17 @@ export class SharePointSetup {
       if (!listColumns) {
         lists.push({
           ...identity,
-          status: listId ? 'notFound' : 'notCreated',
+          status: listId ? 'notFound' : lookup.status,
           columns: columns.map((column) => checkColumn(column, [])),
         });
         continue;
       }
       existing.set(listId, listColumns);
-      lists.push({ ...identity, status: 'ok', columns: columns.map((column) => checkColumn(column, listColumns)) });
+      lists.push({
+        ...identity,
+        status: lookup ? 'found' : 'ok',
+        columns: columns.map((column) => checkColumn(column, listColumns)),
+      });
     }
     const listsReady = lists.every(({ status, columns }) => status === 'ok' && columns.every((c) => c.status === 'ok'));
     const documentLibrary = library ? await this.checkLibrary(tenantId, connection, library) : undefined;
@@ -296,6 +346,24 @@ export class SharePointSetup {
     return (await this.check(tenantId, connection, planLists(destination, new Map()), planLibrary(destination))).report;
   }
 
+  async lookUp(
+    tenantId: AdspId,
+    configuration: SharePointConfiguration | undefined,
+    connectionId: string,
+    name: string,
+    kind: ListKind,
+  ): Promise<LookupResult> {
+    const connection = configuration?.connections?.[connectionId];
+    if (!connection) {
+      throw new ConnectionNotFoundError(connectionId);
+    }
+    const found = await this.findByName(tenantId, connection, name);
+    if (!found) {
+      return { status: 'notFound' };
+    }
+    return isKind(found, kind) ? { status: 'found', listId: found.id } : { status: 'wrongKind' };
+  }
+
   async setUp(
     tenantId: AdspId,
     configuration: SharePointConfiguration | undefined,
@@ -305,6 +373,7 @@ export class SharePointSetup {
     const { siteId } = connection;
     const result: Omit<SetupResult, 'report'> = {
       createdLists: [],
+      foundLists: [],
       createdColumns: [],
       indexedColumns: [],
       failures: [],
@@ -329,24 +398,23 @@ export class SharePointSetup {
     };
 
     try {
-      const toCreate = planLists(destination, new Map()).filter(({ kind, listId }) => kind === 'detail' && !listId);
-      // Never reuse a list by name: two detail lists sharing a list would replace each other's rows.
-      const taken: CreatedList[] = [];
-      for (const { index, dataPath, listName } of toCreate) {
-        const name = listName ?? dataPath;
-        const existingId = await this.call(tenantId, connection, (token) =>
-          this.graph.findListIdByName(token, siteId, name),
-        );
-        if (existingId) {
-          taken.push({ index, dataPath, listName: name, listId: existingId });
+      const initial = planLists(destination, new Map());
+      const inUse = new Set(initial.map(({ listId }) => listId).filter(Boolean));
+      for (const list of initial.filter(({ kind, listId }) => kind === 'detail' && !listId)) {
+        const { index, dataPath } = list;
+        const name = nameOf(list);
+        const lookup = await this.findNamedList(tenantId, connection, name, inUse);
+        if (lookup.status === 'found') {
+          inUse.add(lookup.listId);
+          detailListIds.set(index, lookup.listId);
+          result.foundLists.push({ index, dataPath, listName: name, listId: lookup.listId });
+          continue;
         }
-      }
-      if (taken.length) {
-        throw new ListNameTakenError(taken);
-      }
+        if (lookup.status !== 'notCreated') {
+          result.failures.push({ name, errorCode: lookup.status === 'notAList' ? 'not-a-list' : 'list-in-use' });
+          continue;
+        }
 
-      for (const { index, dataPath, listName } of toCreate) {
-        const name = listName ?? dataPath;
         let listId: string | undefined;
         await change(async (token) => {
           listId = await this.graph.createList(token, siteId, name);
@@ -365,26 +433,29 @@ export class SharePointSetup {
           }
         }
         detailListIds.set(index, listId);
+        inUse.add(listId);
         result.createdLists.push({ index, dataPath, listName: name, listId });
       }
 
       const library = planLibrary(destination);
       if (library?.libraryName && !library.libraryId) {
         const name = library.libraryName;
-        // Never take over a list or library by name: it may be an ordinary list or belong to another team.
-        const existingId = await this.call(tenantId, connection, (token) =>
-          this.graph.findListIdByName(token, siteId, name),
-        );
-        let libraryId: string | undefined;
-        if (!existingId) {
+        const { status, libraryId: foundId } = await this.checkLibrary(tenantId, connection, library);
+        if (status === 'found') {
+          result.foundLibrary = { libraryName: name, libraryId: foundId };
+        } else if (status === 'notADocumentLibrary') {
+          // An ordinary list with the name is never turned into the destination's library.
+          result.failures.push({ name, errorCode: 'not-a-document-library' });
+        } else {
+          let libraryId: string | undefined;
           await change(async (token) => {
             libraryId = await this.graph.createList(token, siteId, name, 'documentLibrary');
           });
-        }
-        if (libraryId) {
-          result.createdLibrary = { libraryName: name, libraryId };
-        } else {
-          result.failures.push({ name, errorCode: existingId ? 'library-name-taken' : 'library-not-created' });
+          if (libraryId) {
+            result.createdLibrary = { libraryName: name, libraryId };
+          } else {
+            result.failures.push({ name, errorCode: 'library-not-created' });
+          }
         }
       }
 
@@ -443,7 +514,7 @@ export class SharePointSetup {
       tenantId,
       connection,
       planLists(destination, detailListIds),
-      planLibrary(destination, result.createdLibrary?.libraryId),
+      planLibrary(destination, (result.createdLibrary ?? result.foundLibrary)?.libraryId),
     );
     return { ...result, report };
   }

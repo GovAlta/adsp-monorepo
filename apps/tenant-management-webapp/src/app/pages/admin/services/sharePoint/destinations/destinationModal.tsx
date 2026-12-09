@@ -26,9 +26,16 @@ import {
 } from '@store/sharePoint/actions';
 import { ADSP_KEY_FIELD, defaultDestination } from '@store/sharePoint/model';
 import { FieldLabel, InfoHint } from '../fieldLabel';
-import { CheckboxRow, ConnectionPadding, FieldPair } from '../styled-components';
-import { validateDestination } from './destinationHelpers';
+import { CheckboxRow, ConnectionPadding } from '../styled-components';
+import { EditedDetailList, validateDestination } from './destinationHelpers';
 import { DetailListsEditor } from './detailListsEditor';
+import {
+  DocumentLibraryChoice,
+  LibraryChoice,
+  libraryChoiceError,
+  libraryChoiceOf,
+  withLibraryChoice,
+} from './documentLibraryChoice';
 import { generateFormServiceMappings } from './generateMappings';
 import { MappingRows } from './mappingRows';
 
@@ -43,12 +50,16 @@ const completeMappings = (mappings: SharepointFieldMapping[]) => mappings.filter
 const trimmedOrOmitted = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> =>
   value?.trim() ? ({ [key]: value.trim() } as Record<K, string>) : {};
 
-// Generated detail lists keep the list ID of an existing detail list for the same array.
-const mergeDetailLists = (current: SharepointDetailList[], generated: SharepointDetailList[]) =>
+// Generated detail lists keep the list of an existing detail list for the same array, by ID or by name.
+const mergeDetailLists = (current: EditedDetailList[], generated: SharepointDetailList[]) =>
   generated.map((list) => {
     const existing = current.find(({ dataPath }) => dataPath === list.dataPath);
-    return existing?.listId ? { ...list, listId: existing.listId } : list;
+    return existing?.listId || existing?.listName?.trim()
+      ? { ...list, listId: existing.listId, listName: existing.listName, other: existing.other }
+      : list;
   });
+
+type LibraryFields = Pick<SharepointDestination, 'documentFilesLibraryId' | 'documentFilesLibraryName'>;
 
 export const DestinationModal = ({ destinationId, onCancel, onSave }: DestinationModalProps): JSX.Element => {
   const dispatch = useDispatch();
@@ -59,6 +70,9 @@ export const DestinationModal = ({ destinationId, onCancel, onSave }: Destinatio
     (destinationId && destinations[destinationId]) || defaultDestination,
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [libraryChoice, setLibraryChoice] = useState<LibraryChoice>(libraryChoiceOf(destination));
+  // What was entered for each library option, so switching back restores it until the destination is saved.
+  const libraryInputs = useRef<Partial<Record<LibraryChoice, LibraryFields>>>({});
   const [formId, setFormId] = useState<string>('');
   const formRef = useRef<HTMLDivElement>(null);
   const detailLists = destination.detailLists ?? [];
@@ -101,7 +115,11 @@ export const DestinationModal = ({ destinationId, onCancel, onSave }: Destinatio
   };
 
   const save = () => {
-    const found = validateDestination(destination, Object.keys(destinations), isNew);
+    const libraryError = libraryChoiceError(destination, libraryChoice);
+    const found = {
+      ...validateDestination(destination, Object.keys(destinations), isNew),
+      ...(libraryError ? { documentLibrary: libraryError } : {}),
+    };
     setErrors(found);
     if (Object.keys(found).length > 0) {
       return;
@@ -114,7 +132,7 @@ export const DestinationModal = ({ destinationId, onCancel, onSave }: Destinatio
       detailLists: lists,
       ...rest
     } = destination;
-    const savedLists = (lists ?? []).map(({ listId, listName, ...list }) => ({
+    const savedLists = (lists ?? []).map(({ listId, listName, other: _other, ...list }: EditedDetailList) => ({
       ...list,
       ...trimmedOrOmitted('listId', listId),
       ...trimmedOrOmitted('listName', listName),
@@ -279,6 +297,8 @@ export const DestinationModal = ({ destinationId, onCancel, onSave }: Destinatio
           />
           <DetailListsEditor
             detailLists={detailLists}
+            connectionId={destination.connectionId}
+            mainListId={destination.listId}
             error={errors.detailLists}
             onChange={(update) =>
               setDestination((current) => {
@@ -294,48 +314,25 @@ export const DestinationModal = ({ destinationId, onCancel, onSave }: Destinatio
           />
         </ConnectionPadding>
         <ConnectionPadding>
-          <FieldPair>
-            <div>
-              <FieldLabel
-                label="Document library name (optional)"
-                hint="Verify setup creates a document library with this name when there is no document library ID."
-              />
-              <GoabFormItem label="">
-                <GoabInput
-                  size="compact"
-                  name="destination-library-name"
-                  testId="destination-library-name"
-                  value={destination.documentFilesLibraryName ?? ''}
-                  width="100%"
-                  onChange={(detail: GoabInputOnChangeDetail) =>
-                    setDestination((current) => ({ ...current, documentFilesLibraryName: detail.value }))
-                  }
-                />
-              </GoabFormItem>
-            </div>
-            <div>
-              <FieldLabel
-                label="Document library ID (optional)"
-                hint="The document library for uploaded files. Files go to the site's Documents library when this and the name are empty."
-              />
-              <GoabFormItem label="">
-                <GoabInput
-                  size="compact"
-                  name="destination-library-id"
-                  testId="destination-library-id"
-                  value={destination.documentFilesLibraryId ?? ''}
-                  width="100%"
-                  onChange={(detail: GoabInputOnChangeDetail) =>
-                    setDestination((current) => ({ ...current, documentFilesLibraryId: detail.value }))
-                  }
-                />
-              </GoabFormItem>
-            </div>
-          </FieldPair>
+          <DocumentLibraryChoice
+            destination={destination}
+            choice={libraryChoice}
+            error={errors.documentLibrary}
+            onChoiceChange={(choice) => {
+              const { documentFilesLibraryId, documentFilesLibraryName } = destination;
+              libraryInputs.current[libraryChoice] = { documentFilesLibraryId, documentFilesLibraryName };
+              setLibraryChoice(choice);
+              setDestination((current) => ({
+                ...withLibraryChoice(current, choice),
+                ...libraryInputs.current[choice],
+              }));
+            }}
+            onChange={(update) => setDestination(update)}
+          />
         </ConnectionPadding>
         <ConnectionPadding>
           <FieldLabel
-            label="Files folder link column (optional)"
+            label="Files folder column name (optional)"
             hint="A Hyperlink column on the main list that links to the folder of files uploaded with each submission."
           />
           <GoabFormItem label="">

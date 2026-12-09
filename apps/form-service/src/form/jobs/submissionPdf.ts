@@ -1,6 +1,7 @@
-import { AdspId, EventService } from '@abgov/adsp-service-sdk';
+import { AdspId, AuditService, EventService } from '@abgov/adsp-service-sdk';
 import { DomainEvent } from '@core-services/core-common';
 import { Logger } from 'winston';
+import { recordFormAudit, SharePointPushFailedAuditAction, toSharePointPushFailedAuditDetails } from '../audit';
 import { FORM_SUBMITTED, sharePointPushFailed } from '../events';
 import { FormRepository, FormSubmissionRepository } from '../repository';
 import { SharePointService } from '../sharepoint';
@@ -19,11 +20,13 @@ export interface SubmissionPdfJobProps {
   submissionRepository: FormSubmissionRepository;
   sharepointService: SharePointService;
   eventService: EventService;
+  auditService: AuditService;
 }
 
 /**
  * Pushes the submission PDF to the form's SharePoint destination once PDF Service has generated it, or tells the
- * tenant through the push-failed event that it could not be generated. The submission itself is pushed on submit.
+ * tenant through the push-failed event and audit entry that it could not be generated. The submission itself is
+ * pushed on submit.
  */
 export function createSubmissionPdfJob({
   apiId,
@@ -32,6 +35,7 @@ export function createSubmissionPdfJob({
   submissionRepository,
   sharepointService,
   eventService,
+  auditService,
 }: SubmissionPdfJobProps) {
   return async function (event: DomainEvent): Promise<void> {
     if (event?.namespace !== PDF_SERVICE_NAMESPACE || ![PDF_GENERATED, PDF_GENERATION_FAILED].includes(event.name)) {
@@ -58,15 +62,12 @@ export function createSubmissionPdfJob({
       }
 
       if (event.name === PDF_GENERATION_FAILED) {
+        const push = { tenantId, formId, submissionId };
         eventService.send(
-          sharePointPushFailed(
-            apiId,
-            { tenantId, formId, submissionId },
-            'submission-pdf',
-            destinationId,
-            PDF_GENERATION_FAILED,
-            event.timestamp,
-          ),
+          sharePointPushFailed(apiId, push, 'submission-pdf', destinationId, PDF_GENERATION_FAILED, event.timestamp),
+        );
+        recordFormAudit(auditService, logger, SharePointPushFailedAuditAction, () =>
+          toSharePointPushFailedAuditDetails(push, 'submission-pdf', destinationId, PDF_GENERATION_FAILED),
         );
         logger.warn(`Submission PDF of form (ID: ${formId}) was not generated, so it is not pushed.`, LOG_CONTEXT);
         return;

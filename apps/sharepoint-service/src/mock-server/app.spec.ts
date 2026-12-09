@@ -178,8 +178,10 @@ describe('SharePoint mock server', () => {
       const found = await request(app)
         .get(listsPath)
         .set('Authorization', auth)
-        .query({ $filter: "displayName eq 'Bo''s pets'", $select: 'id,displayName' });
-      expect(found.body.value).toEqual([{ id: created.body.id, displayName: "Bo's pets" }]);
+        .query({ $filter: "displayName eq 'Bo''s pets'", $select: 'id,displayName,list' });
+      expect(found.body.value).toEqual([
+        { id: created.body.id, displayName: "Bo's pets", list: { template: 'genericList' } },
+      ]);
 
       const columns = await request(app).get(columnsPath(created.body.id)).set('Authorization', auth);
       expect(columns.body.value).toEqual([

@@ -26,7 +26,7 @@ import {
   FilePushedAuditAction,
 } from './audit';
 import { SharePointFileService } from './files';
-import { ListNameTakenError, SharePointSetup } from './setup';
+import { SharePointSetup } from './setup';
 import { GraphTokenProvider } from './graph';
 import { RowIdentityMissingError } from './mapper';
 import { SharePointPusher } from './push';
@@ -99,7 +99,7 @@ describe('SharePoint router', () => {
   let logger: { debug: jest.Mock; info: jest.Mock; warn: jest.Mock; error: jest.Mock };
   let pusher: { push: jest.Mock; test: jest.Mock };
   let fileService: { upload: jest.Mock; checkDocumentLibrary: jest.Mock };
-  let setup: { verify: jest.Mock; setUp: jest.Mock };
+  let setup: { verify: jest.Mock; setUp: jest.Mock; lookUp: jest.Mock };
   let clearConfiguration: jest.Mock;
   let tokens: { evict: jest.Mock };
   let auditService: { record: jest.Mock };
@@ -116,7 +116,7 @@ describe('SharePoint router', () => {
       test: jest.fn().mockResolvedValue({ itemId: 'item-8', outcome: 'created' }),
     };
     fileService = { upload: jest.fn(), checkDocumentLibrary: jest.fn().mockResolvedValue(undefined) };
-    setup = { verify: jest.fn(), setUp: jest.fn() };
+    setup = { verify: jest.fn(), setUp: jest.fn(), lookUp: jest.fn() };
     clearConfiguration = jest.fn();
     tokens = { evict: jest.fn() };
     currentUser = admin;
@@ -465,16 +465,6 @@ describe('SharePoint router', () => {
       expect(clearConfiguration.mock.invocationCallOrder[0]).toBeLessThan(setup.setUp.mock.invocationCallOrder[0]);
     });
 
-    it('returns 409 with the lists when a list name is already taken', async () => {
-      const lists = [{ index: 0, dataPath: 'members', listName: 'Members', listId: 'existing' }];
-      setup.setUp.mockRejectedValueOnce(new ListNameTakenError(lists));
-
-      const res = await runSetup();
-
-      expect(res.status).toBe(409);
-      expect(res.body).toEqual({ errorCode: 'list-name-taken', lists });
-    });
-
     it.each([
       ['credential-not-set', new CredentialNotSetError('hr-site'), 409],
       ['credential-unreadable', new CredentialUnreadableError('hr-site'), 409],
@@ -506,6 +496,53 @@ describe('SharePoint router', () => {
       expect((await runSetup()).status).toBe(403);
       expect(setup.verify).not.toHaveBeenCalled();
       expect(setup.setUp).not.toHaveBeenCalled();
+    });
+
+    describe('look up by name', () => {
+      const lookUp = (body: Record<string, unknown>, connectionId = 'hr-site') =>
+        request(app).post(`/sharepoint/v1/connections/${connectionId}/lookup`).send(body);
+
+      it('looks the name up on the connection site, with configuration read fresh', async () => {
+        setup.lookUp.mockResolvedValueOnce({ status: 'found', listId: 'library-7' });
+
+        const res = await lookUp({ name: 'Applicant documents', kind: 'documentLibrary' });
+
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ status: 'found', listId: 'library-7' });
+        expect(setup.lookUp).toHaveBeenCalledWith(
+          tenantId,
+          configuration,
+          'hr-site',
+          'Applicant documents',
+          'documentLibrary',
+        );
+        expect(clearConfiguration.mock.invocationCallOrder[0]).toBeLessThan(setup.lookUp.mock.invocationCallOrder[0]);
+      });
+
+      it.each([
+        ['no name', { kind: 'list' }],
+        ['an empty name', { name: ' ', kind: 'list' }],
+        ['an unknown kind', { name: 'Members', kind: 'folder' }],
+      ])('returns 400 for %s', async (_case, body) => {
+        expect((await lookUp(body)).status).toBe(400);
+        expect(setup.lookUp).not.toHaveBeenCalled();
+      });
+
+      it('returns 404 for a connection that is not configured', async () => {
+        setup.lookUp.mockRejectedValueOnce(new ConnectionNotFoundError('other-site'));
+
+        expect((await lookUp({ name: 'Members', kind: 'list' }, 'other-site')).status).toBe(404);
+      });
+
+      it.each([
+        ['users without the admin role', () => reader],
+        ['core writers', () => writer],
+      ])('forbids %s', async (_case, user) => {
+        currentUser = user();
+
+        expect((await lookUp({ name: 'Members', kind: 'list' })).status).toBe(403);
+        expect(setup.lookUp).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1176,9 +1213,9 @@ describe('SharePoint router', () => {
           },
         ],
         [
-          'a setup whose list name is taken',
+          'a setup without a secret',
           () => {
-            setup.setUp.mockRejectedValueOnce(new ListNameTakenError([]));
+            setup.setUp.mockRejectedValueOnce(new CredentialNotSetError('hr-site'));
             return runSetup();
           },
         ],

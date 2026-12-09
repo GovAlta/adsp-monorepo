@@ -17,6 +17,21 @@ export const SET_UP_SHAREPOINT_DESTINATION_ACTION = 'sharepoint/SET_UP_SHAREPOIN
 export const SET_UP_SHAREPOINT_DESTINATION_SUCCESS_ACTION = 'sharepoint/SET_UP_SHAREPOINT_DESTINATION_SUCCESS_ACTION';
 export const FETCH_SHAREPOINT_FORMS_ACTION = 'sharepoint/FETCH_SHAREPOINT_FORMS_ACTION';
 export const FETCH_SHAREPOINT_FORMS_SUCCESS_ACTION = 'sharepoint/FETCH_SHAREPOINT_FORMS_SUCCESS_ACTION';
+export const LOOK_UP_SHAREPOINT_NAME_ACTION = 'sharepoint/LOOK_UP_SHAREPOINT_NAME_ACTION';
+export const LOOK_UP_SHAREPOINT_NAME_SUCCESS_ACTION = 'sharepoint/LOOK_UP_SHAREPOINT_NAME_SUCCESS_ACTION';
+
+export type SharepointListKind = 'list' | 'documentLibrary';
+
+// What a name on the site belongs to, before a destination is saved with it.
+export interface SharepointNameLookup {
+  loading: boolean;
+  status?: 'found' | 'notFound' | 'wrongKind';
+  listId?: string;
+  errorCode?: string;
+}
+
+export const sharepointLookupKey = (connectionId: string, kind: SharepointListKind, name: string): string =>
+  `${connectionId}|${kind}|${name.trim()}`;
 
 // Only what Generate Form Service mappings needs from each form definition.
 export interface SharepointFormChoice {
@@ -117,14 +132,15 @@ export interface SharepointListReport {
   listId?: string;
   listName?: string;
   dataPath?: string;
-  status: 'ok' | 'notCreated' | 'notFound';
+  // found: a list has the detail list's name but its ID isn't saved yet. inUse: the destination already uses it.
+  status: 'ok' | 'found' | 'notCreated' | 'notFound' | 'notAList' | 'inUse';
   columns: SharepointColumnReport[];
 }
 
 export interface SharepointDocumentLibraryReport {
   libraryId?: string;
   libraryName?: string;
-  status: 'ok' | 'notCreated' | 'notFound' | 'notADocumentLibrary';
+  status: 'ok' | 'found' | 'notCreated' | 'notFound' | 'notADocumentLibrary';
 }
 
 export interface SharepointVerifyReport {
@@ -133,7 +149,7 @@ export interface SharepointVerifyReport {
   documentLibrary?: SharepointDocumentLibraryReport;
 }
 
-export interface SharepointCreatedList {
+export interface SharepointNamedList {
   index: number;
   dataPath: string;
   listName: string;
@@ -141,8 +157,12 @@ export interface SharepointCreatedList {
 }
 
 export interface SharepointSetupSummary {
-  createdLists: SharepointCreatedList[];
+  createdLists: SharepointNamedList[];
+  // Existing lists with a detail list's name, used instead of creating them. Older service versions leave it out.
+  foundLists?: SharepointNamedList[];
   createdLibrary?: { libraryName: string; libraryId: string };
+  // An existing library with the destination's library name, used instead of creating one.
+  foundLibrary?: { libraryName: string; libraryId: string };
   createdColumns: { listId: string; name: string }[];
   indexedColumns: { listId: string; name: string }[];
   failures: { listId?: string; name?: string; errorCode: string }[];
@@ -155,7 +175,6 @@ export interface SharepointVerifyState {
   report?: SharepointVerifyReport;
   errorCode?: string;
   setup?: SharepointSetupSummary;
-  listNameTaken?: SharepointCreatedList[];
 }
 
 export interface FetchSharepointConfigurationAction {
@@ -230,6 +249,18 @@ export interface FetchSharepointFormsSuccessAction {
   type: typeof FETCH_SHAREPOINT_FORMS_SUCCESS_ACTION;
   payload: SharepointFormChoice[];
 }
+export interface LookUpSharepointNameAction {
+  type: typeof LOOK_UP_SHAREPOINT_NAME_ACTION;
+  key: string;
+  connectionId: string;
+  name: string;
+  kind: SharepointListKind;
+}
+export interface LookUpSharepointNameSuccessAction {
+  type: typeof LOOK_UP_SHAREPOINT_NAME_SUCCESS_ACTION;
+  key: string;
+  payload: Omit<SharepointNameLookup, 'loading'>;
+}
 
 export type SharepointActionTypes =
   | FetchSharepointConfigurationAction
@@ -248,7 +279,9 @@ export type SharepointActionTypes =
   | SetUpSharepointDestinationAction
   | SetUpSharepointDestinationSuccessAction
   | FetchSharepointFormsAction
-  | FetchSharepointFormsSuccessAction;
+  | FetchSharepointFormsSuccessAction
+  | LookUpSharepointNameAction
+  | LookUpSharepointNameSuccessAction;
 
 export const fetchSharepointConfiguration = (): FetchSharepointConfigurationAction => ({
   type: FETCH_SHAREPOINT_CONFIGURATION_ACTION,
@@ -343,3 +376,20 @@ export const setUpSharepointDestinationSuccess = (
   id: string,
   payload: Omit<SharepointVerifyState, 'loading'>,
 ): SetUpSharepointDestinationSuccessAction => ({ type: SET_UP_SHAREPOINT_DESTINATION_SUCCESS_ACTION, id, payload });
+
+export const lookUpSharepointName = (
+  connectionId: string,
+  name: string,
+  kind: SharepointListKind,
+): LookUpSharepointNameAction => ({
+  type: LOOK_UP_SHAREPOINT_NAME_ACTION,
+  key: sharepointLookupKey(connectionId, kind, name),
+  connectionId,
+  name: name.trim(),
+  kind,
+});
+
+export const lookUpSharepointNameSuccess = (
+  key: string,
+  payload: Omit<SharepointNameLookup, 'loading'>,
+): LookUpSharepointNameSuccessAction => ({ type: LOOK_UP_SHAREPOINT_NAME_SUCCESS_ACTION, key, payload });

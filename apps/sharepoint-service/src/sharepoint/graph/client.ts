@@ -31,6 +31,12 @@ export interface NewColumn {
   choices?: string[];
 }
 
+// Graph's list template, for example genericList for a list or documentLibrary for a document library.
+export interface FoundList {
+  id: string;
+  template?: string;
+}
+
 interface GraphColumn {
   id: string;
   name: string;
@@ -233,14 +239,15 @@ export class GraphClient {
     }));
   }
 
-  async findListIdByName(token: string, siteId: string, displayName: string): Promise<string | null> {
+  async findListByName(token: string, siteId: string, displayName: string): Promise<FoundList | null> {
     const { data } = await requestWithRetry(() =>
-      axios.get<{ value: { id: string }[] }>(`${this.siteUrl(siteId)}/lists`, {
+      axios.get<{ value: { id: string; list?: { template?: string } }[] }>(`${this.siteUrl(siteId)}/lists`, {
         headers: this.headers(token),
-        params: { $filter: `displayName eq '${displayName.replace(/'/g, "''")}'`, $select: 'id,displayName' },
+        params: { $filter: `displayName eq '${displayName.replace(/'/g, "''")}'`, $select: 'id,displayName,list' },
       }),
     );
-    return data.value[0]?.id ?? null;
+    const [found] = data.value;
+    return found ? { id: found.id, template: found.list?.template } : null;
   }
 
   // Creates are only repeated when SharePoint refused them; after a timeout the list may already exist.

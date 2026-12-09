@@ -15,6 +15,9 @@ import {
   SharePointPushFailedDefinition,
   sharePointPushFailed,
   SHAREPOINT_PUSH_FAILED,
+  SharePointPushRetriedDefinition,
+  sharePointPushRetried,
+  SHAREPOINT_PUSH_RETRIED,
   RegistrationReviewedDefinition,
   registrationReviewed,
   RegistrationSubmittedDefinition,
@@ -123,6 +126,44 @@ describe('events', () => {
         part: 'submission-pdf',
         errorCode: 'entra:AADSTS7000222',
         attempts: 5,
+      },
+    });
+  });
+
+  it('sharepoint-push-retried is valid json schema', () => {
+    const service = new AjvValidationService(logger as unknown as Logger);
+    service.setSchema('payload', { $ref: 'http://json-schema.org/draft-07/schema#' });
+    service.validate('test', 'payload', SharePointPushRetriedDefinition.payloadSchema);
+  });
+
+  it('sharepoint-push-retried carries the attempt, its outcome and identifiers only', () => {
+    const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+    const timestamp = new Date('2026-11-19T12:00:00Z');
+    const nextAttemptAt = new Date('2026-11-19T12:05:00Z');
+
+    const event = sharePointPushRetried(
+      adspId`urn:ads:platform:form-service:v1`,
+      { id: 'push-1', tenantId, formId: 'form-1', submissionId: 'submission-1', attempts: 2, nextAttemptAt: timestamp },
+      'hr-intake',
+      { outcome: 'failed', errorCode: 'graph:serviceNotAvailable', nextAttemptAt },
+      timestamp,
+    );
+
+    expect(event).toEqual({
+      name: SHAREPOINT_PUSH_RETRIED,
+      timestamp,
+      tenantId,
+      correlationId: 'urn:ads:platform:form-service:v1:/forms/form-1',
+      context: { formId: 'form-1', destinationId: 'hr-intake' },
+      payload: {
+        formId: 'form-1',
+        submissionId: 'submission-1',
+        destinationId: 'hr-intake',
+        part: 'submission',
+        attempt: 2,
+        outcome: 'failed',
+        errorCode: 'graph:serviceNotAvailable',
+        nextAttemptAt,
       },
     });
   });

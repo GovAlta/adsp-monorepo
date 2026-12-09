@@ -116,6 +116,10 @@ export const FieldPair = styled.div`
   margin-bottom: var(--goa-space-l);
 `;
 
+export const ListField = styled.div`
+  margin-bottom: var(--goa-space-l);
+`;
+
 export const DetailListHeader = styled.div`
   display: flex;
   justify-content: space-between;
