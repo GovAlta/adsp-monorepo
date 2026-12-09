@@ -49,8 +49,6 @@ jobs:
             .openshift/observability/render-stack.sh "$target" > "$RUNNER_TEMP/stack.$target.json"
             echo "$target rendered"
           done
-      # CS-6047. Runs promtool from the Prometheus image the stack deploys, against the collector
-      # alert rules as rendered, so the test exercises exactly what is applied.
       - name: Test the collector alert rules
         run: |
           set -euo pipefail

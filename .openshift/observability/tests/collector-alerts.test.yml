@@ -1,20 +1,9 @@
-# promtool unit tests for the collector telemetry alerts (CS-6047). The rules live in the
-# collector-alerts.yml key of the ${PROMETHEUS_NAME} ConfigMap in observability-stack.yml; the
-# Observability stack workflow extracts them next to this file and runs `promtool test rules`.
-# See ../README.md, Network access.
-#
-# Values are one sample per 30s, starting at 0s. In promtool, `_xN` is N missing samples and `axN` or
-# `a+bxN` is N+1 samples.
 rule_files:
   - collector-alerts.yml
 
 evaluation_interval: 30s
 
 tests:
-  # A forged write from 1m to 6m, seen by both collector replicas and on two metrics: one alert.
-  # The collector's exporter then drops the series and Prometheus marks it stale, but the alert keeps
-  # firing until an hour after the last evaluation that matched (6m + 1h). Allowed services, series
-  # without service_name and the collector's own telemetry never alert.
   - name: forged service name fires once and keeps firing for an hour
     interval: 30s
     input_series:
@@ -57,8 +46,6 @@ tests:
         alertname: CollectorUnexpectedServiceName
         exp_alerts: []
 
-  # Regex matchers are anchored, so a name that only starts with an allowed one still alerts, as does
-  # the OpenTelemetry SDK default for a sender that sets no service.name.
   - name: names outside the allowlist
     interval: 30s
     input_series:

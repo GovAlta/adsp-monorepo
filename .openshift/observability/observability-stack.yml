@@ -801,7 +801,6 @@ objects:
 
         rule_files:
           - /etc/prometheus/audit-alerts.yml
-          # Collector telemetry alerts (CS-6047).
           - /etc/prometheus/collector-alerts.yml
 
         scrape_configs:
@@ -856,13 +855,6 @@ objects:
                 annotations:
                   summary: Open failed audit events cannot be counted.
                   description: Check the Audit Service repository integration and database access; missing counts are not zero.
-      # ---- Collector telemetry alerts (CS-6047) ----
-      # Tested by tests/collector-alerts.test.yml. Every collector series carries service_name (from
-      # the sender's service.name resource attribute), and a sender chooses its own; the network
-      # policy limits who can send, not what they claim to be. The allowlist is every ADSP service
-      # that exports telemetry. Add a service here in the pull request that points it at the
-      # collector. Series without service_name (scrape, service graph and target_info series) and the
-      # collector's own telemetry (job otel-collector-internal) are not checked.
       collector-alerts.yml: |
         groups:
           - name: collector-telemetry
@@ -878,8 +870,6 @@ objects:
                     service_name!~"project-planner-service|push-service|sharepoint-service|status-service",
                     service_name!~"task-service|value-service|verify-service"
                   })
-                # The collector stops exporting a series 5 minutes after its last write, so a single
-                # forged write would otherwise fire for only a few minutes.
                 keep_firing_for: 1h
                 labels:
                   severity: warning
@@ -890,7 +880,6 @@ objects:
                     new service missing from the allowlist, a test client, or a workload sending forged telemetry,
                     possibly with another tenant's adsp_tenant_id. Find the sender before trusting its series; see
                     the observability README, Network access.
-      # ---- End of collector telemetry alerts (CS-6047) ----
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:
@@ -1381,14 +1370,6 @@ objects:
         termination: edge
         insecureEdgeTerminationPolicy: Redirect
 
-  # ---- Network access (CS-6047) ----
-  # Ingress policies for the collector, the stack Prometheus and the long-term Prometheus. Each
-  # selects only its own pods, so no other workload in the namespace becomes isolated; a selected pod
-  # accepts only the traffic listed here. podSelector without namespaceSelector means the same
-  # namespace, so pods in any other namespace are refused. Kubelet probes come from the node and are
-  # always allowed, and oc port-forward and oc exec do not cross the pod network. No Route points at
-  # these pods, and user workload monitoring scrapes nothing in adsp-<env>. See the README, Network
-  # access, for how to allow a new workload.
   - apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -1398,17 +1379,12 @@ objects:
         component: observability
         environment: ${ENVIRONMENT_NAME}
     spec:
-      # Not ${COLLECTOR_NAME}-scraper (CS-6049): it receives nothing but the Prometheus scrape.
       podSelector:
         matchLabels:
           app: ${COLLECTOR_NAME}
       policyTypes:
         - Ingress
       ingress:
-        # ADSP platform workloads. Every Deployment in .openshift/managed/ labels its pods with
-        # component: api for services and gateways and component: job for the *-job Deployments, and
-        # every workload that exports telemetry is one of the two. Frontends (app), databases,
-        # RabbitMQ (queue) and unmanaged pods are not, and neither is anything without the label.
         - from:
             - podSelector:
                 matchExpressions:
@@ -1416,18 +1392,16 @@ objects:
                     operator: In
                     values: [api, job]
           ports:
-            - port: 4317 # OTLP gRPC
+            - port: 4317
               protocol: TCP
-            - port: 4318 # OTLP HTTP
+            - port: 4318
               protocol: TCP
-            # Jaeger receiver for legacy tracing clients (CS-6049). Nothing listens here until it lands.
             - port: 14250
               protocol: TCP
             - port: 14268
               protocol: TCP
             - port: 6831
               protocol: UDP
-        # The stack Prometheus scrapes the exporter and the collector's own telemetry.
         - from:
             - podSelector:
                 matchLabels:
@@ -1446,9 +1420,6 @@ objects:
         component: observability
         environment: ${ENVIRONMENT_NAME}
     spec:
-      # It holds every tenant's series unfiltered. The tenant usage rollups (CS-6037) are recording
-      # rules evaluated inside it and sent out over remote_write, so they need no ingress; it scrapes
-      # itself over 127.0.0.1, which a policy does not affect.
       podSelector:
         matchLabels:
           app: ${PROMETHEUS_NAME}
@@ -1456,24 +1427,15 @@ objects:
         - Ingress
       ingress:
         - from:
-            # Platform Grafana datasource.
             - podSelector:
                 matchLabels:
                   app: ${GRAFANA_NAME}
-            # Tenant metrics filter (CS-6052, resolver and prom-label-proxy), the only path for tenant
-            # Grafana queries. Its pods must carry this label; nothing does until it is deployed.
             - podSelector:
                 matchLabels:
                   app: tenant-metrics-filter
           ports:
             - port: 9090
               protocol: TCP
-  # Long-term Prometheus (CS-6037). Its remote write receiver accepts any series, so without this
-  # any pod could add or overwrite tenant usage rollups. Readers are the tenant reports in
-  # tenant-management-gateway and tenant Grafana through the tenant metrics filter. Selects nothing
-  # until CS-6037 is deployed;
-  # app matches its default PROMETHEUS_LONG_TERM_NAME. Use ${PROMETHEUS_LONG_TERM_NAME} once that
-  # parameter exists in this template.
   - apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -1490,20 +1452,15 @@ objects:
         - Ingress
       ingress:
         - from:
-            # remote_write of the rollups, and the scrape of its own metrics.
             - podSelector:
                 matchLabels:
                   app: ${PROMETHEUS_NAME}
-            # Tenant reports (CS-6038), which read the rollups over the PromQL HTTP API.
             - podSelector:
                 matchLabels:
                   app: tenant-management-gateway
-            # Tenant metrics filter (CS-6052): tenant Grafana reads long-term history through the same
-            # filter as recent data. Nothing carries this label until it is deployed.
             - podSelector:
                 matchLabels:
                   app: tenant-metrics-filter
           ports:
             - port: 9090
               protocol: TCP
-  # ---- End of network access (CS-6047) ----
