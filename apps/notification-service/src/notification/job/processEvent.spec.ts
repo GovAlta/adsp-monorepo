@@ -718,6 +718,64 @@ describe('createProcessEventJob', () => {
       expect(done).toHaveBeenCalledWith();
     });
 
+    it('stamps generatedAt and records one request per generated work item', async () => {
+      const metrics = { recordRequested: jest.fn(), recordSent: jest.fn(), recordSendFailure: jest.fn() };
+      const emailNotifications = [
+        { tenantId: tenantId.toString(), type: { id: 'receipt', name: 'Receipt' }, channel: Channel.email, to: 'a' },
+        { tenantId: tenantId.toString(), type: { id: 'receipt', name: 'Receipt' }, channel: Channel.email, to: 'b' },
+      ];
+      const smsNotifications = [
+        { tenantId: tenantId.toString(), type: { id: 'alert', name: 'Alert' }, channel: Channel.sms, to: 'c' },
+      ];
+      const configuration = {
+        email: { fromEmail: 'no-reply@test.com' },
+        getEventNotificationTypes: jest.fn(() => [
+          {
+            id: 'receipt',
+            channels: [Channel.email],
+            generateNotifications: jest.fn().mockResolvedValue(emailNotifications),
+          },
+          {
+            id: 'alert',
+            channels: [Channel.sms],
+            generateNotifications: jest.fn().mockResolvedValue(smsNotifications),
+          },
+          { id: 'broken', channels: [Channel.sms], generateNotifications: jest.fn().mockRejectedValue(new Error('x')) },
+        ]),
+      } as unknown as NotificationConfiguration;
+      const job = createProcessEventJob({
+        logger,
+        serviceId: adspId`urn:ads:platform:notification-service`,
+        tokenProvider: tokenProviderMock,
+        configurationService: configurationServiceMock,
+        eventService: eventServiceMock,
+        tenantService: tenantServiceMock,
+        directory: directoryMock,
+        subscriptionRepository: repositoryMock as unknown as SubscriptionRepository,
+        queueService: queueServiceMock as unknown as WorkQueueService<NotificationWorkItem>,
+        metrics,
+      });
+      tokenProviderMock.getAccessToken.mockResolvedValueOnce('token');
+      configurationServiceMock.getConfiguration.mockResolvedValueOnce(configuration);
+
+      const before = Date.now();
+      await job(
+        { tenantId, namespace: 'forms', name: 'form-submitted', timestamp: new Date(), payload: {}, traceparent: '1' },
+        true,
+        jest.fn(),
+      );
+
+      expect(metrics.recordRequested).toHaveBeenCalledTimes(3);
+      for (const notification of [...emailNotifications, ...smsNotifications]) {
+        expect(metrics.recordRequested).toHaveBeenCalledWith(notification);
+      }
+      expect(queueServiceMock.enqueue).toHaveBeenCalledTimes(3);
+      for (const [item] of queueServiceMock.enqueue.mock.calls) {
+        expect(Date.parse(item.generatedAt)).toBeGreaterThanOrEqual(before);
+        expect(Date.parse(item.generatedAt)).toBeLessThanOrEqual(Date.now());
+      }
+    });
+
     it('skips events from notification-service namespace', (done) => {
       const job = createProcessEventJob({
         logger,
