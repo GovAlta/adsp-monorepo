@@ -35,7 +35,141 @@ parameters:
     description: Host for the route.
     displayName: Route Host
     value: ''
+  - description: Password for the Redis connection user.
+    displayName: Redis Connection Password
+    from: '[a-zA-Z0-9]{24}'
+    generate: expression
+    name: REDIS_PASSWORD
+    required: true
+  - name: REDIS_CPU_REQUEST
+    description: CPU request for the Redis container.
+    displayName: Redis CPU Request
+    value: '20m'
+  - name: REDIS_MEMORY_REQUEST
+    description: Memory request for the Redis container.
+    displayName: Redis Memory Request
+    value: '50Mi'
+  - name: REDIS_CPU_LIMIT
+    description: CPU limit for the Redis container.
+    displayName: Redis CPU Limit
+    value: '100m'
+  - name: REDIS_MEMORY_LIMIT
+    description: Memory limit for the Redis container.
+    displayName: Redis Memory Limit
+    value: '256Mi'
 objects:
+  # Redis Objects: sessions and grants. Delivery CI doesn't apply them (component=database); apply them once per
+  # environment, as described in .openshift/environments/README.md. Sessions and grants are short lived, so Redis keeps
+  # no volume: after a restart users sign in again, silently with their GoA session, and get their grants rechecked.
+  # The Secret generates a new password when processed, so it is only applied the first time (apply-init).
+  # The tenant metrics filter (CS-6052) reads the grants from this Redis.
+  - apiVersion: v1
+    kind: Secret
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: database
+        apply-init: 'true'
+      name: ${APP_NAME}-redis
+      namespace: ${NAMESPACE}
+    stringData:
+      database-password: ${REDIS_PASSWORD}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: database
+        apply-dev: 'true'
+      name: ${APP_NAME}-redis
+      namespace: ${NAMESPACE}
+    spec:
+      ports:
+        - name: redis
+          port: 6379
+          protocol: TCP
+          targetPort: 6379
+      selector:
+        app: ${APP_NAME}
+        component: database
+      sessionAffinity: None
+      type: ClusterIP
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      annotations:
+        image.openshift.io/triggers: |-
+          [
+            {
+              "from": {
+                "kind": "ImageStreamTag",
+                "name": "redis:5-el8",
+                "namespace": "openshift"
+              },
+              "fieldPath": "spec.template.spec.containers[0].image"
+            }
+          ]
+      labels:
+        app: ${APP_NAME}
+        component: database
+        apply-dev: 'true'
+      name: ${APP_NAME}-redis
+      namespace: ${NAMESPACE}
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: ${APP_NAME}
+          component: database
+      template:
+        metadata:
+          labels:
+            app: ${APP_NAME}
+            component: database
+        spec:
+          containers:
+            - env:
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: database-password
+                      name: ${APP_NAME}-redis
+              image: ' '
+              imagePullPolicy: IfNotPresent
+              livenessProbe:
+                initialDelaySeconds: 30
+                tcpSocket:
+                  port: 6379
+                timeoutSeconds: 30
+              name: redis
+              ports:
+                - containerPort: 6379
+                  protocol: TCP
+              readinessProbe:
+                exec:
+                  command:
+                    - /bin/sh
+                    - -i
+                    - -c
+                    - test "$(redis-cli -h 127.0.0.1 -a $REDIS_PASSWORD ping)" == "PONG"
+                initialDelaySeconds: 10
+                timeoutSeconds: 1
+              resources:
+                requests:
+                  cpu: ${REDIS_CPU_REQUEST}
+                  memory: ${REDIS_MEMORY_REQUEST}
+                limits:
+                  cpu: ${REDIS_CPU_LIMIT}
+                  memory: ${REDIS_MEMORY_LIMIT}
+              volumeMounts:
+                - mountPath: /var/lib/redis/data
+                  name: data
+          volumes:
+            - name: data
+              emptyDir: {}
+      strategy:
+        type: Recreate
+
   # Service Objects
 
   # ImageStream is here for reference.
@@ -65,10 +199,8 @@ objects:
       labels:
         app: ${APP_NAME}
         component: api
+        # Dev only until the tenant Grafana review (CS-6057).
         apply-dev: 'true'
-        apply-test: 'true'
-        apply-uat: 'true'
-        apply-prod: 'true'
       name: ${APP_NAME}
       namespace: ${NAMESPACE}
       annotations:
@@ -85,7 +217,7 @@ objects:
             }
           ]
     spec:
-      replicas: 3
+      replicas: 2
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -108,6 +240,13 @@ objects:
               env:
                 - name: PORT
                   value: '3353'
+                - name: REDIS_HOST
+                  value: ${APP_NAME}-redis
+                - name: REDIS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: database-password
+                      name: ${APP_NAME}-redis
               imagePullPolicy: IfNotPresent
               name: ${APP_NAME}
               ports:
@@ -139,10 +278,8 @@ objects:
       labels:
         app: ${APP_NAME}
         component: api
+        # Dev only until the tenant Grafana review (CS-6057).
         apply-dev: 'true'
-        apply-test: 'true'
-        apply-uat: 'true'
-        apply-prod: 'true'
       name: ${APP_NAME}
       namespace: ${NAMESPACE}
     spec:
@@ -162,12 +299,13 @@ objects:
       labels:
         app: ${APP_NAME}
         component: api
+        # Dev only until the tenant Grafana review (CS-6057).
         apply-dev: 'true'
-        apply-test: 'true'
-        apply-uat: 'true'
-        apply-prod: 'true'
       name: ${APP_NAME}
       namespace: ${NAMESPACE}
+      annotations:
+        # Grafana Live keeps a WebSocket open.
+        haproxy.router.openshift.io/timeout-tunnel: 1h
     spec:
       host: ${ROUTE_HOST}
       port:
