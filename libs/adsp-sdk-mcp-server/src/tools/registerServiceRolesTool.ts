@@ -8,7 +8,10 @@ import {
 import { getMetrics } from '../metrics';
 import { LIVE_TOOL_ANNOTATIONS, LiveToolDefinition, McpTransportKind } from './types';
 import { withLiveToolPermit } from './liveToolLimit';
-import { classifyUpstreamError, LIVE_TOOL_SIGN_IN, tenantSignInUnavailable } from './upstreamErrors';
+import { callWithTenantToken, TENANT_ARGUMENT } from './tenantToken';
+import { classifyUpstreamError, LIVE_TOOL_SIGN_IN } from './upstreamErrors';
+
+const TOOL_NAME = 'list_service_roles';
 
 function describeError(err: unknown): string {
   if (err instanceof ServiceNotInDirectoryError) {
@@ -73,10 +76,22 @@ export function createServiceRolesTools(transport: McpTransportKind = 'stdio'): 
         "identifying the role, two Keycloak steps are required: (1) add an audience mapper for the service's " +
         'URN on your client, and (2) assign the role to your service account — both are needed. ' +
         LIVE_TOOL_SIGN_IN[transport],
-      inputSchema: { type: 'object', properties: {} },
-      handler: (_args, context) => {
-        if (context?.caller) {
-          return tenantSignInUnavailable('list_service_roles');
+      inputSchema:
+        transport === 'http'
+          ? { type: 'object', properties: { tenant: TENANT_ARGUMENT }, required: ['tenant'] }
+          : { type: 'object', properties: {} },
+      handler: (args, context) => {
+        const caller = context?.caller;
+
+        if (caller) {
+          return withLiveToolPermit(
+            async () =>
+              callWithTenantToken(TOOL_NAME, caller, args['tenant'], async (token) => {
+                const roles = await getServiceRoles(token, caller.directoryServiceUrl);
+                return { content: [{ type: 'text', text: SERVICE_ROLES_PREAMBLE + JSON.stringify(roles, null, 2) }] };
+              }),
+            context?.signal,
+          );
         }
         return withLiveToolPermit(async () => {
           const tokenResult = await getAccessToken();

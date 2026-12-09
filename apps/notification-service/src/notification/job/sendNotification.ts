@@ -3,6 +3,7 @@ import { InvalidOperationError } from '@core-services/core-common';
 import { Logger } from 'winston';
 import { getNotificationAuditActions, NotificationAuditor, toNotificationAuditDetails } from '../audit';
 import { notificationSendFailed, notificationSent } from '../events';
+import { createNotificationMetrics, NotificationMetrics } from '../metrics';
 import { NotificationWorkItem, Providers } from '../types';
 
 interface SendNotificationJobProps {
@@ -10,11 +11,18 @@ interface SendNotificationJobProps {
   eventService: EventService;
   auditor: NotificationAuditor;
   providers: Providers;
+  metrics?: NotificationMetrics;
 }
 
 const LOG_CONTEXT = { context: 'SendNotificationJob' };
 export const createSendNotificationJob =
-  ({ logger, eventService, auditor, providers }: SendNotificationJobProps) =>
+  ({
+    logger,
+    eventService,
+    auditor,
+    providers,
+    metrics = createNotificationMetrics(undefined),
+  }: SendNotificationJobProps) =>
   async (notification: NotificationWorkItem, retryOnError: boolean, done: (err?: unknown) => void): Promise<void> => {
     logger.debug(
       `Processing notification of type '${notification.type.id}' via ${notification.channel} provider.`,
@@ -27,6 +35,7 @@ export const createSendNotificationJob =
     } else {
       try {
         await provider.send(notification);
+        metrics.recordSent(notification);
         eventService.send(notificationSent(notification));
         auditor(getNotificationAuditActions(notification).sent, toNotificationAuditDetails(notification));
         logger.debug(
@@ -35,6 +44,7 @@ export const createSendNotificationJob =
         );
         done();
       } catch (err) {
+        metrics.recordSendFailure(notification, !retryOnError);
         // The work queue logs the terminal dead-letter failure at error level.
         logger.warn(`Error encountered in ${notification.channel} provider. ${err}`, {
           ...LOG_CONTEXT,

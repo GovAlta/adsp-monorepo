@@ -66,6 +66,20 @@ describe('createTokenVerifier', () => {
     expect(info.extra).toEqual({ realm: REALM, sub: 'user-1', email: 'dev@example.test', emailVerified: expected });
   });
 
+  it("passes each client's string roles on from resource_access, dropping anything else", async () => {
+    const token = kit.sign(REALM, {
+      resource_access: {
+        'urn:ads:platform:tenant-service': { roles: ['tenant-admin', 7] },
+        broker: { roles: 'read-token' },
+        account: null,
+      },
+    });
+
+    const info = await verifier().verify(REALM, token, CALLER);
+
+    expect(info.extra?.['resourceAccess']).toEqual({ 'urn:ads:platform:tenant-service': ['tenant-admin'] });
+  });
+
   it('skips the audience check only when no audience is given', async () => {
     const token = kit.sign(REALM, { azp: TEST_SERVER_CLIENT_ID }, { audience: 'urn:ads:platform:tenant-service' });
 

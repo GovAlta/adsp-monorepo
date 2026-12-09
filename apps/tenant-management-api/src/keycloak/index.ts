@@ -1,8 +1,10 @@
 import type KcAdminClient from '@keycloak/keycloak-admin-client';
 import { Logger } from 'winston';
 import { environment } from '../environments/environment';
-import { RealmService } from '../tenant';
+import { MembershipReader, RealmService } from '../tenant';
 import { KeycloakRealmServiceImpl } from './keycloak';
+import { createMembershipReader } from './membership';
+import { createInitialAccessTokenFactory } from './registrar';
 
 interface Options {
   baseUrl?: string;
@@ -10,6 +12,7 @@ interface Options {
   // Defaults to the tenant realm admin client.
   clientId?: string;
   clientSecret?: string;
+  scopes?: string[];
 }
 
 const defaultOptions: Options = {
@@ -26,7 +29,7 @@ const dynamicImport = async (packageName: string) => new Function(`return import
 
 export async function createkcAdminClient(opts?: Options): Promise<KcAdminClient> {
   const KcAdminClient = (await dynamicImport('@keycloak/keycloak-admin-client')).default;
-  const { clientId, clientSecret, ...clientOptions } = opts ?? {};
+  const { clientId, clientSecret, scopes, ...clientOptions } = opts ?? {};
   const client = new KcAdminClient({
     ...defaultOptions,
     ...clientOptions,
@@ -39,19 +42,75 @@ export async function createkcAdminClient(opts?: Options): Promise<KcAdminClient
     grantType: 'client_credentials',
     clientId: clientId ?? environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID,
     clientSecret: clientSecret ?? environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_SECRET,
+    scopes,
   });
 
   return client;
+}
+
+// A master realm service account that signs in with the `<scopePrefix><realm>` scopes of the realms it works on.
+interface RealmScopedClientProps {
+  clientId: string;
+  clientSecret: string;
+  scopePrefix: string;
+}
+
+interface MembershipReaderProps extends RealmScopedClientProps {
+  logger: Logger;
+}
+
+/**
+ * Reads memberships as a master realm service account with "Full scope allowed" off. Each token asks for the
+ * `<prefix><realm>` scopes of one batch of realms, each holding only view-users and query-clients of that realm.
+ */
+export function createKeycloakMembershipReader({
+  logger,
+  clientId,
+  clientSecret,
+  scopePrefix,
+}: MembershipReaderProps): MembershipReader {
+  return createMembershipReader(logger, (realms) =>
+    createkcAdminClient({ clientId, clientSecret, scopes: realms.map((realm) => `${scopePrefix}${realm}`) }),
+  );
+}
+
+/**
+ * Creates one-use initial access tokens in tenant realms as the unified workspace registrar, a master realm service
+ * account with "Full scope allowed" off; each token asks for one realm's `<prefix><realm>` scope, holding only
+ * manage-clients.
+ */
+export function createKeycloakInitialAccessTokens({
+  clientId,
+  clientSecret,
+  scopePrefix,
+}: RealmScopedClientProps): (realm: string) => Promise<string> {
+  return createInitialAccessTokenFactory(
+    (scopes) => createkcAdminClient({ clientId, clientSecret, scopes }),
+    scopePrefix,
+  );
 }
 
 interface RealmServiceProps {
   logger: Logger;
   KEYCLOAK_ROOT_URL: string;
   noticeJob?: { clientId: string; scopePrefix: string; scopeAdminClientId?: string; scopeAdminClientSecret?: string };
+  membershipReader?: { clientId: string; scopePrefix: string };
+  workspaceRegistrar?: { clientId: string; scopePrefix: string };
 }
 
-export function createKeycloakRealmService({ logger, KEYCLOAK_ROOT_URL, noticeJob }: RealmServiceProps): RealmService {
+export function createKeycloakRealmService({
+  logger,
+  KEYCLOAK_ROOT_URL,
+  noticeJob,
+  membershipReader,
+  workspaceRegistrar,
+}: RealmServiceProps): RealmService {
   const { scopeAdminClientId, scopeAdminClientSecret, ...job } = noticeJob ?? {};
+  // Without its own client no scope is created: tenant-realm-admin can't create scopes in master.
+  const createScopeAdminClient =
+    scopeAdminClientId && scopeAdminClientSecret
+      ? () => createkcAdminClient({ clientId: scopeAdminClientId, clientSecret: scopeAdminClientSecret })
+      : undefined;
   return new KeycloakRealmServiceImpl(
     logger,
     KEYCLOAK_ROOT_URL,
@@ -59,11 +118,9 @@ export function createKeycloakRealmService({ logger, KEYCLOAK_ROOT_URL, noticeJo
     createkcAdminClient,
     noticeJob && {
       ...(job as { clientId: string; scopePrefix: string }),
-      // Without its own client no scope is created: tenant-realm-admin can't create scopes in master.
-      createAdminClient:
-        scopeAdminClientId && scopeAdminClientSecret
-          ? () => createkcAdminClient({ clientId: scopeAdminClientId, clientSecret: scopeAdminClientSecret })
-          : undefined,
+      createAdminClient: createScopeAdminClient,
     },
+    membershipReader && { ...membershipReader, createAdminClient: createScopeAdminClient },
+    workspaceRegistrar && { ...workspaceRegistrar, createAdminClient: createScopeAdminClient },
   );
 }

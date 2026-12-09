@@ -49,7 +49,10 @@ export interface VerifyOptions {
 }
 
 export interface TokenVerifier {
-  /** `extra` carries the token's `realm`, `sub` and, when present, `email` with `emailVerified`. */
+  /**
+   * `extra` carries the token's `realm`, `sub` and, when present, `email` with `emailVerified` and `resourceAccess`
+   * (client roles by client id).
+   */
   verify(realm: string, token: string, options: VerifyOptions): Promise<AuthInfo>;
 }
 
@@ -215,10 +218,26 @@ export function createTokenVerifier({
             email: payload['email'],
             emailVerified: payload['email_verified'] === true,
           }),
+          ...(payload['resource_access'] !== undefined && {
+            resourceAccess: clientRolesOf(payload['resource_access']),
+          }),
         },
       };
     },
   };
+}
+
+/** Keycloak's `resource_access`, reduced to each client's string roles. */
+function clientRolesOf(resourceAccess: unknown): Record<string, string[]> {
+  if (!resourceAccess || typeof resourceAccess !== 'object') {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(resourceAccess).flatMap(([client, access]) => {
+      const roles = (access as { roles?: unknown } | null)?.roles;
+      return Array.isArray(roles) ? [[client, roles.filter((role): role is string => typeof role === 'string')]] : [];
+    }),
+  );
 }
 
 export interface AuthMiddlewareOptions {

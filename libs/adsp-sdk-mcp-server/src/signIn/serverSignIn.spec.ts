@@ -7,6 +7,7 @@ import {
   TEST_CORE_REALM,
   TEST_PUBLIC_URL,
   TEST_SERVER_CLIENT_ID,
+  TEST_TENANT_CLIENT_ID,
 } from '../fixtures/authTestKit';
 import {
   createServerSignIn,
@@ -15,6 +16,7 @@ import {
   ServerTokenRequest,
   SignInFailedError,
   SignInLinkExpiredError,
+  TenantSignInRejectedError,
 } from './serverSignIn';
 import { createMemorySignInStore, SignInStore } from './store';
 
@@ -260,6 +262,25 @@ describe('createServerSignIn', () => {
     expect(kit.tokenRequests().length).toBe(before);
   });
 
+  describe('findToken', () => {
+    it('returns the kept token, as getToken does', async () => {
+      const signIn = createSignIn();
+      await signInAs(signIn, USER_X);
+
+      await expect(signIn.findToken(USER_X)).resolves.toEqual(await signIn.getToken(USER_X));
+    });
+
+    it('returns nothing, and starts no sign-in, for a caller without a token', async () => {
+      const store = createMemorySignInStore();
+      const set = jest.spyOn(store, 'set');
+      const signIn = createSignIn({ store });
+
+      await expect(signIn.findToken(USER_X)).resolves.toBeUndefined();
+
+      expect(set).not.toHaveBeenCalled();
+    });
+  });
+
   it('asks the caller to sign in again once the token is forgotten', async () => {
     const signIn = createSignIn();
     await signInAs(signIn, USER_X);
@@ -269,6 +290,51 @@ describe('createServerSignIn', () => {
     await promptFor(signIn, USER_X);
   });
 
+  describe('a sign-in for a page on this server', () => {
+    const TARGET = { page: 'tenant-confirmation', id: 'confirmation-1' } as const;
+
+    it('hands back the page it was started for, keeps the token, and reports no tool sign-in', async () => {
+      const onSignedIn = jest.fn();
+      const signIn = createSignIn({ onSignedIn });
+      const state = await signIn.beginPageSignIn(USER_X, TARGET);
+
+      const returnTo = await signIn.completeSignIn(
+        state,
+        kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state)),
+      );
+
+      expect(returnTo).toEqual(TARGET);
+      expect(onSignedIn).not.toHaveBeenCalled();
+      await expect(signIn.getToken(USER_X)).resolves.toMatchObject({ accessToken: expect.any(String) });
+    });
+
+    it('refuses a token for another user', async () => {
+      const signIn = createSignIn();
+      const state = await signIn.beginPageSignIn(USER_X, TARGET);
+      const code = kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state), { claims: { sub: 'user-2' } });
+
+      await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInFailedError);
+    });
+
+    it("leaves the caller's pending tool sign-in alone", async () => {
+      const signIn = createSignIn();
+      const tool = await promptFor(signIn, USER_X);
+
+      await signIn.beginPageSignIn(USER_X, TARGET);
+
+      expect((await promptFor(signIn, USER_X)).state).toBe(tool.state);
+    });
+
+    it('hands back nothing for a tool sign-in', async () => {
+      const signIn = createSignIn();
+      const { state } = await promptFor(signIn, USER_X);
+
+      await expect(
+        signIn.completeSignIn(state, kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state))),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   it('ends a cancelled sign-in', async () => {
     const signIn = createSignIn();
     const { state } = await promptFor(signIn, USER_X);
@@ -276,5 +342,135 @@ describe('createServerSignIn', () => {
     await signIn.cancelSignIn(state);
 
     await expect(signIn.authorizationUrl(state)).resolves.toBeUndefined();
+  });
+});
+
+describe('createServerSignIn for a tenant realm', () => {
+  const TENANT_A = 'tenant-a';
+  const TENANT_ADMIN = { 'urn:ads:platform:tenant-service': { roles: ['tenant-admin'] } };
+  // The tenant-realm user is another record than the core one, so its sub differs.
+  const ADMIN_CLAIMS = { sub: 'tenant-user-9', email: 'User-1@Example.test', resource_access: TENANT_ADMIN };
+  const X_IN_A: ServerTokenRequest = {
+    callerSub: 'user-1',
+    realm: TENANT_A,
+    clientId: TEST_TENANT_CLIENT_ID,
+    tenant: { email: 'user-1@example.test' },
+  };
+
+  async function completeTenantSignIn(signIn: ServerSignIn, request: ServerTokenRequest, options: IssuedCodeOptions) {
+    const { state, elicitations } = await promptFor(signIn, request);
+    const code = kit.issueCode(request.realm, await challengeFor(signIn, state), options);
+    return { state, elicitations, completed: signIn.completeSignIn(state, code) };
+  }
+
+  it("sends the browser to the tenant realm's client through the core identity provider", async () => {
+    const signIn = createSignIn();
+    const { state } = await promptFor(signIn, X_IN_A);
+
+    const url = new URL((await signIn.authorizationUrl(state)) as string);
+
+    expect(`${url.origin}${url.pathname}`).toBe(`${kit.issuer(TENANT_A)}/protocol/openid-connect/auth`);
+    expect(url.searchParams.get('client_id')).toBe(TEST_TENANT_CLIENT_ID);
+    expect(url.searchParams.get('kc_idp_hint')).toBe('core');
+  });
+
+  it('never hints an identity provider for the core realm', async () => {
+    const signIn = createSignIn();
+    const { state } = await promptFor(signIn, USER_X);
+
+    expect(new URL((await signIn.authorizationUrl(state)) as string).searchParams.has('kc_idp_hint')).toBe(false);
+  });
+
+  it("keeps a tenant admin's token whose email matches the core sign-in, ignoring case and sub", async () => {
+    const signIn = createSignIn();
+    const { completed } = await completeTenantSignIn(signIn, X_IN_A, { claims: ADMIN_CLAIMS });
+    await completed;
+
+    await expect(signIn.getToken(X_IN_A)).resolves.toMatchObject({ accessToken: expect.any(String) });
+  });
+
+  it.each([
+    ['another email', { ...ADMIN_CLAIMS, email: 'someone@example.test' }, 'email-mismatch'],
+    ['no email', { ...ADMIN_CLAIMS, email: undefined }, 'email-mismatch'],
+    [
+      'no tenant-admin role',
+      { ...ADMIN_CLAIMS, resource_access: { broker: { roles: ['read-token'] } } },
+      'not-tenant-admin',
+    ],
+    ['no resource_access', { ...ADMIN_CLAIMS, resource_access: undefined }, 'not-tenant-admin'],
+  ] as const)(
+    'rejects a token with %s, stores nothing, and answers the retry once with the rejection',
+    async (_description, claims, reason) => {
+      const onSignedIn = jest.fn();
+      const signIn = createSignIn({ onSignedIn });
+      const { completed, elicitations } = await completeTenantSignIn(signIn, X_IN_A, { claims });
+
+      await expect(completed).rejects.toMatchObject({ realm: TENANT_A, reason });
+      expect(onSignedIn.mock.calls).toEqual([[X_IN_A.callerSub, elicitations[0].elicitationId]]);
+      const retried = await signIn.getToken(X_IN_A).catch((err) => err);
+      expect(retried).toBeInstanceOf(TenantSignInRejectedError);
+      expect((retried as Error).message).not.toContain('@');
+      await promptFor(signIn, X_IN_A);
+    },
+  );
+
+  it('refuses a token from another client without recording a tenant rejection', async () => {
+    const signIn = createSignIn();
+    const { completed } = await completeTenantSignIn(signIn, X_IN_A, {
+      claims: { ...ADMIN_CLAIMS, azp: 'urn:ads:platform:tenant-admin-app' },
+    });
+
+    const failure = await completed.catch((err) => err);
+    expect(failure).toBeInstanceOf(SignInFailedError);
+    expect(failure).not.toBeInstanceOf(TenantSignInRejectedError);
+    await promptFor(signIn, X_IN_A);
+  });
+
+  it("refuses a code from another realm than the state's", async () => {
+    const signIn = createSignIn();
+    const { state } = await promptFor(signIn, X_IN_A);
+    const code = kit.issueCode('tenant-b', await challengeFor(signIn, state), { claims: ADMIN_CLAIMS });
+
+    await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInFailedError);
+  });
+
+  it('never uses a token for (X, A) for tenant B, for user Y, or for another core email', async () => {
+    const signIn = createSignIn();
+    const { completed } = await completeTenantSignIn(signIn, X_IN_A, { claims: ADMIN_CLAIMS });
+    await completed;
+
+    await promptFor(signIn, { ...X_IN_A, realm: 'tenant-b' });
+    await promptFor(signIn, { ...X_IN_A, callerSub: 'user-2' });
+    await promptFor(signIn, { ...X_IN_A, tenant: { email: 'other@example.test' } });
+  });
+
+  it('keeps the core token apart from the tenant token', async () => {
+    const signIn = createSignIn();
+    const { completed } = await completeTenantSignIn(signIn, X_IN_A, { claims: ADMIN_CLAIMS });
+    await completed;
+
+    await promptFor(signIn, USER_X);
+  });
+
+  it('drops the token and answers with the rejection when a refresh loses tenant-admin', async () => {
+    const signIn = createSignIn();
+    const { completed } = await completeTenantSignIn(signIn, X_IN_A, {
+      claims: ADMIN_CLAIMS,
+      refreshClaims: { ...ADMIN_CLAIMS, resource_access: {} },
+      accessExpiresIn: 10,
+    });
+    await completed;
+
+    await expect(signIn.getToken(X_IN_A)).rejects.toMatchObject({ reason: 'not-tenant-admin' });
+    await promptFor(signIn, X_IN_A);
+  });
+
+  it('starts a new pending sign-in when the core email changes', async () => {
+    const signIn = createSignIn();
+
+    const first = await promptFor(signIn, X_IN_A);
+    const second = await promptFor(signIn, { ...X_IN_A, tenant: { email: 'renamed@example.test' } });
+
+    expect(second.state).not.toBe(first.state);
   });
 });

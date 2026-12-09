@@ -4,7 +4,13 @@ import { mapForm } from './mapper';
 import { SUBMITTED_FORM } from './pdf';
 import { FormServiceRoles } from './roles';
 import { SUPPORT_COMMENT_TOPIC_TYPE_ID } from './comment';
-import { SharePointPush, SharePointPushPart } from './sharepoint';
+import {
+  FailedSharePointPush,
+  SharePointPush,
+  SharePointPushPart,
+  SharePointRetryOutcome,
+  toSharePointRetryDetails,
+} from './sharepoint';
 import { RegistrationStatus } from './types';
 
 export const FORM_CREATED = 'form-created';
@@ -27,6 +33,7 @@ export const REGISTRATION_SUBMITTED = 'registration-submitted';
 export const REGISTRATION_REVIEWED = 'registration-reviewed';
 
 export const SHAREPOINT_PUSH_FAILED = 'sharepoint-push-failed';
+export const SHAREPOINT_PUSH_RETRIED = 'sharepoint-push-retried';
 
 const userInfoSchema = {
   type: 'object',
@@ -855,7 +862,7 @@ export const SharePointPushFailedDefinition: DomainEventDefinition = {
 
 export function sharePointPushFailed(
   apiId: AdspId,
-  push: Pick<SharePointPush, 'tenantId' | 'formId' | 'submissionId'> & Partial<Pick<SharePointPush, 'attempts'>>,
+  push: FailedSharePointPush,
   part: SharePointPushPart,
   destinationId: string,
   errorCode: string,
@@ -875,5 +882,56 @@ export function sharePointPushFailed(
       errorCode,
       attempts: push.attempts,
     },
+  };
+}
+
+export const SharePointPushRetriedDefinition: DomainEventDefinition = {
+  name: SHAREPOINT_PUSH_RETRIED,
+  description:
+    'Signalled after each retry of a push of a submitted form or its submission PDF to its SharePoint destination, ' +
+    'with the attempt and its outcome. It carries identifiers and the error code only.',
+  payloadSchema: {
+    type: 'object',
+    properties: {
+      formId: { type: 'string' },
+      submissionId: { type: ['string', 'null'] },
+      destinationId: {
+        type: ['string', 'null'],
+        description: 'The SharePoint destination. Null for a dropped push stored before its destination was kept.',
+      },
+      part: { type: 'string', enum: ['submission', 'submission-pdf'] },
+      attempt: { type: 'number', description: 'The attempt number; the first push is attempt 1.' },
+      outcome: {
+        type: 'string',
+        enum: ['succeeded', 'failed', 'gave-up', 'dropped'],
+        description:
+          'failed: another attempt is scheduled. gave-up: no more attempts, and sharepoint-push-failed is sent. ' +
+          'dropped: the form, submission or destination no longer exists, so nothing was attempted.',
+      },
+      errorCode: { type: 'string', description: 'Why the attempt failed, when it failed or gave up.' },
+      nextAttemptAt: { type: 'string', format: 'date-time', description: 'When it failed, the next attempt.' },
+      reason: {
+        type: 'string',
+        enum: ['form-deleted', 'submission-deleted', 'destination-removed'],
+        description: 'When it was dropped, why.',
+      },
+    },
+  },
+};
+
+export function sharePointPushRetried(
+  apiId: AdspId,
+  push: SharePointPush,
+  destinationId: string | undefined,
+  result: SharePointRetryOutcome,
+  timestamp: Date,
+): DomainEvent {
+  return {
+    name: SHAREPOINT_PUSH_RETRIED,
+    timestamp,
+    tenantId: push.tenantId,
+    correlationId: `${apiId}:/forms/${push.formId}`,
+    context: { formId: push.formId, ...(destinationId ? { destinationId } : {}) },
+    payload: { formId: push.formId, ...toSharePointRetryDetails(push, destinationId, result) },
   };
 }

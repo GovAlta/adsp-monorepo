@@ -223,7 +223,13 @@ export function createSharePointMockApp(state: MockState): express.Application {
       const name = match[1].replace(/''/g, "'");
       lists = lists.filter(({ displayName }) => displayName === name);
     }
-    res.json({ value: lists.map(({ listId, displayName }) => ({ id: listId, displayName })) });
+    res.json({
+      value: lists.map(({ listId, displayName, template }) => ({
+        id: listId,
+        displayName,
+        list: { template: template ?? 'genericList' },
+      })),
+    });
   });
 
   graph.post('/sites/:siteId/lists', (req, res) => {

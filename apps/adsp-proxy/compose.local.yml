@@ -1,0 +1,40 @@
+# Local test stack for the ADSP proxy. See "Test locally" in README.md.
+# Run from the repository root after `npx nx build adsp-proxy`:
+#   docker compose -f apps/adsp-proxy/compose.local.yml up -d
+name: adsp-proxy-local
+services:
+  # Stands in for file-service: echoes each request (line, headers, body) and accepts WebSocket upgrades.
+  file-service-direct:
+    image: jmalloc/echo-server:latest
+    environment:
+      PORT: '3333'
+  # Stands in for push-service: a socket.io server built from the repository's socket.io package.
+  push-service-direct:
+    image: registry.access.redhat.com/ubi9/nodejs-24
+    working_dir: /repo
+    command: ['node', '/local/socketio-server.js']
+    volumes:
+      - ../../node_modules:/repo/node_modules:ro
+      - ./local:/local:ro
+    environment:
+      NODE_PATH: /repo/node_modules
+  proxy:
+    # Same base image as .openshift/service/Dockerfile.
+    image: registry.access.redhat.com/ubi9/nodejs-24
+    working_dir: /repo
+    command: ['node', 'dist/apps/adsp-proxy/main.js']
+    volumes:
+      - ../../dist:/repo/dist:ro
+      - ../../node_modules:/repo/node_modules:ro
+    environment:
+      PORT: '3333'
+      LOG_LEVEL: info
+      SHUTDOWN_DELAY_MS: '1000'
+      HOST_TABLE: >-
+        [{"hosts":["file-service.local"],"upstream":"http://file-service-direct:3333","timeoutMs":5000},
+        {"hosts":["localhost"],"upstream":"http://push-service-direct:3333"}]
+    ports:
+      - '3333:3333'
+    depends_on:
+      - file-service-direct
+      - push-service-direct

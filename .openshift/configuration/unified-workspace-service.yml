@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      labels:
+        app: unified-workspace-service
+        component: api
+      name: unified-workspace-service
+    data:
+      DIRECTORY_URL: https://directory-service.adsp-dev.gov.ab.ca
+      KEYCLOAK_ISSUER: https://access.adsp-dev.gov.ab.ca/auth/realms/core
+      ENVIRONMENT_NAME: adsp-dev
+      LOG_LEVEL: debug
+      GRAFANA_URL: ''
+      RABBITMQ_URL: ''
+      EXTRA_APP_LINKS: '[]'
+  - apiVersion: v1
+    kind: Secret
+    metadata:
+      labels:
+        app: unified-workspace-service
+        component: api
+      name: unified-workspace-service
+    stringData:
+      KEYCLOAK_SERVICE_CLIENT_ID: urn:ads:platform:unified-workspace-service
+      KEYCLOAK_SERVICE_CLIENT_SECRET:

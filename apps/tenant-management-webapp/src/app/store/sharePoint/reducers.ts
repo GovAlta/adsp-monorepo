@@ -2,6 +2,8 @@ import {
   FETCH_SHAREPOINT_CONFIGURATION_SUCCESS_ACTION,
   FETCH_SHAREPOINT_CREDENTIAL_STATUS_SUCCESS_ACTION,
   FETCH_SHAREPOINT_FORMS_SUCCESS_ACTION,
+  LOOK_UP_SHAREPOINT_NAME_ACTION,
+  LOOK_UP_SHAREPOINT_NAME_SUCCESS_ACTION,
   SET_UP_SHAREPOINT_DESTINATION_ACTION,
   SET_UP_SHAREPOINT_DESTINATION_SUCCESS_ACTION,
   SharepointActionTypes,
@@ -9,6 +11,7 @@ import {
   SharepointCredentialStatus,
   SharepointDestination,
   SharepointFormChoice,
+  SharepointNameLookup,
   SharepointTestResult,
   SharepointVerifyState,
   TEST_SHAREPOINT_DESTINATION_ACTION,
@@ -25,6 +28,8 @@ export interface SharepointState {
   credentialStatus: Record<string, SharepointCredentialStatus>;
   testResults: Record<string, SharepointTestResult>;
   verifyResults: Record<string, SharepointVerifyState>;
+  // Keyed by sharepointLookupKey.
+  nameLookups: Record<string, SharepointNameLookup>;
   forms?: SharepointFormChoice[];
 }
 
@@ -34,6 +39,7 @@ const defaultState: SharepointState = {
   credentialStatus: {},
   testResults: {},
   verifyResults: {},
+  nameLookups: {},
 };
 
 export default function sharepointReducer(
@@ -74,6 +80,10 @@ export default function sharepointReducer(
       };
     case FETCH_SHAREPOINT_FORMS_SUCCESS_ACTION:
       return { ...state, forms: action.payload };
+    case LOOK_UP_SHAREPOINT_NAME_ACTION:
+      return { ...state, nameLookups: { ...state.nameLookups, [action.key]: { loading: true } } };
+    case LOOK_UP_SHAREPOINT_NAME_SUCCESS_ACTION:
+      return { ...state, nameLookups: { ...state.nameLookups, [action.key]: { loading: false, ...action.payload } } };
     default:
       return state;
   }

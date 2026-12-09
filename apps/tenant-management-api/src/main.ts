@@ -31,8 +31,13 @@ import {
   scheduleTenantPurgeJob,
   scheduleTenantProvisioningRecoveryJob,
   ProvisioningTracker,
+  createWorkspaceClientRegistrar,
 } from './tenant';
-import { createKeycloakRealmService } from './keycloak';
+import {
+  createKeycloakInitialAccessTokens,
+  createKeycloakMembershipReader,
+  createKeycloakRealmService,
+} from './keycloak';
 import {
   ACCESS_PAGE_PATH,
   applyRotationMiddleware,
@@ -147,7 +152,38 @@ async function initializeApp() {
       scopeAdminClientId: environment.CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID,
       scopeAdminClientSecret: environment.CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET,
     },
+    membershipReader: {
+      clientId: environment.TENANT_MEMBERSHIP_READER_CLIENT_ID,
+      scopePrefix: environment.TENANT_MEMBERSHIP_READER_SCOPE_PREFIX,
+    },
+    workspaceRegistrar: {
+      clientId: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID,
+      scopePrefix: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX,
+    },
   });
+  const membershipReader = environment.TENANT_MEMBERSHIP_READER_CLIENT_SECRET
+    ? createKeycloakMembershipReader({
+        logger,
+        clientId: environment.TENANT_MEMBERSHIP_READER_CLIENT_ID,
+        clientSecret: environment.TENANT_MEMBERSHIP_READER_CLIENT_SECRET,
+        scopePrefix: environment.TENANT_MEMBERSHIP_READER_SCOPE_PREFIX,
+      })
+    : undefined;
+  // Needs both the workspace's token handler client and the registrar's secret; without either nothing is registered.
+  const workspaceRegistrar =
+    environment.TOKEN_HANDLER_UNIFIED_WORKSPACE_CLIENT_ID &&
+    environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_SECRET
+      ? createWorkspaceClientRegistrar({
+          clientId: environment.TOKEN_HANDLER_UNIFIED_WORKSPACE_CLIENT_ID,
+          directory,
+          tokenProvider,
+          createInitialAccessToken: createKeycloakInitialAccessTokens({
+            clientId: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID,
+            clientSecret: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_SECRET,
+            scopePrefix: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX,
+          }),
+        })
+      : undefined;
   applyTenantMiddleware(app, {
     ...repositories,
     logger,
@@ -156,6 +192,12 @@ async function initializeApp() {
     realmService,
     configurationHandler,
     provisioning,
+    membershipReader,
+    membershipCacheSkipClients: environment.TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS.split(',')
+      .map((clientId) => clientId.trim())
+      .filter(Boolean),
+    creationLimitPerUser: environment.TENANT_CREATION_LIMIT_PER_USER,
+    workspaceRegistrar,
   });
 
   const rotationLinks = {

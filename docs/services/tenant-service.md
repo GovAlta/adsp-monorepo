@@ -25,7 +25,6 @@ Tenant service also checks two core realm roles. They are realm roles of the `co
 | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | tenant-service-admin | Platform administrator role. Allows creating tenants for any administrator or with an existing realm, renaming tenants, and archiving, restoring, and listing archived tenants. |
 | tenant-purge         | Allows a `tenant-service-admin` to permanently delete (purge) an archived tenant.                                                                                               |
-| beta-tester          | Allows a core user to create a tenant with a new realm, with themselves as the administrator.                                                                                   |
 
 No API operation checks the `platform-service` role: any authenticated core user or service account can read tenants. Services usually read tenants through the `tenantService` of the [Node.js SDK](../platform/platform-node-sdk.md) instead of calling the API.
 
@@ -47,23 +46,24 @@ All endpoints are under `https://tenant-service.adsp.alberta.ca`. See the [API d
 | Endpoint                                   | Purpose                                                                                                          | Required role                                                                 |
 | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
 | `GET /api/tenant/v2/tenants`               | Search for tenants by name, realm, or administrator email. `status=archived` finds archived tenants.             | None; anonymous with `name` or `realm`. Archived: core `tenant-service-admin` |
-| `POST /api/tenant/v2/tenants`              | Create a tenant.                                                                                                 | core `beta-tester` or `tenant-service-admin`                                  |
+| `POST /api/tenant/v2/tenants`              | Create a tenant.                                                                                                 | Any core user                                                                 |
 | `GET /api/tenant/v2/tenants/{id}`          | Retrieve a tenant.                                                                                               | Any authenticated user; tenant users only their own tenant                    |
 | `PATCH /api/tenant/v2/tenants/{id}/name`   | Rename a tenant. Rate limited.                                                                                   | core `tenant-service-admin`                                                   |
 | `DELETE /api/tenant/v2/tenants/{id}`       | Archive a tenant and disable its realm. With `?purge=true`, permanently delete an archived tenant and its realm. | core `tenant-service-admin`; purge also requires core `tenant-purge`          |
 | `POST /api/tenant/v2/tenants/{id}/restore` | Restore an archived tenant and enable its realm.                                                                 | core `tenant-service-admin`                                                   |
+| `POST /api/tenant/v2/workspace-registrations` | Register the workspace's token handler client in every active tenant that doesn't have it yet (backfill and repair; new tenants get it when created). Skips registered tenants, so it's safe to repeat. Only when the workspace client and unified workspace registrar are configured. | core `tenant-service-admin` |
 
 The following `/api/tenant/v1` endpoints are deprecated. They are documented in the API documentation so that existing callers can find their replacements:
 
-| Deprecated endpoint                   | Required role                                | Replacement                                     |
-| :------------------------------------ | :------------------------------------------- | :---------------------------------------------- |
-| `POST /api/tenant/v1`                 | core `beta-tester` or `tenant-service-admin` | `POST /api/tenant/v2/tenants`                   |
-| `GET /api/tenant/v1/{id}`             | Any authenticated user                       | `GET /api/tenant/v2/tenants/{id}`               |
-| `DELETE /api/tenant/v1?realm={realm}` | core `tenant-service-admin`                  | `DELETE /api/tenant/v2/tenants/{id}`            |
-| `GET /api/tenant/v1/realm/{realm}`    | Any authenticated user                       | `GET /api/tenant/v2/tenants?realm={realm}`      |
-| `POST /api/tenant/v1/email`           | Any authenticated user                       | `GET /api/tenant/v2/tenants?adminEmail={email}` |
-| `POST /api/tenant/v1/name`            | Any authenticated user                       | `GET /api/tenant/v2/tenants?name={name}`        |
-| `GET /api/tenant/v1/realm/roles`      | `tenant-admin`                               | None                                            |
+| Deprecated endpoint                   | Required role               | Replacement                                     |
+| :------------------------------------ | :-------------------------- | :---------------------------------------------- |
+| `POST /api/tenant/v1`                 | Any core user               | `POST /api/tenant/v2/tenants`                   |
+| `GET /api/tenant/v1/{id}`             | Any authenticated user      | `GET /api/tenant/v2/tenants/{id}`               |
+| `DELETE /api/tenant/v1?realm={realm}` | core `tenant-service-admin` | `DELETE /api/tenant/v2/tenants/{id}`            |
+| `GET /api/tenant/v1/realm/{realm}`    | Any authenticated user      | `GET /api/tenant/v2/tenants?realm={realm}`      |
+| `POST /api/tenant/v1/email`           | Any authenticated user      | `GET /api/tenant/v2/tenants?adminEmail={email}` |
+| `POST /api/tenant/v1/name`            | Any authenticated user      | `GET /api/tenant/v2/tenants?name={name}`        |
+| `GET /api/tenant/v1/realm/roles`      | `tenant-admin`              | None                                            |
 
 These `/api/tenant/v1` endpoints are not deprecated. They are internal endpoints used by the tenant admin app, and are rate limited:
 
@@ -88,6 +88,26 @@ A user can be the administrator of only one tenant, unless a `tenant-service-adm
 ### Realm
 
 Each tenant has its own Keycloak realm, which signs the access tokens of the tenant's users and service accounts. Platform services read the token issuer to work out which tenant a request is for. A new realm is created when a tenant is created, with the administrator given the `tenant-admin` role and clients for the platform apps and services. A `tenant-service-admin` can instead associate a tenant with an existing realm. Archiving a tenant disables its realm, so users can no longer sign in, but doesn't delete it. A realm is only deleted when its tenant is purged.
+
+The `tenant-admin` role is a composite role. In a new realm it includes the client roles that platform services register as part of it, and the `tenant-metrics-viewer` role of the bearer-only `urn:ads:platform:tenant-metrics-gateway` client, which allows viewing the tenant's usage metrics. A role registered later only reaches realms created after it, so add it to the existing realms with the script below.
+
+#### Add a tenant-admin role to existing realms
+
+`tools/keycloak/backfill-tenant-admin-role.mjs` adds a service's bearer-only client, a client role, and the role's entry in `tenant-admin` to each tenant realm, where they are missing. It never changes or removes existing clients or roles, so it's safe to re-run.
+
+1. **Dry run.** From the repository root:
+
+   ```bash
+   node tools/keycloak/backfill-tenant-admin-role.mjs --url <keycloak-root-url> --client-id <admin-client-id> \
+     --service urn:ads:platform:tenant-metrics-gateway --role tenant-metrics-viewer \
+     --description 'Tenant metrics viewer role that allows viewing usage charts of the tenant in tenant Grafana.'
+   ```
+
+   The URL has no `/auth`. Use the description that new realms get, so all realms match. The admin client is a `master` realm client with `view-realm`, `view-clients` and `manage-clients` on every tenant realm; `tenant-realm-admin` doesn't work, because its roles are trimmed. Instead of `--client-secret` you can set `KEYCLOAK_ADMIN_CLIENT_SECRET`. Instead of a client you can set `KEYCLOAK_ADMIN_TOKEN` to an admin access token, such as a tenant administrator's own token, which only works for their realm (`--realms <realm>`). Each realm is reported as would be added or updated, with what it's missing (`client`, `role`, `tenant-admin`), or as already matching. Realms without the `urn:ads:platform:tenant-service` client and its `tenant-admin` role aren't tenant realms and are skipped. `master` and `core` are always skipped; `--exclude` skips more, and `--realms` processes only the realms listed.
+
+2. **Try one realm** with `--realms <realm> --apply`. Sign in to that realm as a tenant administrator and check that the access token lists the role under `resource_access`, for example `resource_access["urn:ads:platform:tenant-metrics-gateway"].roles`.
+3. **Apply to every realm** with `--apply`. A failed realm is reported with its reason and the others still run; the exit status is 1 if any failed. Fix the cause and re-run.
+4. **Verify.** Run the dry run again. Every realm should be reported as already matching.
 
 ## Events
 
@@ -149,7 +169,7 @@ const { name, realm, adminEmail } = await response.json();
 
 ### Create a tenant
 
-Core users with the `beta-tester` role create a tenant with a new realm and become its administrator. The response is `202` with `status: 'provisioning'`; search by name until the tenant is found, which means it is `active`.
+Any core user can create a tenant with a new realm, up to the per-user creation limit, and becomes its administrator. The response is `202` with `status: 'provisioning'`; search by name until the tenant is found, which means it is `active`.
 
 ```typescript
 const response = await fetch(`${tenantServiceUrl}/api/tenant/v2/tenants`, {

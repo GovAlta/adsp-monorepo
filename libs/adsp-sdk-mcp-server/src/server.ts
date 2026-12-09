@@ -13,20 +13,24 @@ import { DocsRepository } from './docs/docsRepository';
 import { SDK_REFERENCE } from './sdk-reference/reference';
 import { HTTP_INSTRUCTIONS, STDIO_INSTRUCTIONS } from './instructions';
 import { getMetrics, ToolErrorType } from './metrics';
-import type { ServerSignIn } from './signIn/serverSignIn';
+import { CoreEmailUnverifiedError, NotATenantRealmError, type ServerSignIn } from './signIn/serverSignIn';
+import type { CreationConfirmations } from './tenants/creationConfirmations';
 import { buildLinkIndex } from './tools/links';
 import { createApiTools, createEndpointQuery } from './tools/registerApiTools';
 import { createAppQuickstartTool } from './tools/registerAppQuickstartTool';
 import { createConfigurationSchemaTools } from './tools/registerConfigurationSchemaTool';
+import { createCreateTenantTools } from './tools/registerCreateTenantTool';
 import { createDiagnoseTool } from './tools/registerDiagnoseTool';
 import { isBusyResult } from './tools/liveToolLimit';
 import { createDocsTools } from './tools/registerDocsTools';
 import { createFindServicesTool } from './tools/registerFindServicesTool';
 import { createListMyTenantsTools } from './tools/registerListMyTenantsTool';
 import { createQuickstartTool } from './tools/registerQuickstartTool';
+import { createResolveServiceUrlTools } from './tools/registerResolveServiceUrlTool';
 import { createServiceRolesTools } from './tools/registerServiceRolesTool';
 import { createSdkTools } from './tools/registerSdkTools';
 import { createServerInfoTool } from './tools/registerServerInfoTool';
+import { resolveServiceUrl } from './tools/serviceDirectory';
 import { CallerSignIn, LiveToolDefinition, McpTransportKind, ToolDefinition } from './tools/types';
 import { readPackageVersion } from './version';
 
@@ -35,7 +39,11 @@ export interface HostedAuthOptions {
   coreRealm: string;
   /** The client the server signs callers in to the core realm with. */
   serverClientId: string;
+  /** The client the server signs callers in to a tenant realm with. */
+  tenantClientId: string;
   signIn: ServerSignIn;
+  /** Where create_tenant's confirmations live, and the page they link to. */
+  tenantCreation: { confirmations: CreationConfirmations; confirmUrl: string; environment: string };
 }
 
 export interface CreateAdspMcpServerOptions {
@@ -88,6 +96,7 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
   const links = lazy(() =>
     buildLinkIndex({ docs, sdkSymbols: SDK_REFERENCE, apiServices: () => readApiServiceIndex(apiSpecsRoot) }),
   );
+
   const tools = [
     ...createFindServicesTool(
       lazy(() => loadCapabilityCatalog(capabilitiesPath)),
@@ -97,13 +106,14 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
     ...createDocsTools(docs, links, endpointQuery),
     ...createSdkTools(links),
     ...createQuickstartTool(),
-    ...(transport === 'http' ? createListMyTenantsTools() : []),
+    ...(transport === 'http' ? [...createListMyTenantsTools(), ...createCreateTenantTools()] : []),
     ...createAppQuickstartTool(),
     ...createDiagnoseTool(apis),
     ...createServiceRolesTools(transport),
     ...createConfigurationSchemaTools(transport),
     ...createServerInfoTool(docs),
-    ...createApiTools(apis, links),
+    ...createApiTools(apis, links, resolveServiceUrl),
+    ...createResolveServiceUrlTools(),
   ];
   const loaded = { tools, toolsByName: new Map(tools.map((tool) => [tool.name, tool])) };
   toolsByRoots.set(cacheKey, loaded);
@@ -112,11 +122,39 @@ export function loadAdspMcpTools(options: CreateAdspMcpServerOptions = {}): Adsp
 }
 
 function createCaller(hostedAuth: HostedAuthOptions, callerSub: string): CallerSignIn {
-  const { directoryServiceUrl, coreRealm, serverClientId, signIn } = hostedAuth;
+  const { directoryServiceUrl, coreRealm, serverClientId, tenantClientId, signIn, tenantCreation } = hostedAuth;
+  const getCoreToken = () => signIn.getToken({ callerSub, realm: coreRealm, clientId: serverClientId });
+  const { confirmations, confirmUrl, environment } = tenantCreation;
+  const coreTokenRequest = { callerSub, realm: coreRealm, clientId: serverClientId };
   return {
     directoryServiceUrl,
-    getCoreToken: () => signIn.getToken({ callerSub, realm: coreRealm, clientId: serverClientId }),
+    getCoreToken: () => signIn.getToken(coreTokenRequest),
+    findCoreToken: () => signIn.findToken(coreTokenRequest),
     forgetCoreToken: () => signIn.forget(callerSub, coreRealm),
+    async getTenantToken(realm) {
+      if (realm === coreRealm) {
+        throw new NotATenantRealmError(realm);
+      }
+      const { email, emailVerified } = await getCoreToken();
+      if (!email || !emailVerified) {
+        throw new CoreEmailUnverifiedError();
+      }
+      return signIn.getToken({ callerSub, realm, clientId: tenantClientId, tenant: { email } });
+    },
+    async forgetTenantToken(realm) {
+      if (realm !== coreRealm) {
+        await signIn.forget(callerSub, realm);
+      }
+    },
+    tenantCreation: {
+      environment,
+      openConfirmation: async (name) => {
+        const { state, elicitationId } = await confirmations.open(callerSub, name);
+        return { url: `${confirmUrl}?state=${state}`, elicitationId };
+      },
+      findCreated: (name) => confirmations.findCreated(callerSub, name),
+      forgetCreated: (name) => confirmations.forgetCreated(callerSub, name),
+    },
   };
 }
 

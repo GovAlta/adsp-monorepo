@@ -8,7 +8,10 @@ import {
 import { getMetrics } from '../metrics';
 import { LIVE_TOOL_ANNOTATIONS, LiveToolDefinition, McpTransportKind } from './types';
 import { withLiveToolPermit } from './liveToolLimit';
-import { classifyUpstreamError, LIVE_TOOL_SIGN_IN, tenantSignInUnavailable } from './upstreamErrors';
+import { callWithTenantToken, TENANT_ARGUMENT } from './tenantToken';
+import { classifyUpstreamError, LIVE_TOOL_SIGN_IN } from './upstreamErrors';
+
+const TOOL_NAME = 'get_service_configuration_schema';
 
 function describeError(err: unknown): string {
   if (err instanceof ServiceNotInDirectoryError) {
@@ -57,11 +60,21 @@ export function createConfigurationSchemaTools(transport: McpTransportKind = 'st
             type: 'string',
             description: 'Optional ADSP service URN to filter to (e.g. "urn:ads:platform:form-service").',
           },
+          ...(transport === 'http' && { tenant: TENANT_ARGUMENT }),
         },
+        ...(transport === 'http' && { required: ['tenant'] }),
       },
-      handler: (args: { serviceId?: string }, context) => {
-        if (context?.caller) {
-          return tenantSignInUnavailable('get_service_configuration_schema');
+      handler: (args: { serviceId?: string; tenant?: unknown }, context) => {
+        const caller = context?.caller;
+        if (caller) {
+          return withLiveToolPermit(
+            () =>
+              callWithTenantToken(TOOL_NAME, caller, args.tenant, async (token) => {
+                const schemas = await getServiceConfigurationSchemas(token, caller.directoryServiceUrl, args.serviceId);
+                return { content: [{ type: 'text', text: JSON.stringify(schemas, null, 2) }] };
+              }),
+            context?.signal,
+          );
         }
         return withLiveToolPermit(async () => {
           const tokenResult = await getAccessToken();

@@ -1082,6 +1082,48 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
       'const thing = cached ?? (await retrieve(key));',
     seeAlso: ['CacheName'],
   },
+  {
+    name: 'TENANT_METRIC_LABEL',
+    kind: 'const',
+    module: 'metrics',
+    summary: "The label tenant business (usage) metrics carry the tenant on: 'adsp_tenant_id'.",
+    details:
+      "TENANT_METRIC_LABEL: 'adsp_tenant_id'\n\n" +
+      'Its value is the bare tenant id from toTenantMetricLabel. Tenant usage reports, rollups and the tenant ' +
+      'filter select on it. HTTP metrics use adsp.tenant ("<name> <id>") and spans and logs the full tenant URN.',
+    seeAlso: ['toTenantMetricLabel', 'requireTenantMetricLabel'],
+  },
+  {
+    name: 'toTenantMetricLabel',
+    kind: 'function',
+    module: 'metrics',
+    summary: 'Returns the bare tenant id for the adsp_tenant_id label of a tenant business metric; never throws.',
+    details:
+      'toTenantMetricLabel(tenantId?: AdspId | string | null): string | undefined\n\n' +
+      'Accepts the tenant AdspId, the tenant URN string or a bare id, and returns the trailing URN segment, e.g. ' +
+      '64d4eef5abc788a358dece8c. New tenant business metrics must use it so their series match the reports. It ' +
+      'never throws, so recording cannot fail a request: with no tenant id it returns undefined, otherwise the ' +
+      'segment as is, without validation. Use requireTenantMetricLabel when building a query from the value.',
+    example:
+      "import { TENANT_METRIC_LABEL, toTenantMetricLabel } from '@abgov/adsp-service-sdk';\n\n" +
+      'submissions.add(1, { [TENANT_METRIC_LABEL]: toTenantMetricLabel(form.tenantId) });',
+    seeAlso: ['TENANT_METRIC_LABEL', 'requireTenantMetricLabel'],
+  },
+  {
+    name: 'requireTenantMetricLabel',
+    kind: 'function',
+    module: 'metrics',
+    summary: 'Returns the bare tenant id label value, throwing unless it is safe to put in a query such as PromQL.',
+    details:
+      'requireTenantMetricLabel(tenantId?: AdspId | string | null): string\n\n' +
+      'The same value as toTenantMetricLabel, but throws when there is no tenant id or the value is not 1 to 100 ' +
+      'of A-Z, a-z, 0-9, _ and -. For code that interpolates the value into a query; do not use it on a metric ' +
+      'recording path.',
+    example:
+      "import { requireTenantMetricLabel, TENANT_METRIC_LABEL } from '@abgov/adsp-service-sdk';\n\n" +
+      'const selector = `adsp_form_submissions_total{${TENANT_METRIC_LABEL}="${requireTenantMetricLabel(tenantId)}"}`;',
+    seeAlso: ['toTenantMetricLabel', 'TENANT_METRIC_LABEL'],
+  },
 
   // jobs
   {

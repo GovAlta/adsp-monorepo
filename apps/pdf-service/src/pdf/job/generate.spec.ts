@@ -71,6 +71,11 @@ describe('generate', () => {
   });
 
   describe('generateJob', () => {
+    const metricsMock = {
+      recordRequested: jest.fn(),
+      recordCompleted: jest.fn(),
+    };
+
     const job = createGenerateJob({
       logger: loggerMock,
       serviceId,
@@ -80,6 +85,7 @@ describe('generate', () => {
       fileService: fileServiceMock,
       repository: repositoryMock,
       auditService: auditServiceMock,
+      metrics: metricsMock,
     });
 
     const templateEntity = {
@@ -97,6 +103,7 @@ describe('generate', () => {
       fileServiceMock.upload.mockReset();
       repositoryMock.update.mockReset();
       auditServiceMock.record.mockReset();
+      metricsMock.recordCompleted.mockReset();
     });
 
     it('can generate pdf', (done) => {
@@ -469,6 +476,56 @@ describe('generate', () => {
         await job(item, true, jest.fn());
 
         expect(auditServiceMock.record).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('metrics', () => {
+      const queuedAt = '2026-12-04T18:00:00.000Z';
+      const item = {
+        tenantId: `${tenantId}`,
+        work: 'generate',
+        jobId: 'job-1',
+        // Work items are JSON over the queue, so the job receives the timestamp as a string.
+        timestamp: queuedAt as unknown as Date,
+        templateId: 'test-template',
+        fileType: GENERATED_PDF,
+        recordId: 'my-domain-record-1',
+        data: {},
+        context: {},
+        filename: 'test.pdf',
+        requestedBy: { id: 'tester', name: 'Testy McTester' },
+      } as PdfServiceWorkItem;
+
+      beforeEach(() => {
+        tokenProviderMock.getAccessToken.mockResolvedValueOnce('token');
+        configurationServiceMock.getConfiguration.mockResolvedValueOnce([{ 'test-template': templateEntity }]);
+        templateEntity.generate.mockResolvedValueOnce('content');
+      });
+
+      it('records one successful completion with the queued time', async () => {
+        fileServiceMock.upload.mockResolvedValueOnce({ id: 'file-1', urn: 'urn:file-1', filename: 'test.pdf' });
+
+        await job(item, true, jest.fn());
+
+        expect(metricsMock.recordCompleted).toHaveBeenCalledTimes(1);
+        expect(metricsMock.recordCompleted).toHaveBeenCalledWith(`${tenantId}`, 'test-template', 'success', queuedAt);
+      });
+
+      it('records one failed completion on terminal failure', async () => {
+        fileServiceMock.upload.mockRejectedValueOnce(new Error('oh noes!'));
+
+        await job(item, false, jest.fn());
+
+        expect(metricsMock.recordCompleted).toHaveBeenCalledTimes(1);
+        expect(metricsMock.recordCompleted).toHaveBeenCalledWith(`${tenantId}`, 'test-template', 'failure', queuedAt);
+      });
+
+      it('does not record a completion for an attempt that will be retried', async () => {
+        fileServiceMock.upload.mockRejectedValueOnce(new Error('oh noes!'));
+
+        await job(item, true, jest.fn());
+
+        expect(metricsMock.recordCompleted).not.toHaveBeenCalled();
       });
     });
   });

@@ -11,7 +11,7 @@ import { RequestHandler, Router } from 'express';
 import { checkSchema } from 'express-validator';
 import { v4 as uuidv4 } from 'uuid';
 import { Logger } from 'winston';
-import { requireBetaTesterOrAdmin, requireTenantServiceAdmin } from '../../middleware/authentication';
+import { requireCoreUser, requireTenantServiceAdmin } from '../../middleware/authentication';
 import {
   TenantArchivedAuditAction,
   TenantCreatedAuditAction,
@@ -27,9 +27,12 @@ import { TenantRepository } from '../repository';
 import { TenantServiceRoles } from '../roles';
 import { RealmService } from '../services/realm';
 import { ProvisioningTracker } from '../provisioning';
-import { ServiceClient, TenantCriteria } from '../types';
+import { MembershipReader, ServiceClient, TenantCriteria, WorkspaceClientRegistrar } from '../types';
 import { mapTenant } from './mappers';
-import { normalizeTenantName, validateEmailInDB, validateName } from './utils';
+import { getMemberships } from './memberships';
+import { DEFAULT_CREATION_LIMIT_PER_USER, getCreationAllowance, validateCreationLimit } from './creationLimit';
+import { normalizeTenantName, validateName } from './utils';
+import { registerWorkspaceClients } from './workspaceRegistrations';
 import { rateLimit } from 'express-rate-limit';
 
 interface TenantRouterProps {
@@ -39,6 +42,10 @@ interface TenantRouterProps {
   eventService: EventService;
   auditService: AuditService;
   provisioning?: ProvisioningTracker;
+  membershipReader?: MembershipReader;
+  membershipCacheSkipClients?: string[];
+  creationLimitPerUser?: number;
+  workspaceRegistrar?: WorkspaceClientRegistrar;
 }
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
@@ -342,6 +349,23 @@ export function restoreTenant(
   };
 }
 
+// Best effort: the tenant is usable without the workspace client, and the client can be registered again later.
+async function registerWorkspaceClient(
+  workspaceRegistrar: WorkspaceClientRegistrar | undefined,
+  tenant: { id: AdspId; realm: string },
+  logger: Logger,
+): Promise<void> {
+  if (!workspaceRegistrar) {
+    return;
+  }
+  try {
+    await workspaceRegistrar.register(tenant);
+    logger.info(`Registered the workspace client in realm '${tenant.realm}'.`, LOG_CONTEXT);
+  } catch (err) {
+    logger.warn(`Failed to register the workspace client in realm '${tenant.realm}': ${err.message}`, LOG_CONTEXT);
+  }
+}
+
 async function provisionRealm(
   entity: TenantEntity,
   clients: ServiceClient[],
@@ -350,6 +374,7 @@ async function provisionRealm(
   auditService: AuditService,
   user: User,
   logger: Logger,
+  workspaceRegistrar?: WorkspaceClientRegistrar,
 ): Promise<void> {
   try {
     await realmService.createRealm(clients, { realm: entity.realm, adminEmail: entity.adminEmail, name: entity.name });
@@ -365,6 +390,7 @@ async function provisionRealm(
         metadata: { realmProvisioning: 'new', serviceClientCount: clients.length },
       }),
     );
+    await registerWorkspaceClient(workspaceRegistrar, { id: AdspId.parse(tenant.id), realm: entity.realm }, logger);
   } catch (err) {
     logger.error(
       `Failed to provision tenant '${entity.name}': ${err.message}${err.responseData ? ` — KC: ${JSON.stringify(err.responseData)}` : ''}`,
@@ -403,6 +429,8 @@ export function createTenant(
   eventService: EventService,
   auditService: AuditService,
   provisioning = new ProvisioningTracker(),
+  creationLimitPerUser = DEFAULT_CREATION_LIMIT_PER_USER,
+  workspaceRegistrar?: WorkspaceClientRegistrar,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -421,7 +449,7 @@ export function createTenant(
       await validateName(logger, tenantRepository, name);
 
       if (!user.roles.includes(TenantServiceRoles.TenantServiceAdmin)) {
-        await validateEmailInDB(logger, tenantRepository, email);
+        await validateCreationLimit(logger, tenantRepository, email, creationLimitPerUser);
       }
 
       if (existingRealm) {
@@ -458,13 +486,41 @@ export function createTenant(
         res.status(202).send(tenant);
 
         provisioning
-          .track(provisionRealm(entity, clients || [], realmService, eventService, auditService, user, logger))
+          .track(
+            provisionRealm(
+              entity,
+              clients || [],
+              realmService,
+              eventService,
+              auditService,
+              user,
+              logger,
+              workspaceRegistrar,
+            ),
+          )
           .catch((err) => {
             logger.error(`Unhandled error during tenant provisioning: ${err.message}`, LOG_CONTEXT);
           });
       }
     } catch (err) {
       logger.error(`Error creating new tenant ${err.message}`, LOG_CONTEXT);
+      next(err);
+    }
+  };
+}
+
+export function getCreationLimit(
+  logger: Logger,
+  tenantRepository: TenantRepository,
+  creationLimitPerUser = DEFAULT_CREATION_LIMIT_PER_USER,
+): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      const user = req.user;
+      const exempt = user.roles.includes(TenantServiceRoles.TenantServiceAdmin);
+      res.send(await getCreationAllowance(tenantRepository, user.email, exempt ? null : creationLimitPerUser));
+    } catch (err) {
+      logger.error(`Failed to get tenant creation limit with error: ${err.message}`, LOG_CONTEXT);
       next(err);
     }
   };
@@ -477,8 +533,30 @@ export const createTenantV2Router = ({
   eventService,
   auditService,
   provisioning,
+  membershipReader,
+  membershipCacheSkipClients,
+  creationLimitPerUser,
+  workspaceRegistrar,
 }: TenantRouterProps): Router => {
   const router: Router = Router();
+
+  if (membershipReader) {
+    router.get(
+      '/memberships',
+      assertAuthenticatedHandler,
+      getMemberships(logger, tenantRepository, membershipReader, membershipCacheSkipClients),
+    );
+  }
+
+  if (workspaceRegistrar) {
+    router.post(
+      '/workspace-registrations',
+      rateLimitHandler,
+      assertAuthenticatedHandler,
+      requireTenantServiceAdmin,
+      registerWorkspaceClients(logger, tenantRepository, workspaceRegistrar),
+    );
+  }
 
   router.get(
     '/tenants',
@@ -511,8 +589,9 @@ export const createTenantV2Router = ({
   );
   router.post(
     '/tenants',
+    rateLimitHandler,
     assertAuthenticatedHandler,
-    requireBetaTesterOrAdmin,
+    requireCoreUser,
     createValidationHandler(
       ...checkSchema(
         {
@@ -534,7 +613,23 @@ export const createTenantV2Router = ({
         ['body'],
       ),
     ),
-    createTenant(logger, tenantRepository, realmService, eventService, auditService, provisioning),
+    createTenant(
+      logger,
+      tenantRepository,
+      realmService,
+      eventService,
+      auditService,
+      provisioning,
+      creationLimitPerUser,
+      workspaceRegistrar,
+    ),
+  );
+  router.get(
+    '/creation-limit',
+    rateLimitHandler,
+    assertAuthenticatedHandler,
+    requireCoreUser,
+    getCreationLimit(logger, tenantRepository, creationLimitPerUser),
   );
 
   router.get('/tenants/:id', assertAuthenticatedHandler, getTenant(logger, tenantRepository));

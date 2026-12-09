@@ -134,7 +134,7 @@ See [Set up form access requests](/adsp-monorepo/tutorials/form-service/access-r
 
 A form definition can send its submitted forms to a SharePoint list by setting `sharepointConfigurationId` to the ID of a [SharePoint service](sharepoint-service.md) destination. After each submit, form service pushes the form data and files to the destination, keyed by the submission ID (or the form ID when the definition has no submission records), so a repeated push updates the same row when the destination updates existing rows. When the definition generates a submission PDF, form service adds its link to that row once PDF service has generated it, which also needs a destination that updates existing rows. The push runs after the submit response and never fails the submission.
 
-A failed push that may pass is retried after 1 minute, 5 minutes, 30 minutes and 2 hours. When the retries run out, or the failure can't be fixed by retrying, form service sends `sharepoint-push-failed`. See [Form service integration](sharepoint-service.md#form-service-integration) for the data that is sent.
+A failed push that may pass is retried after 1 minute, 5 minutes, 30 minutes and 2 hours. Each retry sends `sharepoint-push-retried` and records a `sharepoint.push-retried` audit entry with its outcome. When the retries run out, or the failure can't be fixed by retrying, form service sends `sharepoint-push-failed` and records `sharepoint.push-failed`. See [Form service integration](sharepoint-service.md#form-service-integration) for the data that is sent.
 
 ## Data registers
 
@@ -195,10 +195,18 @@ Form service sends these domain events in the `form-service` namespace. Form eve
 | registration-submitted    | An access request for a restricted form is submitted.                                                                                                   |
 | registration-reviewed     | An access request is approved or denied.                                                                                                                |
 | sharepoint-push-failed    | A submitted form or its submission PDF could not be pushed to its SharePoint destination, after the retries ran out or on a failure retrying can't fix. |
+| sharepoint-push-retried   | A push to SharePoint was retried, with the attempt and its outcome.                                                                                     |
 
 Access request events use the request ID as the correlation ID, and include its `id`, `formDefinitionId`, `status`, `submittedAt`, `reviewedAt` and `reviewedBy`, and the form `definition` (`id` and `name`). `registration-submitted` also includes the form's `notificationEmail` and a `formAdminUrl` link to its access requests, when the form has a notification email. `registration-reviewed` also includes `approved` (`true` or `false`) and, for a denied request with a comment, `reviewComment`. The applicant's name, email address, user ID and answers are not included.
 
 `sharepoint-push-failed` includes the `formId`, `submissionId`, `destinationId`, `errorCode` and number of `attempts`, and no form data. Its `part` is `submission` for the submission row and its files, or `submission-pdf` for the PDF. When the PDF couldn't be generated, `errorCode` is `pdf-generation-failed` and `attempts` is left out.
+
+`sharepoint-push-retried` includes the `formId`, `submissionId`, `destinationId`, `part`, the `attempt` number (the first push is attempt 1) and its `outcome`:
+
+- `succeeded`;
+- `failed`, with the `errorCode` and `nextAttemptAt`;
+- `gave-up`, with the `errorCode`, sent alongside `sharepoint-push-failed`;
+- `dropped`, with the `reason` (`form-deleted`, `submission-deleted` or `destination-removed`), when the push can no longer be attempted. A submission PDF push keeps its destination, so it is not dropped when its form is deleted.
 
 When a definition sets a custom submission event (`event` in the submission actions), form service also sends that event, in the namespace and with the name it configures, each time a form is submitted.
 
@@ -228,18 +236,35 @@ Form service records audit events in the `form-service` namespace of the [audit 
 | data-register.deleted   | administrative | warning  | standard        | A data register is deleted.                                                                                                                                                                                                                                          |
 | registration.submitted  | administrative | info     | standard        | An access request is submitted.                                                                                                                                                                                                                                      |
 | registration.reviewed   | administrative | info     | compliance      | An access request is approved or denied.                                                                                                                                                                                                                             |
+| sharepoint.push-failed  | runtime        | warning  | standard        | A push to SharePoint finally failed, wherever `sharepoint-push-failed` is sent, with the same `part`, `destinationId`, `submissionId`, `errorCode` and `attempts` in the metadata.                                                                                   |
+| sharepoint.push-retried | runtime        | info     | standard        | A push to SharePoint was retried, with the same details as `sharepoint-push-retried` in the metadata. The status is `success` for a retry that succeeded and `failure` otherwise.                                                                                    |
 
 Access request records use `{ type: 'registration', id: <request ID> }` as the resource and the request ID as the correlation ID, with the `definitionId` and `status` in the metadata.
 
 Data register records use `{ type: 'data-register', id: <name>, name: <name> }` as the resource and the register name as the correlation ID. Configuration service also records `configuration.updated` and `configuration.deleted` for the underlying configuration, attributed to the form service account; the form service records identify the user who made the change.
 
-Operations that an intake application performs for an anonymous applicant are recorded with the actor `{ id: 'anonymous-applicant', type: 'user', name: 'Anonymous applicant' }` and the intake application's service account ID as `callerId` in the metadata. The draft expiry job is recorded with the system actor `form-service-job`. Other operations are recorded with the signed-in user or service account.
+Operations that an intake application performs for an anonymous applicant are recorded with the actor `{ id: 'anonymous-applicant', type: 'user', name: 'Anonymous applicant' }` and the intake application's service account ID as `callerId` in the metadata. The draft expiry job and SharePoint pushes are recorded with the system actor `form-service-job`. Other operations are recorded with the signed-in user or service account.
 
-Reading forms, submissions or form data (other than by access code) is not audited. Submission disposition and notes are not audited. Denied and failed operations are not recorded. Changes to form definitions are not recorded by form service, since form definitions are managed in the [configuration service](configuration-service.md); audit records of those changes are in the `configuration-service` namespace.
+Reading forms, submissions or form data (other than by access code) is not audited. Submission disposition and notes are not audited. Denied and failed API operations are not recorded. Changes to form definitions are not recorded by form service, since form definitions are managed in the [configuration service](configuration-service.md); audit records of those changes are in the `configuration-service` namespace.
 
 Draft data is saved frequently, so form service sends audit events in batches of up to 100 events. On shutdown, it waits for in-flight requests to complete and then delivers the buffered events before exiting. Audit failures are logged by the SDK and do not fail the form operation. The form service account requires the `audit-writer` role of `urn:ads:platform:audit-service`.
 
 Audit recording is on by default. Set the environment variable `FORM_AUDIT_ENABLED=false` on form service to turn it off, or `true` to turn it on regardless of the SDK `AUDIT_ENABLED` variable, which applies when `FORM_AUDIT_ENABLED` is not set. The action catalog is still registered while recording is off, so turning it back on needs only a restart.
+
+## Usage metrics
+
+When OpenTelemetry metrics export is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`), form service records these tenant usage metrics with the `form-service` meter. Each series has `adsp_tenant_id`, the bare tenant ID (the last segment of the tenant URN). `applicant` is `anonymous` or `authenticated`, from the form's `anonymousApplicant` flag (set when an intake application creates the form for an applicant other than itself), not from whether the caller signed in. Only completed operations are counted, and dry runs are not counted. Access request submissions are not form submissions and are not counted.
+
+| metric                       | type    | labels                                                                | recorded when                                                                                                                                                                                               |
+| :--------------------------- | :------ | :-------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| adsp.form.forms.created      | counter | `adsp_tenant_id`, `definition_id`, `applicant`, `submitted_on_create` | A form is created, once per form. `submitted_on_create` is `true` when the form is submitted in the same request (`submit: true`). Unlike the `form-created` event, it counts those forms too.              |
+| adsp.form.submissions        | counter | `adsp_tenant_id`, `definition_id`, `applicant`                        | A form is submitted, through the `submit` operation or on create. A failed submit is not counted.                                                                                                           |
+| adsp.form.drafts.deleted     | counter | `adsp_tenant_id`, `applicant`, `reason`                               | A draft or locked form is deleted, by a user through the API (`reason` is `user`) or by the draft expiry job after its lock expires (`lock_expired`). Deleting a submitted or archived form is not counted. |
+| adsp.form.drafts.outstanding | gauge   | `adsp_tenant_id`, `applicant`, `state`                                | The number of draft and locked forms. `state` is `locked`, `inactive_90d` for drafts not accessed in 90 days, or `active` for other drafts.                                                                 |
+
+`adsp.form.drafts.outstanding` is read from a database count that each service instance refreshes every 15 minutes, so collecting it does not query the database and it can lag by up to 15 minutes. Every instance reports the same shared count, so take the maximum across instances rather than the sum. A series that no longer has forms is reported as 0. If a refresh fails, the previous count is kept and the error is logged.
+
+The counters are per instance; sum them across instances. Labels never include user IDs, form IDs, email addresses or form data.
 
 ## Code examples
 

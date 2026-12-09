@@ -4,8 +4,11 @@ import {
   fetchSharepointCredentialStatusSuccess,
   fetchSharepointForms,
   fetchSharepointFormsSuccess,
+  lookUpSharepointName,
+  lookUpSharepointNameSuccess,
   setUpSharepointDestination,
   setUpSharepointDestinationSuccess,
+  sharepointLookupKey,
   testSharepointDestination,
   testSharepointDestinationSuccess,
   updateSharepointConfigurationSuccess,
@@ -84,7 +87,7 @@ describe('sharepointReducer', () => {
       expect(state.verifyResults['hr-intake']).toEqual({ loading: false, report: { ready: false, lists: [] } });
     });
 
-    it('stores what a setup did, or the lists whose names were already taken', () => {
+    it('stores what a setup did, or why it failed', () => {
       const setup = { createdLists: [], createdColumns: [], indexedColumns: [], failures: [], permissionDenied: true };
       let state = sharepointReducer(undefined, setUpSharepointDestination('hr-intake'));
       expect(state.verifyResults['hr-intake'].loading).toBe(true);
@@ -92,9 +95,11 @@ describe('sharepointReducer', () => {
       state = sharepointReducer(state, setUpSharepointDestinationSuccess('hr-intake', { report, setup }));
       expect(state.verifyResults['hr-intake']).toEqual({ loading: false, report, setup });
 
-      const listNameTaken = [{ index: 0, dataPath: 'pets', listName: 'Pets', listId: 'l2' }];
-      state = sharepointReducer(state, setUpSharepointDestinationSuccess('hr-intake', { report, listNameTaken }));
-      expect(state.verifyResults['hr-intake']).toEqual({ loading: false, report, listNameTaken });
+      state = sharepointReducer(
+        state,
+        setUpSharepointDestinationSuccess('hr-intake', { report, errorCode: 'network' }),
+      );
+      expect(state.verifyResults['hr-intake']).toEqual({ loading: false, report, errorCode: 'network' });
     });
 
     it('clears the last report when a destination is saved and will be verified', () => {
@@ -105,6 +110,26 @@ describe('sharepointReducer', () => {
       state = sharepointReducer(state, verifySharepointDestinationSuccess('hr-intake', { report }));
       state = sharepointReducer(state, updateSharepointDestination(destination));
       expect(state.verifyResults['hr-intake']).toEqual({ loading: false, report });
+    });
+  });
+
+  describe('looking a name up', () => {
+    it('marks the name as checking, then stores what was found', () => {
+      const action = lookUpSharepointName('hr-site', 'Applicant documents', 'documentLibrary');
+      let state = sharepointReducer(undefined, action);
+      expect(state.nameLookups[action.key]).toEqual({ loading: true });
+
+      state = sharepointReducer(state, lookUpSharepointNameSuccess(action.key, { status: 'found', listId: 'lib-7' }));
+      expect(state.nameLookups[action.key]).toEqual({ loading: false, status: 'found', listId: 'lib-7' });
+    });
+
+    it('keys a lookup by connection, kind and name', () => {
+      expect(lookUpSharepointName('hr-site', 'Members', 'list').key).not.toBe(
+        lookUpSharepointName('hr-site', 'Members', 'documentLibrary').key,
+      );
+      expect(lookUpSharepointName('hr-site', 'Members', 'list').key).toBe(
+        sharepointLookupKey('hr-site', 'list', 'Members'),
+      );
     });
   });
 });

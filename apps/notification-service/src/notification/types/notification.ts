@@ -40,4 +40,6 @@ export interface Notification extends NotificationContent {
 
 export interface NotificationWorkItem extends Notification {
   generationId: string;
+  // ISO 8601 time the item was generated; absent on items queued before it was introduced.
+  generatedAt?: string;
 }

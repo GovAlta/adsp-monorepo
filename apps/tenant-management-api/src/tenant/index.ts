@@ -6,6 +6,7 @@ import { ProvisioningTracker } from './provisioning';
 import { TenantRepository } from './repository';
 import { createTenantRouter, createTenantV2Router } from './router';
 import { RealmService } from './services';
+import { MembershipReader, WorkspaceClientRegistrar } from './types';
 export * from './audit';
 export * from './configuration';
 export * from './events';
@@ -16,6 +17,7 @@ export * from './repository';
 export * from './roles';
 export * from './services';
 export * from './types';
+export * from './workspaceClient';
 
 interface TenantMiddlewareProps {
   logger: Logger;
@@ -25,6 +27,10 @@ interface TenantMiddlewareProps {
   configurationHandler: RequestHandler;
   realmService: RealmService;
   provisioning: ProvisioningTracker;
+  membershipReader?: MembershipReader;
+  membershipCacheSkipClients?: string[];
+  creationLimitPerUser?: number;
+  workspaceRegistrar?: WorkspaceClientRegistrar;
 }
 
 export function applyTenantMiddleware(
@@ -37,9 +43,21 @@ export function applyTenantMiddleware(
     auditService,
     realmService,
     provisioning,
+    membershipReader,
+    membershipCacheSkipClients,
+    creationLimitPerUser,
+    workspaceRegistrar,
   }: TenantMiddlewareProps,
 ): Application {
-  const tenantRouter = createTenantRouter({ tenantRepository, eventService, realmService, auditService, provisioning });
+  const tenantRouter = createTenantRouter({
+    tenantRepository,
+    eventService,
+    realmService,
+    auditService,
+    provisioning,
+    creationLimitPerUser,
+    workspaceRegistrar,
+  });
   const tenantV2Router = createTenantV2Router({
     logger,
     tenantRepository,
@@ -47,6 +65,10 @@ export function applyTenantMiddleware(
     eventService,
     auditService,
     provisioning,
+    membershipReader,
+    membershipCacheSkipClients,
+    creationLimitPerUser,
+    workspaceRegistrar,
   });
 
   app.use(

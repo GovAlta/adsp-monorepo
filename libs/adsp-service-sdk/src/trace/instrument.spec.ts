@@ -1,6 +1,14 @@
 import axios from 'axios';
-import { context as otelContext, propagation, trace as otelTrace, SpanStatusCode } from '@opentelemetry/api';
+import {
+  context as otelContext,
+  propagation,
+  ROOT_CONTEXT,
+  trace as otelTrace,
+  SpanStatusCode,
+} from '@opentelemetry/api';
+import { RPCType, setRPCMetadata } from '@opentelemetry/core';
 import { Logger } from 'winston';
+import { getCapturedRouteTemplate } from '../utils/route';
 import { createHttpServerTraceHandler, instrumentAxios } from './instrument';
 
 jest.mock('axios');
@@ -283,6 +291,26 @@ describe('instrument', () => {
 
       withSpy.mockRestore();
       setSpanSpy.mockRestore();
+    });
+
+    it('leaves the server span to the HTTP auto-instrumentation and captures the route for it', () => {
+      const startSpan = jest.fn();
+      const tracerProvider = { getTracer: () => ({ startSpan }) };
+      const instrumentedContext = setRPCMetadata(ROOT_CONTEXT, { type: RPCType.HTTP, span: {} as never });
+      const activeSpy = jest.spyOn(otelContext, 'active').mockReturnValue(instrumentedContext);
+      const req: Record<string, unknown> = { method: 'GET', baseUrl: '/form/v1', headers: {} };
+      const next = jest.fn();
+
+      createHttpServerTraceHandler(tracerProvider as never)(req as never, {} as never, next);
+      // Express assigns the route while the router is on the stack, then restores baseUrl.
+      req.route = { path: '/forms/:id' };
+      req.baseUrl = '';
+
+      expect(startSpan).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith();
+      expect(getCapturedRouteTemplate(req as never)).toBe('/form/v1/forms/:id');
+
+      activeSpy.mockRestore();
     });
   });
 

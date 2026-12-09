@@ -51,6 +51,10 @@ parameters:
     description: Memory request for the API container.
     displayName: Memory Request
     value: '50Mi'
+  - name: TENANT_PROVISIONING_RECOVERY_ENABLED
+    description: Run the stuck provisioning recovery job in the job deployment.
+    displayName: Tenant Provisioning Recovery Enabled
+    value: 'false'
 objects:
   # Tenant Management API Objects
 
@@ -255,7 +259,7 @@ objects:
                 - name: TENANT_RETENTION_DAYS
                   value: '365'
                 - name: TENANT_PROVISIONING_RECOVERY_ENABLED
-                  value: 'true'
+                  value: '${TENANT_PROVISIONING_RECOVERY_ENABLED}'
                 - name: MONGO_USER
                   valueFrom:
                     secretKeyRef:

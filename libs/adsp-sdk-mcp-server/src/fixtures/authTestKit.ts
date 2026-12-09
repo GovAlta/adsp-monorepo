@@ -10,6 +10,7 @@ export const TEST_RESOURCE = `${TEST_PUBLIC_URL}/mcp`;
 export const TEST_CORE_REALM = 'core';
 export const TEST_MCP_CLIENT_ID = 'urn:ads:platform:adsp-mcp';
 export const TEST_SERVER_CLIENT_ID = 'urn:ads:platform:adsp-mcp-server';
+export const TEST_TENANT_CLIENT_ID = 'urn:ads:platform:adsp-mcp';
 export const TENANT_SERVICE_AUDIENCE = 'urn:ads:platform:tenant-service';
 
 export type RealmMode = 'ok' | 'missing' | 'down' | 'hang';
@@ -17,6 +18,8 @@ export type RealmMode = 'ok' | 'missing' | 'down' | 'hang';
 export interface IssuedCodeOptions {
   /** Claims of the token the code is exchanged for; `azp` defaults to the client that redeems it. */
   claims?: Record<string, unknown>;
+  /** Claims of the tokens a refresh issues, such as after a role is revoked; defaults to `claims`. */
+  refreshClaims?: Record<string, unknown>;
   accessExpiresIn?: number;
   refreshExpiresIn?: number;
 }
@@ -115,7 +118,9 @@ export async function createAuthTestKit(): Promise<AuthTestKit> {
       const refreshToken = form.get('refresh_token') ?? '';
       const grant = refreshTokens.get(refreshToken);
       refreshTokens.delete(refreshToken);
-      return grant?.realm === realm && grant.clientId === clientId ? issueTokens(grant, clientId) : undefined;
+      return grant?.realm === realm && grant.clientId === clientId
+        ? issueTokens({ ...grant, claims: grant.refreshClaims ?? grant.claims }, clientId)
+        : undefined;
     }
     return undefined;
   }
@@ -216,6 +221,8 @@ export async function createAuthTestKit(): Promise<AuthTestKit> {
       coreRealm: TEST_CORE_REALM,
       mcpClientId: TEST_MCP_CLIENT_ID,
       serverClientId: TEST_SERVER_CLIENT_ID,
+      tenantClientId: TEST_TENANT_CLIENT_ID,
+      environmentName: 'Dev',
     }),
     async close() {
       sockets.forEach((socket) => socket.destroy());

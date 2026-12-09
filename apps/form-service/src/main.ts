@@ -1,6 +1,3 @@
-// Must stay first: it patches mongoose via require-hook, and ./mongo below loads mongoose
-// during the import phase.
-import './tracing';
 import * as express from 'express';
 import { readFile } from 'fs';
 import { promisify } from 'util';
@@ -62,9 +59,12 @@ import {
   RegistrationSubmittedDefinition,
   RegistrationReviewedDefinition,
   SharePointPushFailedDefinition,
+  SharePointPushRetriedDefinition,
   createSharePointRetryService,
   createSubmissionPdfJob,
   parseRetryDelays,
+  createFormMetrics,
+  createOutstandingDraftsGauge,
 } from './form';
 import { closeRepositories, createRepositories } from './mongo';
 import { createNotificationService } from './notification';
@@ -111,6 +111,7 @@ const initializeApp = async () => {
     metricsHandler,
     healthCheck,
     traceHandler,
+    meterProvider,
     shutdownTelemetry,
   } = await initializePlatform(
     {
@@ -183,6 +184,7 @@ const initializeApp = async () => {
         RegistrationSubmittedDefinition,
         RegistrationReviewedDefinition,
         SharePointPushFailedDefinition,
+        SharePointPushRetriedDefinition,
       ],
       eventStreams: [SubmittedFormPdfUpdatesStream, FormQuestionUpdatesStream],
       auditActions: FormAuditActions,
@@ -342,6 +344,10 @@ const initializeApp = async () => {
     notificationService,
   });
 
+  const meter = meterProvider?.getMeter('form-service');
+  const metrics = createFormMetrics(meter);
+  const outstandingDraftsGauge = createOutstandingDraftsGauge(meter, repositories.outstandingDraftRepository, logger);
+
   const sharepointService = createSharePointRetryService({
     apiId: adspId`${serviceId}:v1`,
     logger,
@@ -350,6 +356,7 @@ const initializeApp = async () => {
     formRepository: repositories.formRepository,
     submissionRepository: repositories.formSubmissionRepository,
     eventService,
+    auditService,
     retryDelaysSeconds: parseRetryDelays(environment.SHAREPOINT_RETRY_DELAYS),
   });
 
@@ -391,6 +398,7 @@ const initializeApp = async () => {
     submissionRepository: repositories.formSubmissionRepository,
     sharepointService,
     eventService,
+    auditService,
   });
 
   pdfEventSubscriber.getItems().subscribe(({ item, done }) => {
@@ -415,6 +423,7 @@ const initializeApp = async () => {
     pdfService,
     sharepointService,
     calendarService,
+    metrics,
   });
 
   const swagger = JSON.parse(await promisify(readFile)(`${__dirname}/swagger.json`, 'utf8'));
@@ -445,10 +454,10 @@ const initializeApp = async () => {
   const errorHandler = createErrorHandler(logger);
   app.use(errorHandler);
 
-  return { app, auditService, shutdownTelemetry };
+  return { app, auditService, shutdownTelemetry, outstandingDraftsGauge };
 };
 
-initializeApp().then(({ app, auditService, shutdownTelemetry }) => {
+initializeApp().then(({ app, auditService, shutdownTelemetry, outstandingDraftsGauge }) => {
   const port = environment.PORT || 3343;
 
   const server = app.listen(port, () => {
@@ -461,7 +470,10 @@ initializeApp().then(({ app, auditService, shutdownTelemetry }) => {
     server,
     auditService,
     shutdownTelemetry,
-    closeDatabase: closeRepositories,
+    closeDatabase: async () => {
+      outstandingDraftsGauge.stop();
+      await closeRepositories();
+    },
     logger,
   });
   process.once('SIGTERM', shutdown);

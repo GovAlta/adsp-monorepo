@@ -2,7 +2,7 @@ import { decode, JwtPayload } from 'jsonwebtoken';
 import * as fs from 'fs';
 import { createServer, Server as HttpServer } from 'http';
 import type { AddressInfo } from 'net';
-import { TEST_CORE_REALM, TEST_PUBLIC_URL, TEST_SERVER_CLIENT_ID } from './fixtures/authTestKit';
+import { TEST_CORE_REALM, TEST_PUBLIC_URL, TEST_SERVER_CLIENT_ID, TEST_TENANT_CLIENT_ID } from './fixtures/authTestKit';
 import {
   authHeaders,
   listen,
@@ -36,16 +36,30 @@ interface TenantRequest {
   adminEmail: string | null;
 }
 
-/** Directory and tenant-service on one port, recording what tenant-service was sent. */
-async function startPlatform(): Promise<{ server: HttpServer; url: string; tenantRequests: TenantRequest[] }> {
+/** Directory, tenant-service and configuration-service on one port, recording what they were sent. */
+async function startPlatform(): Promise<{
+  server: HttpServer;
+  url: string;
+  tenantRequests: TenantRequest[];
+  configurationRequests: string[];
+}> {
   const tenantRequests: TenantRequest[] = [];
+  const configurationRequests: string[] = [];
   let url = '';
   const server = createServer((req, res) => {
     const requestUrl = new URL(req.url ?? '/', url);
     if (requestUrl.pathname === '/directory/v2/namespaces/platform/entries') {
-      res
-        .writeHead(200, { 'content-type': 'application/json' })
-        .end(JSON.stringify([{ urn: 'urn:ads:platform:tenant-service:v2', url: `${url}/api/tenant/v2` }]));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify([
+          { urn: 'urn:ads:platform:tenant-service:v2', url: `${url}/api/tenant/v2` },
+          { urn: 'urn:ads:platform:configuration-service:v2', url },
+        ]),
+      );
+      return;
+    }
+    if (requestUrl.pathname === '/configuration/v2/configuration/platform/tenant-service/latest') {
+      configurationRequests.push(req.headers.authorization ?? '');
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
       return;
     }
     if (requestUrl.pathname === '/api/tenant/v2/tenants') {
@@ -60,7 +74,7 @@ async function startPlatform(): Promise<{ server: HttpServer; url: string; tenan
   });
   await new Promise<void>((resolveListening) => server.listen(0, '127.0.0.1', resolveListening));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { server, url, tenantRequests };
+  return { server, url, tenantRequests, configurationRequests };
 }
 
 beforeAll(startTestAuth);
@@ -288,5 +302,147 @@ describe('signing in to list tenants on hosted /mcp', () => {
     } finally {
       [...consoleSpies, ...writeSpies].forEach((spy) => spy.mockRestore());
     }
+  });
+});
+
+describe('signing in to a tenant from a live tool on hosted /mcp', () => {
+  const TENANT_ADMIN = { 'urn:ads:platform:tenant-service': { roles: ['tenant-admin'] } };
+  let platform: Awaited<ReturnType<typeof startPlatform>>;
+  let running: RunningApp | undefined;
+
+  beforeAll(async () => {
+    platform = await startPlatform();
+  });
+
+  afterAll(async () => {
+    platform.server.closeAllConnections();
+    await new Promise((resolveClosed) => platform.server.close(resolveClosed));
+  });
+
+  afterEach(async () => {
+    if (running) {
+      await stop(running);
+      running = undefined;
+    }
+  });
+
+  async function start(): Promise<RunningApp> {
+    running = await listen(
+      createMcpHttpApp({
+        docsRoot: FIXTURE_DOCS_ROOT,
+        config: testConfig({ auth: testAuth().hostedAuth(TEST_PUBLIC_URL, platform.url), rateLimitPerMinute: 0 }),
+      }),
+    );
+    return running;
+  }
+
+  async function listServiceRoles(app: RunningApp, tenant: string, caller: Record<string, unknown> = {}) {
+    const call = {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: { name: 'list_service_roles', arguments: { tenant } },
+    };
+    const response = await postMcp(app.endpoint, call, authHeaders(caller));
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+
+  /** Follows a sign-in link to whichever realm `/oauth/start` sends the browser to. */
+  async function completeSignIn(app: RunningApp, signInUrl: string, claims: Record<string, unknown> = {}) {
+    const state = new URL(signInUrl).searchParams.get('state') as string;
+    const start = await fetch(new URL(`/oauth/start?state=${state}`, app.endpoint), { redirect: 'manual' });
+    const authorize = new URL(start.headers.get('location') as string);
+    const realm = /\/auth\/realms\/([^/]+)\//.exec(authorize.pathname)?.[1] as string;
+    const code = testAuth().issueCode(realm, authorize.searchParams.get('code_challenge') as string, { claims });
+    return { authorize, callback: await fetch(new URL(`/oauth/callback?code=${code}&state=${state}`, app.endpoint)) };
+  }
+
+  async function promptedUrl(body: {
+    error?: { code: number; message: string; data: { elicitations: { url: string }[] } };
+  }) {
+    expect(body.error?.code).toBe(-32042);
+    expect(body.error?.data.elicitations).toHaveLength(1);
+    const [{ url }] = body.error?.data.elicitations ?? [];
+    expect(body.error?.message).toContain(url);
+    return url;
+  }
+
+  async function signedInToCore(app: RunningApp) {
+    await completeSignIn(app, await promptedUrl(await listServiceRoles(app, TENANT.name)));
+  }
+
+  it('asks for a tenant sign-in through the core broker, then calls ADSP with the tenant token', async () => {
+    const app = await start();
+    await signedInToCore(app);
+
+    const { authorize, callback } = await completeSignIn(
+      app,
+      await promptedUrl(await listServiceRoles(app, TENANT.name)),
+      { resource_access: TENANT_ADMIN },
+    );
+    const before = platform.configurationRequests.length;
+    const retried = await listServiceRoles(app, TENANT.name);
+
+    expect(authorize.pathname).toBe(`/auth/realms/${TENANT.realm}/protocol/openid-connect/auth`);
+    expect(authorize.searchParams.get('client_id')).toBe(TEST_TENANT_CLIENT_ID);
+    expect(authorize.searchParams.get('kc_idp_hint')).toBe('core');
+    expect(callback.status).toBe(200);
+    expect(retried.result.isError).toBeFalsy();
+    const [authorization] = platform.configurationRequests.slice(before);
+    const tenantToken = decode(authorization.replace('Bearer ', '')) as JwtPayload;
+    expect(tenantToken['azp']).toBe(TEST_TENANT_CLIENT_ID);
+    expect(tenantToken.iss).toBe(testAuth().issuer(TENANT.realm));
+  });
+
+  it('stores nothing for a user who is not a tenant admin, and names the tenant on the retry', async () => {
+    const app = await start();
+    await signedInToCore(app);
+
+    const { callback } = await completeSignIn(app, await promptedUrl(await listServiceRoles(app, TENANT.name)));
+    const retried = await listServiceRoles(app, TENANT.name);
+
+    expect(callback.status).toBe(400);
+    expect(retried.result.isError).toBe(true);
+    expect(retried.result.content[0].text).toContain(`not a tenant admin of ${TENANT.name}`);
+    await promptedUrl(await listServiceRoles(app, TENANT.name));
+  });
+
+  it('refuses a tenant token for another email than the core sign-in', async () => {
+    const app = await start();
+    await signedInToCore(app);
+
+    const { callback } = await completeSignIn(app, await promptedUrl(await listServiceRoles(app, TENANT.name)), {
+      resource_access: TENANT_ADMIN,
+      email: 'someone-else@example.test',
+    });
+
+    expect(callback.status).toBe(400);
+    expect((await listServiceRoles(app, TENANT.name)).result.content[0].text).toContain('same account');
+  });
+
+  it('never uses a tenant sign-in for another tenant or another user', async () => {
+    const app = await start();
+    await signedInToCore(app);
+    await completeSignIn(app, await promptedUrl(await listServiceRoles(app, TENANT.name)), {
+      resource_access: TENANT_ADMIN,
+    });
+
+    await promptedUrl(await listServiceRoles(app, 'beta-realm'));
+    await promptedUrl(await listServiceRoles(app, TENANT.name, { sub: 'user-2' }));
+  });
+
+  it('asks for the tenant sign-in again after a restart', async () => {
+    const before = await start();
+    await signedInToCore(before);
+    await completeSignIn(before, await promptedUrl(await listServiceRoles(before, TENANT.name)), {
+      resource_access: TENANT_ADMIN,
+    });
+    await stop(before);
+
+    const after = await start();
+    await signedInToCore(after);
+
+    await promptedUrl(await listServiceRoles(after, TENANT.name));
   });
 });

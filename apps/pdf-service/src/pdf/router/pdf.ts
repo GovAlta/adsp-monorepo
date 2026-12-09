@@ -33,6 +33,7 @@ import {
 import { pdfGenerationQueued } from '../events';
 import { GENERATED_PDF } from '../fileTypes';
 import { PdfServiceWorkItem } from '../job';
+import { PdfMetrics } from '../metrics';
 import { PdfTemplateEntity } from '../model';
 import { ServiceRoles } from '../roles';
 import { ConfigurationDeleteOperation, ConfigurationUpdateOperation, PdfTemplateConfiguration } from '../types';
@@ -47,6 +48,7 @@ export interface RouterProps {
   fileService: FileService;
   directory: ServiceDirectory;
   tokenProvider: TokenProvider;
+  metrics?: PdfMetrics;
 }
 
 function mapPdfTemplate({
@@ -331,6 +333,7 @@ export function generatePdf(
   queueService: WorkQueueService<PdfServiceWorkItem>,
   logger: Logger,
   auditService: AuditService,
+  metrics?: PdfMetrics,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -378,6 +381,7 @@ export function generatePdf(
         },
       });
       logger.info(`Successfully sent the job ${job.id} to work queue.`);
+      metrics?.recordRequested(`${tenantId}`, templateId);
 
       eventService.send(pdfGenerationQueued(tenantId, job.id, templateId, context, { id: user.id, name: user.name }));
       logger.info(`Successfully sent the job ${job.id} generation message to the event queue.`);
@@ -438,6 +442,7 @@ export function createPdfRouter({
   logger,
   directory,
   tokenProvider,
+  metrics,
 }: RouterProps): Router {
   const router = Router();
 
@@ -505,7 +510,7 @@ export function createPdfRouter({
       body('context').optional().isObject(),
     ),
     getTemplate('body'),
-    generatePdf(serviceId, repository, eventService, fileService, queueService, logger, auditService),
+    generatePdf(serviceId, repository, eventService, fileService, queueService, logger, auditService, metrics),
   );
   router.get('/jobs/:jobId', createValidationHandler(param('jobId').isUUID()), getGeneratedFile(serviceId, repository));
 

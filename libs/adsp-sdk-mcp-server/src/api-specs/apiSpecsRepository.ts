@@ -187,8 +187,10 @@ export class ApiSpecsRepository {
 
   read(service: ApiServiceSummary, method: string, path: string): ApiEndpoint | undefined {
     const wantedMethod = method.toUpperCase();
+    const wantedPath = path.startsWith('/') ? path : `/${path}`;
     return this.operations.find(
-      ({ endpoint }) => endpoint.service === service.app && endpoint.method === wantedMethod && endpoint.path === path,
+      ({ endpoint }) =>
+        endpoint.service === service.app && endpoint.method === wantedMethod && endpoint.path === wantedPath,
     )?.endpoint;
   }
 

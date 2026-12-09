@@ -191,6 +191,25 @@ export const createAdspMcpPublicClientConfig = (id: string): ClientRepresentatio
     'Scope restricted to configuration-admin via clientScopeMappings.',
 });
 
+// clean-code-ignore: RULE-19 constants only; covered by keycloak.spec.ts and tenant-admin-role-backfill.spec.ts
+export const TENANT_METRICS_GATEWAY_CLIENT_ID = 'urn:ads:platform:tenant-metrics-gateway';
+export const TENANT_METRICS_VIEWER_ROLE = 'tenant-metrics-viewer';
+
+/**
+ * The tenant metrics gateway checks this role, through the memberships endpoint, before it shows a user a tenant's
+ * usage charts. The gateway doesn't register itself as a service, so new realms get its client and role from here.
+ */
+export const TENANT_METRICS_GATEWAY_SERVICE_CLIENT: { serviceId: AdspId; roles: ServiceRole[] } = {
+  serviceId: AdspId.parse(TENANT_METRICS_GATEWAY_CLIENT_ID),
+  roles: [
+    {
+      role: TENANT_METRICS_VIEWER_ROLE,
+      description: 'Tenant metrics viewer role that allows viewing usage charts of the tenant in tenant Grafana.',
+      inTenantAdmin: true,
+    },
+  ],
+};
+
 export const ADSP_CLI_CI_CLIENT_ID = 'adsp-cli-ci';
 
 export const MASTER_REALM = 'master';
@@ -203,7 +222,19 @@ export const MASTER_REALM = 'master';
  */
 export const ROTATION_NOTICE_JOB_REALM_ROLES = ['view-realm', 'view-clients', 'query-clients', 'manage-clients'];
 
-export const createRotationNoticeClientScopeConfig = (name: string) => ({
+/**
+ * Roles on a tenant realm's `<realm>-realm` client that the membership reader's `<prefix><realm>` scope holds. It reads
+ * users and their roles, and looks up a client by its client ID for that client's effective roles.
+ */
+export const MEMBERSHIP_READER_REALM_ROLES = ['view-users', 'query-clients'];
+
+/**
+ * Roles on a tenant realm's `<realm>-realm` client that the unified workspace registrar's `<prefix><realm>` scope
+ * holds: enough to create an initial access token for registering a client in the realm.
+ */
+export const WORKSPACE_REGISTRAR_REALM_ROLES = ['manage-clients'];
+
+export const createRealmScopeConfig = (name: string) => ({
   name,
   protocol: 'openid-connect',
   attributes: { 'include.in.token.scope': 'false', 'display.on.consent.screen': 'false' },

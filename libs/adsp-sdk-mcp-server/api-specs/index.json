@@ -148,7 +148,7 @@
     "urn": "urn:ads:platform:sharepoint-service",
     "name": "SharePoint service",
     "title": "SharePoint service",
-    "operations": 8,
+    "operations": 9,
     "file": "sharepoint-service.json"
   },
   {
@@ -172,7 +172,7 @@
     "urn": "urn:ads:platform:tenant-service",
     "name": "Tenant service",
     "title": "Tenant management service",
-    "operations": 25,
+    "operations": 28,
     "file": "tenant-management-api.json"
   },
   {
@@ -180,7 +180,7 @@
     "urn": "urn:ads:platform:token-handler",
     "name": "Token handler",
     "title": "Token handler",
-    "operations": 13,
+    "operations": 22,
     "file": "token-handler.json"
   },
   {

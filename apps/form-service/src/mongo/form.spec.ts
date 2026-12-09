@@ -341,4 +341,62 @@ describe('MongoFormRepository', () => {
       expect(deleted).toBe(false);
     });
   });
+
+  describe('countOutstandingDrafts', () => {
+    const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+    const inactiveBefore = new Date('2024-01-01T00:00:00Z');
+    const recent = daysFrom(inactiveBefore, 1);
+    const old = daysFrom(inactiveBefore, -1);
+
+    it('matches a direct count for each tenant, applicant and state', async () => {
+      await saveForms(
+        { id: 'active-form', lastAccessed: recent },
+        { lastAccessed: recent },
+        { lastAccessed: old },
+        { lastAccessed: recent, anonymousApplicant: true },
+        { status: FormStatus.Locked, locked: old, lastAccessed: old },
+        { tenantId: otherTenantId, lastAccessed: old, anonymousApplicant: true },
+        { status: FormStatus.Submitted, lastAccessed: recent },
+        { status: FormStatus.Archived, lastAccessed: old },
+        { lastAccessed: recent, dryRun: true },
+      );
+      // Records from before the flag existed are counted as not anonymous.
+      const legacy = await formModel.findOne({ id: 'active-form' }, { _id: 0 }).lean();
+      delete legacy.anonymousApplicant;
+      await formModel.collection.insertOne({ ...legacy, id: 'legacy-form', applicantId: 'legacy-form' });
+
+      const counts = await repo.countOutstandingDrafts(inactiveBefore);
+
+      expect(counts).toHaveLength(5);
+      expect(counts).toEqual(
+        expect.arrayContaining([
+          { tenantId: tenantId.toString(), anonymousApplicant: false, state: 'active', count: 3 },
+          { tenantId: tenantId.toString(), anonymousApplicant: false, state: 'inactive_90d', count: 1 },
+          { tenantId: tenantId.toString(), anonymousApplicant: true, state: 'active', count: 1 },
+          { tenantId: tenantId.toString(), anonymousApplicant: false, state: 'locked', count: 1 },
+          { tenantId: otherTenantId.toString(), anonymousApplicant: true, state: 'inactive_90d', count: 1 },
+        ]),
+      );
+      for (const { tenantId: tenant, anonymousApplicant, state, count } of counts) {
+        const direct = await formModel.countDocuments({
+          tenantId: tenant,
+          anonymousApplicant: anonymousApplicant ? true : { $ne: true },
+          dryRun: { $ne: true },
+          ...(state === 'locked'
+            ? { status: FormStatus.Locked }
+            : {
+                status: FormStatus.Draft,
+                lastAccessed: state === 'active' ? { $gte: inactiveBefore } : { $lt: inactiveBefore },
+              }),
+        });
+        expect(count).toBe(direct);
+      }
+    });
+
+    it('returns no counts when there are no outstanding drafts', async () => {
+      await saveForms({ status: FormStatus.Submitted });
+
+      expect(await repo.countOutstandingDrafts(inactiveBefore)).toEqual([]);
+    });
+  });
 });

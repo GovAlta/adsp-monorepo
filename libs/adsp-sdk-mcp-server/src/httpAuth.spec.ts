@@ -31,7 +31,6 @@ const OFFLINE_TOOL_NAMES = [
   'get_adsp_mcp_server_info',
   'list_service_apis',
   'search_service_endpoints',
-  'read_service_endpoint',
 ];
 const METADATA_PATH = '/.well-known/oauth-protected-resource/mcp';
 const INITIALIZE_REQUEST = {
@@ -80,7 +79,7 @@ describe('HTTP sign-in', () => {
     const response = await postMcp(endpoint, TOOLS_LIST_REQUEST);
 
     expect(response.status).toBe(200);
-    expect((await response.json()).result.tools).toHaveLength(15);
+    expect((await response.json()).result.tools).toHaveLength(17);
   });
 
   it('serves the offline tools only to signed-in requests', async () => {

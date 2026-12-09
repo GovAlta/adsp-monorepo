@@ -63,7 +63,7 @@ callback can receive its codes, so no local process can get its tokens. It must 
 | Web origins                                             | None                                                                                                                                                                                                                 |
 | Client scopes                                           | `email` assigned as a **Default** scope, so tokens carry the `email` claim                                                                                                                                           |
 | Full scope allowed                                      | Off                                                                                                                                                                                                                  |
-| Client scopes → dedicated → Scope                       | Assign the realm roles `beta-tester` and `tenant-service-admin` (needed for a future `create_tenant`)                                                                                                                |
+| Client scopes → dedicated → Scope                       | Assign the realm role `tenant-service-admin`, so its holders aren't held to the tenant creation limit. Creating a tenant needs no role                                                                               |
 | Client scopes → dedicated mapper                        | **Audience** mapper `tenant-service-aud`: included client audience = `urn:ads:platform:tenant-service`, add to access token = on, add to ID token = off                                                              |
 
 tenant-management-api checks `aud` before any role check (see the [`adsp-cli` runbook](../../adsp-cli/docs/core-realm-setup.md#why-the-audience-mapper-specifically-matters)),
@@ -106,7 +106,7 @@ Then check both clients as below.
 
 ## Checking the core-realm clients
 
-For each client, open **Clients → `<client>` → Client scopes → Evaluate**, pick a user who has `beta-tester`, and
+For each client, open **Clients → `<client>` → Client scopes → Evaluate**, pick a core-realm user, and
 open **Generated access token**:
 
 - `urn:ads:platform:adsp-mcp`: `aud` is `<MCP_PUBLIC_URL>/mcp` and doesn't contain `urn:ads:platform:tenant-service`.

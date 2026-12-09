@@ -23,14 +23,37 @@ import {
   createPlatformServiceConfig,
   createSubscriberAppPublicClientConfig,
   createWebappClientConfig,
-  createRotationNoticeClientScopeConfig,
+  createRealmScopeConfig,
   MASTER_REALM,
+  MEMBERSHIP_READER_REALM_ROLES,
+  WORKSPACE_REGISTRAR_REALM_ROLES,
   ROTATION_NOTICE_JOB_REALM_ROLES,
+  TENANT_METRICS_GATEWAY_SERVICE_CLIENT,
 } from './configuration';
 import { IdentityProviderResponse } from './type';
 
 const LOG_CONTEXT = { context: 'RealmService' };
 export const DEFAULT_IDP_NAME = 'goa-ad';
+
+// Services whose client and roles every new realm gets, even though the service doesn't register them.
+const BUILT_IN_SERVICE_CLIENTS: ServiceClient[] = [TENANT_METRICS_GATEWAY_SERVICE_CLIENT];
+
+// A registered service with the same ID replaces its built-in entry, so the realm doesn't get the client twice.
+function withBuiltInServiceClients(registeredClients: ServiceClient[]): ServiceClient[] {
+  const registeredIds = new Set(registeredClients.map(({ serviceId }) => serviceId.toString()));
+  return [
+    ...registeredClients,
+    ...BUILT_IN_SERVICE_CLIENTS.filter(({ serviceId }) => !registeredIds.has(serviceId.toString())),
+  ];
+}
+
+// A master realm service account that gets a `<scopePrefix><realm>` scope for each new realm.
+interface RealmScopeClient {
+  clientId: string;
+  scopePrefix: string;
+  createAdminClient?: () => Promise<KeycloakAdminClient>;
+}
+
 export class KeycloakRealmServiceImpl implements RealmService {
   constructor(
     private logger: Logger,
@@ -39,11 +62,11 @@ export class KeycloakRealmServiceImpl implements RealmService {
     private createAdminClient: () => Promise<KeycloakAdminClient>,
     // The notice job's service account in master. Scopes are created with their own small admin client, because the
     // tenant realm admin has no rights on master clients. Without both, no notice scope is created for new realms.
-    private noticeJob?: {
-      clientId: string;
-      scopePrefix: string;
-      createAdminClient?: () => Promise<KeycloakAdminClient>;
-    },
+    private noticeJob?: RealmScopeClient,
+    // The membership reader's service account in master; its scopes are created the same way as the notice job's.
+    private membershipReader?: RealmScopeClient,
+    // The service account that creates initial access tokens for registering the workspace client; scopes as above.
+    private workspaceRegistrar?: RealmScopeClient,
   ) {}
 
   private brokerClientName(realm: string): string {
@@ -287,30 +310,58 @@ export class KeycloakRealmServiceImpl implements RealmService {
    * creation, and tools/keycloak/setup-rotation-notice-scopes.mjs repairs a missed scope.
    */
   private async createRotationNoticeScope(realm: string): Promise<void> {
-    if (!this.noticeJob?.createAdminClient) {
+    await this.createRealmScope(realm, 'rotation notice', ROTATION_NOTICE_JOB_REALM_ROLES, this.noticeJob);
+  }
+
+  /**
+   * Creates the `<prefix><realm>` scope of the membership reader, holding only MEMBERSHIP_READER_REALM_ROLES of the new
+   * realm, the same way as the rotation notice scope. tools/keycloak/setup-realm-scopes.mjs repairs a missed one.
+   */
+  private async createMembershipScope(realm: string): Promise<void> {
+    await this.createRealmScope(realm, 'membership', MEMBERSHIP_READER_REALM_ROLES, this.membershipReader);
+  }
+
+  /**
+   * Creates the `<prefix><realm>` scope of the unified workspace registrar, holding only manage-clients of the new
+   * realm, the same way as the membership scope. tools/keycloak/setup-realm-scopes.mjs repairs a missed one.
+   */
+  private async createWorkspaceRegistrarScope(realm: string): Promise<void> {
+    await this.createRealmScope(
+      realm,
+      'unified workspace registrar',
+      WORKSPACE_REGISTRAR_REALM_ROLES,
+      this.workspaceRegistrar,
+    );
+  }
+
+  private async createRealmScope(
+    realm: string,
+    label: string,
+    roleNames: string[],
+    reader?: RealmScopeClient,
+  ): Promise<void> {
+    if (!reader?.createAdminClient) {
       return;
     }
 
-    const { clientId, scopePrefix, createAdminClient } = this.noticeJob;
+    const { clientId, scopePrefix, createAdminClient } = reader;
     try {
       const client = await createAdminClient();
-      const [noticeJobClient] = await client.clients.find({ realm: MASTER_REALM, clientId });
-      if (!noticeJobClient) {
-        this.logger.debug(`Rotation notice job client '${clientId}' not found; skipping.`, LOG_CONTEXT);
+      const [readerClient] = await client.clients.find({ realm: MASTER_REALM, clientId });
+      if (!readerClient) {
+        this.logger.debug(`${label} client '${clientId}' not found; skipping.`, LOG_CONTEXT);
         return;
       }
 
       const [realmClient] = await client.clients.find({ realm: MASTER_REALM, clientId: `${realm}-realm` });
       const roles = (
         await Promise.all(
-          ROTATION_NOTICE_JOB_REALM_ROLES.map((roleName) =>
-            client.clients.findRole({ realm: MASTER_REALM, id: realmClient.id, roleName }),
-          ),
+          roleNames.map((roleName) => client.clients.findRole({ realm: MASTER_REALM, id: realmClient.id, roleName })),
         )
       ).filter((role) => !!role);
 
       const name = `${scopePrefix}${realm}`;
-      await client.clientScopes.create({ realm: MASTER_REALM, ...createRotationNoticeClientScopeConfig(name) });
+      await client.clientScopes.create({ realm: MASTER_REALM, ...createRealmScopeConfig(name) });
       const scope = await client.clientScopes.findOneByName({ realm: MASTER_REALM, name });
       await client.clientScopes.addClientScopeMappings(
         { realm: MASTER_REALM, id: scope.id, client: realmClient.id },
@@ -318,12 +369,12 @@ export class KeycloakRealmServiceImpl implements RealmService {
       );
       await client.clients.addOptionalClientScope({
         realm: MASTER_REALM,
-        id: noticeJobClient.id,
+        id: readerClient.id,
         clientScopeId: scope.id,
       });
-      this.logger.info(`Created rotation notice scope '${name}'.`, LOG_CONTEXT);
+      this.logger.info(`Created ${label} scope '${name}'.`, LOG_CONTEXT);
     } catch (err) {
-      this.logger.warn(`Failed to create rotation notice scope for realm '${realm}': ${err}`, LOG_CONTEXT);
+      this.logger.warn(`Failed to create ${label} scope for realm '${realm}': ${err}`, LOG_CONTEXT);
     }
   }
 
@@ -516,8 +567,12 @@ export class KeycloakRealmServiceImpl implements RealmService {
     );
   }
 
-  async createRealm(serviceClients: ServiceClient[], { name, realm, adminEmail }: Omit<Tenant, 'id'>): Promise<void> {
+  async createRealm(
+    registeredClients: ServiceClient[],
+    { name, realm, adminEmail }: Omit<Tenant, 'id'>,
+  ): Promise<void> {
     this.logger.info(`Creating realm '${realm}' for tenant '${name}'...`, LOG_CONTEXT);
+    const serviceClients = withBuiltInServiceClients(registeredClients);
     const brokerClientSecret = uuidv4();
     const tenantPublicClientId = uuidv4();
     const subscriberAppPublicClientId = uuidv4();
@@ -604,6 +659,8 @@ export class KeycloakRealmServiceImpl implements RealmService {
     await this.createAdminUser(client, realm, adminEmail, tenantServiceClient.id, tenantAdminRole);
     await this.grantCiClientServiceAccountRoles(client, realm);
     await this.createRotationNoticeScope(realm);
+    await this.createMembershipScope(realm);
+    await this.createWorkspaceRegistrarScope(realm);
 
     await this.validateRealmCreation(client, realm);
   }

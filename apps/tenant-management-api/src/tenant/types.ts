@@ -20,3 +20,21 @@ export interface TenantCriteria {
   deletedBefore?: Date;
   createdBefore?: Date;
 }
+
+export interface Membership {
+  // ID of the core user's linked account in the tenant's realm.
+  userId: string;
+  roles: string[];
+}
+
+export interface MembershipReader {
+  // Keyed by realm, for the realms where the core user has a linked account. With a client ID, the roles also include
+  // the account's effective roles of that client, such as those it gets through a composite role or a group.
+  findMemberships(coreUserId: string, realms: string[], clientId?: string): Promise<Record<string, Membership>>;
+}
+
+export interface WorkspaceClientRegistrar {
+  // Registers the workspace's token handler client in the tenant's realm.
+  register(tenant: { id: AdspId; realm: string }): Promise<void>;
+  isRegistered(tenant: { id: AdspId; realm: string }): Promise<boolean>;
+}

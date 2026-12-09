@@ -10,11 +10,13 @@ import {
   createTenant,
   createTenantV2Router,
   deleteTenant,
+  getCreationLimit,
   getTenant,
   getTenants,
   restoreTenant,
   updateTenantName,
 } from './tenantV2';
+import { TenantCreationLimitError } from './creationLimit';
 
 describe('createTenantV2Router', () => {
   const repositoryMock = {
@@ -886,7 +888,7 @@ describe('createTenantV2Router', () => {
         body: {
           name: tenant.name,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        user: { isCore: true, roles: [], email: 'core-user@test.co' },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -918,7 +920,7 @@ describe('createTenantV2Router', () => {
         body: {
           name: tenant.name,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        user: { isCore: true, roles: [], email: 'core-user@test.co' },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -962,8 +964,8 @@ describe('createTenantV2Router', () => {
         },
         user: {
           isCore: true,
-          roles: [TenantServiceRoles.BetaTester],
-          email: 'beta-tester@test.co',
+          roles: [],
+          email: 'core-user@test.co',
           token: { azp: 'urn:ads:platform:adsp-mcp-server' },
         },
         getConfiguration: jest.fn(),
@@ -1007,6 +1009,70 @@ describe('createTenantV2Router', () => {
       );
     });
 
+    describe('with a workspace client registrar', () => {
+      const registrarMock = { register: jest.fn(), isRegistered: jest.fn() };
+
+      const provisionNewTenant = async () => {
+        const req = {
+          body: { name: tenant.name },
+          user: { isCore: true, roles: [], email: 'core-user@test.co' },
+          getConfiguration: jest.fn().mockResolvedValueOnce([[], []]),
+        };
+        const res = { send: jest.fn(), status: jest.fn().mockReturnThis() };
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.save.mockResolvedValueOnce(
+          new TenantEntity(repositoryMock, { ...tenant, status: 'provisioning' }),
+        );
+        realmServiceMock.createRealm.mockResolvedValueOnce(undefined);
+        repositoryMock.save.mockResolvedValueOnce(new TenantEntity(repositoryMock, { ...tenant, status: 'active' }));
+
+        const handler = createTenant(
+          loggerMock,
+          repositoryMock,
+          realmServiceMock,
+          eventServiceMock,
+          auditServiceMock,
+          undefined,
+          undefined,
+          registrarMock,
+        );
+        await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+
+      beforeEach(() => {
+        registrarMock.register.mockReset();
+      });
+
+      it('can register the workspace client in the new realm once the tenant is active', async () => {
+        registrarMock.register.mockResolvedValueOnce(undefined);
+
+        await provisionNewTenant();
+
+        expect(registrarMock.register).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: expect.objectContaining({ resource: `/tenants/${tenant.id}` }),
+            realm: tenant.realm,
+          }),
+        );
+        expect(realmServiceMock.deleteRealm).not.toHaveBeenCalled();
+      });
+
+      it('can keep the new tenant when registering the workspace client fails', async () => {
+        registrarMock.register.mockRejectedValueOnce(new Error('Token handler unavailable'));
+
+        await provisionNewTenant();
+
+        expect(realmServiceMock.deleteRealm).not.toHaveBeenCalled();
+        expect(repositoryMock.delete).not.toHaveBeenCalled();
+        expect(loggerMock.warn).toHaveBeenCalledWith(
+          expect.stringContaining('Token handler unavailable'),
+          expect.anything(),
+        );
+      });
+    });
+
     it('can record the client of the caller in the audit of a failed provisioning', async () => {
       const req = {
         body: {
@@ -1014,8 +1080,8 @@ describe('createTenantV2Router', () => {
         },
         user: {
           isCore: true,
-          roles: [TenantServiceRoles.BetaTester],
-          email: 'beta-tester@test.co',
+          roles: [],
+          email: 'core-user@test.co',
           token: { azp: 'urn:ads:platform:tenant-admin-app' },
         },
         getConfiguration: jest.fn(),
@@ -1056,7 +1122,7 @@ describe('createTenantV2Router', () => {
         body: {
           name: tenant.name,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        user: { isCore: true, roles: [], email: 'core-user@test.co' },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1112,7 +1178,7 @@ describe('createTenantV2Router', () => {
         body: {
           name: tenant.name,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        user: { isCore: true, roles: [], email: 'core-user@test.co' },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1159,7 +1225,7 @@ describe('createTenantV2Router', () => {
         body: {
           name: '  Child   Care  ',
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        user: { isCore: true, roles: [], email: 'core-user@test.co' },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1188,7 +1254,7 @@ describe('createTenantV2Router', () => {
         body: {
           name: '   ',
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester], email: 'beta-tester@test.co' },
+        user: { isCore: true, roles: [], email: 'core-user@test.co' },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1209,7 +1275,7 @@ describe('createTenantV2Router', () => {
         body: {
           name: tenant.name,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester] },
+        user: { isCore: true, roles: [] },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1225,35 +1291,79 @@ describe('createTenantV2Router', () => {
       expect(next).toBeCalledWith(expect.any(InvalidValueError));
     });
 
-    it('can call next with invalid operation for admin with existing tenant', async () => {
-      const req = {
-        body: {
-          name: tenant.name,
-        },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester] },
-        getConfiguration: jest.fn(),
-      };
-      const res = {
-        send: jest.fn(),
-      };
-      const next = jest.fn();
-      const handler = createTenant(loggerMock, repositoryMock, realmServiceMock, eventServiceMock, auditServiceMock);
+    describe('creation limit', () => {
+      const coreUser = { isCore: true, roles: [], email: 'core-user@test.co' };
+      const administered = (count: number) =>
+        Array.from({ length: count }, (_, i) => new TenantEntity(repositoryMock, { ...tenant, id: `t${i}` }));
 
-      repositoryMock.find.mockResolvedValueOnce([]);
-      repositoryMock.find.mockResolvedValueOnce([new TenantEntity(repositoryMock, tenant)]);
+      async function create(user: Record<string, unknown>, limit: number | undefined, administeredCount: number) {
+        const req = { body: { name: tenant.name }, user, getConfiguration: jest.fn().mockResolvedValue([[], []]) };
+        const res = { send: jest.fn(), status: jest.fn().mockReturnThis() };
+        const next = jest.fn();
+        const handler = createTenant(
+          loggerMock,
+          repositoryMock,
+          realmServiceMock,
+          eventServiceMock,
+          auditServiceMock,
+          undefined,
+          limit,
+        );
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.find.mockResolvedValueOnce(administered(administeredCount));
+        repositoryMock.save.mockResolvedValueOnce(
+          new TenantEntity(repositoryMock, { ...tenant, status: 'provisioning' }),
+        );
+        await handler(req as unknown as Request, res as unknown as Response, next);
+        return { res, next };
+      }
 
-      await handler(req as unknown as Request, res as unknown as Response, next);
-      expect(res.send).not.toHaveBeenCalled();
-      expect(next).toBeCalledWith(expect.any(InvalidOperationError));
+      it('creates under the limit', async () => {
+        const { res, next } = await create(coreUser, 2, 1);
+
+        expect(res.status).toHaveBeenCalledWith(202);
+        expect(next).not.toHaveBeenCalled();
+        expect(repositoryMock.find).toHaveBeenCalledWith({ adminEmailEquals: coreUser.email });
+      });
+
+      it.each([
+        ['at', 2],
+        ['over', 3],
+      ])('refuses %s the limit with a 429 that names it, and saves nothing', async (_, administeredCount) => {
+        const { res, next } = await create(coreUser, 2, administeredCount);
+
+        expect(res.send).not.toHaveBeenCalled();
+        expect(repositoryMock.save).not.toHaveBeenCalled();
+        expect(next).toHaveBeenCalledWith(expect.any(TenantCreationLimitError));
+        expect(next.mock.calls[0][0]).toMatchObject({
+          message: expect.stringContaining('up to 2 tenants'),
+          extra: { statusCode: 429 },
+        });
+      });
+
+      it('keeps the limit at one tenant when none is configured', async () => {
+        const { res, next } = await create(coreUser, undefined, 1);
+
+        expect(res.send).not.toHaveBeenCalled();
+        expect(next).toHaveBeenCalledWith(expect.any(TenantCreationLimitError));
+      });
+
+      it('exempts tenant-service-admin callers', async () => {
+        const { res, next } = await create({ ...coreUser, roles: [TenantServiceRoles.TenantServiceAdmin] }, 1, 3);
+
+        expect(res.status).toHaveBeenCalledWith(202);
+        expect(next).not.toHaveBeenCalled();
+        expect(repositoryMock.find).not.toHaveBeenCalledWith({ adminEmailEquals: coreUser.email });
+      });
     });
 
-    it('can call next with unauthorized for beta user specifying realm', async () => {
+    it('can call next with unauthorized for a core user specifying realm', async () => {
       const req = {
         body: {
           name: tenant.name,
           realm: tenant.realm,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester] },
+        user: { isCore: true, roles: [] },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1267,13 +1377,13 @@ describe('createTenantV2Router', () => {
       expect(next).toBeCalledWith(expect.any(UnauthorizedError));
     });
 
-    it('can call next with unauthorized for beta user specifying email', async () => {
+    it('can call next with unauthorized for a core user specifying email', async () => {
       const req = {
         body: {
           name: tenant.name,
           adminEmail: tenant.adminEmail,
         },
-        user: { isCore: true, roles: [TenantServiceRoles.BetaTester] },
+        user: { isCore: true, roles: [] },
         getConfiguration: jest.fn(),
       };
       const res = {
@@ -1377,6 +1487,50 @@ describe('createTenantV2Router', () => {
 
       await handler(req as unknown as Request, res as unknown as Response, next);
       expect(res.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getCreationLimit', () => {
+    async function getLimit(user: Record<string, unknown>, limit: number, administeredCount: number) {
+      const req = { user };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+      repositoryMock.find.mockResolvedValueOnce(
+        Array.from(
+          { length: administeredCount },
+          (_, i) => new TenantEntity(repositoryMock, { ...tenant, id: `t${i}` }),
+        ),
+      );
+      await getCreationLimit(loggerMock, repositoryMock, limit)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+      return { res, next };
+    }
+
+    it("reports the caller's limit, how many they administer and how many are left", async () => {
+      const { res } = await getLimit({ isCore: true, roles: [], email: 'core-user@test.co' }, 2, 1);
+
+      expect(res.send).toHaveBeenCalledWith({ limit: 2, used: 1, remaining: 1 });
+      expect(repositoryMock.find).toHaveBeenCalledWith({ adminEmailEquals: 'core-user@test.co' });
+    });
+
+    it('reports no limit for a tenant-service-admin', async () => {
+      const { res } = await getLimit(
+        { isCore: true, roles: [TenantServiceRoles.TenantServiceAdmin], email: 'admin@test.co' },
+        1,
+        4,
+      );
+
+      expect(res.send).toHaveBeenCalledWith({ limit: null, used: 4, remaining: null });
+    });
+
+    it('calls next with invalid operation for a caller without an email', async () => {
+      const { res, next } = await getLimit({ isCore: true, roles: [] }, 1, 0);
+
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
     });
   });
 });

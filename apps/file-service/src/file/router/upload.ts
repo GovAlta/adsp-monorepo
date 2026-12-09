@@ -5,6 +5,7 @@ import * as multer from 'multer';
 import * as validFilename from 'valid-filename';
 import { Logger } from 'winston';
 import { ServiceConfiguration } from '../configuration';
+import { disabledFileMetrics, FileMetrics } from '../metrics';
 import { FileEntity } from '../model';
 import { FileRepository } from '../repository';
 import { FileStorageProvider } from '../storage';
@@ -14,6 +15,8 @@ declare global {
   namespace Express {
     interface Request {
       fileEntity?: FileEntity;
+      // File type of an upload, once resolved from configuration.
+      uploadFileTypeId?: string;
     }
   }
 }
@@ -62,6 +65,7 @@ export class FileStorageEngine implements multer.StorageEngine {
       if (!fileType) {
         throw new NotFoundError('File Type', type);
       }
+      req.uploadFileTypeId = fileType.id;
 
       if (!fileType.tenantId) {
         throw new InvalidOperationError('Cannot upload file without tenant context.');
@@ -122,16 +126,25 @@ export const createUpload = ({ logger, fileRepository, storageProvider }: Upload
   return multer({ storage, limits });
 };
 
-export const uploadSingleFile = (upload: multer.Multer): RequestHandler =>
+function toUploadError(err: unknown): unknown {
+  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+    return new InvalidOperationError('Uploaded file exceeds the 3 GB limit.', { statusCode: 413 });
+  } else if (err instanceof multer.MulterError) {
+    return new InvalidOperationError(`Invalid file upload: ${err.message}`);
+  } else {
+    return err;
+  }
+}
+
+export const uploadSingleFile = (upload: multer.Multer, metrics: FileMetrics = disabledFileMetrics): RequestHandler =>
   (req, res, next) =>
     upload.single('file')(req, res, (err: unknown) => {
       if (!err) {
         next();
-      } else if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-        next(new InvalidOperationError('Uploaded file exceeds the 3 GB limit.', { statusCode: 413 }));
-      } else if (err instanceof multer.MulterError) {
-        next(new InvalidOperationError(`Invalid file upload: ${err.message}`));
       } else {
-        next(err);
+        const uploadError = toUploadError(err);
+        // Covers rejections in the storage engine (including a failed storage save) and multipart errors.
+        metrics.recordUploadFailure(req.tenant?.id, req.uploadFileTypeId, uploadError);
+        next(uploadError);
       }
     });

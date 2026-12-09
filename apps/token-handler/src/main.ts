@@ -19,7 +19,8 @@ import {
   configurationSchema,
   createRestrictedDirectory,
 } from './token';
-import { createBuilderPreviewClient } from './builder';
+import { createPlatformClients } from './platform-clients';
+import { applyMultiTenantMiddleware, CoreRealmConfiguration, createCoreRealmRepository } from './multi-tenant';
 import { createRedisRepository } from './redis';
 
 const logger = createLogger('token-handler', environment.LOG_LEVEL);
@@ -66,9 +67,15 @@ const initializeApp = async (): Promise<express.Application> => {
     redisClient,
     storeSecret: environment.STORE_SECRET,
   });
+  const coreRealmRepository = createCoreRealmRepository({ redisClient, storeSecret: environment.STORE_SECRET });
+  const platformClients = createPlatformClients({
+    builderAppUrl: environment.BUILDER_APP_URL,
+    unifiedWorkspaceAppUrl: environment.UNIFIED_WORKSPACE_APP_URL,
+  });
 
   const {
     configurationHandler,
+    coreStrategy,
     directory,
     eventService,
     healthCheck,
@@ -96,25 +103,24 @@ const initializeApp = async (): Promise<express.Application> => {
         schema: configurationSchema,
       },
       combineConfiguration: function (tenant, core, tenantId) {
-        return new TokenHandlerConfiguration(
-          accessServiceUrl,
-          logger,
-          (upstreamDirectory ??= createRestrictedDirectory(directory, allowedUpstreamDomains, logger)),
-          repository,
-          tenantId,
-          tenantId
-            ? { clients: combineClients(tenant?.['clients'], core?.['clients']) }
-            : {}
-        );
+        upstreamDirectory ??= createRestrictedDirectory(directory, allowedUpstreamDomains, logger);
+        // Requests without a tenant get no clients, except the core realm clients that only multi-tenant sign in uses.
+        return tenantId
+          ? new TokenHandlerConfiguration(accessServiceUrl, logger, upstreamDirectory, repository, tenantId, {
+              clients: combineClients(tenant?.['clients'], core?.['clients']),
+            })
+          : new CoreRealmConfiguration(
+              accessServiceUrl,
+              logger,
+              upstreamDirectory,
+              repository,
+              coreRealmRepository,
+              core?.['clients']
+            );
       },
       // Register core clients that are provided to all tenants.
-      serviceConfigurations: environment.BUILDER_APP_URL
-        ? [
-            {
-              serviceId,
-              configuration: { clients: createBuilderPreviewClient(environment.BUILDER_APP_URL) },
-            },
-          ]
+      serviceConfigurations: Object.keys(platformClients).length
+        ? [{ serviceId, configuration: { clients: platformClients } }]
         : [],
       enableConfigurationInvalidation: true,
       useLongConfigurationCacheTTL: true,
@@ -124,6 +130,25 @@ const initializeApp = async (): Promise<express.Application> => {
     },
     { logger }
   );
+
+  // The multi-tenant endpoints have their own session, so they are added before the session of the other endpoints.
+  applyMultiTenantMiddleware(app, {
+    accessServiceUrl,
+    configurationHandler,
+    coreStrategy,
+    coreRealmRepository,
+    directory: (upstreamDirectory ??= createRestrictedDirectory(directory, allowedUpstreamDomains, logger)),
+    eventService,
+    logger,
+    metricsHandler,
+    passport,
+    platformDirectory: directory,
+    redisClient,
+    sessionSecret: environment.SESSION_SECRET,
+    storeSecret: environment.STORE_SECRET,
+    tenantService,
+    traceHandler,
+  });
 
   const sessionStore = configurePassport(app, passport, {
     tenantStrategy,

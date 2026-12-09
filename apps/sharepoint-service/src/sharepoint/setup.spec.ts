@@ -1,8 +1,8 @@
 import { adspId } from '@abgov/adsp-service-sdk';
-import { SharePointError } from './errors';
+import { ConnectionNotFoundError, SharePointError } from './errors';
 import { GraphClient, GraphTokenProvider, ListColumn, NewColumn } from './graph';
 import { LibraryDriveResolver } from './libraryDrives';
-import { ListNameTakenError, SharePointSetup } from './setup';
+import { SharePointSetup } from './setup';
 import { SharePointConfiguration, SharePointDestination } from './types';
 
 const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
@@ -19,7 +19,7 @@ const text = (name: string, extra: Partial<ListColumn> = {}): ListColumn => ({
 });
 
 class FakeGraph {
-  lists = new Map<string, { name: string; columns: ListColumn[] }>();
+  lists = new Map<string, { name: string; columns: ListColumn[]; template?: string }>();
   private nextList = 1;
 
   getListColumns = jest.fn(async (_token: string, _site: string, listId: string) => {
@@ -30,14 +30,14 @@ class FakeGraph {
     return list.columns.map((column) => ({ ...column }));
   });
 
-  findListIdByName = jest.fn(
-    async (_token: string, _site: string, name: string) =>
-      [...this.lists.entries()].find(([, list]) => list.name === name)?.[0] ?? null,
-  );
+  findListByName = jest.fn(async (_token: string, _site: string, name: string) => {
+    const found = [...this.lists.entries()].find(([, list]) => list.name === name);
+    return found ? { id: found[0], template: found[1].template ?? 'genericList' } : null;
+  });
 
-  createList = jest.fn(async (_token: string, _site: string, name: string) => {
+  createList = jest.fn(async (_token: string, _site: string, name: string, template = 'genericList') => {
     const listId = `new-list-${this.nextList++}`;
-    this.lists.set(listId, { name, columns: [text('Title', { required: true })] });
+    this.lists.set(listId, { name, columns: [text('Title', { required: true })], template });
     return listId;
   });
 
@@ -167,7 +167,7 @@ describe('SharePointSetup', () => {
       expect(graph.createList).not.toHaveBeenCalled();
     });
 
-    describe('named for setup to create', () => {
+    describe('named, to find or create', () => {
       const named = { ...main, documentFilesLibraryName: 'Applicant documents' };
 
       it('reports a named library without an ID as not created yet', async () => {
@@ -176,6 +176,28 @@ describe('SharePointSetup', () => {
         expect(result.documentLibrary).toEqual({ libraryName: 'Applicant documents', status: 'notCreated' });
         expect(result.ready).toBe(false);
         expect(drives.driveFor).not.toHaveBeenCalled();
+      });
+
+      it('reports an existing document library with the name as found, with its ID, until its ID is saved', async () => {
+        graph.lists.set('existing-library', { name: 'Applicant documents', columns: [], template: 'documentLibrary' });
+
+        const result = await setup.verify(tenantId, configurationFor(named), 'household');
+
+        expect(result.documentLibrary).toEqual({
+          libraryName: 'Applicant documents',
+          libraryId: 'existing-library',
+          status: 'found',
+        });
+        expect(result.ready).toBe(false);
+      });
+
+      it('reports an ordinary list with the name as not a document library', async () => {
+        graph.lists.set('existing-list', { name: 'Applicant documents', columns: [] });
+
+        const result = await setup.verify(tenantId, configurationFor(named), 'household');
+
+        expect(result.documentLibrary).toEqual({ libraryName: 'Applicant documents', status: 'notADocumentLibrary' });
+        expect(result.ready).toBe(false);
       });
 
       it('creates the document library and reports it ready', async () => {
@@ -190,15 +212,38 @@ describe('SharePointSetup', () => {
         });
       });
 
-      it('does not take over a list or library that already has the name', async () => {
-        graph.lists.set('existing', { name: 'Applicant documents', columns: [] });
+      it('uses an existing document library with the name instead of creating one', async () => {
+        graph.lists.set('existing-library', { name: 'Applicant documents', columns: [], template: 'documentLibrary' });
 
         const result = await setup.setUp(tenantId, configurationFor(named), 'household');
 
         expect(graph.createList).not.toHaveBeenCalled();
         expect(result.createdLibrary).toBeUndefined();
-        expect(result.failures).toEqual([{ name: 'Applicant documents', errorCode: 'library-name-taken' }]);
-        expect(result.report.documentLibrary.status).toBe('notCreated');
+        expect(result.foundLibrary).toEqual({ libraryName: 'Applicant documents', libraryId: 'existing-library' });
+        expect(result.failures).toEqual([]);
+        expect(result.report.documentLibrary).toEqual({
+          libraryId: 'existing-library',
+          libraryName: 'Applicant documents',
+          status: 'ok',
+        });
+      });
+
+      it('refuses an ordinary list with the name, and changes nothing', async () => {
+        graph.lists.set('existing-list', { name: 'Applicant documents', columns: [] });
+
+        const result = await setup.setUp(tenantId, configurationFor(named), 'household');
+
+        expect(graph.createList).not.toHaveBeenCalled();
+        expect(graph.createColumn).not.toHaveBeenCalledWith(
+          expect.anything(),
+          siteId,
+          'existing-list',
+          expect.anything(),
+        );
+        expect(result.createdLibrary).toBeUndefined();
+        expect(result.foundLibrary).toBeUndefined();
+        expect(result.failures).toEqual([{ name: 'Applicant documents', errorCode: 'not-a-document-library' }]);
+        expect(result.report.documentLibrary.status).toBe('notADocumentLibrary');
       });
 
       it('reports the library for the site owner to create when the grant only allows writing rows', async () => {
@@ -209,6 +254,36 @@ describe('SharePointSetup', () => {
         expect(result.permissionDenied).toBe(true);
         expect(result.report.documentLibrary.status).toBe('notCreated');
       });
+    });
+  });
+
+  describe('look up by name', () => {
+    it.each([
+      ['documentLibrary', 'documentLibrary', { status: 'found', listId: 'existing' }],
+      ['documentLibrary', 'genericList', { status: 'wrongKind' }],
+      ['list', 'genericList', { status: 'found', listId: 'existing' }],
+      ['list', 'documentLibrary', { status: 'wrongKind' }],
+      ['list', 'webPageLibrary', { status: 'wrongKind' }],
+      ['documentLibrary', 'webPageLibrary', { status: 'wrongKind' }],
+      ['list', 'events', { status: 'found', listId: 'existing' }],
+    ] as const)('looking for a %s, finds a %s as %o', async (kind, template, expected) => {
+      graph.lists.set('existing', { name: 'Applicant documents', columns: [], template });
+
+      expect(await setup.lookUp(tenantId, configurationFor(main), 'hr-site', 'Applicant documents', kind)).toEqual(
+        expected,
+      );
+    });
+
+    it('reports a name that nothing on the site has as not found', async () => {
+      expect(await setup.lookUp(tenantId, configurationFor(main), 'hr-site', 'Applicant documents', 'list')).toEqual({
+        status: 'notFound',
+      });
+    });
+
+    it('throws not found for a connection that is not configured', async () => {
+      await expect(
+        setup.lookUp(tenantId, configurationFor(main), 'other-site', 'Applicant documents', 'list'),
+      ).rejects.toBeInstanceOf(ConnectionNotFoundError);
     });
   });
 
@@ -314,6 +389,7 @@ describe('SharePointSetup', () => {
         listId: 'gone',
         detailLists: [{ ...main.detailLists[0], listId: undefined, listName: 'Household members' }],
       };
+      graph.lists.delete('members-list');
 
       const result = await setup.verify(tenantId, configurationFor(notCreated), 'household');
 
@@ -323,6 +399,54 @@ describe('SharePointSetup', () => {
         ['ParentItemId', 'missing'],
         ['MemberName', 'missing'],
       ]);
+    });
+
+    describe('a detail list by name', () => {
+      const byName = (listName?: string) => ({
+        ...main,
+        detailLists: [{ ...main.detailLists[0], listId: undefined, listName }],
+      });
+
+      beforeEach(() => {
+        graph.lists.delete('members-list');
+      });
+
+      it('reports an existing list with the name as found, with its ID and columns, until its ID is saved', async () => {
+        graph.lists.set('existing-list', { name: 'Household members', columns: [text('ParentItemId')] });
+
+        const result = await setup.verify(tenantId, configurationFor(byName('Household members')), 'household');
+
+        expect(result.ready).toBe(false);
+        expect(result.lists[1]).toMatchObject({ status: 'found', listId: 'existing-list' });
+        expect(result.lists[1].columns.map(({ name, status }) => [name, status])).toEqual([
+          ['ParentItemId', 'notIndexed'],
+          ['MemberName', 'missing'],
+        ]);
+      });
+
+      it('looks up the data path when the detail list has no name', async () => {
+        graph.lists.set('existing-list', { name: 'householdMembers', columns: [] });
+
+        const result = await setup.verify(tenantId, configurationFor(byName()), 'household');
+
+        expect(result.lists[1]).toMatchObject({ status: 'found', listId: 'existing-list' });
+      });
+
+      it('reports a document library with the name as not a list', async () => {
+        graph.lists.set('library', { name: 'Household members', columns: [], template: 'documentLibrary' });
+
+        const result = await setup.verify(tenantId, configurationFor(byName('Household members')), 'household');
+
+        expect(result.lists[1]).toMatchObject({ status: 'notAList' });
+        expect(result.lists[1].listId).toBeUndefined();
+      });
+
+      it('reports a list the destination already uses as in use', async () => {
+        const result = await setup.verify(tenantId, configurationFor(byName('Housing benefit')), 'household');
+
+        expect(result.lists[1]).toMatchObject({ status: 'inUse' });
+        expect(result.lists[1].listId).toBeUndefined();
+      });
     });
 
     it('leaves out the key column when the destination has no row identity', async () => {
@@ -416,17 +540,48 @@ describe('SharePointSetup', () => {
       expect(result.indexedColumns).toEqual([{ listId: 'main-list', name: 'AdspItemKey' }]);
     });
 
-    it('refuses a list name that is already taken, and changes nothing', async () => {
-      graph.lists.set('existing-list', { name: 'Household members', columns: [text('Title')] });
+    it('uses an existing list with the name, adding only its missing columns', async () => {
+      graph.lists.set('existing-list', {
+        name: 'Household members',
+        columns: [text('ParentItemId', { indexed: true })],
+      });
 
-      const error = await setup.setUp(tenantId, configurationFor(notCreated), 'household').catch((err) => err);
+      const result = await setup.setUp(tenantId, configurationFor(notCreated), 'household');
 
-      expect(error).toBeInstanceOf(ListNameTakenError);
-      expect(error.lists).toEqual([
+      expect(graph.createList).not.toHaveBeenCalled();
+      expect(result.createdLists).toEqual([]);
+      expect(result.foundLists).toEqual([
         { index: 0, dataPath: 'householdMembers', listName: 'Household members', listId: 'existing-list' },
       ]);
+      expect(result.createdColumns).toContainEqual({ listId: 'existing-list', name: 'MemberName' });
+      expect(result.createdColumns).not.toContainEqual({ listId: 'existing-list', name: 'ParentItemId' });
+      expect(result.failures).toEqual([]);
+      expect(result.report.ready).toBe(true);
+    });
+
+    it('refuses a document library with the name, and leaves it alone', async () => {
+      graph.lists.set('library', { name: 'Household members', columns: [], template: 'documentLibrary' });
+
+      const result = await setup.setUp(tenantId, configurationFor(notCreated), 'household');
+
+      expect(result.failures).toEqual([{ name: 'Household members', errorCode: 'not-a-list' }]);
+      expect(result.foundLists).toEqual([]);
       expect(graph.createList).not.toHaveBeenCalled();
-      expect(graph.createColumn).not.toHaveBeenCalled();
+      expect(graph.createColumn.mock.calls.map(([, , listId]) => listId)).not.toContain('library');
+      expect(result.report.lists[1]).toMatchObject({ status: 'notAList' });
+    });
+
+    it('refuses a list another list of the destination already uses, so their rows are never mixed', async () => {
+      const intoMain = {
+        ...notCreated,
+        detailLists: [{ ...notCreated.detailLists[0], listName: 'Housing benefit' }],
+      };
+
+      const result = await setup.setUp(tenantId, configurationFor(intoMain), 'household');
+
+      expect(result.failures).toEqual([{ name: 'Housing benefit', errorCode: 'list-in-use' }]);
+      expect(result.foundLists).toEqual([]);
+      expect(graph.createColumn.mock.calls.map(([, , , column]) => column.name)).not.toContain('ParentItemId');
     });
 
     it('adds the missing columns to an existing list entered by its ID', async () => {
