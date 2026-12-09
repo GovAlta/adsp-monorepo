@@ -1,0 +1,3 @@
+// Client role in each tenant realm that lets a user view the tenant's metrics, on the gateway's client
+// urn:ads:platform:tenant-metrics-gateway. Tenant admins hold it through the tenant-admin composite role.
+export const TENANT_METRICS_VIEWER_ROLE = 'tenant-metrics-viewer';
