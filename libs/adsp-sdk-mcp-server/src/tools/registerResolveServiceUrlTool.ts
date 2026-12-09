@@ -34,8 +34,8 @@ function describeError(err: unknown, urn: string | undefined, directory: Directo
   const where = `directory at ${directory.url} (from ${directory.source})`;
   if (err instanceof ServiceNotInDirectoryError) {
     return (
-      `${urn} is not in the ${where}. Call resolve_service_url without a urn to list every entry, or ` +
-      'list_service_apis for the URNs of the services that publish a REST API.'
+      `${urn} is not in the ${where}. Tell the user that, and that list_service_apis gives the URNs of the ` +
+      'services that publish a REST API; offer to call it, or resolve_service_url without a urn to list every entry.'
     );
   }
   if (err instanceof HttpRequestError) {
