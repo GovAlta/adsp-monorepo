@@ -3,8 +3,15 @@ import { createLogger, createErrorHandler } from '@core-services/core-common';
 import * as compression from 'compression';
 import * as express from 'express';
 import * as helmet from 'helmet';
+import { createClient } from 'redis';
 import { environment } from './environments/environment';
-import { TENANT_METRICS_VIEWER_ROLE } from './gateway';
+import {
+  createAuthRouter,
+  createCoreOidcClient,
+  createSessionMiddleware,
+  createSessionStore,
+  TENANT_METRICS_VIEWER_ROLE,
+} from './gateway';
 
 const logger = createLogger('tenant-metrics-gateway', environment.LOG_LEVEL);
 
@@ -45,24 +52,41 @@ const initializeApp = async (): Promise<express.Application> => {
     { logger },
   );
 
+  const redisClient = createClient({
+    host: environment.REDIS_HOST,
+    port: environment.REDIS_PORT,
+    password: environment.REDIS_PASSWORD || undefined,
+  });
+  redisClient.on('error', (err) => {
+    logger.error(`Redis client encountered error: ${err}`);
+  });
+
+  const oidc = createCoreOidcClient({
+    keycloakRootUrl: environment.KEYCLOAK_ROOT_URL,
+    clientId: environment.CLIENT_ID,
+    clientSecret: environment.CLIENT_SECRET,
+    gatewayUrl: environment.GATEWAY_URL,
+  });
+
   app.use(traceHandler);
 
-  app.get('/health', async (_req, res) => {
+  app.get('/gateway/health', async (_req, res) => {
     const platform = await healthCheck();
     res.json(platform);
   });
 
-  app.get('/', async (req, res) => {
-    const rootUrl = new URL(`${req.protocol}://${req.get('host')}`);
-    res.json({
-      name: 'Tenant metrics gateway',
-      description: DESCRIPTION,
-      _links: {
-        self: { href: new URL(req.originalUrl, rootUrl).href },
-        health: { href: new URL('/health', rootUrl).href },
-      },
-    });
-  });
+  app.use(
+    createSessionMiddleware({
+      store: createSessionStore({
+        redisClient,
+        storeSecret: environment.STORE_SECRET,
+        secretSalt: environment.SECRET_SALT,
+      }),
+      sessionSecret: environment.SESSION_SECRET,
+      idleSeconds: environment.SESSION_IDLE_SECONDS,
+    }),
+  );
+  app.use('/gateway', createAuthRouter({ logger, oidc, gatewayUrl: environment.GATEWAY_URL }));
 
   const errorHandler = createErrorHandler(logger);
   app.use(errorHandler);
