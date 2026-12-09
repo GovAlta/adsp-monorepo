@@ -6,10 +6,14 @@ import * as helmet from 'helmet';
 import { createClient } from 'redis';
 import { environment } from './environments/environment';
 import {
+  createAccessHandler,
   createAuthRouter,
   createCoreOidcClient,
+  createMembershipsClient,
+  createRedisGrantStore,
   createSessionMiddleware,
   createSessionStore,
+  getStatus,
   TENANT_METRICS_VIEWER_ROLE,
 } from './gateway';
 
@@ -32,7 +36,7 @@ const initializeApp = async (): Promise<express.Application> => {
 
   const serviceId = AdspId.parse(environment.CLIENT_ID);
   const accessServiceUrl = new URL(environment.KEYCLOAK_ROOT_URL);
-  const { healthCheck, traceHandler } = await initializePlatform(
+  const { directory, healthCheck, traceHandler } = await initializePlatform(
     {
       serviceId,
       displayName: 'Tenant metrics gateway',
@@ -68,6 +72,17 @@ const initializeApp = async (): Promise<express.Application> => {
     gatewayUrl: environment.GATEWAY_URL,
   });
 
+  const grantStore = createRedisGrantStore(redisClient);
+  const accessHandler = createAccessHandler({
+    logger,
+    oidc,
+    memberships: createMembershipsClient({ directory, clientId: environment.CLIENT_ID }),
+    grantStore,
+    viewerRole: `${environment.CLIENT_ID}:${TENANT_METRICS_VIEWER_ROLE}`,
+    recheckMs: environment.RECHECK_SECONDS * 1000,
+    grantTtlMs: environment.GRANT_TTL_SECONDS * 1000,
+  });
+
   app.use(traceHandler);
 
   app.get('/gateway/health', async (_req, res) => {
@@ -86,7 +101,8 @@ const initializeApp = async (): Promise<express.Application> => {
       idleSeconds: environment.SESSION_IDLE_SECONDS,
     }),
   );
-  app.use('/gateway', createAuthRouter({ logger, oidc, gatewayUrl: environment.GATEWAY_URL }));
+  app.use('/gateway', createAuthRouter({ logger, oidc, grantStore, gatewayUrl: environment.GATEWAY_URL }));
+  app.get('/gateway/status', accessHandler, getStatus);
 
   const errorHandler = createErrorHandler(logger);
   app.use(errorHandler);

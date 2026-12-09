@@ -1,3 +1,5 @@
+import { Grant } from './grants';
+
 // The user who signed in to the gateway through the core realm.
 export interface GatewayUser {
   // Subject of the core realm token.
@@ -29,5 +31,8 @@ declare module 'express-session' {
     pending?: PendingSignIn;
     user?: GatewayUser;
     tokens?: TokenSet;
+    // The user's grants as of the last check, also saved for the tenant metrics filter.
+    grants?: Grant[];
+    grantsCheckedAt?: number;
   }
 }

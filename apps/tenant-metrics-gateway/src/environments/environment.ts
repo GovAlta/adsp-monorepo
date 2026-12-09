@@ -50,6 +50,10 @@ export const createEnvironment = (
       SECRET_SALT: secret(testSecret('SECRET_SALT')),
       // A session ends after this long without a request.
       SESSION_IDLE_SECONDS: envalid.num({ default: 1800 }),
+      // Grants are checked again on the first request after this long, and expire after GRANT_TTL_SECONDS, so an
+      // idle user's grants lapse. A removed role stops working within RECHECK_SECONDS for an active user.
+      RECHECK_SECONDS: envalid.num({ default: 300 }),
+      GRANT_TTL_SECONDS: envalid.num({ default: 600 }),
       REDIS_HOST: envalid.str({ default: 'tenant-metrics-gateway-redis' }),
       REDIS_PORT: envalid.num({ default: 6379 }),
       REDIS_PASSWORD: envalid.str({ default: '' }),
@@ -68,3 +72,9 @@ export const createEnvironment = (
 };
 
 export const environment = createEnvironment(process.env);
+
+// Grants would lapse between checks for an active user otherwise.
+if (environment.GRANT_TTL_SECONDS <= environment.RECHECK_SECONDS) {
+  console.error('Invalid env vars: GRANT_TTL_SECONDS must be longer than RECHECK_SECONDS.');
+  process.exit(1);
+}

@@ -1,6 +1,7 @@
 import { Request, RequestHandler, Router } from 'express';
 import { decode } from 'jsonwebtoken';
 import { Logger } from 'winston';
+import { GrantStore } from './grants';
 import { CoreOidcClient, createPkce, randomToken } from './oidc';
 import { SESSION_COOKIE } from './session';
 import { GatewayUser } from './types';
@@ -25,6 +26,7 @@ function signInFailed(req: Request, reason: string, logger: Logger) {
 interface AuthRouterProps {
   logger: Logger;
   oidc: CoreOidcClient;
+  grantStore: GrantStore;
   gatewayUrl: string;
 }
 
@@ -77,11 +79,20 @@ export function completeSignIn(logger: Logger, oidc: CoreOidcClient): RequestHan
   };
 }
 
-export function signOut(logger: Logger, oidc: CoreOidcClient, gatewayUrl: string): RequestHandler {
+export function signOut(
+  logger: Logger,
+  oidc: CoreOidcClient,
+  grantStore: GrantStore,
+  gatewayUrl: string,
+): RequestHandler {
   return async (req, res, next) => {
     try {
       const login = req.session.user?.login;
       const idToken = req.session.tokens?.idToken;
+      // Removed first, so the tenant metrics filter stops answering for the user right away.
+      if (login) {
+        await grantStore.remove(login);
+      }
       await promisify((done) => req.session.destroy(done));
       res.clearCookie(SESSION_COOKIE);
       if (login) {
@@ -95,11 +106,11 @@ export function signOut(logger: Logger, oidc: CoreOidcClient, gatewayUrl: string
   };
 }
 
-export function createAuthRouter({ logger, oidc, gatewayUrl }: AuthRouterProps): Router {
+export function createAuthRouter({ logger, oidc, grantStore, gatewayUrl }: AuthRouterProps): Router {
   const router = Router();
   router.get('/login', startSignIn(oidc));
   router.get('/callback', completeSignIn(logger, oidc));
-  router.get('/logout', signOut(logger, oidc, gatewayUrl));
+  router.get('/logout', signOut(logger, oidc, grantStore, gatewayUrl));
   router.get('/signed-out', (_req, res) => {
     res.type('text').send('You are signed out of tenant metrics.');
   });

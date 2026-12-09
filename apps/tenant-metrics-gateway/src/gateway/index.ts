@@ -1,4 +1,7 @@
+export * from './access';
 export * from './auth';
+export * from './grants';
+export * from './memberships';
 export * from './oidc';
 export * from './session';
 export * from './types';

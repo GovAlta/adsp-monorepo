@@ -15,6 +15,7 @@ describe('auth', () => {
     refresh: jest.fn(),
     logoutUrl: jest.fn(() => 'https://access.example/logout'),
   };
+  const grantStoreMock = { save: jest.fn(), find: jest.fn(), remove: jest.fn(() => Promise.resolve()) };
 
   function createApp() {
     const app = express();
@@ -26,6 +27,7 @@ describe('auth', () => {
       createAuthRouter({
         logger: loggerMock,
         oidc: oidcMock as unknown as CoreOidcClient,
+        grantStore: grantStoreMock,
         gatewayUrl: 'https://metrics.example',
       }),
     );
@@ -125,6 +127,7 @@ describe('auth', () => {
 
     expect(logout.headers.location).toBe('https://access.example/logout');
     expect(oidcMock.logoutUrl).toHaveBeenCalledWith(tokens.idToken, 'https://metrics.example/gateway/signed-out');
+    expect(grantStoreMock.remove).toHaveBeenCalledWith('core:core-123');
     expect((await agent.get('/whoami')).body.user).toBeNull();
   });
 
