@@ -61,7 +61,7 @@ interface MembershipReaderProps extends RealmScopedClientProps {
 
 /**
  * Reads memberships as a master realm service account with "Full scope allowed" off. Each token asks for the
- * `<prefix><realm>` scopes of one batch of realms, each holding only view-users of that realm.
+ * `<prefix><realm>` scopes of one batch of realms, each holding only view-users and query-clients of that realm.
  */
 export function createKeycloakMembershipReader({
   logger,
