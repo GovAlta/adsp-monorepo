@@ -77,7 +77,7 @@ export function createSubscriptionsRouter(): Router {
   const router = Router();
 
   router.get('/', async (req, res) => {
-    const memberships = await getMemberships(req.session.accessToken);
+    const memberships = await getMemberships(req.user?.token);
     if (memberships === null) {
       return res.json({ subscriptions: [], membershipsAvailable: false });
     }

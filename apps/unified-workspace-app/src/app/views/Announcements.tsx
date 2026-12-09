@@ -16,6 +16,7 @@ import { isPlatformUser } from '../access';
 import { EmptyState } from '../components/EmptyState';
 import { LevelBadge } from '../components/LevelBadge';
 import { PageHeader } from '../components/PageHeader';
+import { apiFetch } from '../tokenHandler';
 import type { SessionResponse } from '../types';
 
 type Priority = 'info' | 'warning' | 'critical';
@@ -80,7 +81,7 @@ export function Announcements({ session }: AnnouncementsProps) {
   const handleCreate = async () => {
     setSubmitting(true);
     try {
-      const r = await fetch('/api/announcements', {
+      const r = await apiFetch('/api/announcements', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: form.title, body: form.body, priority: form.priority }),
@@ -97,7 +98,7 @@ export function Announcements({ session }: AnnouncementsProps) {
   };
 
   const handleDelete = async (id: string) => {
-    await fetch(`/api/announcements/${id}`, { method: 'DELETE' });
+    await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
     fetchAll();
   };
 

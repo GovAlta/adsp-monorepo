@@ -1,4 +1,4 @@
-import { GoabSpinner, GoabText } from '@abgov/react-components';
+import { LoadingScreen } from './components/LoadingScreen';
 import { SessionProvider, useSession } from './SessionContext';
 import { PublicShell } from './shells/PublicShell';
 import { AuthenticatedShell } from './shells/AuthenticatedShell';
@@ -6,17 +6,7 @@ import { AuthenticatedShell } from './shells/AuthenticatedShell';
 function ShellRouter() {
   const { session, loading } = useSession();
 
-  if (loading) {
-    return (
-      <div className="app-loading">
-        <GoabSpinner type="infinite" size="xlarge" />
-        <GoabText tag="p" size="body-s" color="secondary" mt="none" mb="none">
-          Loading workspace...
-        </GoabText>
-      </div>
-    );
-  }
-
+  if (loading) return <LoadingScreen title="Loading workspace" />;
   if (!session?.authenticated) return <PublicShell />;
   return <AuthenticatedShell session={session} />;
 }

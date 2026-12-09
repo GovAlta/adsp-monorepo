@@ -15,6 +15,8 @@ items:
       LOG_LEVEL: debug
       # Public URL of the builder app; registers the builder preview client in the core configuration.
       # BUILDER_APP_URL: https://builder.example.ca
+      # Public URL of the ADSP Unified Workspace; registers its client in the core configuration.
+      # UNIFIED_WORKSPACE_APP_URL: https://workspace.example.ca
       # Hosts that target upstreams can use; a comma separated list of host names (optionally with a port), and
       # '*.example.ca' for subdomains.
       # Upstreams are not restricted if it is not set. When set, upstreams in the platform namespace (urn:ads:platform:)

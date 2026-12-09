@@ -49,7 +49,7 @@ export function createEventsRouter(): Router {
     // Use the user's own session token for value service calls so the platform
     // operator's identity is forwarded — the service account token (client credentials)
     // does not have cross-tenant read access on the value service.
-    const userToken = req.session?.accessToken;
+    const userToken = req.user?.token;
     if (!userToken) {
       return res.status(401).json({ error: 'authentication required' });
     }

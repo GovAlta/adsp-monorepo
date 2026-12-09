@@ -42,14 +42,13 @@ export function createAnnouncementsRouter() {
       res.status(400).json({ error: 'title and body are required' });
       return;
     }
-    const session = req.session as express.Request['session'] & { user?: { name?: string; email?: string } };
     const item: Announcement = {
       id: `ann-${Date.now()}`,
       title,
       body,
       priority,
       createdAt: new Date().toISOString(),
-      author: session?.user?.name ?? session?.user?.email ?? 'Platform Admin',
+      author: req.user?.name ?? req.user?.email ?? 'Platform Admin',
     };
     store.unshift(item);
     res.status(201).json(item);

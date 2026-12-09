@@ -11,6 +11,7 @@ import {
 import type { GoabIconType } from '@abgov/ui-components-common';
 import { IconTile } from '../components/IconTile';
 import type { IconTone } from '../components/IconTile';
+import { signInToWorkspace } from '../tenantConnections';
 
 const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
 const DEPLOYMENT_GUIDE_URL = 'https://govalta.github.io/adsp-monorepo/platform/deployment.html';
@@ -56,7 +57,7 @@ const STATS = [
   { value: '99.9%', label: 'Platform Uptime' },
 ];
 
-const signIn = () => window.location.assign('/api/auth/login');
+const signIn = () => signInToWorkspace();
 const openDocumentation = () => window.open(DOCUMENTATION_URL, '_blank', 'noopener,noreferrer');
 
 export function PublicShell() {
