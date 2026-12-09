@@ -17,6 +17,9 @@ import {
   FetchSharepointCredentialStatusAction,
   fetchSharepointCredentialStatusSuccess,
   fetchSharepointFormsSuccess,
+  LOOK_UP_SHAREPOINT_NAME_ACTION,
+  LookUpSharepointNameAction,
+  lookUpSharepointNameSuccess,
   SET_UP_SHAREPOINT_DESTINATION_ACTION,
   SetUpSharepointDestinationAction,
   setUpSharepointDestinationSuccess,
@@ -196,16 +199,18 @@ export function* setUpSharepointDestinationSaga({ id }: SetUpSharepointDestinati
       'setup',
     );
     const { report, ...setup } = data;
+    const library = setup.createdLibrary ?? setup.foundLibrary;
+    const lists = [...setup.createdLists, ...(setup.foundLists ?? [])];
 
-    if (setup.createdLists.length || setup.createdLibrary) {
+    if (lists.length || library) {
       const destination: SharepointDestination = yield select((state: RootState) => state.sharepoint.destinations[id]);
       yield call(saveDestination, {
         ...destination,
         detailLists: (destination.detailLists ?? []).map((list, index) => {
-          const created = setup.createdLists.find((candidate) => candidate.index === index);
-          return created ? { ...list, listId: created.listId } : list;
+          const named = lists.find((candidate) => candidate.index === index);
+          return named ? { ...list, listId: named.listId } : list;
         }),
-        ...(setup.createdLibrary ? { documentFilesLibraryId: setup.createdLibrary.libraryId } : {}),
+        ...(library ? { documentFilesLibraryId: library.libraryId } : {}),
       });
     }
     yield put(setUpSharepointDestinationSuccess(id, { report, setup }));
@@ -213,11 +218,18 @@ export function* setUpSharepointDestinationSaga({ id }: SetUpSharepointDestinati
     const report: SharepointVerifyReport | undefined = yield select(
       (state: RootState) => state.sharepoint.verifyResults[id]?.report,
     );
-    if (err?.response?.data?.errorCode === 'list-name-taken') {
-      yield put(setUpSharepointDestinationSuccess(id, { report, listNameTaken: err.response.data.lists }));
-    } else {
-      yield put(setUpSharepointDestinationSuccess(id, { report, errorCode: errorCodeOf(err) }));
-    }
+    yield put(setUpSharepointDestinationSuccess(id, { report, errorCode: errorCodeOf(err) }));
+  }
+}
+
+export function* lookUpSharepointNameSaga({ key, connectionId, name, kind }: LookUpSharepointNameAction): SagaIterator {
+  try {
+    const url: string = yield select(selectSharepointApiUrl(`/connections/${encodeURIComponent(connectionId)}/lookup`));
+    const token: string = yield call(getAccessToken);
+    const { data } = yield call(axios.post, url, { name, kind }, { headers: { Authorization: `Bearer ${token}` } });
+    yield put(lookUpSharepointNameSuccess(key, data));
+  } catch (err) {
+    yield put(lookUpSharepointNameSuccess(key, { errorCode: errorCodeOf(err) }));
   }
 }
 
@@ -324,4 +336,5 @@ export function* watchSharepointSagas(): Generator {
   yield takeEvery(TEST_SHAREPOINT_DESTINATION_ACTION, testSharepointDestinationSaga);
   yield takeEvery(VERIFY_SHAREPOINT_DESTINATION_ACTION, verifySharepointDestinationSaga);
   yield takeEvery(SET_UP_SHAREPOINT_DESTINATION_ACTION, setUpSharepointDestinationSaga);
+  yield takeEvery(LOOK_UP_SHAREPOINT_NAME_ACTION, lookUpSharepointNameSaga);
 }

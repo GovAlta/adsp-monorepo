@@ -13,7 +13,13 @@ const hashes = (sections: { hash: string }[]) => sections.map((section) => secti
 
 describe('visibleSections', () => {
   test('shows only the workspace sections to a user without a platform role', () => {
-    expect(hashes(visibleSections(session))).toEqual(['overview', 'tenants', 'services', 'announcements']);
+    expect(hashes(visibleSections(session))).toEqual([
+      'overview',
+      'tenants',
+      'services',
+      'announcements',
+      'subscriptions',
+    ]);
   });
 
   test('shows every section to a platform admin', () => {

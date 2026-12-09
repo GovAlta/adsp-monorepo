@@ -169,6 +169,38 @@ describe('sharepoint', () => {
         expect.anything(),
       );
     });
+
+    it('sends the same request from stored values, without a form', async () => {
+      await service.pushSubmissionPdf({
+        tenantId,
+        destinationId: 'hr intake',
+        formId: 'form-1',
+        submissionId: 'submission-1',
+        submittedAt: submitted,
+        fileId: pdfUrn,
+      });
+
+      expect(axiosMock.post).toHaveBeenCalledWith(
+        'http://sharepoint-service/sharepoint/v1/destinations/hr%20intake/files',
+        {
+          submissionId: 'submission-1',
+          files: [{ field: '_adsp.submissionPdf', fileId: pdfUrn }],
+          data: { _adsp: { key: 'submission-1', formId: 'form-1', submittedAt: '2026-11-16T12:00:00.000Z' } },
+          updateRowOnly: true,
+        },
+        expect.objectContaining({ params: { tenantId: tenantId.toString() } }),
+      );
+    });
+
+    it('uses the form ID as the key when there is no submission record', async () => {
+      await service.pushSubmissionPdf({ tenantId, destinationId: 'hr intake', formId: 'form-1', fileId: pdfUrn });
+
+      expect(axiosMock.post).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ submissionId: 'form-1', data: { _adsp: { key: 'form-1', formId: 'form-1' } } }),
+        expect.anything(),
+      );
+    });
   });
 
   describe('failures', () => {

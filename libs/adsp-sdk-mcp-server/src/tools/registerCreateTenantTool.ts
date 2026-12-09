@@ -2,7 +2,6 @@ import { HttpRequestError, ServiceNotInDirectoryError } from '@abgov/adsp-cli';
 import { CallToolResult, UrlElicitationRequiredError } from '@modelcontextprotocol/sdk/types.js';
 import { getMetrics } from '../metrics';
 import { StoreUnavailableError } from '../signIn/store';
-import { canCreateTenants } from '../tenants/createRoles';
 import { hasNoTenantsLeft, tenantCount } from '../tenants/creationLimit';
 import { checkTenantName } from '../tenants/tenantName';
 import { createTenantServiceClient, TenantRecord, TenantServiceClient } from '../tenants/tenantService';
@@ -107,14 +106,8 @@ async function askForConfirmation(
   if (!(await tenants.isNameFree(name))) {
     return errorResult(`The name "${name}" is already used by another tenant. Ask the user for a different name.`);
   }
-  // Without a sign-in yet, the confirmation page's own sign-in gives the server its token and checks the role there.
+  // Without a sign-in yet, the confirmation page's own sign-in gives the server its token and checks the limit there.
   const token = await caller.findCoreToken();
-  if (token && !canCreateTenants(token.accessToken)) {
-    return errorResult(
-      "The user's ADSP account doesn't have the beta-tester role, which creating a tenant needs. " +
-        'Ask them to request it from the ADSP team, then try again.',
-    );
-  }
   if (token) {
     const limit = await tenants.getCreationLimit(token.accessToken);
     if (hasNoTenantsLeft(limit)) {

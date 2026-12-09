@@ -78,7 +78,7 @@ Without `idempotencyFields`, every push adds a row. Other data paths can be set 
 
 ### Detail lists
 
-A detail list holds a repeating section of the data, such as household members, as rows of a second list. Each has a `listId` (or a `listName` until setup creates it), a `dataPath` to the array in the data, a `parentRefField` column, and mappings relative to each item.
+A detail list holds a repeating section of the data, such as household members, as rows of a second list. Each has a `listId` (or a `listName` until setup finds or creates the list), a `dataPath` to the array in the data, a `parentRefField` column, and mappings relative to each item.
 
 After the main row is written, each array item becomes a row in the detail list, with `parentRefField` set to the main row's item ID. When a push updates the main row, the new detail rows are written first and the old ones deleted after, so the list never mixes old and new items. A destination with detail lists needs row identity, and an array can have at most 100 items.
 
@@ -86,7 +86,7 @@ After the main row is written, each array item becomes a row in the detail list,
 
 `POST /sharepoint/v1/destinations/{destinationId}/files` reads up to 20 files from [file service](file-service.md) and uploads each one to the destination's document library, under a folder named after the `submissionId`. It then writes `data` as a row with each file's link at its `field`. The row is written only when every file uploaded, so the whole request can be repeated: files are overwritten by path, and the row is updated when its key matches.
 
-Files go to the site's Documents library unless the destination sets `documentFilesLibraryId`. With only `documentFilesLibraryName`, setup creates a library with that name, and file pushes fail with `destination-not-set-up` until its ID is saved. A library that was deleted, or an ID that belongs to an ordinary list, fails the request before any file is uploaded, with `document-library-not-found` or `not-a-document-library`.
+Files go to the site's Documents library unless the destination sets `documentFilesLibraryId`. With only `documentFilesLibraryName`, setup uses the existing document library with that name, or creates one, and file pushes fail with `destination-not-set-up` until its ID is saved. An ordinary list with that name is never used as the library. A library that was deleted, or an ID that belongs to an ordinary list, fails the request before any file is uploaded, with `document-library-not-found` or `not-a-document-library`.
 
 With `updateRowOnly: true`, the request only sets the columns in `data` on the row that already has the key, and leaves detail lists alone. Form service uses this to add the submission PDF's link to the row its submission push wrote. The row write fails with `row-not-found`, which is retryable, when no row has the key yet.
 
@@ -94,7 +94,7 @@ With `updateRowOnly: true`, the request only sets the columns in `data` on the r
 
 - **Test** writes test data as a real row, so use data that is safe to keep or delete. It also checks the document library, but uploads no files. It reports `ok` and the outcome, or the error code and column that failed.
 - **Verify** reads the column definitions of the destination's lists, never their rows, and reports each list and column as `ok`, `missing`, `notIndexed` or `wrongType`. It also reports the document library's status when the destination sets one.
-- **Setup** creates the detail lists and the document library that have only a name, adds missing columns and indexes the key columns. It never changes or deletes existing columns, and never takes over an existing list or library with the same name.
+- **Setup** uses the existing list with each detail list's name or creates it, uses the existing document library with the destination's library name or creates it, adds missing columns and indexes the key columns. It never changes or deletes existing columns. A document library with a detail list's name, or a list the destination already uses, is never used for a detail list, because two detail lists sharing a list would replace each other's rows.
 
 These, and saving a secret, read the tenant's configuration fresh, so they use a connection or destination saved a moment before. Pushes use the cached configuration, which is refreshed when the configuration changes.
 
@@ -118,7 +118,7 @@ A form definition sends its submitted forms to a SharePoint destination when it 
 - After each submit, form service pushes the form data to the destination, with `_adsp: { key, formId, submittedAt }`. The key is the submission ID, or the form ID when the definition has no submission records. Forms with files use the files endpoint, so the files are uploaded and linked in the same row.
 - When the definition generates a submission PDF, form service pushes it once PDF service has generated it, as a link at `_adsp.submissionPdf` on the same row. Map that path to a hyperlink column to show it; the mapping generator adds a Submission PDF column for it. This needs a destination that updates existing rows; otherwise the PDF push fails with `row-identity-missing`.
 - The push happens after the submit response, so the applicant is never affected by it. Dry runs are not pushed.
-- Form service retries a failed push that may pass after 1 minute, 5 minutes, 30 minutes and 2 hours. When the retries run out, or the failure can't be fixed by retrying, it sends the `form-service:sharepoint-push-failed` event with the form, submission and destination IDs, the error code, and the `part` that didn't arrive: `submission` or `submission-pdf`.
+- Form service retries a failed push that may pass after 1 minute, 5 minutes, 30 minutes and 2 hours. Each retry sends `form-service:sharepoint-push-retried` and records a `sharepoint.push-retried` audit entry with the attempt and its outcome. When the retries run out, or the failure can't be fixed by retrying, it sends the `form-service:sharepoint-push-failed` event, and records `sharepoint.push-failed`, with the form, submission and destination IDs, the error code, and the `part` that didn't arrive: `submission` or `submission-pdf`.
 - The tenant management webapp can generate a destination's field mappings from a form definition's data schema.
 
 ### Matching a row to a form
@@ -247,8 +247,8 @@ if (!ready) {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  // Save the ID of each created detail list, and of the created document library, on the destination.
-  const { createdLists, createdLibrary, failures, permissionDenied } = await setup.json();
+  // Save the ID of each created detail list, and of the document library setup created or found, on the destination.
+  const { createdLists, createdLibrary, foundLibrary, failures, permissionDenied } = await setup.json();
 }
 ```
 

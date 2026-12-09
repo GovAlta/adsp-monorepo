@@ -50,7 +50,7 @@ import { RowIdentityMissingError } from './mapper';
 import { SharePointPusher } from './push';
 import { withRetryScope } from './retry';
 import { ServiceRoles } from './roles';
-import { ListNameTakenError, SharePointSetup } from './setup';
+import { ListKind, SharePointSetup } from './setup';
 import { DetailFailure, PushOutcome, PushResult, SharePointConfiguration, TestResult } from './types';
 
 const ID_PATTERN = /^[a-zA-Z0-9-_]{1,50}$/;
@@ -488,15 +488,40 @@ function sendSetupFailure(err: unknown, res: Response): boolean {
     res.status(409).send({ errorCode: 'credential-unreadable' });
     return true;
   }
-  if (err instanceof ListNameTakenError) {
-    res.status(409).send({ errorCode: 'list-name-taken', lists: err.lists });
-    return true;
-  }
   if (err instanceof SharePointError) {
     res.status(502).send({ errorCode: err.errorCode, retryable: err.retryable });
     return true;
   }
   return false;
+}
+
+export function lookUpByName(
+  setup: SharePointSetup,
+  logger: Logger,
+  clearConfiguration: ClearConfiguration = noCacheClear,
+): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      assertRole(req, 'look up SharePoint list', [ServiceRoles.Admin]);
+      const tenantId = requireTenant(req);
+      const { connectionId } = req.params;
+      const { name, kind } = req.body as { name: string; kind: ListKind };
+      clearConfiguration(tenantId);
+      const configuration = await getTenantConfiguration(req);
+      try {
+        const result = await withRetryScope(logger, logContext(tenantId), () =>
+          setup.lookUp(tenantId, configuration, connectionId, name.trim(), kind),
+        );
+        res.send(result);
+      } catch (err) {
+        if (!sendSetupFailure(err, res)) {
+          throw err;
+        }
+      }
+    } catch (err) {
+      next(err);
+    }
+  };
 }
 
 export function verifyDestination(
@@ -610,6 +635,15 @@ export function createSharePointRouter({
     '/connections/:connectionId/credentials',
     createValidationHandler(connectionId()),
     deleteCredential(credentialStore, tokens, logger, audit, signal),
+  );
+  router.post(
+    '/connections/:connectionId/lookup',
+    createValidationHandler(
+      connectionId(),
+      body('name').isString().trim().isLength({ min: 1, max: 255 }),
+      body('kind').isIn(['list', 'documentLibrary']),
+    ),
+    lookUpByName(setup, logger, clearConfiguration),
   );
   router.post(
     '/destinations/:destinationId/test',

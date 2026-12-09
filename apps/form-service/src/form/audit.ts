@@ -3,6 +3,7 @@ import {
   AuditAction,
   AuditActor,
   AuditCategories,
+  AuditEventStatus,
   AuditRecordDetails,
   AuditService,
   AuditSeverities,
@@ -14,6 +15,13 @@ import {
 import { Logger } from 'winston';
 import type { FormEntity, FormRegistrationEntity, FormSubmissionEntity } from './model';
 import { FormServiceRoles } from './roles';
+import {
+  FailedSharePointPush,
+  SharePointPush,
+  SharePointPushPart,
+  SharePointRetryOutcome,
+  toSharePointRetryDetails,
+} from './sharepoint';
 
 const FORM_RESOURCE_TYPE = 'form';
 const SUBMISSION_RESOURCE_TYPE = 'submission';
@@ -181,6 +189,28 @@ export const RegistrationReviewedAuditAction: AuditAction = {
   description: 'A registration requesting access to a restricted form is approved or denied.',
 };
 
+export const SharePointPushFailedAuditAction: AuditAction = {
+  name: 'sharepoint.push-failed',
+  version: 1,
+  category: AuditCategories.Runtime,
+  severity: AuditSeverities.Warning,
+  retentionClass: BuiltInRetentionClasses.Standard,
+  resourceType: FORM_RESOURCE_TYPE,
+  description:
+    'A submitted form or its submission PDF could not be pushed to its SharePoint destination, after the retries ran out, on a failure retrying cannot fix, or because the PDF was not generated.',
+};
+
+export const SharePointPushRetriedAuditAction: AuditAction = {
+  name: 'sharepoint.push-retried',
+  version: 1,
+  category: AuditCategories.Runtime,
+  severity: AuditSeverities.Info,
+  retentionClass: BuiltInRetentionClasses.Standard,
+  resourceType: FORM_RESOURCE_TYPE,
+  description:
+    'A push of a submitted form or its submission PDF to SharePoint is retried. The outcome is succeeded, failed, gave-up or dropped.',
+};
+
 export const FormAuditActions: AuditAction[] = [
   FormCreatedAuditAction,
   FormDataUpdatedAuditAction,
@@ -198,6 +228,8 @@ export const FormAuditActions: AuditAction[] = [
   DataRegisterDeletedAuditAction,
   RegistrationSubmittedAuditAction,
   RegistrationReviewedAuditAction,
+  SharePointPushFailedAuditAction,
+  SharePointPushRetriedAuditAction,
 ];
 
 /**
@@ -210,7 +242,7 @@ export const AnonymousApplicantAuditActor: AuditActor = {
   name: 'Anonymous applicant',
 };
 
-/** Actor of the scheduled jobs that lock inactive drafts and delete expired locked forms. */
+/** Actor of the scheduled jobs that lock inactive drafts and delete expired locked forms, and of SharePoint pushes. */
 export const FormServiceJobAuditActor: AuditActor = {
   id: 'form-service-job',
   type: 'system',
@@ -304,6 +336,44 @@ export function toRegistrationAuditDetails(
     metadata: { definitionId: registration.formDefinitionId, status: registration.status },
   };
 }
+
+const toSharePointPushAuditDetails = (
+  push: Pick<SharePointPush, 'tenantId' | 'formId'>,
+  status: AuditEventStatus,
+  metadata: Record<string, unknown>,
+): AuditRecordDetails => ({
+  tenantId: push.tenantId,
+  status,
+  actor: FormServiceJobAuditActor,
+  resource: { type: FORM_RESOURCE_TYPE, id: push.formId },
+  correlationId: push.formId,
+  metadata,
+});
+
+export const toSharePointPushFailedAuditDetails = (
+  push: FailedSharePointPush,
+  part: SharePointPushPart,
+  destinationId: string,
+  errorCode: string,
+): AuditRecordDetails =>
+  toSharePointPushAuditDetails(push, 'failure', {
+    part,
+    destinationId,
+    submissionId: push.submissionId ?? null,
+    errorCode,
+    attempts: push.attempts,
+  });
+
+export const toSharePointPushRetriedAuditDetails = (
+  push: SharePointPush,
+  destinationId: string | undefined,
+  result: SharePointRetryOutcome,
+): AuditRecordDetails =>
+  toSharePointPushAuditDetails(
+    push,
+    result.outcome === 'succeeded' ? 'success' : 'failure',
+    toSharePointRetryDetails(push, destinationId, result),
+  );
 
 /**
  * Records an audit event without blocking or failing the operation. The SDK logs events that are not recorded and

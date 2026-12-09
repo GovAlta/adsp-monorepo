@@ -1,15 +1,25 @@
-import { AdspId, EventService } from '@abgov/adsp-service-sdk';
+import { AdspId, AuditService, EventService } from '@abgov/adsp-service-sdk';
 import { v4 as uuidv4 } from 'uuid';
 import { Logger } from 'winston';
-import { sharePointPushFailed } from './events';
+import {
+  recordFormAudit,
+  SharePointPushFailedAuditAction,
+  SharePointPushRetriedAuditAction,
+  toSharePointPushFailedAuditDetails,
+  toSharePointPushRetriedAuditDetails,
+} from './audit';
+import { sharePointPushFailed, sharePointPushRetried } from './events';
 import { FormEntity, FormSubmissionEntity } from './model';
 import { FormRepository, FormSubmissionRepository } from './repository';
 import {
+  pushPartOf,
+  SharePointClient,
   SharePointPush,
   SharePointPushRepository,
   SharePointPushResult,
+  SharePointRetryDropReason,
+  SharePointRetryOutcome,
   SharePointRetryService,
-  SharePointService,
 } from './sharepoint';
 
 const LOG_CONTEXT = { context: 'SharePointRetryService' };
@@ -31,11 +41,12 @@ export function parseRetryDelays(value: string): number[] {
 interface SharePointRetryServiceProps {
   apiId: AdspId;
   logger: Logger;
-  client: SharePointService;
+  client: SharePointClient;
   repository: SharePointPushRepository;
   formRepository: FormRepository;
   submissionRepository: FormSubmissionRepository;
   eventService: EventService;
+  auditService: AuditService;
   // Seconds to wait after each failed attempt, so one more than this many attempts are made in total.
   retryDelaysSeconds: number[];
 }
@@ -86,6 +97,8 @@ export class SharePointPushRetryService implements SharePointRetryService {
       formId: form.id,
       submissionId: submission?.id,
       submissionPdfFileId,
+      destinationId: form.definition?.sharepointConfigurationId,
+      submittedAt: form.submitted,
       attempts: 1,
       nextAttemptAt: new Date(Date.now() + ATTEMPT_LEASE_MS),
     };
@@ -103,30 +116,39 @@ export class SharePointPushRetryService implements SharePointRetryService {
   }
 
   private async retry(pending: SharePointPush): Promise<void> {
-    const { logger, formRepository, submissionRepository, client } = this.props;
+    const { logger, formRepository, submissionRepository, client, repository } = this.props;
     try {
+      // Deleting a form leaves its row and files in SharePoint, so a stored PDF push still adds its link.
+      if (pending.submissionPdfFileId && pending.destinationId) {
+        const { tenantId, destinationId, formId, submissionId, submittedAt, submissionPdfFileId } = pending;
+        await this.attempt(pending, destinationId, () =>
+          client.pushSubmissionPdf({
+            tenantId,
+            destinationId,
+            formId,
+            submissionId,
+            submittedAt,
+            fileId: submissionPdfFileId,
+          }),
+        );
+        return;
+      }
+
       const form = await formRepository.get(pending.tenantId, pending.formId);
-      const destinationId = form?.definition?.sharepointConfigurationId;
       const submission = pending.submissionId
         ? await submissionRepository.get(pending.tenantId, pending.submissionId, pending.formId)
         : undefined;
-      if (!destinationId || (pending.submissionId && !submission)) {
-        logger.info(
-          `Dropped retry of form (ID: ${pending.formId}) to SharePoint because the form, submission or destination no longer exists.`,
-          LOG_CONTEXT,
-        );
-        await this.props.repository.delete(pending.id);
+      const reason = dropReasonOf(pending, form, submission);
+      if (reason) {
+        logger.info(`Dropped retry of form (ID: ${pending.formId}) to SharePoint: ${reason}.`, LOG_CONTEXT);
+        await repository.delete(pending.id);
+        this.recordRetry(pending, pending.destinationId, { outcome: 'dropped', reason });
         return;
       }
 
-      if (pending.attempts > this.maxAttempts) {
-        // Attempts that never finished, for example because the pod died each time, still count.
-        await this.giveUp(pending, destinationId, pending.lastErrorCode ?? 'unknown');
-        return;
-      }
-
-      const result = await client.push(form, submission, pending.submissionPdfFileId);
-      await this.settle(pending, destinationId, result);
+      await this.attempt(pending, form.definition.sharepointConfigurationId, () =>
+        client.push(form, submission, pending.submissionPdfFileId),
+      );
     } catch (err) {
       logger.error(
         `Error encountered retrying push of form (ID: ${pending.formId}) to SharePoint: ${err}`,
@@ -135,43 +157,95 @@ export class SharePointPushRetryService implements SharePointRetryService {
     }
   }
 
-  private async settle(pending: SharePointPush, destinationId: string, result: SharePointPushResult): Promise<void> {
+  private async attempt(
+    pending: SharePointPush,
+    destinationId: string,
+    push: () => Promise<SharePointPushResult>,
+  ): Promise<void> {
+    // Attempts that never finished, for example because the pod died each time, still count.
+    const outcome =
+      pending.attempts > this.maxAttempts
+        ? await this.giveUp(pending, destinationId, pending.lastErrorCode ?? 'unknown')
+        : await this.settle(pending, destinationId, await push());
+    if (outcome) {
+      this.recordRetry(pending, destinationId, outcome);
+    }
+  }
+
+  // Resolves null when the outcome could not be stored, so the push stays due and is tried again.
+  private async settle(
+    pending: SharePointPush,
+    destinationId: string,
+    result: SharePointPushResult,
+  ): Promise<SharePointRetryOutcome | null> {
     const { logger, repository, retryDelaysSeconds } = this.props;
     try {
       if (result.success === true) {
         await repository.delete(pending.id);
-        return;
+        return { outcome: 'succeeded' };
       }
 
       const delaySeconds = retryDelaysSeconds[pending.attempts - 1];
       if (result.retryable && delaySeconds !== undefined) {
-        await repository.reschedule(pending.id, new Date(Date.now() + delaySeconds * 1000), result.errorCode);
+        const nextAttemptAt = new Date(Date.now() + delaySeconds * 1000);
+        await repository.reschedule(pending.id, nextAttemptAt, result.errorCode);
         logger.info(
           `Push of form (ID: ${pending.formId}) to SharePoint failed with ${result.errorCode}. ` +
             `Attempt ${pending.attempts} of ${this.maxAttempts}, retrying in ${delaySeconds} seconds.`,
           LOG_CONTEXT,
         );
-      } else {
-        await this.giveUp(pending, destinationId, result.errorCode);
+        return { outcome: 'failed', errorCode: result.errorCode, nextAttemptAt };
       }
+      return await this.giveUp(pending, destinationId, result.errorCode);
     } catch (err) {
       logger.error(
         `Error encountered recording push of form (ID: ${pending.formId}) to SharePoint: ${err}`,
         LOG_CONTEXT,
       );
+      return null;
     }
   }
 
-  private async giveUp(pending: SharePointPush, destinationId: string, errorCode: string): Promise<void> {
-    const { apiId, logger, repository, eventService } = this.props;
+  private async giveUp(
+    pending: SharePointPush,
+    destinationId: string,
+    errorCode: string,
+  ): Promise<SharePointRetryOutcome> {
+    const { apiId, logger, repository, eventService, auditService } = this.props;
     await repository.delete(pending.id);
-    const part = pending.submissionPdfFileId ? 'submission-pdf' : 'submission';
+    const part = pushPartOf(pending);
     eventService.send(sharePointPushFailed(apiId, pending, part, destinationId, errorCode, new Date()));
+    recordFormAudit(auditService, logger, SharePointPushFailedAuditAction, () =>
+      toSharePointPushFailedAuditDetails(pending, part, destinationId, errorCode),
+    );
     logger.error(
       `Gave up pushing form (ID: ${pending.formId}) to SharePoint after ${pending.attempts} attempt(s): ${errorCode}.`,
       LOG_CONTEXT,
     );
+    return { outcome: 'gave-up', errorCode };
   }
+
+  private recordRetry(pending: SharePointPush, destinationId: string | undefined, result: SharePointRetryOutcome) {
+    const { apiId, logger, eventService, auditService } = this.props;
+    eventService.send(sharePointPushRetried(apiId, pending, destinationId, result, new Date()));
+    recordFormAudit(auditService, logger, SharePointPushRetriedAuditAction, () =>
+      toSharePointPushRetriedAuditDetails(pending, destinationId, result),
+    );
+  }
+}
+
+function dropReasonOf(
+  pending: SharePointPush,
+  form: FormEntity | null,
+  submission: FormSubmissionEntity | null | undefined,
+): SharePointRetryDropReason | null {
+  if (!form) {
+    return 'form-deleted';
+  }
+  if (!form.definition?.sharepointConfigurationId) {
+    return 'destination-removed';
+  }
+  return pending.submissionId && !submission ? 'submission-deleted' : null;
 }
 
 export function createSharePointRetryService(props: SharePointRetryServiceProps): SharePointRetryService {
