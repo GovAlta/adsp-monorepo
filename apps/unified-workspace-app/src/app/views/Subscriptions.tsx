@@ -6,7 +6,7 @@ import { FilterBar } from '../components/FilterBar';
 import { LoadState } from '../components/LoadState';
 import { PageHeader } from '../components/PageHeader';
 import { useLinks } from '../links';
-import { tenantFetch } from '../tokenHandler';
+import { fetchPerTenant, type TenantFailure } from '../tenantFetchAll';
 import { useTenantConnections } from '../TenantConnectionsContext';
 import { useApi } from '../useApi';
 
@@ -31,26 +31,24 @@ interface SubscriberDetails {
   subscriptions?: Array<{ typeId: string; type?: { name?: string; channels?: string[] } }>;
 }
 
-// Reads with the user's own per-tenant token, proxied by Token Handler, so it needs no service account.
-async function getTenantSubscriptions(tenant: MemberTenant): Promise<Subscription[]> {
-  try {
-    const res = await tenantFetch(
-      tenant.id,
-      'notification-service',
-      '/subscription/v1/subscribers/my-subscriber?includeSubscriptions=true',
-    );
-    if (!res.ok) return [];
-    const details: SubscriberDetails = await res.json();
-    return (details.subscriptions ?? []).map((subscription) => ({
-      tenantId: tenant.id,
-      tenantName: tenant.name,
-      typeName: subscription.type?.name ?? subscription.typeId,
-      channels: subscription.type?.channels ?? [],
-      subscriberId: details.id,
-    }));
-  } catch {
-    return [];
-  }
+async function getTenantSubscriptions(
+  tenant: MemberTenant,
+): Promise<{ results: Subscription[]; failures: TenantFailure[] }> {
+  return fetchPerTenant(
+    [tenant],
+    'notification-service',
+    '/subscription/v1/subscribers/my-subscriber?includeSubscriptions=true',
+    async (res) => {
+      const details: SubscriberDetails = await res.json();
+      return (details.subscriptions ?? []).map((subscription) => ({
+        tenantId: tenant.id,
+        tenantName: tenant.name,
+        typeName: subscription.type?.name ?? subscription.typeId,
+        channels: subscription.type?.channels ?? [],
+        subscriberId: details.id,
+      }));
+    },
+  );
 }
 
 function ManageSubscriptionButton({ subscriberId }: { subscriberId: string }) {
@@ -102,6 +100,7 @@ export function Subscriptions() {
   const [search, setSearch] = useState('');
   const [tenantFilter, setTenantFilter] = useState(ALL_TENANTS);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [failures, setFailures] = useState<TenantFailure[]>([]);
   const [loadingSubscriptions, setLoadingSubscriptions] = useState(true);
   const tenantsApi = useApi<{ tenants?: MemberTenant[]; membershipsAvailable?: boolean }>('/api/tenants?pageSize=1000');
   const { states } = useTenantConnections();
@@ -117,14 +116,16 @@ export function Subscriptions() {
     const connected = memberTenants.filter((tenant) => states[tenant.id] === 'connected');
     if (connected.length === 0) {
       setSubscriptions([]);
+      setFailures([]);
       setLoadingSubscriptions(false);
       return;
     }
     let active = true;
     setLoadingSubscriptions(true);
-    Promise.all(connected.map(getTenantSubscriptions)).then((results) => {
+    Promise.all(connected.map(getTenantSubscriptions)).then((outcomes) => {
       if (!active) return;
-      setSubscriptions(results.flat());
+      setSubscriptions(outcomes.flatMap((o) => o.results));
+      setFailures(outcomes.flatMap((o) => o.failures));
       setLoadingSubscriptions(false);
     });
     return () => {
@@ -178,6 +179,12 @@ export function Subscriptions() {
           <GoabCallout type="important">
             Your tenant memberships couldn't be loaded, so subscriptions in tenants you belong to may be missing. Sign
             out and sign in again to retry.
+          </GoabCallout>
+        )}
+
+        {failures.length > 0 && (
+          <GoabCallout type="important">
+            Couldn't load subscriptions for {failures.length} tenant{failures.length === 1 ? '' : 's'}.
           </GoabCallout>
         )}
 

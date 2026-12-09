@@ -32,6 +32,7 @@ interface RenderOptions {
   memberTenants?: typeof tenants;
   states?: Record<string, string>;
   responses?: typeof subscriberResponses;
+  statuses?: Record<string, number>;
 }
 
 const renderSubscriptions = async ({
@@ -39,25 +40,23 @@ const renderSubscriptions = async ({
   memberTenants = tenants,
   states = { 'urn:t1': 'connected', 'urn:t2': 'connected' },
   responses = subscriberResponses,
+  statuses = {},
 }: RenderOptions = {}) => {
-  global.fetch = jest
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      json: async () => ({ tenants: memberTenants, membershipsAvailable }),
-    }) as unknown as typeof fetch;
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ tenants: memberTenants, membershipsAvailable }),
+  }) as unknown as typeof fetch;
 
-  jest
-    .mocked(useTenantConnections)
-    .mockReturnValue({ states, ready: true, connect: jest.fn(), connectAll: jest.fn() });
+  jest.mocked(useTenantConnections).mockReturnValue({ states, ready: true, connect: jest.fn(), connectAll: jest.fn() });
 
-  jest.mocked(tenantFetch).mockImplementation(
-    async (tenantId: string) =>
-      ({
-        ok: true,
-        json: async () => responses[tenantId] ?? { id: tenantId, subscriptions: [] },
-      }) as unknown as Response,
-  );
+  jest.mocked(tenantFetch).mockImplementation(async (tenantId: string) => {
+    const status = statuses[tenantId] ?? 200;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => responses[tenantId] ?? { id: tenantId, subscriptions: [] },
+    } as unknown as Response;
+  });
 
   const view = render(<Subscriptions />);
   await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
@@ -181,5 +180,32 @@ describe('Subscriptions', () => {
 
     expect(screen.getByText(/tenant memberships couldn't be loaded/)).toBeTruthy();
     expect(screen.queryByText('You have no active subscriptions')).toBeNull();
+  });
+
+  test('treats a 404 for a tenant as no subscriptions there, not a failure', async () => {
+    await renderSubscriptions({ statuses: { 'urn:t1': 404 } });
+
+    expect(screen.queryByText('Health Link Alberta')).toBeNull();
+    expect(screen.getByText('Land Titles')).toBeTruthy();
+    expect(screen.queryByText(/Couldn't load subscriptions/)).toBeNull();
+  });
+
+  test('shows a failure callout when a tenant request fails with a non-404 status', async () => {
+    await renderSubscriptions({ statuses: { 'urn:t1': 500 } });
+
+    expect(screen.getByText("Couldn't load subscriptions for 1 tenant.")).toBeTruthy();
+    expect(screen.getByText('Land Titles')).toBeTruthy();
+  });
+
+  test('shows a failure callout for every failed tenant in a mix of success, 404 and failure', async () => {
+    await renderSubscriptions({
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Third', roles: ['tenant-admin'] }],
+      states: { 'urn:t1': 'connected', 'urn:t2': 'connected', 'urn:t3': 'connected' },
+      statuses: { 'urn:t2': 404, 'urn:t3': 500 },
+    });
+
+    expect(screen.getByText("Couldn't load subscriptions for 1 tenant.")).toBeTruthy();
+    expect(screen.getAllByText('Health Link Alberta').length).toBe(2);
+    expect(screen.queryByText('Land Titles')).toBeNull();
   });
 });

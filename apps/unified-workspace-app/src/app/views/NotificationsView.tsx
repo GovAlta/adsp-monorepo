@@ -1,9 +1,19 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { apiFetch } from '../tokenHandler';
+import { fetchPerTenant, type TenantFailure } from '../tenantFetchAll';
+import { useTenantConnections } from '../TenantConnectionsContext';
+import { useApi } from '../useApi';
 import type { SessionResponse } from '../types';
 
 interface NotificationsViewProps {
   session: SessionResponse;
+}
+
+interface MemberTenant {
+  id: string;
+  name: string;
+  realm: string;
+  roles: string[] | null;
 }
 
 interface SubscriptionType {
@@ -44,6 +54,7 @@ function formatRelative(iso: string) {
 
 export function NotificationsView({ session: _session }: NotificationsViewProps) {
   const [types, setTypes] = useState<SubscriptionType[]>([]);
+  const [typeFailures, setTypeFailures] = useState<TenantFailure[]>([]);
   const [history, setHistory] = useState<SentNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -54,6 +65,13 @@ export function NotificationsView({ session: _session }: NotificationsViewProps)
   const [sendError, setSendError] = useState('');
   const [sendSuccess, setSendSuccess] = useState('');
   const [tenantFilter, setTenantFilter] = useState<string>('all');
+  const tenantsApi = useApi<{ tenants?: MemberTenant[] }>('/api/tenants?pageSize=1000');
+  const { states } = useTenantConnections();
+
+  const memberTenants = useMemo(
+    () => (tenantsApi.data?.tenants ?? []).filter((tenant) => tenant.roles),
+    [tenantsApi.data],
+  );
 
   const refreshHistory = () =>
     fetch('/api/notifications/history')
@@ -62,15 +80,35 @@ export function NotificationsView({ session: _session }: NotificationsViewProps)
       .catch(() => {});
 
   useEffect(() => {
+    if (tenantsApi.loading) return;
+    const connected = memberTenants.filter((tenant) => states[tenant.id] === 'connected');
+    let active = true;
     setLoading(true);
     Promise.all([
-      fetch('/api/subscriptions/types')
-        .then((r) => (r.ok ? r.json() : { types: [] }))
-        .then((d) => setTypes(d.types ?? d.results ?? []))
-        .catch(() => {}),
+      Promise.all(
+        connected.map((tenant) =>
+          fetchPerTenant([tenant], 'notification-service', '/subscription/v1/types', async (res) => {
+            const { results } = (await res.json()) as {
+              results?: Array<{ id: string; name: string; description?: string }>;
+            };
+            return (results ?? []).map((type) => ({
+              ...type,
+              tenantName: tenant.name,
+              tenantRealm: tenant.realm,
+            }));
+          }),
+        ),
+      ).then((outcomes) => {
+        if (!active) return;
+        setTypes(outcomes.flatMap((o) => o.results));
+        setTypeFailures(outcomes.flatMap((o) => o.failures));
+      }),
       refreshHistory(),
-    ]).finally(() => setLoading(false));
-  }, []);
+    ]).finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [memberTenants, states, tenantsApi.loading]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -312,6 +350,22 @@ export function NotificationsView({ session: _session }: NotificationsViewProps)
           }}
         >
           ✓ {sendSuccess}
+        </div>
+      )}
+
+      {typeFailures.length > 0 && (
+        <div
+          style={{
+            padding: '12px 16px',
+            background: '#FEE2E2',
+            border: '1px solid #FECACA',
+            borderRadius: '6px',
+            color: '#991B1B',
+            fontSize: '14px',
+            fontWeight: 500,
+          }}
+        >
+          Couldn't load subscription types for {typeFailures.length} tenant{typeFailures.length === 1 ? '' : 's'}.
         </div>
       )}
 
