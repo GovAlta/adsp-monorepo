@@ -15,7 +15,13 @@ function runValidate(dir) {
   if (dir !== undefined) {
     args.push(dir);
   }
-  return spawnSync('bash', args, { encoding: 'utf8' });
+  return spawnSync('bash', args, {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      KUBECONFIG: join(tmpdir(), 'nonexistent-kubeconfig-for-validate-test'),
+    },
+  });
 }
 
 function validDashboard(overrides = {}) {

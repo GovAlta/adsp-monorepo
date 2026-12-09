@@ -51,11 +51,12 @@ DIR="$(cd "$DIR" && (pwd -W 2>/dev/null || pwd))"
 
 # Fail loudly rather than shipping a dashboard Grafana will reject, and enforce the repo
 # conventions documented in .openshift/observability/README.md.
-node - "$DIR" <<'JS'
+manifest=$(node - "$DIR" "$NAME" <<'JS'
 const fs = require('node:fs');
 const path = require('node:path');
 
 const dir = process.argv[2];
+const name = process.argv[3];
 const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
 
 for (const entry of entries) {
@@ -71,7 +72,7 @@ if (entries.length === 0) {
 }
 
 const titles = new Map();
-let totalBytes = 0;
+const data = {};
 
 function collectPanelIds(panels, file, seen) {
   for (const panel of panels) {
@@ -101,7 +102,6 @@ function collectPanelIds(panels, file, seen) {
 for (const entry of entries) {
   const fullPath = path.join(dir, entry.name);
   const raw = fs.readFileSync(fullPath, 'utf8');
-  totalBytes += Buffer.byteLength(raw, 'utf8');
 
   let d;
   try {
@@ -155,23 +155,35 @@ for (const entry of entries) {
     console.error(`${entry.name}: uses '${regexMatch[0]}'; interpolate variables with :pipe instead of :regex`);
     process.exit(1);
   }
+
+  data[entry.name] = raw;
 }
 
-if (totalBytes > 950000) {
-  console.error(`dashboards total ${totalBytes} bytes, exceeding the 950000-byte ConfigMap budget`);
+const configMap = JSON.stringify({
+  apiVersion: 'v1',
+  kind: 'ConfigMap',
+  metadata: {
+    name,
+    labels: {
+      app: 'grafana',
+      component: 'observability',
+    },
+  },
+  data,
+});
+
+const serializedBytes = Buffer.byteLength(configMap, 'utf8');
+if (serializedBytes >= 1048576) {
+  console.error(`ConfigMap ${name} is ${serializedBytes} bytes, exceeding Kubernetes's 1048576-byte limit`);
   process.exit(1);
 }
+
+process.stdout.write(configMap);
 JS
+)
 
 shopt -s nullglob
 files=("$DIR"/*.json)
-
-args=()
-for f in "${files[@]}"; do args+=("--from-file=$(basename "$f")=$f"); done
-
-manifest=$(oc create configmap "$NAME" "${args[@]}" \
-  --dry-run=client -o json \
-  | jq '.metadata.labels = {app: "grafana", component: "observability"}')
 
 if [ "$MODE" = "validate" ]; then
   echo "validated ${#files[@]} dashboards:"
