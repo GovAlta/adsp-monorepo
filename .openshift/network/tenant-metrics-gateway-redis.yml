@@ -1,7 +1,6 @@
 # Applied by hand per namespace, like the gateway's Redis itself; Delivery CI does not apply this file.
-# The tenant metrics gateway's Redis holds the users' sessions (encrypted) and grants. Only the gateway's pods, and
-# kubelet health probes, may connect to it. The tenant metrics filter (CS-6052) reads the grants and is added here when
-# it is deployed.
+# The tenant metrics gateway's Redis holds the users' sessions (encrypted) and grants. Only the gateway's pods, the
+# tenant metrics filter's pods (CS-6052), which read the grants, and kubelet health probes may connect to it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -20,6 +19,10 @@ spec:
         - podSelector:
             matchLabels:
               app: tenant-metrics-gateway
+              component: api
+        - podSelector:
+            matchLabels:
+              app: tenant-metrics-filter
               component: api
       ports:
         - port: 6379
