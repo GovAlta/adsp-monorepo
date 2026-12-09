@@ -146,18 +146,27 @@ oc project adsp-$ENV
 
 ### 2. Cut over
 
-1. Open a pull request that adds this line to `.openshift/environments/$ENV/file-service.env`, and merge it:
+1. Make sure that no Delivery CI run deploys file-service to `$ENV` with the old setting after your merge. A deploy applies the environment file of the commit that started its run. So a run that started before your merge puts the old selector back. List the open runs and the state of their file-service deploy to `$ENV`:
+   ```sh
+   JOB=$([ "$ENV" = uat ] && echo "deployStaging (file-service)" || echo "deployDev (file-service)")
+   for id in $(gh run list --repo GovAlta/adsp-monorepo --workflow "Delivery CI" --limit 10 --json databaseId,status -q '.[] | select(.status != "completed") | .databaseId'); do
+     gh run view $id --repo GovAlta/adsp-monorepo --json headSha,createdAt,jobs \
+       -q "\"$id \(.headSha[0:9]) \(.createdAt) \" + ([.jobs[] | select(.name == \"$JOB\") | .conclusion // .status][0] // \"not started\")"
+   done
+   ```
+   Continue when each run shows `success` or `failure`. For UAT, `not started` means that the run waits at the `Staging-gate` approval. Ask the approver not to approve such a run until you finish the cutover. If a run deploys file-service to `$ENV` after your merge, do step 3 again after that deploy.
+2. Open a pull request that adds this line to `.openshift/environments/$ENV/file-service.env`, and merge it:
    ```sh
    SERVICE_TARGET=adsp-proxy
    ```
-2. Pull `main`, then apply the `file-service` Service from the repository. This command applies only that Service, so the file-service pods do not restart:
+3. Pull `main`, then apply the `file-service` Service from the repository. This command applies only that Service, so the file-service pods do not restart:
    ```sh
    oc process -f .openshift/managed/file-service.yml --param-file .openshift/environments/$ENV/file-service.env \
      -p INFRA_NAMESPACE=adsp-build -p NAMESPACE=adsp-$ENV -p DEPLOY_TAG=$ENV -o json \
      | jq '.items |= map(select(.kind == "Service" and .metadata.name == "file-service"))' \
      | oc apply -f -
    ```
-3. Make sure that the Service now uses the proxy pods:
+4. Make sure that the Service now uses the proxy pods:
    ```sh
    oc get endpoints file-service -o jsonpath='{.subsets[*].addresses[*].targetRef.name}'
    ```
