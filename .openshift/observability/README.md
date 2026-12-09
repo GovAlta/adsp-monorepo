@@ -27,6 +27,7 @@ Run one stack per environment, owned by the platform team.
 - Grafana with a pre-provisioned Tempo datasource and route
 - A Cluster Prometheus datasource for OpenShift cluster monitoring, scoped to the namespace; see
   [Cluster metrics](#cluster-metrics)
+- NetworkPolicies that limit who can reach the collector and Prometheus; see [Network access](#network-access)
 
 Application services should target the collector service, not Tempo directly.
 
@@ -182,9 +183,59 @@ Application services should export traces to:
 - OTLP gRPC: `http://otel-collector:4317`
 - OTLP HTTP: `http://otel-collector:4318`
 
+Only ADSP platform workloads in the same namespace can reach these; see [Network access](#network-access).
+
 Grafana reaches Tempo internally at:
 
 - `http://tempo:3200`
+
+## Network access
+
+Three ingress NetworkPolicies limit who can reach the collector and the two Prometheus instances. Each
+selects only its own pods; nothing else in the namespace is affected, and pods in other namespaces are
+refused.
+
+| Policy | Pods | Allowed from (same namespace) | Ports |
+|---|---|---|---|
+| `otel-collector-ingress` | `app=otel-collector` | `component=api` or `component=job` | 4317, 4318 (OTLP) |
+| | | `app=otel-collector` (metric routing, CS-6049) | 4319 |
+| | | `app=prometheus` (scrape) | 8889, 8888 |
+| `prometheus-ingress` | `app=prometheus` | `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
+| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write); `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
+
+- ADSP services, gateways and jobs already label their pods `component: api` or `component: job`, so no
+  service needs a redeploy. Databases, RabbitMQ and `component: app` frontends do not, and cannot send
+  telemetry (`api-docs-app` still carries `component: api`).
+- Rules for CS-6037, CS-6049 and CS-6052 have no effect until those ports or pods are deployed.
+- Kubelet probes, `oc port-forward`, `oc exec` and the Grafana Route are not affected.
+- The deploy account's `edit` role covers NetworkPolicies, so the workflow applies them.
+
+To allow a new workload:
+
+- **Send telemetry:** give its pod template `component: api` or `component: job`.
+- **Query a Prometheus:** add its `app` label to the `from` list of `prometheus-ingress` or
+  `prometheus-long-term-ingress`, in review. For a one-off query, use
+  `oc port-forward deployment/prometheus 9090` instead.
+
+### Verifying in an environment
+
+```sh
+ns=adsp-dev
+body='{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"netpol-probe"}}]},"scopeMetrics":[{"metrics":[{"name":"netpol_probe","gauge":{"dataPoints":[{"asInt":"1"}]}}]}]}]}'
+probe() {  # probe <name> [labels]
+  oc run "$1" -n $ns --rm -i --restart=Never --image=registry.access.redhat.com/ubi9/ubi-minimal \
+    ${2:+--labels="$2"} --command -- sh -c "
+      curl -s -m 5 -o /dev/null -w 'otlp %{http_code}\n' -H 'Content-Type: application/json' \
+        -d '$body' http://otel-collector:4318/v1/metrics || echo 'otlp blocked'
+      curl -s -m 5 -o /dev/null -w 'prometheus %{http_code}\n' 'http://prometheus:9090/api/v1/query?query=up' \
+        || echo 'prometheus blocked'"
+}
+probe netpol-denied                     # otlp blocked, prometheus blocked
+probe netpol-allowed component=api      # otlp 200, prometheus blocked
+oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://prometheus:9090/api/v1/query?query=up' | head -c 80   # {"status":"success"...
+```
+
+Then check in Grafana that Tempo and Prometheus still show every service.
 
 ## Cluster metrics
 

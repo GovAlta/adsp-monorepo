@@ -1377,3 +1377,99 @@ objects:
       tls:
         termination: edge
         insecureEdgeTerminationPolicy: Redirect
+
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: ${COLLECTOR_NAME}-ingress
+      labels:
+        app: ${COLLECTOR_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      podSelector:
+        matchLabels:
+          app: ${COLLECTOR_NAME}
+      policyTypes:
+        - Ingress
+      ingress:
+        - from:
+            - podSelector:
+                matchExpressions:
+                  - key: component
+                    operator: In
+                    values: [api, job]
+          ports:
+            - port: 4317
+              protocol: TCP
+            - port: 4318
+              protocol: TCP
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${COLLECTOR_NAME}
+          ports:
+            - port: 4319
+              protocol: TCP
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${PROMETHEUS_NAME}
+          ports:
+            - port: 8889
+              protocol: TCP
+            - port: 8888
+              protocol: TCP
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: ${PROMETHEUS_NAME}-ingress
+      labels:
+        app: ${PROMETHEUS_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      podSelector:
+        matchLabels:
+          app: ${PROMETHEUS_NAME}
+      policyTypes:
+        - Ingress
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${GRAFANA_NAME}
+            - podSelector:
+                matchLabels:
+                  app: tenant-metrics-filter
+          ports:
+            - port: 9090
+              protocol: TCP
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: prometheus-long-term-ingress
+      labels:
+        app: prometheus-long-term
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      podSelector:
+        matchLabels:
+          app: prometheus-long-term
+      policyTypes:
+        - Ingress
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${PROMETHEUS_NAME}
+            - podSelector:
+                matchLabels:
+                  app: ${GRAFANA_NAME}
+            - podSelector:
+                matchLabels:
+                  app: tenant-metrics-filter
+          ports:
+            - port: 9090
+              protocol: TCP
