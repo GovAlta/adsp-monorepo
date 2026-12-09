@@ -148,18 +148,27 @@ oc project adsp-$ENV
 
 ### 2. Cut over
 
-1. Open a pull request that adds this line to `.openshift/environments/$ENV/file-service.env`, and merge it:
+1. Make sure that no Delivery CI run deploys file-service to `$ENV` with the old setting after your merge. A deploy applies the environment file of the commit that started its run. So a run that started before your merge puts the old selector back. List the open runs and the state of their file-service deploy to `$ENV`:
+   ```sh
+   JOB=$([ "$ENV" = uat ] && echo "deployStaging (file-service)" || echo "deployDev (file-service)")
+   for id in $(gh run list --repo GovAlta/adsp-monorepo --workflow "Delivery CI" --limit 10 --json databaseId,status -q '.[] | select(.status != "completed") | .databaseId'); do
+     gh run view $id --repo GovAlta/adsp-monorepo --json headSha,createdAt,jobs \
+       -q "\"$id \(.headSha[0:9]) \(.createdAt) \" + ([.jobs[] | select(.name == \"$JOB\") | .conclusion // .status][0] // \"not started\")"
+   done
+   ```
+   Continue when each run shows `success` or `failure`. For UAT, `not started` means that the run waits at the `Staging-gate` approval. Ask the approver not to approve such a run until you finish the cutover. If a run deploys file-service to `$ENV` after your merge, do step 3 again after that deploy.
+2. Open a pull request that adds this line to `.openshift/environments/$ENV/file-service.env`, and merge it:
    ```sh
    SERVICE_TARGET=adsp-proxy
    ```
-2. Pull `main`, then apply the `file-service` Service from the repository. This command applies only that Service, so the file-service pods do not restart:
+3. Pull `main`, then apply the `file-service` Service from the repository. This command applies only that Service, so the file-service pods do not restart:
    ```sh
    oc process -f .openshift/managed/file-service.yml --param-file .openshift/environments/$ENV/file-service.env \
      -p INFRA_NAMESPACE=adsp-build -p NAMESPACE=adsp-$ENV -p DEPLOY_TAG=$ENV -o json \
      | jq '.items |= map(select(.kind == "Service" and .metadata.name == "file-service"))' \
      | oc apply -f -
    ```
-3. Make sure that the Service now uses the proxy pods:
+4. Make sure that the Service now uses the proxy pods:
    ```sh
    oc get endpoints file-service -o jsonpath='{.subsets[*].addresses[*].targetRef.name}'
    ```
@@ -177,7 +186,7 @@ oc project adsp-$ENV
    oc logs -l app=adsp-proxy --tail=20 | grep 'Proxied request'
    ```
    Expected: lines with `"target":"file-service-direct:3333"`.
-3. Upload and download a file of several GB through the public host.
+3. Upload and download a 100 MiB file through the public host. Cloudflare is in front of the public host, and it rejected an upload of 1 GiB with `413`.
 4. Generate a PDF in TMW and download it. pdf-service stores the PDF through file-service, so this checks a call from another service.
 5. Count the failed and incomplete requests in the last 10 minutes:
    ```sh
@@ -201,27 +210,32 @@ The test has two parts. Run each part before cutover, when traffic goes directly
 
 The local Artillery CLI does not start in this repository (a `csv-parse` module error). Use the container image that the CI workflow uses.
 
-1. Set `RAMP_TO` to twice the peak number of file-service requests per second in production. Get the peak from Grafana.
+1. Set the end rate of the ramp and the name of the run. Use the same `RAMP_TO` for every run, before and after cutover, in dev and in UAT:
+   ```sh
+   RAMP_TO=10
+   RUN=direct   # Before cutover. Use RUN=proxy after cutover.
+   ```
+   At the end of the ramp, Artillery starts 10 virtual users each second. Each virtual user sends 1 or 2 requests. The pass criteria compare the proxy with the direct run at the same load, so the value does not have to match production traffic. Do not increase the value. At about 20 virtual users each second, file-service in dev stops responding, also without the proxy.
 2. Run the test. It uses the small `logo.png` file. Like the existing load test, it uploads files to the `artillery-load-test` file type.
    ```sh
    mkdir -p reports
    docker run --rm -it -v "$PWD":/repo -w /repo -e ARTILLERY_CLIENT_SECRET artilleryio/artillery:latest \
      run tests/file-service/load.yml --environment $ENV \
      --overrides "{\"config\":{\"phases\":[{\"name\":\"ramp\",\"duration\":300,\"arrivalRate\":1,\"rampTo\":$RAMP_TO}]}}" \
-     --output reports/file-service-$ENV-small.json
+     --output reports/file-service-$ENV-small-$RUN.json
    ```
-3. Compare the reports from before and after cutover. The proxy passes when all of these are true:
+3. Compare `reports/file-service-$ENV-small-direct.json` with `reports/file-service-$ENV-small-proxy.json`. The proxy passes when all of these are true:
    - The error rate is not higher than the direct run.
    - The p95 latency is not more than 10% higher than the direct run.
    - No connections drop.
 
 #### Part B: a few large files
 
-file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upload needs about 30 Mbps or more from your computer.
+Use files of 100 MiB, not larger. file-service keeps the whole upload in memory to detect the file type, and each pod has a memory limit of `1Gi`. A 1 GiB upload stops the pod with `OOMKilled`, also without the proxy.
 
-1. Create a 1 GiB test file. Git ignores `*.bin` files in this folder.
+1. Create a 100 MiB test file. Git ignores `*.bin` files in this folder.
    ```sh
-   head -c 1G /dev/urandom > tests/file-service/files/proxy-load-1g.bin
+   head -c 100M /dev/urandom > tests/file-service/files/proxy-load-100m.bin
    ```
 2. Define a function that gets a token for the load test client:
    ```sh
@@ -230,9 +244,10 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
      curl -s -X POST "$KEYCLOAK_URL/auth/realms/$REALM/protocol/openid-connect/token" \
        -d grant_type=client_credentials -d client_id=$CLIENT_ID -d client_secret=$ARTILLERY_CLIENT_SECRET | jq -r .access_token
    }
-   HOST=file-service.adsp-dev.gov.ab.ca
+   HOST=$([ "$ENV" = uat ] && echo file-service.adsp-uat.alberta.ca || echo file-service.adsp-dev.gov.ab.ca)
    ```
-3. In a second terminal, record the proxy memory every 10 seconds while the next two steps run:
+   This is the public host of the environment. Cloudflare is in front of it. Cloudflare accepts an upload of 100 MiB, but it rejected an upload of 1 GiB with `413`. Use the same host for the direct run and for the proxy run.
+3. In a second terminal, record the proxy memory every 10 seconds while steps 4 to 6 run:
    ```sh
    while true; do oc adm top pods -l app=adsp-proxy --no-headers; sleep 10; done
    ```
@@ -240,27 +255,35 @@ file-service ends an upload that takes more than about 5 minutes, so a 1 GiB upl
    ```sh
    TOKEN=$(token)
    for i in 1 2 3; do
-     curl -s -H "Authorization: Bearer $TOKEN" -F type=artillery-load-test -F file=@tests/file-service/files/proxy-load-1g.bin \
-       https://$HOST/file/v1/files | jq -r .id > reports/large-$i.id &
-   done; wait; cat reports/large-*.id
+     curl -s -o reports/large-$i.json -w "upload $i: %{http_code} %{size_upload} bytes in %{time_total} s\n" \
+       -H "Authorization: Bearer $TOKEN" -F type=artillery-load-test -F file=@tests/file-service/files/proxy-load-100m.bin \
+       https://$HOST/file/v1/files &
+   done; wait; jq -r .id reports/large-*.json
    ```
-   Expected: 3 file IDs.
-5. Download the 3 files at the same time:
+   Expected: each `upload` line shows `200`, then 3 file IDs.
+5. Wait until file-service finishes the virus scan of each file. Until then, a download returns `400` with `File scan pending.`. Repeat this command until it shows `true` 3 times:
+   ```sh
+   TOKEN=$(token)
+   for i in 1 2 3; do
+     curl -s -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json) | jq .scanned
+   done
+   ```
+6. Download the 3 files at the same time:
    ```sh
    TOKEN=$(token)
    for i in 1 2 3; do
      curl -s -o /dev/null -w "download $i: %{http_code} %{size_download} bytes in %{time_total} s\n" \
-       -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(cat reports/large-$i.id)/download &
+       -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json)/download &
    done; wait
    ```
-   Expected: each line shows `200` and `1073741824 bytes`.
-6. Delete the uploaded files and the test file:
+   Expected: each line shows `200` and `104857600 bytes`.
+7. Delete the uploaded files and the test file:
    ```sh
    TOKEN=$(token)
-   for i in 1 2 3; do curl -s -X DELETE -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(cat reports/large-$i.id); done
-   rm tests/file-service/files/proxy-load-1g.bin reports/large-*.id
+   for i in 1 2 3; do curl -s -X DELETE -H "Authorization: Bearer $TOKEN" https://$HOST/file/v1/files/$(jq -r .id reports/large-$i.json); done
+   rm tests/file-service/files/proxy-load-100m.bin reports/large-*.json
    ```
-7. The proxy passes when the times are not more than 10% longer than the direct run, and the proxy memory stays flat.
+8. Record the `upload` and `download` times. For the direct run, do not do step 3. Compare the median of the 3 upload times, and the median of the 3 download times, with the direct run. The proxy passes when each median is not more than 10% longer than in the direct run, and the proxy memory stays flat. The times can change a lot from one run to the next. If a median is more than 10% longer, run Part B again. The proxy fails only if the second run is also more than 10% longer.
 
 ### 5. Lock down
 
