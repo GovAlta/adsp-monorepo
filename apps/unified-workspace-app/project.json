@@ -17,6 +17,9 @@
         "tsConfig": "apps/unified-workspace-app/tsconfig.app.json",
         "assets": [
           "apps/unified-workspace-app/src/favicon.ico",
+          "apps/unified-workspace-app/src/sign-in-complete.html",
+          "apps/unified-workspace-app/src/sign-in-complete.js",
+          "apps/unified-workspace-app/src/assets/alberta-logo.svg",
           {
             "glob": "api.conf",
             "input": "apps/unified-workspace-app/",

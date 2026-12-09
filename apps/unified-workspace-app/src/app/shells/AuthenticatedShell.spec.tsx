@@ -1,11 +1,21 @@
 import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { TenantConnectionsProvider } from '../TenantConnectionsContext';
 import type { SessionResponse } from '../types';
+import { useApi } from '../useApi';
 import { AuthenticatedShell } from './AuthenticatedShell';
 
 jest.mock('../links', () => ({
   useLinks: () => ({ environment: 'adsp-dev', tenantAdminUrl: null, groups: [] }),
 }));
 jest.mock('./useUnreadAnnouncements', () => ({ useUnreadAnnouncements: () => 0 }));
+jest.mock('../useApi', () => ({
+  useApi: jest.fn(() => ({ data: undefined, loading: true, error: null, reload: jest.fn() })),
+}));
+jest.mock('../TenantConnectionsContext', () => ({
+  TenantConnectionsProvider: jest.fn(({ children }: { children: ReactNode }) => children),
+  TenantConnectionsGate: ({ children }: { children: ReactNode }) => children,
+}));
 
 function mockView(name: string) {
   return { [name]: () => `${name} view` };
@@ -38,6 +48,27 @@ const adminSession: SessionResponse = { ...baseSession, shell: 'operator', platf
 describe('AuthenticatedShell', () => {
   afterEach(() => {
     window.location.hash = '';
+  });
+
+  test("connects to the user's member tenants, in the session's sign-in mode", () => {
+    jest.mocked(useApi).mockReturnValueOnce({
+      data: {
+        tenants: [
+          { id: 'urn:t1', name: 'Alpha', roles: ['admin'] },
+          { id: 'urn:t2', name: 'Beta', roles: null },
+        ],
+      },
+      loading: false,
+      error: null,
+      reload: jest.fn(),
+    });
+
+    render(<AuthenticatedShell session={{ ...baseSession, tenantSignIn: 'frames' }} />);
+
+    expect(jest.mocked(TenantConnectionsProvider).mock.lastCall?.[0]).toMatchObject({
+      memberTenants: [{ id: 'urn:t1', name: 'Alpha' }],
+      sessionMode: 'frames',
+    });
   });
 
   test('opens the overview by default', () => {

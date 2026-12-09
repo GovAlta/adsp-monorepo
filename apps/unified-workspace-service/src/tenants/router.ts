@@ -47,20 +47,16 @@ export function createTenantsRouter(): Router {
     const size = parseInt(String(pageSize), 10);
 
     try {
-      const memberships = await getMemberships(req.session.accessToken);
+      const memberships = await getMemberships(req.user?.token);
       const rolesByRealm = new Map((memberships ?? []).map(({ realm, roles }) => [realm, roles]));
 
       // Platform users see every tenant; everyone else sees only the tenants they're a member of. Both read with the
       // user's own token, so AUW holds no credential for the full list.
       const listedTenants: TenantServiceResult[] =
-        req.session.user?.platformRole === 'none'
+        req.user?.platformRole === 'none'
           ? (memberships ?? [])
-          : (
-              await adspGet<TenantServiceResponse>(
-                `${serviceUrl('tenant-service:v2')}/tenants`,
-                req.session.accessToken,
-              )
-            ).results;
+          : (await adspGet<TenantServiceResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, req.user?.token))
+              .results;
 
       let tenants = listedTenants.map((t) => ({
         id: t.id,

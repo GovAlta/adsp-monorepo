@@ -31,8 +31,13 @@ export const createEnvironment = (
       LOG_LEVEL: envalid.str({ default: 'info' }),
       PORT: envalid.port({ default: 3000 }),
       DIRECTORY_URL: envalid.url(testValue('DIRECTORY_URL')),
-      SESSION_SECRET: secret(testValue('SESSION_SECRET')),
-      KEYCLOAK_CLIENT_SECRET: secret(testValue('KEYCLOAK_CLIENT_SECRET')),
+      KEYCLOAK_ISSUER: envalid.url(testValue('KEYCLOAK_ISSUER')),
+      KEYCLOAK_SERVICE_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:unified-workspace-service' }),
+      KEYCLOAK_SERVICE_CLIENT_SECRET: secret(testValue('KEYCLOAK_SERVICE_CLIENT_SECRET')),
+      // The Keycloak client whose roles grant the workspace's platform roles where RoleBindings can't be read.
+      PLATFORM_ROLE_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:unified-workspace-app' }),
+      // How the app signs in to each tenant: hidden frames, or full-page redirects right after the core sign-in.
+      TENANT_SIGN_IN_MODE: envalid.str({ choices: ['frames', 'redirects'], default: 'redirects' }),
     },
     {
       reporter: ({ errors }) => {

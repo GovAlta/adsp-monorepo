@@ -4,8 +4,8 @@ describe('createEnvironment', () => {
   const valid = {
     NODE_ENV: 'production',
     DIRECTORY_URL: 'https://directory.example',
-    SESSION_SECRET: 'session-secret-of-32-characters!',
-    KEYCLOAK_CLIENT_SECRET: 'client-secret-of-32-characters!!',
+    KEYCLOAK_ISSUER: 'https://access.example/auth/realms/core',
+    KEYCLOAK_SERVICE_CLIENT_SECRET: 'service-secret-of-32-characters!',
   };
 
   const invalidNames = (env: NodeJS.ProcessEnv) => {
@@ -18,25 +18,31 @@ describe('createEnvironment', () => {
     expect(invalidNames(valid)).toEqual([]);
   });
 
-  it.each(['DIRECTORY_URL', 'SESSION_SECRET', 'KEYCLOAK_CLIENT_SECRET'])('fails without %s', (name) => {
+  it.each(['DIRECTORY_URL', 'KEYCLOAK_ISSUER', 'KEYCLOAK_SERVICE_CLIENT_SECRET'])('fails without %s', (name) => {
     expect(invalidNames({ ...valid, [name]: undefined })).toEqual([name]);
   });
 
-  it.each(['', 'too-short'])('fails with a session secret of "%s"', (value) => {
-    expect(invalidNames({ ...valid, SESSION_SECRET: value })).toEqual(['SESSION_SECRET']);
-  });
-
-  it('fails with an empty client secret', () => {
-    expect(invalidNames({ ...valid, KEYCLOAK_CLIENT_SECRET: '' })).toEqual(['KEYCLOAK_CLIENT_SECRET']);
+  it.each(['', 'too-short'])('fails with a service client secret of "%s"', (value) => {
+    expect(invalidNames({ ...valid, KEYCLOAK_SERVICE_CLIENT_SECRET: value })).toEqual([
+      'KEYCLOAK_SERVICE_CLIENT_SECRET',
+    ]);
   });
 
   it('fails with a directory URL that is not a URL', () => {
     expect(invalidNames({ ...valid, DIRECTORY_URL: '' })).toEqual(['DIRECTORY_URL']);
   });
 
+  it('signs in to tenants with redirects unless set to frames', () => {
+    expect(createEnvironment(valid, jest.fn()).TENANT_SIGN_IN_MODE).toBe('redirects');
+    expect(createEnvironment({ ...valid, TENANT_SIGN_IN_MODE: 'frames' }, jest.fn()).TENANT_SIGN_IN_MODE).toBe(
+      'frames',
+    );
+    expect(invalidNames({ ...valid, TENANT_SIGN_IN_MODE: 'parallel' })).toEqual(['TENANT_SIGN_IN_MODE']);
+  });
+
   it('uses fixed secrets in tests', () => {
     const env = createEnvironment({ NODE_ENV: 'test' }, jest.fn());
 
-    expect(env.SESSION_SECRET).toBe('SESSION_SECRET-for-testing-only');
+    expect(env.KEYCLOAK_SERVICE_CLIENT_SECRET).toBe('KEYCLOAK_SERVICE_CLIENT_SECRET-for-testing-only');
   });
 });

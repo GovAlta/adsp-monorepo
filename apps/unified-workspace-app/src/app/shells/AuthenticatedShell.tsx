@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { TenantConnectionsGate, TenantConnectionsProvider } from '../TenantConnectionsContext';
 import type { SessionResponse } from '../types';
+import { useApi } from '../useApi';
 import { Announcements } from '../views/Announcements';
 import { AuditLog } from '../views/AuditLog';
 import { Catalogue } from '../views/Catalogue';
@@ -42,6 +44,12 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
 export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
   const [activeHash, navigate] = useHashNavigation();
   const unreadAnnouncements = useUnreadAnnouncements(activeHash);
+  const tenantsApi = useApi<{ tenants?: Array<{ id: string; name: string; roles: string[] | null }> }>(
+    '/api/tenants?pageSize=1000',
+  );
+  const memberTenants = tenantsApi.loading
+    ? undefined
+    : (tenantsApi.data?.tenants ?? []).filter((tenant) => tenant.roles).map(({ id, name }) => ({ id, name }));
   const sections = visibleSections(session);
   // The hash comes from the URL, so only a visible section with its own view is rendered.
   const view =
@@ -50,14 +58,18 @@ export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
       : undefined;
 
   return (
-    <WorkspaceLayout
-      session={session}
-      sections={sections}
-      activeHash={activeHash}
-      onNavigate={navigate}
-      unreadAnnouncements={unreadAnnouncements}
-    >
-      {view ? view(session) : <NotFound />}
-    </WorkspaceLayout>
+    <TenantConnectionsProvider memberTenants={memberTenants} sessionMode={session.tenantSignIn}>
+      <TenantConnectionsGate>
+        <WorkspaceLayout
+          session={session}
+          sections={sections}
+          activeHash={activeHash}
+          onNavigate={navigate}
+          unreadAnnouncements={unreadAnnouncements}
+        >
+          {view ? view(session) : <NotFound />}
+        </WorkspaceLayout>
+      </TenantConnectionsGate>
+    </TenantConnectionsProvider>
   );
 }

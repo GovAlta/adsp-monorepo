@@ -5,7 +5,7 @@ export function createCatalogueRouter(): Router {
   const router = Router();
 
   router.get('/', (req, res) => {
-    const platformRole = req.session.user?.platformRole;
+    const platformRole = req.user?.platformRole;
     const platformUser = platformRole === 'admin' || platformRole === 'operator';
 
     res.set('Cache-Control', 'no-store');

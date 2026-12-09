@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { MOCK_PLATFORM_SERVICES, MOCK_TENANTS } from '../mockData';
+import { apiFetch } from '../tokenHandler';
 import type { SessionResponse } from '../types';
 
 function MiniSparkline({ data, color = '#0070C4' }: { data: number[]; color?: string }) {
@@ -537,7 +538,7 @@ function AnnouncementsManager() {
       const url = editing ? `/api/announcements/${editing.id}` : '/api/announcements';
       const method = editing ? 'PUT' : 'POST';
       const payload = { title: form.title, body: form.body, priority: form.priority };
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -557,7 +558,7 @@ function AnnouncementsManager() {
 
   const remove = async (id: string) => {
     if (!window.confirm('Delete this announcement?')) return;
-    await fetch(`/api/announcements/${id}`, { method: 'DELETE' });
+    await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
     load();
   };
 

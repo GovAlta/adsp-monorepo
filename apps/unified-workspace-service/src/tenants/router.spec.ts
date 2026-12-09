@@ -3,7 +3,6 @@ import type { RequestHandler } from 'express';
 import * as request from 'supertest';
 import { adspGet } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
-import '../auth/session';
 import { createTenantsRouter } from './router';
 
 jest.mock('../adsp/client', () => ({
@@ -11,19 +10,26 @@ jest.mock('../adsp/client', () => ({
   adspGet: jest.fn(),
 }));
 
-const withSession =
-  (session: { platformRole?: 'admin' | 'operator' | 'none'; accessToken?: string } = {}): RequestHandler =>
+type TestUser = { platformRole?: 'admin' | 'operator' | 'none'; accessToken?: string };
+
+const withUser =
+  (user: TestUser = {}): RequestHandler =>
   (req, _res, next) => {
-    req.session = {
-      user: session.platformRole ? { sub: 'user-1', email: 'pat@gov.ab.ca', roles: [], ...session } : undefined,
-      accessToken: session.accessToken,
-    } as unknown as typeof req.session;
+    if (user.platformRole) {
+      req.user = {
+        id: 'user-1',
+        email: 'pat@gov.ab.ca',
+        roles: [],
+        platformRole: user.platformRole,
+        token: user.accessToken ?? '',
+      };
+    }
     next();
   };
 
-function createApp(session?: { platformRole?: 'admin' | 'operator' | 'none'; accessToken?: string }) {
+function createApp(user?: TestUser) {
   const app = express();
-  app.use(withSession(session));
+  app.use(withUser(user));
   app.use('/api/tenants', createTenantsRouter());
   return app;
 }
