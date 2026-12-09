@@ -158,7 +158,13 @@ jobs:
         if: needs.validate.outputs.dashboards == 'true'
         env:
           TARGET: ${{ github.job }}
-        run: tools/observability/apply-dashboards.sh --dry-run "adsp-$TARGET"
+        run: |
+          set -euo pipefail
+          cm=$(.openshift/observability/render-stack.sh "$TARGET" | jq -er '
+            first(.items[] | select(.kind == "Deployment") | .spec.template.spec.volumes[]?
+              | select(.name == "dashboards") | .configMap.name)')
+          echo "DASHBOARDS_CM=$cm" >> "$GITHUB_ENV"
+          tools/observability/apply-dashboards.sh --dry-run "adsp-$TARGET" "$cm"
       - name: Render and dry-run
         if: needs.validate.outputs.stack == 'true'
         env:
@@ -271,7 +277,7 @@ jobs:
         if: needs.validate.outputs.dashboards == 'true'
         env:
           TARGET: ${{ github.job }}
-        run: tools/observability/apply-dashboards.sh "adsp-$TARGET"
+        run: tools/observability/apply-dashboards.sh "adsp-$TARGET" "$DASHBOARDS_CM"
 
   uat-approval:
     needs: [validate, mirror, dev]

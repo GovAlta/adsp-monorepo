@@ -194,7 +194,8 @@ fi
 echo "applying ${#files[@]} dashboards to ${NAMESPACE}/${NAME}:"
 for f in "${files[@]}"; do echo "  $(basename "$f")"; done
 
-if [ -n "$(oc get configmap "$NAME" -n "$NAMESPACE" --ignore-not-found -o name)" ]; then
+existing=$(oc get configmap "$NAME" -n "$NAMESPACE" --ignore-not-found -o name)
+if [ -n "$existing" ]; then
   oc replace --validate=strict ${DRY_RUN:+"$DRY_RUN"} -n "$NAMESPACE" -f - <<< "$manifest"
 else
   oc create --validate=strict ${DRY_RUN:+"$DRY_RUN"} -n "$NAMESPACE" -f - <<< "$manifest"

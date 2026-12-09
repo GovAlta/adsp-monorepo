@@ -56,8 +56,8 @@ only checks them; dashboard-only pushes skip image mirroring and stack rollout.
 
 Each deploy job runs the steps for the affected components:
 
-1. If dashboards changed (or `component` is `all`/`dashboards`), dry-runs and applies the
-   `grafana-dashboards` ConfigMap with `tools/observability/apply-dashboards.sh`; see [Dashboards](#dashboards).
+1. If dashboards changed (or `component` is `all`/`dashboards`), resolves the dashboard ConfigMap name from
+   `render-stack.sh <env>` and server dry-runs it with `tools/observability/apply-dashboards.sh --dry-run`.
 2. If the stack changed (or `component` is `all`/`stack`), renders the template with `render-stack.sh <env>`
    and dry-runs it against `adsp-<env>`.
 3. Points the environment's ImageStream tags in `adsp-build` at the source images (`oc tag`), which starts
@@ -67,6 +67,8 @@ Each deploy job runs the steps for the affected components:
 5. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
    components, the collector included, read their config only at startup.
 6. Waits for the four Deployments to roll out and checks that they run the imported images.
+7. If dashboards changed (or `component` is `all`/`dashboards`), applies the dashboard ConfigMap with
+   `tools/observability/apply-dashboards.sh`; see [Dashboards](#dashboards).
 
 It does not back up Grafana's database.
 

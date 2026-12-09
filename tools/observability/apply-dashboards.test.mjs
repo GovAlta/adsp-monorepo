@@ -79,17 +79,21 @@ test('fails when filename does not match dashboard uid', () => {
   });
 });
 
-test('fails when id is not null or version key is present', () => {
+test('fails when id is not null', () => {
   withTempDir((dir) => {
     writeFileSync(join(dir, 'sample-dashboard.json'), JSON.stringify(validDashboard({ id: 42 })), 'utf8');
-    const idRes = runValidate(dir);
-    assert.notEqual(idRes.status, 0);
-    assert.match(idRes.stderr, /id must be null/);
+    const res = runValidate(dir);
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /id must be null/);
+  });
+});
 
+test('fails when version key is present', () => {
+  withTempDir((dir) => {
     writeFileSync(join(dir, 'sample-dashboard.json'), JSON.stringify(validDashboard({ version: 3 })), 'utf8');
-    const verRes = runValidate(dir);
-    assert.notEqual(verRes.status, 0);
-    assert.match(verRes.stderr, /remove the version key/);
+    const res = runValidate(dir);
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /remove the version key/);
   });
 });
 
@@ -112,15 +116,17 @@ test('fails when a variable uses :regex interpolation', () => {
   });
 });
 
-test('fails when non-JSON file or duplicate title is present', () => {
+test('fails when non-JSON file is present', () => {
   withTempDir((dir) => {
     writeFileSync(join(dir, 'sample-dashboard.json'), JSON.stringify(validDashboard()), 'utf8');
     writeFileSync(join(dir, 'notes.txt'), 'not a dashboard', 'utf8');
-    const nonJsonRes = runValidate(dir);
-    assert.notEqual(nonJsonRes.status, 0);
-    assert.match(nonJsonRes.stderr, /unexpected non-JSON entry/);
+    const res = runValidate(dir);
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /unexpected non-JSON entry/);
   });
+});
 
+test('fails when duplicate title is present', () => {
   withTempDir((dir) => {
     writeFileSync(join(dir, 'sample-dashboard.json'), JSON.stringify(validDashboard()), 'utf8');
     writeFileSync(
@@ -128,8 +134,20 @@ test('fails when non-JSON file or duplicate title is present', () => {
       JSON.stringify(validDashboard({ uid: 'second-dashboard', title: 'Sample Dashboard' })),
       'utf8'
     );
-    const dupRes = runValidate(dir);
-    assert.notEqual(dupRes.status, 0);
-    assert.match(dupRes.stderr, /duplicate title/);
+    const res = runValidate(dir);
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /duplicate title/);
   });
+});
+
+test('aborts on oc get failure without falling through to oc create', () => {
+  const res = spawnSync('bash', [applyScript, '--dry-run', 'adsp-dev', 'grafana-dashboards', repoDashboardsDir], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      KUBECONFIG: join(tmpdir(), 'nonexistent-kubeconfig-for-apply-test'),
+    },
+  });
+  assert.notEqual(res.status, 0);
+  assert.doesNotMatch(res.stdout, /created/);
 });
