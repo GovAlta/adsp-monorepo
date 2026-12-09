@@ -44,7 +44,7 @@ function signInRequired(req: Request, res: Response) {
   }
 }
 
-function noAccess(req: Request, res: Response, status: number, message: string) {
+export function noAccess(req: Request, res: Response, status: number, message: string): void {
   if (wantsPage(req)) {
     res.status(status).type('text').send(message);
   } else {

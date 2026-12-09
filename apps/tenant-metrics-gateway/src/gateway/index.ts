@@ -3,6 +3,7 @@ export * from './auth';
 export * from './grants';
 export * from './memberships';
 export * from './oidc';
+export * from './proxy';
 export * from './session';
 export * from './types';
 

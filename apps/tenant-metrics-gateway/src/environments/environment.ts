@@ -54,6 +54,9 @@ export const createEnvironment = (
       // idle user's grants lapse. A removed role stops working within RECHECK_SECONDS for an active user.
       RECHECK_SECONDS: envalid.num({ default: 300 }),
       GRANT_TTL_SECONDS: envalid.num({ default: 600 }),
+      // Tenant Grafana, reachable only through the gateway, and its shared tenant usage dashboard.
+      GRAFANA_URL: envalid.url({ default: 'http://localhost:3000' }),
+      DASHBOARD_PATH: envalid.str({ default: '/d/tenant-usage/tenant-usage' }),
       REDIS_HOST: envalid.str({ default: 'tenant-metrics-gateway-redis' }),
       REDIS_PORT: envalid.num({ default: 6379 }),
       REDIS_PASSWORD: envalid.str({ default: '' }),

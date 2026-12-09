@@ -3,17 +3,21 @@ import { createLogger, createErrorHandler } from '@core-services/core-common';
 import * as compression from 'compression';
 import * as express from 'express';
 import * as helmet from 'helmet';
+import { Server } from 'http';
 import { createClient } from 'redis';
 import { environment } from './environments/environment';
 import {
   createAccessHandler,
   createAuthRouter,
   createCoreOidcClient,
+  createGrafanaProxy,
   createMembershipsClient,
+  createOpenHandler,
   createRedisGrantStore,
   createSessionMiddleware,
   createSessionStore,
   getStatus,
+  GrafanaProxy,
   TENANT_METRICS_VIEWER_ROLE,
 } from './gateway';
 
@@ -22,11 +26,8 @@ const logger = createLogger('tenant-metrics-gateway', environment.LOG_LEVEL);
 const DESCRIPTION =
   'Signs users in through the core realm and gives them the tenant Grafana for the tenants they may view metrics of.';
 
-const initializeApp = async (): Promise<express.Application> => {
+const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy: GrafanaProxy }> => {
   const app = express();
-
-  app.use(compression());
-  app.use(helmet());
 
   if (environment.TRUSTED_PROXY) {
     app.set('trust proxy', environment.TRUSTED_PROXY);
@@ -82,6 +83,16 @@ const initializeApp = async (): Promise<express.Application> => {
     recheckMs: environment.RECHECK_SECONDS * 1000,
     grantTtlMs: environment.GRANT_TTL_SECONDS * 1000,
   });
+  const sessionMiddleware = createSessionMiddleware({
+    store: createSessionStore({
+      redisClient,
+      storeSecret: environment.STORE_SECRET,
+      secretSalt: environment.SECRET_SALT,
+    }),
+    sessionSecret: environment.SESSION_SECRET,
+    idleSeconds: environment.SESSION_IDLE_SECONDS,
+  });
+  const grafanaProxy = createGrafanaProxy({ logger, grafanaUrl: environment.GRAFANA_URL, sessionMiddleware });
 
   app.use(traceHandler);
 
@@ -90,31 +101,35 @@ const initializeApp = async (): Promise<express.Application> => {
     res.json(platform);
   });
 
-  app.use(
-    createSessionMiddleware({
-      store: createSessionStore({
-        redisClient,
-        storeSecret: environment.STORE_SECRET,
-        secretSalt: environment.SECRET_SALT,
-      }),
-      sessionSecret: environment.SESSION_SECRET,
-      idleSeconds: environment.SESSION_IDLE_SECONDS,
-    }),
-  );
-  app.use('/gateway', createAuthRouter({ logger, oidc, grantStore, gatewayUrl: environment.GATEWAY_URL }));
-  app.get('/gateway/status', accessHandler, getStatus);
+  app.use(sessionMiddleware);
+
+  // The gateway's own pages. Grafana's responses pass through unchanged, so these headers don't apply to them.
+  const gatewayRouter = express.Router();
+  gatewayRouter.use(compression(), helmet());
+  gatewayRouter.use(createAuthRouter({ logger, oidc, grantStore, gatewayUrl: environment.GATEWAY_URL }));
+  gatewayRouter.get('/status', accessHandler, getStatus);
+  gatewayRouter.get('/open', accessHandler, createOpenHandler({ dashboardPath: environment.DASHBOARD_PATH }));
+  gatewayRouter.use((_req, res) => {
+    res.sendStatus(404);
+  });
+  app.use('/gateway', gatewayRouter);
+
+  // Grafana's own sign-out link signs out of the gateway and the core realm.
+  app.get('/logout', (_req, res) => res.redirect('/gateway/logout'));
+  app.use(accessHandler, grafanaProxy.web);
 
   const errorHandler = createErrorHandler(logger);
   app.use(errorHandler);
 
-  return app;
+  return { app, grafanaProxy };
 };
 
-initializeApp().then((app) => {
+initializeApp().then(({ app, grafanaProxy }) => {
   const port = environment.PORT || 3353;
 
-  const server = app.listen(port, () => {
+  const server: Server = app.listen(port, () => {
     logger.info(`Listening at http://localhost:${port}`);
   });
+  server.on('upgrade', grafanaProxy.upgrade);
   server.on('error', (err) => logger.error(`Error encountered in server: ${err}`));
 });
