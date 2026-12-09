@@ -9,7 +9,6 @@ export interface CoreOidcClient {
   exchangeCode(code: string, verifier: string): Promise<TokenSet>;
   // Keycloak can leave out a new refresh or ID token; the caller keeps the ones it has.
   refresh(refreshToken: string): Promise<TokenSet>;
-  logoutUrl(idToken: string | undefined, postLogoutRedirectUri: string): string;
 }
 
 const base64Url = (value: Buffer) => value.toString('base64url');
@@ -79,14 +78,5 @@ export function createCoreOidcClient({
     exchangeCode: (code, verifier) =>
       requestTokens({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri }),
     refresh: (refreshToken) => requestTokens({ grant_type: 'refresh_token', refresh_token: refreshToken }),
-    logoutUrl(idToken, postLogoutRedirectUri) {
-      const url = new URL(`${issuer}/protocol/openid-connect/logout`);
-      url.searchParams.set('client_id', clientId);
-      if (idToken) {
-        url.searchParams.set('id_token_hint', idToken);
-      }
-      url.searchParams.set('post_logout_redirect_uri', postLogoutRedirectUri);
-      return url.href;
-    },
   };
 }

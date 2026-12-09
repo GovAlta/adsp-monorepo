@@ -13,7 +13,6 @@ describe('auth', () => {
     authorizationUrl: jest.fn(({ state }) => `https://access.example/auth?state=${state}`),
     exchangeCode: jest.fn(),
     refresh: jest.fn(),
-    logoutUrl: jest.fn(() => 'https://access.example/logout'),
   };
   const grantStoreMock = { save: jest.fn(), find: jest.fn(), remove: jest.fn(() => Promise.resolve()) };
 
@@ -28,7 +27,6 @@ describe('auth', () => {
         logger: loggerMock,
         oidc: oidcMock as unknown as CoreOidcClient,
         grantStore: grantStoreMock,
-        gatewayUrl: 'https://metrics.example',
       }),
     );
     app.get('/whoami', (req, res) => res.json({ user: req.session.user ?? null, tokens: req.session.tokens ?? null }));
@@ -51,7 +49,6 @@ describe('auth', () => {
   beforeEach(() => {
     oidcMock.authorizationUrl.mockClear();
     oidcMock.exchangeCode.mockReset();
-    oidcMock.logoutUrl.mockClear();
   });
 
   it('signs the user in through the core realm and returns them to where they started', async () => {
@@ -115,7 +112,7 @@ describe('auth', () => {
     expect((await agent.get('/whoami')).body.user).toBeNull();
   });
 
-  it('signs out of the gateway and the core realm', async () => {
+  it('signs out of the gateway only, leaving the core realm and GoA sessions for other apps', async () => {
     const agent = request.agent(createApp());
     const state = await startSignIn(agent);
     const { nonce } = oidcMock.authorizationUrl.mock.calls[0][0];
@@ -125,8 +122,7 @@ describe('auth', () => {
 
     const logout = await agent.get('/gateway/logout').expect(302);
 
-    expect(logout.headers.location).toBe('https://access.example/logout');
-    expect(oidcMock.logoutUrl).toHaveBeenCalledWith(tokens.idToken, 'https://metrics.example/gateway/signed-out');
+    expect(logout.headers.location).toBe('/gateway/signed-out');
     expect(grantStoreMock.remove).toHaveBeenCalledWith('core:core-123');
     expect((await agent.get('/whoami')).body.user).toBeNull();
   });

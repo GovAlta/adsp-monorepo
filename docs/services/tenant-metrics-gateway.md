@@ -28,13 +28,13 @@ Opening the dashboard for a tenant doesn't grant it. Grafana only shows a tenant
 
 ### How long access lasts
 
-| Event                                         | Effect                                                                                                                           |
-| :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| Role removed, or user removed from the tenant | Gone at the next check: the first request after `RECHECK_SECONDS` (5 minutes) since the last check.                              |
-| User stops using Grafana                      | Grants expire after `GRANT_TTL_SECONDS` (10 minutes) without a check.                                                            |
-| Sign out                                      | Immediate: the grants are removed and the core realm session ends.                                                               |
-| Core realm session ended or user disabled     | The next token refresh fails, the session ends and the grants are removed.                                                       |
-| Tenant service or Keycloak unavailable        | Grants already given stay until they expire; the next request checks again. A user without unexpired grants gets a 503 response. |
+| Event                                         | Effect                                                                                                                                                                               |
+| :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Role removed, or user removed from the tenant | Gone at the next check: the first request after `RECHECK_SECONDS` (5 minutes) since the last check.                                                                                  |
+| User stops using Grafana                      | Grants expire after `GRANT_TTL_SECONDS` (10 minutes) without a check.                                                                                                                |
+| Sign out                                      | Immediate for tenant metrics: the session and grants are removed. It doesn't sign the user out of GoA or other apps, so opening tenant metrics again signs them in without a prompt. |
+| Core realm session ended or user disabled     | The next token refresh fails, the session ends and the grants are removed.                                                                                                           |
+| Tenant service or Keycloak unavailable        | Grants already given stay until they expire; the next request checks again. A user without unexpired grants gets a 503 response.                                                     |
 
 Tenant service caches memberships for 5 minutes, except for callers in its `TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS` setting. Include the gateway's client there; otherwise a removed role can take up to 10 minutes to stop working.
 
@@ -45,7 +45,7 @@ Tenant service caches memberships for 5 minutes, except for callers in its `TENA
 | `GET /gateway/open?tenant=<tenant>`  | Open the tenant usage dashboard for a tenant (ID or URN) the user has a grant for, or for all of them without `tenant`. Responds 403 for another tenant. |
 | `GET /gateway/status`                | The signed-in user and their active grants, with the seconds each has left.                                                                              |
 | `GET /gateway/login?returnTo=<path>` | Sign in, then go to the path on the gateway.                                                                                                             |
-| `GET /gateway/logout`                | Sign out of the gateway and the core realm.                                                                                                              |
+| `GET /gateway/logout`                | Sign out of tenant metrics only.                                                                                                                         |
 | `GET /gateway/health`                | Health check.                                                                                                                                            |
 | Any other path                       | Proxied to tenant Grafana for a signed-in user with a grant. Pages redirect to sign in; other requests respond 401, and 403 without a grant.             |
 
@@ -77,7 +77,7 @@ The gateway's client in the core realm, `urn:ads:platform:tenant-metrics-gateway
 
 - Client authentication on, standard flow on, service accounts on (for the platform service directory); other flows off.
 - PKCE code challenge method `S256`.
-- Valid redirect URI `<GATEWAY_URL>/gateway/callback`, and valid post logout redirect URI `<GATEWAY_URL>/gateway/signed-out`.
+- Valid redirect URI `<GATEWAY_URL>/gateway/callback`.
 - An audience mapper for `urn:ads:platform:tenant-service` in the access token, so tenant service accepts the user's token for memberships.
 
 ### Tenant Grafana

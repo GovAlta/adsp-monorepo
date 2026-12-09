@@ -89,17 +89,4 @@ describe('oidc', () => {
     );
     expect(tokens).toEqual(expect.objectContaining({ accessToken: 'access-2', refreshToken: undefined }));
   });
-
-  it('ends the core realm session on logout, with the ID token as a hint when there is one', () => {
-    const withHint = new URL(oidc.logoutUrl('id-token', 'https://metrics.example/gateway/signed-out'));
-    const withoutHint = new URL(oidc.logoutUrl(undefined, 'https://metrics.example/gateway/signed-out'));
-
-    expect(withHint.pathname).toBe('/auth/realms/core/protocol/openid-connect/logout');
-    expect(Object.fromEntries(withHint.searchParams)).toEqual({
-      client_id: 'urn:ads:platform:tenant-metrics-gateway',
-      id_token_hint: 'id-token',
-      post_logout_redirect_uri: 'https://metrics.example/gateway/signed-out',
-    });
-    expect(withoutHint.searchParams.has('id_token_hint')).toBe(false);
-  });
 });

@@ -27,7 +27,6 @@ interface AuthRouterProps {
   logger: Logger;
   oidc: CoreOidcClient;
   grantStore: GrantStore;
-  gatewayUrl: string;
 }
 
 export function startSignIn(oidc: CoreOidcClient): RequestHandler {
@@ -79,16 +78,14 @@ export function completeSignIn(logger: Logger, oidc: CoreOidcClient): RequestHan
   };
 }
 
-export function signOut(
-  logger: Logger,
-  oidc: CoreOidcClient,
-  grantStore: GrantStore,
-  gatewayUrl: string,
-): RequestHandler {
+/**
+ * Signs out of tenant metrics only: the gateway's session and the user's grants end, but not the core realm or GoA
+ * session, so other apps stay signed in. Opening tenant metrics again signs the user in without a prompt.
+ */
+export function signOut(logger: Logger, grantStore: GrantStore): RequestHandler {
   return async (req, res, next) => {
     try {
       const login = req.session.user?.login;
-      const idToken = req.session.tokens?.idToken;
       // Removed first, so the tenant metrics filter stops answering for the user right away.
       if (login) {
         await grantStore.remove(login);
@@ -98,21 +95,20 @@ export function signOut(
       if (login) {
         logger.info(`Signed out ${login}.`, { ...LOG_CONTEXT, user: login });
       }
-      // Ends the core realm session too, so the next visit signs in again.
-      res.redirect(oidc.logoutUrl(idToken, new URL(SIGNED_OUT_PATH, gatewayUrl).href));
+      res.redirect(SIGNED_OUT_PATH);
     } catch (err) {
       next(err);
     }
   };
 }
 
-export function createAuthRouter({ logger, oidc, grantStore, gatewayUrl }: AuthRouterProps): Router {
+export function createAuthRouter({ logger, oidc, grantStore }: AuthRouterProps): Router {
   const router = Router();
   router.get('/login', startSignIn(oidc));
   router.get('/callback', completeSignIn(logger, oidc));
-  router.get('/logout', signOut(logger, oidc, grantStore, gatewayUrl));
+  router.get('/logout', signOut(logger, grantStore));
   router.get('/signed-out', (_req, res) => {
-    res.type('text').send('You are signed out of tenant metrics.');
+    res.type('text').send('You are signed out of tenant metrics. Open it again from Reports to sign back in.');
   });
   return router;
 }

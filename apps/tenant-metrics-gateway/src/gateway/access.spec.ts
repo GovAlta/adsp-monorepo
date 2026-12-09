@@ -10,7 +10,7 @@ import { TokenSet } from './types';
 
 describe('access', () => {
   const loggerMock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
-  const oidcMock = { authorizationUrl: jest.fn(), exchangeCode: jest.fn(), refresh: jest.fn(), logoutUrl: jest.fn() };
+  const oidcMock = { authorizationUrl: jest.fn(), exchangeCode: jest.fn(), refresh: jest.fn() };
   const membershipsMock = { findMemberships: jest.fn() };
   const grantStoreMock = { save: jest.fn(), find: jest.fn(), remove: jest.fn() };
   const viewerRole = 'urn:ads:platform:tenant-metrics-gateway:tenant-metrics-viewer';

@@ -107,7 +107,7 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
   // The gateway's own pages. Grafana's responses pass through unchanged, so these headers don't apply to them.
   const gatewayRouter = express.Router();
   gatewayRouter.use(compression(), helmet());
-  gatewayRouter.use(createAuthRouter({ logger, oidc, grantStore, gatewayUrl: environment.GATEWAY_URL }));
+  gatewayRouter.use(createAuthRouter({ logger, oidc, grantStore }));
   gatewayRouter.get('/status', accessHandler, getStatus);
   gatewayRouter.get('/open', accessHandler, createOpenHandler({ dashboardPath: environment.DASHBOARD_PATH }));
   gatewayRouter.use((_req, res) => {
