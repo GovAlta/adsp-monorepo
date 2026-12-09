@@ -191,9 +191,9 @@ Grafana reaches Tempo internally at:
 
 ## Network access
 
-Before these policies, any pod in the cluster could write to the collector without credentials,
+Before these policies, any pod in the namespace could write to the collector without credentials,
 including series carrying another tenant's `adsp_tenant_id`, and could query the unfiltered stack
-Prometheus. The template now adds three ingress NetworkPolicies. Each selects only its own pods, so
+Prometheus; with no policy, pods in other namespaces can usually reach them too. The template now adds three ingress NetworkPolicies. Each selects only its own pods, so
 nothing else in the namespace becomes isolated, and there is no namespace-wide default deny.
 
 | Policy | Pods | Allowed from (same namespace only) | Ports |
@@ -205,16 +205,16 @@ nothing else in the namespace becomes isolated, and there is no namespace-wide d
 
 Why these sources:
 
-- Every Deployment in `.openshift/managed/` labels its pods `component: api` (services and gateways)
-  or `component: job` (the `*-job` Deployments), and in dev, uat and prod on 2026-12-04 every pod that
-  exports telemetry had one of the two. Frontends (`component: app`), databases, RabbitMQ
+- Every service, gateway and job Deployment in `.openshift/managed/` labels its pods `component: api`
+  (services and gateways) or `component: job` (the `*-job` Deployments), and in dev, uat and prod on
+  2026-12-04 every pod that exports telemetry had one of the two. Frontends (`component: app`), databases, RabbitMQ
   (`component: queue`), the observability components and unmanaged pods do not. Reusing the label means
   no service has to be redeployed before the policy is applied.
 - Prometheus scrapes the collector; the collector never connects to Prometheus. The tenant usage
   rollups (CS-6037) are recording rules evaluated inside Prometheus and sent out over `remote_write`, so
   they need no ingress. Prometheus scrapes itself over `127.0.0.1`, which a policy does not affect.
 - The long-term Prometheus runs a remote write receiver that accepts any series. Without its policy,
-  any pod could add or overwrite tenant usage rollups kept for 13 months. Tenant Grafana reads that
+  any pod could add or overwrite tenant usage rollups kept for up to 13 months (prod). Tenant Grafana reads that
   history through the same tenant metrics filter as recent data, so the filter is allowed on both
   Prometheus instances. The policy and the `tenant-metrics-filter` rules select nothing until CS-6037
   and CS-6052 are deployed.
@@ -247,8 +247,9 @@ changing a policy.
 
 ### Verifying in an environment
 
-From a pod without the allowed labels, an OTLP write and a Prometheus query time out; with
-`component=api` they succeed (`ENV=dev`):
+From a pod without the allowed labels, an OTLP write and a Prometheus query time out. From a pod with
+`component=api` the OTLP write succeeds and the Prometheus query still times out. From Grafana the
+query succeeds (`ENV=dev`):
 
 ```sh
 ENV=dev
