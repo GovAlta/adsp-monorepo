@@ -300,7 +300,7 @@ function decodeEmail(token: string): string | undefined {
 
 /**
  * Best-effort decode of the caller's core-realm roles from their access token — never throws.
- * tenant-service-admin/beta-tester are plain core-realm roles (not client-qualified), so the raw
+ * tenant-service-admin is a plain core-realm role (not client-qualified), so the raw
  * realm_access.roles claim is enough — no need for the SDK's full role-resolution logic.
  */
 function getCoreRealmRoles(token: string): string[] {
@@ -315,19 +315,13 @@ export function isTenantServiceAdmin(token: string): boolean {
   return getCoreRealmRoles(token).includes('tenant-service-admin');
 }
 
-/** Mirrors tenant-management-api's requireBetaTesterOrAdmin guard on POST /tenants — see tenants.ts's createTenant. */
-function canCreateTenant(token: string): boolean {
-  const roles = getCoreRealmRoles(token);
-  return roles.includes('tenant-service-admin') || roles.includes('beta-tester');
-}
-
 const CREATE_TENANT_CHOICE = '__create_tenant__';
 const TENANT_NAME_PATTERN = /^[0-9a-zA-Z _]{1,50}$/;
 
 /**
  * Prompts for a new tenant name, creates it, and waits for provisioning to finish. Validation
  * failures (bad characters, name already taken, one-tenant-per-email) re-prompt for a new name
- * since the caller can fix those and retry; any other failure (e.g. missing beta-tester role)
+ * since the caller can fix those and retry; any other failure (e.g. a refused sign-in)
  * rethrows immediately since retrying the name won't help.
  */
 async function createTenantInteractive(directoryServiceUrl: string, coreToken: string): Promise<Tenant> {
@@ -368,13 +362,9 @@ async function promptForTenantRealm(directoryServiceUrl: string, coreToken: stri
   const byName = (a: Tenant, b: Tenant) => a.name.localeCompare(b.name);
   const owned = tenants.filter((t) => email && t.adminEmail === email).sort(byName);
   const rest = tenants.filter((t) => !(email && t.adminEmail === email)).sort(byName);
-  // Offered in every environment, prod included — the roles below (mirroring POST /tenants' own guard) are
-  // the only gate, so a caller who can create a tenant through the API can create one through the CLI too.
-  const showCreateOption = canCreateTenant(coreToken) && (owned.length === 0 || isTenantServiceAdmin(coreToken));
-
-  if (tenants.length === 0 && !showCreateOption) {
-    throw new Error('No tenants found.');
-  }
+  // Offered in every environment, prod included: POST /tenants lets any core-realm user create a tenant, so a
+  // caller who can create one through the API can create one through the CLI too.
+  const showCreateOption = owned.length === 0 || isTenantServiceAdmin(coreToken);
 
   const hasPinnedItems = owned.length > 0 || showCreateOption;
   const choices = [

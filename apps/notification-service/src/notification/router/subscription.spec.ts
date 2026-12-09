@@ -19,6 +19,7 @@ import {
   getSubscriberSubscriptions,
   getSubscriberDetails,
   getSubscriberByUserId,
+  getSubscriberForUser,
   getSubscriptionChannels,
   deleteTypeSubscriptionCriteria,
 } from './subscription';
@@ -1797,6 +1798,93 @@ describe('subscription router', () => {
       repositoryMock.getSubscriber.mockResolvedValueOnce(subscriber);
 
       const handler = getSubscriberByUserId(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+  });
+
+  describe('getSubscriberForUser', () => {
+    const subscriber = new SubscriberEntity(repositoryMock, {
+      id: 'subscriber',
+      tenantId,
+      userId: 'other-user',
+      addressAs: 'tester',
+      channels: [],
+    });
+
+    it('can create handler', () => {
+      const handler = getSubscriberForUser(repositoryMock);
+      expect(handler).toBeTruthy();
+    });
+
+    it('looks up the subscriber by the given user ID, not the caller', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          id: 'auw-service-account',
+          tenantId,
+          isCore: true,
+          roles: [ServiceUserRoles.SubscriptionAdmin],
+        },
+        query: { userId: 'other-user' },
+        params: {},
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      repositoryMock.getSubscriber.mockResolvedValueOnce(subscriber);
+
+      const handler = getSubscriberForUser(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(repositoryMock.getSubscriber).toHaveBeenCalledWith(tenantId, 'other-user', true);
+      expect(req['subscriber']).toBe(subscriber);
+    });
+
+    it('can call next with not found.', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          id: 'auw-service-account',
+          tenantId,
+          isCore: true,
+          roles: [ServiceUserRoles.SubscriptionAdmin],
+        },
+        query: { userId: 'other-user' },
+        params: {},
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      repositoryMock.getSubscriber.mockResolvedValueOnce(null);
+
+      const handler = getSubscriberForUser(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(next).toHaveBeenCalledWith(expect.any(NotFoundError));
+    });
+
+    it('can call next for unauthorized without the subscription admin role.', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          id: 'someone-else',
+          tenantId,
+          roles: [],
+        },
+        query: { userId: 'other-user' },
+        params: {},
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      repositoryMock.getSubscriber.mockResolvedValueOnce(subscriber);
+
+      const handler = getSubscriberForUser(repositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });

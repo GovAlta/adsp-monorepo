@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { adspGet } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
+import { logger } from '../logger';
 
 interface TenantServiceResult {
   id: string;
@@ -32,7 +33,7 @@ async function getMemberships(accessToken?: string): Promise<Membership[] | null
     );
     return results;
   } catch (err) {
-    console.warn(`Tenant memberships unavailable: ${(err as Error).message}`);
+    logger.warn(`Tenant memberships unavailable: ${(err as Error).message}`);
     return null;
   }
 }

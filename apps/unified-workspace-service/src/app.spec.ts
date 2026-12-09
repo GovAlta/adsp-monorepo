@@ -41,12 +41,18 @@ beforeAll(async () => {
   await loadDirectory('https://directory.example');
 });
 
-const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links', '/api/catalogue'];
+const signedInRoutes = [
+  '/api/tenants',
+  '/api/discovery',
+  '/api/announcements',
+  '/api/links',
+  '/api/catalogue',
+  '/api/subscriptions',
+];
 
 const platformRoutes = [
   '/api/metrics/platform',
   '/api/audit',
-  '/api/subscriptions',
   '/api/feedback',
   '/api/notifications/history',
   '/api/forms',
@@ -229,6 +235,39 @@ describe('sign-in routes', () => {
     }
 
     const res = await request(app).get('/api/auth/config');
+
+    expect(res.status).toBe(429);
+  });
+});
+
+describe('API rate limits', () => {
+  it('limits each user to 600 API requests per 5 minutes', async () => {
+    const signedInAsHeader: RequestHandler = (req, _res, next) => {
+      req.session = {
+        user: { sub: req.get('x-test-user'), roles: [], platformRole: 'none' },
+      } as unknown as typeof req.session;
+      next();
+    };
+    const app = createApp(signedInAsHeader);
+    for (let i = 0; i < 600; i++) {
+      await request(app).get('/api/a-route-added-later').set('x-test-user', 'user-1');
+    }
+
+    const res = await request(app).get('/api/a-route-added-later').set('x-test-user', 'user-1');
+    const other = await request(app).get('/api/a-route-added-later').set('x-test-user', 'user-2');
+
+    expect(res.status).toBe(429);
+    expect(other.status).toBe(404);
+  });
+
+  it('limits the adoption scan to 10 requests per 5 minutes per user', async () => {
+    jest.mocked(adspGet).mockResolvedValue({ results: [] });
+    const app = createApp(signedInAs('operator'));
+    for (let i = 0; i < 10; i++) {
+      await request(app).get('/api/services/adoption?force=true');
+    }
+
+    const res = await request(app).get('/api/services/adoption?force=true');
 
     expect(res.status).toBe(429);
   });

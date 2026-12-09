@@ -10,6 +10,7 @@ jest.mock('../links');
 const workspaceLinks: WorkspaceLinks = {
   environment: 'adsp-dev',
   tenantAdminUrl: 'https://adsp-dev.gov.ab.ca',
+  subscriberAppUrl: 'https://subscriber.example.ca',
   groups: [
     { id: 'apps', label: 'Apps', icon: '', links: [{ label: 'Task', href: 'https://task.example.ca' }] },
     {
@@ -117,6 +118,7 @@ describe('WorkspaceLayout', () => {
     ['My Tenants', '#tenants'],
     ['Services', '#services'],
     ['Announcements', '#announcements'],
+    ['Subscriptions', '#subscriptions'],
   ])('links %s to %s in the side menu', (label, href) => {
     const { container } = renderLayout();
 
@@ -141,6 +143,7 @@ describe('WorkspaceLayout', () => {
     expect(icons.map((icon) => icon.getAttribute('fillcolor'))).toEqual([
       null,
       'var(--goa-color-interactive-default)',
+      null,
       null,
       null,
     ]);
@@ -322,7 +325,7 @@ describe('WorkspaceLayout', () => {
   test('shows only the tool group headings for a user without a platform role', () => {
     const { container } = renderLayout();
 
-    expect(headingsOf(container)).toEqual(['Apps', 'Infrastructure', 'Documentation', 'Support']);
+    expect(headingsOf(container)).toEqual(['Operations', 'Apps', 'Infrastructure', 'Documentation', 'Support']);
   });
 
   test('groups the platform sections under Operations and Admin headings', () => {

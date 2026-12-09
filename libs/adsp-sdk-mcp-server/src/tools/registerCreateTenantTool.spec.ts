@@ -51,8 +51,8 @@ beforeEach(() => {
   };
   caller = {
     directoryServiceUrl: 'https://directory.example.test',
-    getCoreToken: jest.fn().mockResolvedValue({ accessToken: tokenWithRoles(['beta-tester']) }),
-    findCoreToken: jest.fn().mockResolvedValue({ accessToken: tokenWithRoles(['beta-tester']) }),
+    getCoreToken: jest.fn().mockResolvedValue({ accessToken: tokenWithRoles([]) }),
+    findCoreToken: jest.fn().mockResolvedValue({ accessToken: tokenWithRoles([]) }),
     forgetCoreToken: jest.fn(),
     getTenantToken: jest.fn(),
     forgetTenantToken: jest.fn(),
@@ -116,15 +116,12 @@ describe('create_tenant', () => {
     expect(caller.getCoreToken).not.toHaveBeenCalled();
   });
 
-  it('says what role is missing and how to get it, and opens no confirmation', async () => {
+  it('asks a signed-in core user with no realm roles to confirm in the browser', async () => {
     caller.findCoreToken.mockResolvedValue({ accessToken: tokenWithRoles(['offline_access']) });
 
-    const result = await call({ name: 'Child Care' });
+    await expect(call({ name: 'Child Care' })).rejects.toBeInstanceOf(UrlElicitationRequiredError);
 
-    expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('beta-tester');
-    expect(textOf(result)).toContain('ADSP team');
-    expect(tenantCreation.openConfirmation).not.toHaveBeenCalled();
+    expect(tenantCreation.openConfirmation).toHaveBeenCalledWith('Child Care');
   });
 
   it('asks the caller to confirm in the browser, with one URL elicitation whose link is also in the message', async () => {
@@ -140,12 +137,6 @@ describe('create_tenant', () => {
     expect(tenants.create).not.toHaveBeenCalled();
   });
 
-  it('lets a tenant-service-admin through the role check', async () => {
-    caller.findCoreToken.mockResolvedValue({ accessToken: tokenWithRoles(['tenant-service-admin']) });
-
-    await expect(call({ name: 'Child Care' })).rejects.toBeInstanceOf(UrlElicitationRequiredError);
-  });
-
   describe('creation limit', () => {
     it('refuses before the confirmation when the signed-in caller has no tenants left', async () => {
       tenants.getCreationLimit.mockResolvedValue({ limit: 2, used: 2, remaining: 0 });
@@ -159,7 +150,7 @@ describe('create_tenant', () => {
     });
 
     it('checks the limit with the caller token', async () => {
-      const accessToken = tokenWithRoles(['beta-tester']);
+      const accessToken = tokenWithRoles([]);
       caller.findCoreToken.mockResolvedValue({ accessToken });
 
       await call({ name: 'Child Care' }).catch(() => undefined);

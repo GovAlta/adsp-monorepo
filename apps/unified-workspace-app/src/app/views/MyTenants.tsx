@@ -134,7 +134,9 @@ function TenantListItem({ tenant, showRoles }: { tenant: TenantRow; showRoles: b
             <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
               Realm ID
             </GoabText>
-            <code>{tenant.realm}</code>
+            <GoabText tag="span" size="body-s" mt="none" mb="none">
+              {tenant.realm}
+            </GoabText>
           </div>
           {showRoles && (
             <div className="tenants-list__field">
