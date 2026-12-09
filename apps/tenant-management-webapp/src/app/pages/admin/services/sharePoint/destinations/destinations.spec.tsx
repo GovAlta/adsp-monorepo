@@ -4,7 +4,7 @@ import configureStore from 'redux-mock-store';
 import { act, render } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { SESSION_INIT } from '@store/session/models';
-import { SharepointDetailList } from '@store/sharePoint/actions';
+import { lookUpSharepointName, SharepointDetailList, sharepointLookupKey } from '@store/sharePoint/actions';
 import { describeDetailFailures, describeTestFailure, sampleTestData, validateDestination } from './destinationHelpers';
 import { DestinationsView } from './destinationsView';
 import { DestinationModal } from './destinationModal';
@@ -67,7 +67,8 @@ describe('validateDestination', () => {
     });
 
     it.each([
-      [{ listName: undefined }, 'Each detail list needs a list name or a SharePoint list ID.'],
+      [{ listName: undefined }, 'Enter the list name of each detail list chosen by name.'],
+      [{ listName: undefined, listId: ' ' }, 'Enter the SharePoint list ID of each detail list chosen by ID.'],
       [{ dataPath: '' }, 'Each detail list needs the path of its array in the data.'],
       [{ parentRefField: '' }, 'Each detail list needs a parent reference column.'],
       [{ fieldMappings: [] }, 'Each detail list needs at least one complete field mapping.'],
@@ -99,6 +100,15 @@ describe('validateDestination', () => {
       ).toBe('Two detail lists use the same list name.');
     });
 
+    it('rejects a detail list in the main list or in another detail list', () => {
+      const inList = (listId: string, others: SharepointDetailList[] = []) =>
+        validateDestination(withDetail({ listName: undefined, listId }, others), [], true).detailLists;
+      const message = 'A detail list uses the same SharePoint list as the main list or another detail list.';
+
+      expect(inList(destination.listId)).toBe(message);
+      expect(inList('list-2', [{ ...detailList, dataPath: 'pets', listName: 'Pets', listId: 'list-2' }])).toBe(message);
+    });
+
     it('needs row identity for detail lists', () => {
       expect(validateDestination({ ...withDetail(), idempotencyFields: [] }, [], true).detailLists).toBe(
         'Detail lists need "Update existing rows" turned on.',
@@ -115,7 +125,6 @@ describe('describeTestFailure', () => {
     expect(describeTestFailure('not-a-document-library')).toBe(
       'The document library ID belongs to a list, not a document library. Use the ID of a document library.',
     );
-    expect(describeTestFailure('library-name-taken')).toMatch(/already exists on the site/);
     expect(describeTestFailure('library-not-created')).toMatch(/could not be created/);
   });
 
@@ -369,8 +378,7 @@ describe('DestinationModal', () => {
       "Optional. Fills in the mappings, detail lists and column types below from a form's data schema.",
       'Map a form data path to a SharePoint column, for example applicant.name.first to FirstName.',
       'For repeating sections. Each section is a sub list with each section item as a row in the sub list.',
-      'Verify setup creates a document library with this name when there is no document library ID.',
-      "The document library for uploaded files. Files go to the site's Documents library when this and the name are empty.",
+      "Where uploaded files are stored: the site's Documents library, an existing library by its ID, or a library by name, which is found on the site or created by Verify setup.",
       'A Hyperlink column on the main list that links to the folder of files uploaded with each submission.',
       'Disable pushing data to destination. Test actions can still push data.',
     ]);
@@ -457,5 +465,150 @@ describe('DestinationModal editing', () => {
         fieldMappings: [{ source: 'applicant.firstName', target: 'FirstName' }],
       }),
     );
+  });
+});
+
+describe('DestinationModal document library', () => {
+  const lookupKey = sharepointLookupKey('hr-site', 'documentLibrary', 'Applicant documents');
+
+  const renderLibrary = (
+    library: Partial<typeof destination> & { documentFilesLibraryId?: string; documentFilesLibraryName?: string },
+    nameLookups: Record<string, unknown> = {},
+  ) => {
+    const onSave = jest.fn();
+    const store = configureStore([])({
+      sharepoint: {
+        connections: {},
+        destinations: { 'hr-intake': { ...destination, ...library } },
+        credentialStatus: {},
+        testResults: {},
+        nameLookups,
+      },
+    });
+    const modal = render(
+      <Provider store={store}>
+        <DestinationModal destinationId="hr-intake" onCancel={jest.fn()} onSave={onSave} />
+      </Provider>,
+    ).baseElement;
+    return { modal, store, onSave };
+  };
+  const field = (modal: HTMLElement, name: string) => modal.querySelector(`[name="${name}"]`);
+  const choose = (modal: HTMLElement, value: string) =>
+    act(() => {
+      modal
+        .querySelector('goa-radio-group[testid="destination-library-choice"]')
+        .dispatchEvent(new CustomEvent('_change', { detail: { name: 'destination-library-choice', value } }));
+    });
+  const type = (modal: HTMLElement, name: string, value: string) =>
+    act(() => {
+      field(modal, name).dispatchEvent(new CustomEvent('_change', { detail: { name, value } }));
+    });
+  const click = (modal: HTMLElement, testId: string) =>
+    act(() => {
+      modal.querySelector(`goa-button[testid="${testId}"]`).dispatchEvent(new CustomEvent('_click'));
+    });
+
+  it.each([
+    ['documents', {}, false, false],
+    ['id', { documentFilesLibraryId: 'library-1' }, true, false],
+    ['name', { documentFilesLibraryName: 'Applicant documents', documentFilesLibraryId: 'library-1' }, false, true],
+  ])('shows %s chosen, with only its own field', (choice, library, showsId, showsName) => {
+    const { modal } = renderLibrary(library);
+
+    expect(modal.querySelector('goa-radio-group[testid="destination-library-choice"]').getAttribute('value')).toBe(
+      choice,
+    );
+    expect(!!field(modal, 'destination-library-id')).toBe(showsId);
+    expect(!!field(modal, 'destination-library-name')).toBe(showsName);
+  });
+
+  it('saves only the library ID when an existing library by ID is chosen', () => {
+    const { modal, onSave } = renderLibrary({
+      documentFilesLibraryName: 'Old name',
+      documentFilesLibraryId: 'library-1',
+    });
+
+    choose(modal, 'id');
+    click(modal, 'destination-modal-save');
+
+    expect(onSave.mock.calls[0][0].documentFilesLibraryId).toBe('library-1');
+    expect(onSave.mock.calls[0][0].documentFilesLibraryName).toBeUndefined();
+  });
+
+  it('saves neither the ID nor the name when the Documents library is chosen', () => {
+    const { modal, onSave } = renderLibrary({ documentFilesLibraryId: 'library-1' });
+
+    choose(modal, 'documents');
+    click(modal, 'destination-modal-save');
+
+    expect(onSave.mock.calls[0][0].documentFilesLibraryId).toBeUndefined();
+    expect(onSave.mock.calls[0][0].documentFilesLibraryName).toBeUndefined();
+  });
+
+  it.each([
+    ['id', "Enter the document library ID, or choose the site's Documents library."],
+    ['name', "Enter the document library name, or choose the site's Documents library."],
+  ])('asks for the %s that was chosen before saving', (choice, error) => {
+    const { modal, onSave } = renderLibrary({});
+
+    choose(modal, choice);
+    click(modal, 'destination-modal-save');
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(modal.querySelector(`goa-form-item[error="${error}"]`)).toBeInTheDocument();
+  });
+
+  it('checks a library name on the connection site', () => {
+    const { modal, store } = renderLibrary({});
+
+    choose(modal, 'name');
+    type(modal, 'destination-library-name', 'Applicant documents');
+    click(modal, 'destination-library-check');
+
+    expect(store.getActions()).toContainEqual(
+      lookUpSharepointName('hr-site', 'Applicant documents', 'documentLibrary'),
+    );
+  });
+
+  it('saves the ID of the library the check found, with its name', () => {
+    const { modal, onSave } = renderLibrary(
+      { documentFilesLibraryName: 'Applicant documents' },
+      { [lookupKey]: { loading: false, status: 'found', listId: 'existing-library' } },
+    );
+
+    expect(modal).toHaveTextContent("Found the document library 'Applicant documents' on the site. It will be used.");
+    click(modal, 'destination-modal-save');
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentFilesLibraryName: 'Applicant documents',
+        documentFilesLibraryId: 'existing-library',
+      }),
+    );
+  });
+
+  it.each([
+    ['notFound', 'No document library has this name yet. Verify setup will create it.'],
+    ['wrongKind', "'Applicant documents' is a list, not a document library. Choose another name."],
+  ])('explains a name the check reports as %s', (status, text) => {
+    const { modal } = renderLibrary(
+      { documentFilesLibraryName: 'Applicant documents' },
+      { [lookupKey]: { loading: false, status } },
+    );
+
+    expect(modal).toHaveTextContent(text);
+  });
+
+  it('drops the ID of a library found for an earlier name when the name changes', () => {
+    const { modal, onSave } = renderLibrary({
+      documentFilesLibraryName: 'Applicant documents',
+      documentFilesLibraryId: 'existing-library',
+    });
+
+    type(modal, 'destination-library-name', 'Other documents');
+    click(modal, 'destination-modal-save');
+
+    expect(onSave.mock.calls[0][0].documentFilesLibraryName).toBe('Other documents');
+    expect(onSave.mock.calls[0][0].documentFilesLibraryId).toBeUndefined();
   });
 });

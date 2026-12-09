@@ -59,6 +59,7 @@ import {
   RegistrationSubmittedDefinition,
   RegistrationReviewedDefinition,
   SharePointPushFailedDefinition,
+  SharePointPushRetriedDefinition,
   createSharePointRetryService,
   createSubmissionPdfJob,
   parseRetryDelays,
@@ -183,6 +184,7 @@ const initializeApp = async () => {
         RegistrationSubmittedDefinition,
         RegistrationReviewedDefinition,
         SharePointPushFailedDefinition,
+        SharePointPushRetriedDefinition,
       ],
       eventStreams: [SubmittedFormPdfUpdatesStream, FormQuestionUpdatesStream],
       auditActions: FormAuditActions,
@@ -354,6 +356,7 @@ const initializeApp = async () => {
     formRepository: repositories.formRepository,
     submissionRepository: repositories.formSubmissionRepository,
     eventService,
+    auditService,
     retryDelaysSeconds: parseRetryDelays(environment.SHAREPOINT_RETRY_DELAYS),
   });
 
@@ -395,6 +398,7 @@ const initializeApp = async () => {
     submissionRepository: repositories.formSubmissionRepository,
     sharepointService,
     eventService,
+    auditService,
   });
 
   pdfEventSubscriber.getItems().subscribe(({ item, done }) => {

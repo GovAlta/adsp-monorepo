@@ -6,7 +6,9 @@ import '@testing-library/jest-dom';
 import { SESSION_INIT } from '@store/session/models';
 import {
   fetchSharepointForms,
+  lookUpSharepointName,
   setUpSharepointDestination,
+  SharepointListReport,
   SharepointVerifyReport,
   updateSharepointDestination,
   verifySharepointDestination,
@@ -108,22 +110,41 @@ describe('DestinationModal with detail lists', () => {
     );
   });
 
-  it('saves a trimmed document library name and ID, and leaves them out when empty', () => {
+  it('saves a trimmed document library ID or name, whichever is chosen', () => {
     const { modal, onSave } = renderModal();
+    const choose = (value: string) =>
+      fire(modal.querySelector('goa-radio-group[testid="destination-library-choice"]'), { value });
 
-    fire(modal.querySelector('[name="destination-library-name"]'), { value: ' Applicant documents ' });
+    choose('id');
     fire(modal.querySelector('[name="destination-library-id"]'), { value: ' library-1 ' });
     click(modal, 'destination-modal-save');
-    fire(modal.querySelector('[name="destination-library-name"]'), { value: '  ' });
-    fire(modal.querySelector('[name="destination-library-id"]'), { value: '  ' });
+    choose('name');
+    fire(modal.querySelector('[name="destination-library-name"]'), { value: ' Applicant documents ' });
     click(modal, 'destination-modal-save');
 
-    expect(onSave.mock.calls[0][0]).toMatchObject({
-      documentFilesLibraryName: 'Applicant documents',
-      documentFilesLibraryId: 'library-1',
-    });
-    expect(onSave.mock.calls[1][0]).not.toHaveProperty('documentFilesLibraryName');
+    expect(onSave.mock.calls[0][0]).toMatchObject({ documentFilesLibraryId: 'library-1' });
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('documentFilesLibraryName');
+    expect(onSave.mock.calls[1][0]).toMatchObject({ documentFilesLibraryName: 'Applicant documents' });
     expect(onSave.mock.calls[1][0]).not.toHaveProperty('documentFilesLibraryId');
+  });
+
+  it('keeps what was typed for each library option until the destination is saved', () => {
+    const { modal, onSave } = renderModal();
+    const choose = (value: string) =>
+      fire(modal.querySelector('goa-radio-group[testid="destination-library-choice"]'), { value });
+
+    choose('id');
+    fire(modal.querySelector('[name="destination-library-id"]'), { value: 'library-1' });
+    choose('name');
+    fire(modal.querySelector('[name="destination-library-name"]'), { value: 'Applicant documents' });
+    choose('id');
+    expect(modal.querySelector('[name="destination-library-id"]').getAttribute('value')).toBe('library-1');
+    choose('name');
+    expect(modal.querySelector('[name="destination-library-name"]').getAttribute('value')).toBe('Applicant documents');
+    click(modal, 'destination-modal-save');
+
+    expect(onSave.mock.calls[0][0]).toMatchObject({ documentFilesLibraryName: 'Applicant documents' });
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('documentFilesLibraryId');
   });
 
   it("adds the submission PDF's mapping, and turns on row updates it needs, for a form that generates a PDF", () => {
@@ -228,7 +249,7 @@ describe('DestinationModal with detail lists', () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(
       Array.from(modal.querySelectorAll('goa-form-item')).some(
-        (item) => item.getAttribute('error') === 'Each detail list needs a list name or a SharePoint list ID.',
+        (item) => item.getAttribute('error') === 'Enter the list name of each detail list chosen by name.',
       ),
     ).toBe(true);
   });
@@ -246,7 +267,7 @@ describe('DestinationModal with detail lists', () => {
       click(modal, 'destination-modal-save');
 
       expect(scrolled).toHaveLength(1);
-      expect(scrolled[0].getAttribute('error')).toBe('Each detail list needs a list name or a SharePoint list ID.');
+      expect(scrolled[0].getAttribute('error')).toBe('Enter the list name of each detail list chosen by name.');
     } finally {
       Element.prototype.scrollIntoView = original;
     }
@@ -270,6 +291,151 @@ describe('DestinationModal with detail lists', () => {
     click(modal, 'destination-modal-save');
 
     expect(onSave.mock.calls[0][0].detailLists[0].listId).toBe('members-list');
+    expect(onSave.mock.calls[0][0].detailLists[0]).not.toHaveProperty('listName');
+  });
+
+  describe('a detail list by ID or by name', () => {
+    const addPets = (modal: HTMLElement) => {
+      click(modal, 'detail-list-add');
+      fire(modal.querySelector('[name="detail-0-data-path"]'), { value: 'pets' });
+      fire(modal.querySelector('[name="detail-0-mapping-source-0"]'), { value: 'name' });
+      fire(modal.querySelector('[name="detail-0-mapping-target-0"]'), { value: 'PetName' });
+    };
+    const choose = (modal: HTMLElement, value: string) =>
+      fire(modal.querySelector('goa-radio-group[testid="detail-0-list-choice"]'), { value });
+    const errorOf = (modal: HTMLElement) =>
+      Array.from(modal.querySelectorAll('goa-form-item'))
+        .map((item) => item.getAttribute('error'))
+        .find(Boolean);
+    const found = (listId: string, status = 'found') =>
+      storeWith({ nameLookups: { 'hr-site|list|Pets': { loading: false, status, listId } } });
+
+    it('saves only the chosen ID or name', () => {
+      const { modal, onSave } = renderModal();
+      addPets(modal);
+
+      choose(modal, 'id');
+      expect(modal.querySelector('[name="detail-0-name"]')).toBeNull();
+      fire(modal.querySelector('[name="detail-0-list-id"]'), { value: ' pets-list ' });
+      click(modal, 'destination-modal-save');
+      choose(modal, 'name');
+      expect(modal.querySelector('[name="detail-0-list-id"]')).toBeNull();
+      fire(modal.querySelector('[name="detail-0-name"]'), { value: ' Pets ' });
+      click(modal, 'destination-modal-save');
+
+      expect(onSave.mock.calls[0][0].detailLists[0]).toMatchObject({ listId: 'pets-list' });
+      expect(onSave.mock.calls[0][0].detailLists[0]).not.toHaveProperty('listName');
+      expect(onSave.mock.calls[1][0].detailLists[0]).toMatchObject({ listName: 'Pets' });
+      expect(onSave.mock.calls[1][0].detailLists[0]).not.toHaveProperty('listId');
+    });
+
+    it('keeps what was typed for each option until the destination is saved', () => {
+      const { modal, onSave } = renderModal();
+      addPets(modal);
+
+      fire(modal.querySelector('[name="detail-0-name"]'), { value: 'Pets' });
+      choose(modal, 'id');
+      fire(modal.querySelector('[name="detail-0-list-id"]'), { value: 'pets-list' });
+      choose(modal, 'name');
+      expect(modal.querySelector('[name="detail-0-name"]').getAttribute('value')).toBe('Pets');
+      choose(modal, 'id');
+      expect(modal.querySelector('[name="detail-0-list-id"]').getAttribute('value')).toBe('pets-list');
+      click(modal, 'destination-modal-save');
+
+      expect(onSave.mock.calls[0][0].detailLists[0]).toEqual({
+        listId: 'pets-list',
+        dataPath: 'pets',
+        parentRefField: 'ParentItemId',
+        fieldMappings: [{ source: 'name', target: 'PetName' }],
+      });
+    });
+
+    it('asks for the ID of a list chosen by ID', () => {
+      const { modal, onSave } = renderModal();
+      addPets(modal);
+
+      choose(modal, 'id');
+      click(modal, 'destination-modal-save');
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(errorOf(modal)).toBe('Enter the SharePoint list ID of each detail list chosen by ID.');
+    });
+
+    it('refuses the main list as a detail list', () => {
+      const { modal, onSave } = renderModal();
+      addPets(modal);
+
+      choose(modal, 'id');
+      fire(modal.querySelector('[name="detail-0-list-id"]'), { value: 'list-1' });
+      click(modal, 'destination-modal-save');
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(errorOf(modal)).toBe(
+        'A detail list uses the same SharePoint list as the main list or another detail list.',
+      );
+    });
+
+    it('says what is missing instead of checking an empty name', () => {
+      const store = storeWith();
+      const { modal } = renderModal(store);
+      addPets(modal);
+
+      click(modal, 'detail-0-name-check');
+
+      expect(modal.querySelector('[data-testid="detail-0-name-check-result"]')).toHaveTextContent(
+        'Enter a name first.',
+      );
+      expect(store.getActions().map(({ type }) => type)).not.toContain(lookUpSharepointName('', '', 'list').type);
+    });
+
+    it('checks the name on the site', () => {
+      const store = storeWith();
+      const { modal } = renderModal(store);
+      addPets(modal);
+
+      fire(modal.querySelector('[name="detail-0-name"]'), { value: 'Pets' });
+      click(modal, 'detail-0-name-check');
+
+      expect(store.getActions()).toContainEqual(lookUpSharepointName('hr-site', 'Pets', 'list'));
+    });
+
+    it('uses the ID of a list found with the name, and saves it with the name', () => {
+      const { modal, onSave } = renderModal(found('pets-list'));
+      addPets(modal);
+
+      fire(modal.querySelector('[name="detail-0-name"]'), { value: 'Pets' });
+      click(modal, 'destination-modal-save');
+
+      expect(modal.querySelector('[data-testid="detail-0-name-check-result"]')).toHaveTextContent(
+        "Found the list 'Pets' on the site. It will be used.",
+      );
+      expect(onSave.mock.calls[0][0].detailLists[0]).toMatchObject({ listName: 'Pets', listId: 'pets-list' });
+    });
+
+    it('does not use a list found with the name that the destination already uses', () => {
+      const { modal, onSave } = renderModal(found('list-1'));
+      addPets(modal);
+
+      fire(modal.querySelector('[name="detail-0-name"]'), { value: 'Pets' });
+      click(modal, 'destination-modal-save');
+
+      expect(modal.querySelector('[data-testid="detail-0-name-check-result"]')).toHaveTextContent(
+        "'Pets' is a list this destination already uses. Choose another name.",
+      );
+      expect(onSave.mock.calls[0][0].detailLists[0]).not.toHaveProperty('listId');
+    });
+
+    it.each([
+      ['notFound', 'No list has this name yet. Verify setup will create it.'],
+      ['wrongKind', "'Pets' is a document library, not a list. Choose another name."],
+    ])('says what a %s check means', (status, text) => {
+      const { modal } = renderModal(found(undefined, status));
+      addPets(modal);
+
+      fire(modal.querySelector('[name="detail-0-name"]'), { value: 'Pets' });
+
+      expect(modal.querySelector('[data-testid="detail-0-name-check-result"]')).toHaveTextContent(text);
+    });
   });
 });
 
@@ -424,17 +590,53 @@ describe('VerifySetupModal', () => {
     expect(manual).toHaveTextContent("Create a list named 'Pets' with these columns");
   });
 
-  it('says which list name is taken and how to fix it, without offering to reuse the list', () => {
-    const { modal } = renderVerify({
-      loading: false,
-      report,
-      listNameTaken: [{ index: 0, dataPath: 'pets', listName: 'Pets', listId: 'existing' }],
+  describe('a detail list by name', () => {
+    const withDetailStatus = (status: SharepointListReport['status'], listId?: string): SharepointVerifyReport => ({
+      ...report,
+      lists: [report.lists[0], { ...report.lists[1], status, ...(listId ? { listId } : {}) }],
     });
 
-    expect(modal.querySelector('goa-callout[testid="verify-setup-name-taken"]')).toHaveTextContent(
-      "'Pets' already exists on the site. Change the detail list's name on the destination, or enter that list's ID",
-    );
-    expect(modal.querySelector('goa-callout[testid="verify-setup-name-taken"] goa-button')).toBeNull();
+    it('shows a list found by its name and offers setup to save its ID', () => {
+      const { modal } = renderVerify({ loading: false, report: withDetailStatus('found', 'existing') });
+
+      expect(modal.querySelector('[data-testid="verify-list-1"]')).toHaveTextContent(
+        'Found on the site. Setup will use it, add any missing columns and save its ID.',
+      );
+      expect(modal.querySelector('goa-button[testid="verify-setup-run"]').getAttribute('disabled')).not.toBe('true');
+    });
+
+    it.each([
+      ['notAList', "A document library has this name, so it can't be a detail list. Choose another name."],
+      ['inUse', 'This name is of a list the destination already uses, so their rows would replace each other.'],
+    ] as const)('explains a name it refuses: %s', (status, text) => {
+      const { modal } = renderVerify({ loading: false, report: withDetailStatus(status) });
+
+      expect(modal.querySelector('[data-testid="verify-list-1"]')).toHaveTextContent(text);
+    });
+
+    it('leaves a refused list out of the steps for the site owner', () => {
+      expect(manualSteps(withDetailStatus('notAList')).join(' ')).not.toContain('Pets');
+    });
+
+    it('says setup used the existing list, and why it refused others', () => {
+      const setup = {
+        createdLists: [],
+        foundLists: [{ index: 0, dataPath: 'pets', listName: 'Pets', listId: 'existing' }],
+        createdColumns: [],
+        indexedColumns: [],
+        failures: [
+          { name: 'Documents', errorCode: 'not-a-list' },
+          { name: 'Household', errorCode: 'list-in-use' },
+        ],
+        permissionDenied: false,
+      };
+      const { modal } = renderVerify({ loading: false, report, setup });
+
+      const done = modal.querySelector('goa-callout[testid="verify-setup-done"]');
+      expect(done).toHaveTextContent("Used the existing list 'Pets'.");
+      expect(done).toHaveTextContent("Documents: A document library has this name, so it can't be a detail list.");
+      expect(done).toHaveTextContent('Household: This name is of a list the destination already uses');
+    });
   });
 
   it('scrolls back to the top when a setup finishes', () => {
@@ -530,6 +732,67 @@ describe('VerifySetupModal', () => {
 
       expect(modal.querySelector('goa-callout[testid="verify-setup-done"]')).toHaveTextContent(
         "Created the document library 'Applicant documents'.",
+      );
+    });
+  });
+
+  describe('a document library found or refused by its name', () => {
+    const named = (status: 'found' | 'notADocumentLibrary') => ({
+      ready: false,
+      lists: [],
+      documentLibrary: {
+        libraryName: 'Applicant documents',
+        ...(status === 'found' ? { libraryId: 'existing-library' } : {}),
+        status,
+      },
+    });
+
+    it('shows a library found by its name and offers setup to save it', () => {
+      const { modal } = renderVerify({ loading: false, report: named('found') });
+
+      expect(modal.querySelector('[data-testid="verify-document-library"]')).toHaveTextContent(
+        'Found on the site. Setup will use it and save its ID.',
+      );
+      expect(modal.querySelector('goa-button[testid="verify-setup-run"]')).not.toHaveAttribute('disabled');
+      expect(modal.querySelector('goa-callout[testid="verify-setup-library"]')).toBeNull();
+    });
+
+    it('explains that a list has the name, in the section and at the top', () => {
+      const { modal } = renderVerify({ loading: false, report: named('notADocumentLibrary') });
+      const text = "A list has this name, so it can't be the document library. Choose another name.";
+
+      expect(modal.querySelector('[data-testid="verify-document-library"]')).toHaveTextContent(text);
+      expect(modal.querySelector('goa-callout[testid="verify-setup-library"]')).toHaveTextContent(text);
+    });
+
+    it('says setup used the existing library', () => {
+      const setup = {
+        createdLists: [],
+        foundLibrary: { libraryName: 'Applicant documents', libraryId: 'existing-library' },
+        createdColumns: [],
+        indexedColumns: [],
+        failures: [],
+        permissionDenied: false,
+      };
+      const { modal } = renderVerify({ loading: false, report: named('found'), setup });
+
+      expect(modal.querySelector('goa-callout[testid="verify-setup-done"]')).toHaveTextContent(
+        "Used the existing document library 'Applicant documents'.",
+      );
+    });
+
+    it('explains a setup that refused a list with the library name', () => {
+      const setup = {
+        createdLists: [],
+        createdColumns: [],
+        indexedColumns: [],
+        failures: [{ name: 'Applicant documents', errorCode: 'not-a-document-library' }],
+        permissionDenied: false,
+      };
+      const { modal } = renderVerify({ loading: false, report: named('notADocumentLibrary'), setup });
+
+      expect(modal.querySelector('goa-callout[testid="verify-setup-done"]')).toHaveTextContent(
+        "Applicant documents: A list has this name, so it can't be the document library. Choose another name.",
       );
     });
   });

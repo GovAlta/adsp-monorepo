@@ -2,7 +2,9 @@ import * as http from 'http';
 import type { AddressInfo, LookupFunction } from 'net';
 import type { HostTableEntry } from '../hostTable';
 import { HostTable } from '../hostTable';
+import { environment } from '../environments/environment';
 import { createProxyServer } from '../proxyServer';
+import { createUpstreamAgent } from '../upstreamAgent';
 
 // Resolves every name, including '<name>-direct', to the loopback address so tests can use real host tables.
 const loopbackLookup: LookupFunction = (_hostname, options, callback) => {
@@ -15,8 +17,8 @@ const loopbackLookup: LookupFunction = (_hostname, options, callback) => {
   }
 };
 
-export function loopbackAgent(): http.Agent {
-  return new http.Agent({ keepAlive: false, lookup: loopbackLookup } as http.AgentOptions);
+export function loopbackAgent(idleTimeoutMs = environment.UPSTREAM_IDLE_TIMEOUT_MS): http.Agent {
+  return createUpstreamAgent({ idleTimeoutMs, lookup: loopbackLookup });
 }
 
 export async function listen(server: http.Server): Promise<number> {
@@ -54,14 +56,17 @@ export interface Proxy {
   setReady: (ready: boolean) => void;
 }
 
-export async function startProxy(entries: HostTableEntry[], { requestTimeoutMs = 310000 } = {}): Promise<Proxy> {
+export async function startProxy(
+  entries: HostTableEntry[],
+  { requestTimeoutMs = 310000, upstreamIdleTimeoutMs = undefined as number | undefined } = {},
+): Promise<Proxy> {
   let ready = true;
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   const server = createProxyServer({
     hostTable: HostTable.parse(JSON.stringify(entries)),
     logger,
     isReady: () => ready,
-    agent: loopbackAgent(),
+    agent: loopbackAgent(upstreamIdleTimeoutMs),
     requestTimeoutMs,
   });
   const port = await listen(server);

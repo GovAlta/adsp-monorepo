@@ -13,6 +13,7 @@ import { assertAuthenticatedHandler, DomainEventSubscriberService, WorkQueueServ
 import { createNotificationAuditor } from './audit';
 import { Repositories } from './repository';
 import { createJobs } from './job';
+import { NotificationMetrics } from './metrics';
 import { TemplateService } from './template';
 import { NotificationWorkItem, Providers } from './types';
 import { createSubscriptionRouter } from './router';
@@ -27,6 +28,7 @@ export * from './events';
 export * from './configuration';
 export * from './file';
 export * from './verify';
+export * from './metrics';
 
 interface NotificationMiddlewareProps extends Repositories {
   serviceId: AdspId;
@@ -41,6 +43,7 @@ interface NotificationMiddlewareProps extends Repositories {
   queueService: WorkQueueService<NotificationWorkItem>;
   verifyService: VerifyService;
   providers: Providers;
+  metrics: NotificationMetrics;
 }
 
 export const applyNotificationMiddleware = (
@@ -59,6 +62,7 @@ export const applyNotificationMiddleware = (
     queueService,
     verifyService,
     providers,
+    metrics,
   }: NotificationMiddlewareProps
 ): Application => {
   const auditor = createNotificationAuditor(auditService, logger);
@@ -76,6 +80,7 @@ export const applyNotificationMiddleware = (
     queueService,
     subscriptionRepository,
     providers,
+    metrics,
   });
 
   const routerProps = {

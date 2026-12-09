@@ -15,6 +15,7 @@ import type { Notification, NotificationWorkItem } from '../types';
 import type { SubscriptionRepository } from '../repository';
 import { NotificationConfiguration } from '../configuration';
 import { notificationConfigRetried, notificationGenerationFailed, notificationsGenerated } from '../events';
+import { createNotificationMetrics, NotificationMetrics } from '../metrics';
 
 interface ProcessEventJobProps {
   logger: Logger;
@@ -26,6 +27,7 @@ interface ProcessEventJobProps {
   eventService: EventService;
   subscriptionRepository: SubscriptionRepository;
   queueService: WorkQueueService<NotificationWorkItem>;
+  metrics?: NotificationMetrics;
 }
 
 const LOG_CONTEXT = { context: 'ProcessEventJob' };
@@ -42,6 +44,7 @@ export const createProcessEventJob =
     eventService,
     subscriptionRepository,
     queueService,
+    metrics = createNotificationMetrics(undefined),
   }: ProcessEventJobProps) =>
   async (event: DomainEvent, retryOnError: boolean, done: (err?: unknown) => void): Promise<void> => {
     const { tenantId, namespace, name } = event;
@@ -126,8 +129,10 @@ export const createProcessEventJob =
               { tenant },
             );
 
+            const generatedAt = new Date().toISOString();
             for (const notification of notifications) {
-              queueService.enqueue({ generationId, ...notification });
+              queueService.enqueue({ generationId, generatedAt, ...notification });
+              metrics.recordRequested(notification);
             }
 
             if (notifications.length > 0) {

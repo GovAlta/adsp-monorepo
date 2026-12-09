@@ -24,6 +24,7 @@ import { environment } from './environments/environment';
 import {
   applyNotificationMiddleware,
   configurationSchema,
+  createNotificationMetrics,
   NotificationAuditActions,
   NotificationConfiguration,
   NotificationConfigRetriedDefinition, // clean-code-ignore: RULE-19
@@ -78,6 +79,7 @@ async function initializeApp() {
     healthCheck,
     metricsHandler,
     traceHandler,
+    meterProvider,
     shutdownTelemetry,
   } = await initializePlatform(
     {
@@ -207,6 +209,7 @@ async function initializeApp() {
     queueService,
     verifyService,
     providers,
+    metrics: createNotificationMetrics(meterProvider?.getMeter('notification-service')),
   });
 
   const swagger = JSON.parse(await promisify(readFile)(`${__dirname}/swagger.json`, 'utf8'));

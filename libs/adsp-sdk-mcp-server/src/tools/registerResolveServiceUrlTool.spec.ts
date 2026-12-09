@@ -138,7 +138,7 @@ describe('resolve_service_url', () => {
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('urn:ads:platform:no-such-service is not in the directory at');
     expect(textOf(result)).toContain(CLI_DIRECTORY);
-    expect(textOf(result)).toContain('list_service_apis');
+    expect(textOf(result)).toContain('Tell the user that, and that list_service_apis');
     expect(await upstreamErrors()).toEqual([
       { attributes: { 'mcp.tool.name': 'resolve_service_url', 'error.type': 'not_in_directory' }, value: 1 },
     ]);
