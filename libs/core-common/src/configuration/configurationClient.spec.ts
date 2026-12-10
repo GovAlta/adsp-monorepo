@@ -1,5 +1,6 @@
 import { adspId } from '@abgov/adsp-service-sdk';
 import axios from 'axios';
+import { ConflictError } from '../errors';
 import { ConfigurationClient } from './configurationClient';
 
 jest.mock('axios');
@@ -172,6 +173,104 @@ describe('ConfigurationClient', () => {
       const result = await registerClient.deleteConfiguration(tenantId);
 
       expect(result).toBe(false);
+    });
+  });
+
+  describe('core document methods', () => {
+    const latest = { revision: 4, lastUpdated: '2026-12-10T16:20:00.123Z', configuration: { test: entry } };
+    const httpError = (status: number) => Object.assign(new Error(`status ${status}`), { response: { status } });
+
+    it('gets the latest and active revisions of the core document', async () => {
+      axiosMock.get.mockResolvedValueOnce({ data: { latest, active: latest } });
+
+      const result = await client.getCoreDocument();
+
+      expect(result).toEqual({ latest, active: latest });
+      expect(axiosMock.get).toHaveBeenCalledWith(configurationUrl, { headers, params: { core: '' } });
+    });
+
+    it('updates core entries without a tenant', async () => {
+      axiosMock.patch.mockResolvedValueOnce({ data: { latest } });
+
+      const result = await client.updateCoreEntries({ test: entry });
+
+      expect(result).toEqual({ test: entry });
+      expect(axiosMock.patch).toHaveBeenCalledWith(
+        configurationUrl,
+        { operation: 'UPDATE', update: { test: entry } },
+        { headers, params: {} },
+      );
+    });
+
+    it('creates a core revision with the precondition and returns the latest revision', async () => {
+      axiosMock.post.mockResolvedValueOnce({ data: { latest: { ...latest, revision: 5 } } });
+
+      const result = await client.createCoreRevision({
+        configuration: { test: entry },
+        expectedRevision: 4,
+        expectedLastUpdated: latest.lastUpdated,
+        setActive: true,
+      });
+
+      expect(result).toEqual({ ...latest, revision: 5 });
+      expect(axiosMock.post).toHaveBeenCalledWith(
+        configurationUrl,
+        {
+          operation: 'CREATE-REVISION',
+          configuration: { test: entry },
+          expectedRevision: 4,
+          expectedLastUpdated: latest.lastUpdated,
+          setActive: true,
+        },
+        { headers, params: {} },
+      );
+    });
+
+    it('leaves out expectedLastUpdated when it is null', async () => {
+      axiosMock.post.mockResolvedValueOnce({ data: { latest: { ...latest, revision: 0 } } });
+
+      await client.createCoreRevision({
+        configuration: { test: entry },
+        expectedRevision: null,
+        expectedLastUpdated: null,
+        setActive: true,
+      });
+
+      expect(axiosMock.post.mock.calls[0][1]).toEqual({
+        operation: 'CREATE-REVISION',
+        configuration: { test: entry },
+        expectedRevision: null,
+        setActive: true,
+      });
+    });
+
+    it('gives ConflictError for a 409 response', async () => {
+      axiosMock.post.mockRejectedValueOnce(httpError(409));
+
+      await expect(
+        client.createCoreRevision({ configuration: {}, expectedRevision: 4, expectedLastUpdated: null, setActive: true }),
+      ).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    it('rethrows other errors', async () => {
+      const error = httpError(500);
+      axiosMock.post.mockRejectedValueOnce(error);
+
+      await expect(
+        client.createCoreRevision({ configuration: {}, expectedRevision: 4, expectedLastUpdated: null, setActive: true }),
+      ).rejects.toBe(error);
+    });
+
+    it('sets the active revision of the core document', async () => {
+      axiosMock.post.mockResolvedValueOnce({ data: { active: 5 } });
+
+      await client.setCoreActiveRevision(5);
+
+      expect(axiosMock.post).toHaveBeenCalledWith(
+        configurationUrl,
+        { operation: 'SET-ACTIVE-REVISION', revision: 5, forwardOnly: true },
+        { headers, params: {} },
+      );
     });
   });
 });

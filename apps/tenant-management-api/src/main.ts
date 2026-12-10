@@ -48,6 +48,7 @@ import {
   RotationAuditActions,
   scheduleClientSecretNotifyJob,
 } from './rotation';
+import { applyCatalogueBodyParser, applyCatalogueMiddleware, registerCatalogueDefinition } from './catalogue';
 import { createShutdownHandler } from './shutdown';
 
 // Shared by tenant creation and shutdown, so shutdown can wait for realms still being provisioned.
@@ -59,6 +60,7 @@ async function initializeApp() {
   const app = express();
   app.use(compression());
   app.use(helmet());
+  applyCatalogueBodyParser(app);
   app.use(express.json());
   app.use(cors());
 
@@ -219,6 +221,15 @@ async function initializeApp() {
     getConfiguration: async () => resolveConfiguration(undefined),
     links: rotationLinks,
   });
+
+  try {
+    await registerCatalogueDefinition(directory, tokenProvider);
+  } catch (err) {
+    logger.warn(`Failed to register the permission catalogue configuration definition: ${err}`, {
+      context: 'tenant-management-api',
+    });
+  }
+  applyCatalogueMiddleware(app, { logger, directory, tokenProvider });
 
   if (environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED) {
     scheduleClientSecretNotifyJob({

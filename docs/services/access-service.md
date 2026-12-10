@@ -102,6 +102,21 @@ The steps of settping up a tenant admin are described as follows:
 
 From keycloak point view, the tenant root admin who created the tenant is identical to other admins. However, the login URL to the tenant admin web application between the tenant root admin and other admins are different. Unlike the tenant root admin, the rest of the admins can only access to tenant admin web application through the tenant specific login URL. The login URL can be found in the right column of Dashbord page in the tenant admin webapp.
 
+### Permission catalogue
+
+The permission catalogue lists the permissions that registered applications can grant to their roles. Each permission is a business capability, for example `file.upload`, and allows one or more service endpoints. An endpoint belongs to no more than one permission. The ADSP Proxy uses the catalogue to authorize requests from registered applications.
+
+The catalogue is platform configuration (`platform:permission-catalogue`) that the Access service owns. ADSP admins edit it on the **Permission Catalogue** tab of the Access service page in the tenant admin web application. Only a user in the core realm with the `adsp-admin` realm role can see the tab and save changes. A role of the same name in a tenant realm gives no access.
+
+Each save makes a new configuration revision and makes it the active revision. If another admin saved a change after you loaded the catalogue, the save fails, and you must reload the catalogue first.
+
+The tenant service hosts the API of the catalogue:
+
+| Method and path                                   | Description                                                      |
+| ------------------------------------------------- | ---------------------------------------------------------------- |
+| `GET /api/permission-catalogue/v1/catalogue`      | Retrieve the latest revision of the catalogue.                   |
+| `PUT /api/permission-catalogue/v1/catalogue`      | Save the catalogue as a new active revision.                     |
+
 ## Code examples
 
 ### Authenticate user
