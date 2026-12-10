@@ -155,6 +155,10 @@ describe('membership', () => {
         'realm-a': { userId: 'a-user', roles: ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'] },
       });
       expect(keycloak.users.listCompositeClientRoleMappings).not.toHaveBeenCalled();
+      expect(loggerMock.debug).toHaveBeenCalledWith(
+        `Client '${GATEWAY}' not found in realm 'realm-a'; no effective roles added.`,
+        expect.anything(),
+      );
     });
 
     it('looks up no client without one requested', async () => {

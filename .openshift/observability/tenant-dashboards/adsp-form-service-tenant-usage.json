@@ -1,0 +1,1337 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Tenant usage of the Form Service: forms created and submitted, draft deletions and outstanding drafts. Uses the datasource variable so the same file works in platform and tenant Grafana.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Forms created (saved) in the selected time range, including forms submitted in the same request. Dry runs are not counted.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Forms created",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Forms created",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Successful form submissions in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Forms submitted",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Forms submitted",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Share of forms created in the selected time range that were submitted in the same request (submitted_on_create=true).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(sum (((max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\", submitted_on_create=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\", submitted_on_create=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\", submitted_on_create=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\", submitted_on_create=\"true\"}[$__range]))) or vector(0)) / sum (((max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])))",
+          "instant": true,
+          "legendFormat": "Submitted on create",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Submitted on create",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Draft and locked forms deleted by a user or by the expired lock job in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Drafts deleted",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Drafts deleted",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Current draft and locked forms (refreshed every 15 minutes).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (max by (adsp_tenant_id, applicant, state) (adsp_form_drafts_outstanding{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"})) or vector(0)",
+          "instant": true,
+          "legendFormat": "Open drafts",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Open drafts",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Share of open drafts not accessed for 90 days or more.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (max by (adsp_tenant_id, applicant, state) (adsp_form_drafts_outstanding{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", state=\"inactive_90d\"})) / sum (max by (adsp_tenant_id, applicant, state) (adsp_form_drafts_outstanding{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}))",
+          "instant": true,
+          "legendFormat": "Inactive 90d+",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Inactive 90d+",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 8,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Forms created per interval, by applicant type.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (applicant) (((max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{applicant}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Forms created",
+      "type": "timeseries",
+      "id": 9
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Form submissions per interval, by applicant type.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (applicant) (((max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{applicant}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Forms submitted",
+      "type": "timeseries",
+      "id": 10
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Drafts deleted per interval, by reason: user or lock_expired.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (reason) (((max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{reason}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Drafts deleted",
+      "type": "timeseries",
+      "id": 11
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Open drafts by state over time.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (state) (max by (adsp_tenant_id, applicant, state) (adsp_form_drafts_outstanding{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}))",
+          "instant": false,
+          "legendFormat": "{{state}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Open drafts",
+      "type": "timeseries",
+      "id": 12
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "id": 13,
+      "panels": [],
+      "title": "Breakdown",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Forms created in the selected time range, by applicant type.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 0,
+        "y": 26
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (applicant) (((max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])))",
+          "instant": true,
+          "legendFormat": "{{applicant}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Forms created by applicant type",
+      "type": "piechart",
+      "id": 14
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Form definitions with the most submissions in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 8,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (definition_id) (((max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])))))",
+          "instant": true,
+          "legendFormat": "{{definition_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 form definitions by submissions",
+      "type": "bargauge",
+      "id": 15
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Form definitions with the most forms created in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (definition_id) (((max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])))))",
+          "instant": true,
+          "legendFormat": "{{definition_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 form definitions by forms created",
+      "type": "bargauge",
+      "id": 16
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "id": 17,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Counts in the selected time range; open drafts are current values.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Forms submitted"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Forms submitted"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", definition_id=~\"${definition:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (max by (adsp_tenant_id, applicant, state) (adsp_form_drafts_outstanding{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\"}))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (max by (adsp_tenant_id, applicant, state) (adsp_form_drafts_outstanding{service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\", applicant=~\"${applicant:pipe}\", state=\"inactive_90d\"}))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "E"
+        }
+      ],
+      "title": "Usage by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "adsp_tenant_id": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5
+            },
+            "renameByName": {
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "Forms created",
+              "Value #B": "Forms submitted",
+              "Value #C": "Drafts deleted",
+              "Value #D": "Open drafts",
+              "Value #E": "Inactive drafts (90d+)"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Forms submitted"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 18
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "id": 19,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 48
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\nForm service records these OpenTelemetry metrics (meter `form-service`). The platform OpenTelemetry Collector exports them to Prometheus.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `adsp_form_forms_created_total` | Counter | Forms created (saved), including forms submitted in the same request (`submitted_on_create`). Dry runs are not counted. |\n| `adsp_form_submissions_total` | Counter | Successful submissions. Access request (registration) submissions are not counted. |\n| `adsp_form_drafts_deleted_total` | Counter | Draft and locked forms deleted by a user (`reason=user`) or by the expired lock job (`reason=lock_expired`). Deleting a submitted or archived form is not counted. |\n| `adsp_form_drafts_outstanding` | Gauge | Current draft and locked forms by `state`: `active`, `inactive_90d` (not accessed for 90 days or more) or `locked`. Refreshed from the database every 15 minutes. |\n\n**How to read the numbers**\n\n- Counts are exact: each pod's counter value at the end of the range minus its value at the start (0 for a pod whose series starts in the range), deduplicated across collector replicas and summed across pods. Events recorded by a pod before its container restarted in the range are not counted.\n- Summary and table values cover the selected time range. Trend bars are per interval (at least 1 hour).\n- Tenant is the bare tenant ID (`adsp_tenant_id`).\n- Prometheus keeps 7 days of data, so counts for ranges longer than 7 days are not reliable.\n- Every replica reports the same shared open draft count, so panels take the `max` across replicas, never the `sum`.\n- The applicant type comes from the stored `anonymousApplicant` flag. The Form definition filter applies only to forms created and submitted.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 20
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "form-service",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, select the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_form_(forms_created_total|submissions_total|drafts_deleted_total|drafts_outstanding)\", service_name=\"form-service\"}[$__range])))",
+        "description": "Tenant ID (adsp_tenant_id). Lists only tenants with form-service usage data visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_form_(forms_created_total|submissions_total|drafts_deleted_total|drafts_outstanding)\", service_name=\"form-service\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "description": "Applicant type, from the stored anonymousApplicant flag of the form.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Applicant",
+        "multi": true,
+        "name": "applicant",
+        "options": [],
+        "query": "anonymous,authenticated",
+        "type": "custom"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (definition_id) (last_over_time({__name__=~\"adsp_form_(forms_created_total|submissions_total)\", service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "description": "Form definition ID. Applies only to forms created and submitted.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Form definition",
+        "multi": true,
+        "name": "definition",
+        "options": [],
+        "query": "query_result(count by (definition_id) (last_over_time({__name__=~\"adsp_form_(forms_created_total|submissions_total)\", service_name=\"form-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/definition_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Form Service Tenant Usage",
+  "uid": "adsp-form-service-tenant-usage"
+}

@@ -1017,9 +1017,10 @@ objects:
           targetPort: http
           protocol: TCP
 
-  # Tells Grafana to load dashboards from a directory. The dashboard JSON itself lives in the
-  # ${GRAFANA_NAME}-dashboards ConfigMap, built from .openshift/observability/dashboards/ by
-  # tools/observability/apply-dashboards.sh -- keeping ~100KB of JSON out of this template.
+  # Tells Grafana to load dashboards from two directories. The dashboard JSON itself lives in the
+  # ${GRAFANA_NAME}-dashboards and ${GRAFANA_NAME}-tenant-dashboards ConfigMaps, built from
+  # .openshift/observability/dashboards/ and tenant-dashboards/ by tools/observability/apply-dashboards.sh
+  # -- keeping the JSON out of this template.
   - apiVersion: v1
     kind: ConfigMap
     metadata:
@@ -1043,6 +1044,17 @@ objects:
             updateIntervalSeconds: 60
             options:
               path: /etc/grafana/dashboards
+              foldersFromFilesStructure: false
+          - name: adsp-tenant-usage
+            orgId: 1
+            folder: Tenant Usage
+            folderUid: tenant-usage
+            type: file
+            allowUiUpdates: true
+            disableDeletion: false
+            updateIntervalSeconds: 60
+            options:
+              path: /etc/grafana/tenant-dashboards
               foldersFromFilesStructure: false
   - apiVersion: v1
     kind: ConfigMap
@@ -1311,6 +1323,8 @@ objects:
                   mountPath: /etc/grafana/provisioning/dashboards
                 - name: dashboards
                   mountPath: /etc/grafana/dashboards
+                - name: tenant-dashboards
+                  mountPath: /etc/grafana/tenant-dashboards
                 - name: storage
                   mountPath: /var/lib/grafana
           volumes:
@@ -1325,6 +1339,10 @@ objects:
                 name: ${GRAFANA_NAME}-dashboards
                 # Optional so Grafana still starts before the dashboard ConfigMap is created, and
                 # so a missing ConfigMap degrades to "no dashboards" rather than a crash loop.
+                optional: true
+            - name: tenant-dashboards
+              configMap:
+                name: ${GRAFANA_NAME}-tenant-dashboards
                 optional: true
             - name: storage
               persistentVolumeClaim:
