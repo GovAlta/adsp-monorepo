@@ -24,26 +24,24 @@ export function endpointsOverlap(a: PermissionEndpoint, b: PermissionEndpoint): 
   );
 }
 
-// True when every request path that matches specific also matches general.
-function covers(general: PermissionEndpoint, specific: PermissionEndpoint): boolean {
-  const generalSegments = segments(general.path);
-  const specificSegments = segments(specific.path);
-  return (
-    general.method === specific.method &&
-    generalSegments.length === specificSegments.length &&
-    generalSegments.every(
-      (segment, index) =>
-        isParameter(segment) ||
-        (!isParameter(specificSegments[index]) && segment.toLowerCase() === specificSegments[index].toLowerCase()),
-    )
-  );
+// Ranks two endpoints that can match the same request. At the first segment where one has a literal and the other a
+// parameter, the literal wins, so the proxy picks one endpoint even for crossed shapes such as
+// /definitions/:namespace/:name and /:namespace/values/:name. Negative means a wins; 0 means the same shape.
+export function compareEndpointSpecificity(a: PermissionEndpoint, b: PermissionEndpoint): number {
+  const aSegments = segments(a.path);
+  const bSegments = segments(b.path);
+  for (let index = 0; index < Math.min(aSegments.length, bSegments.length); index++) {
+    const aIsParameter = isParameter(aSegments[index]);
+    if (aIsParameter !== isParameter(bSegments[index])) {
+      return aIsParameter ? 1 : -1;
+    }
+  }
+  return 0;
 }
 
-// Overlapping endpoints are allowed when one is more specific, for example /subscribers/my-subscriber and
-// /subscribers/:subscriber: the proxy uses the most specific match. They conflict when they have the same shape, or
-// when each is more specific in a different segment, because then no single match is the most specific.
+// Overlapping endpoints conflict only when they have the same shape, because then no rule can pick one of them.
 export function endpointsConflict(a: PermissionEndpoint, b: PermissionEndpoint): boolean {
-  return endpointsOverlap(a, b) && covers(a, b) === covers(b, a);
+  return endpointsOverlap(a, b) && compareEndpointSpecificity(a, b) === 0;
 }
 
 const content = ({ groups, permissions }: PermissionCatalogue) => ({ groups, permissions });
