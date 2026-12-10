@@ -41,14 +41,14 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | role.updated | warning | role | A realm or client role is updated. |
 | role.deleted | warning | role | A realm or client role is deleted. |
 | service-account.updated | warning | service-account | The settings of a client are updated. |
-| identity-provider.created | critical | identity-provider | An identity provider is added. |
+| identity-provider.created | warning | identity-provider | An identity provider is added. |
 | identity-provider.updated | critical | identity-provider | An identity provider is updated. |
 | identity-provider.deleted | critical | identity-provider | An identity provider is removed. |
-| authentication.configuration-changed | critical | realm | An authentication flow, execution or authenticator configuration is changed. |
+| authentication.configuration-changed | warning | realm | An authentication flow, execution or authenticator configuration is changed. |
 | client-scope.changed | warning | client-scope | A client scope or one of its protocol mappers is created, updated or deleted; the operation is in `metadata.operationType`. |
 | user.login | info | user | A user signs in (`LOGIN`, including brokered logins). |
 | user.logout | info | user | A user signs out (`LOGOUT`). |
-| user.impersonated | critical | user | An administrator impersonates a user (`IMPERSONATE`). The impersonator is recorded by username as the actor name, with actor ID `unknown`, because Keycloak does not record its ID. |
+| user.impersonated | warning | user | An administrator impersonates a user (`IMPERSONATE`). The impersonator is recorded by username as the actor name, with actor ID `unknown`, because Keycloak does not record its ID. |
 | user.password-changed | warning | user | A user updates or resets their own password (`UPDATE_PASSWORD`, `RESET_PASSWORD`). |
 | user.password-reset | warning | user | An administrator resets the password of a user. |
 | service-account.login-failed | warning | none | A client fails to authenticate (`CLIENT_LOGIN_ERROR`). Recorded with `failure` status. |

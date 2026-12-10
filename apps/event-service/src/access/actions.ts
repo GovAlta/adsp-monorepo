@@ -113,7 +113,7 @@ export const UserLogoutAuditAction = securityAction(
 
 export const UserImpersonatedAuditAction = securityAction(
   'user.impersonated',
-  AuditSeverities.Critical,
+  AuditSeverities.Warning,
   'An administrator impersonates a user in the tenant realm.',
   AccessResourceTypes.User,
 );
@@ -203,7 +203,7 @@ export const RoleDeletedAuditAction = securityAction(
 
 export const IdentityProviderCreatedAuditAction = securityAction(
   'identity-provider.created',
-  AuditSeverities.Critical,
+  AuditSeverities.Warning,
   'An identity provider is added to the tenant realm.',
   AccessResourceTypes.IdentityProvider,
 );
@@ -224,7 +224,7 @@ export const IdentityProviderDeletedAuditAction = securityAction(
 
 export const AuthenticationConfigurationChangedAuditAction = securityAction(
   'authentication.configuration-changed',
-  AuditSeverities.Critical,
+  AuditSeverities.Warning,
   'An authentication flow or its executions are changed in the tenant realm.',
   AccessResourceTypes.Realm,
 );
