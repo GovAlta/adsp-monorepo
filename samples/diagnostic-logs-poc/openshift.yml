@@ -1,0 +1,93 @@
+# PoC demo app: diagnostic-logs-poc
+# Apply to adsp-dev only:
+#   oc apply -n adsp-dev -f samples/diagnostic-logs-poc/openshift.yml
+#
+# Build the image first:
+#   oc new-build --name=diagnostic-logs-poc --binary -n adsp-dev
+#   oc start-build diagnostic-logs-poc --from-dir=. --follow -n adsp-dev
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: diagnostic-logs-poc
+  labels:
+    app: diagnostic-logs-poc
+    component: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: diagnostic-logs-poc
+  template:
+    metadata:
+      labels:
+        app: diagnostic-logs-poc
+        # component: api lets the existing otel-collector-ingress NetworkPolicy
+        # allow this pod to reach otel-collector on 4317/4318.
+        component: api
+    spec:
+      containers:
+        - name: app
+          image: image-registry.openshift-image-registry.svc:5000/adsp-dev/diagnostic-logs-poc:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000
+              name: http
+          env:
+            - name: PORT
+              value: '3000'
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: 'http://otel-collector:4318'
+            # Set to Grafana route URL to enable "View in Grafana" links.
+            # Example: https://grafana-adsp-dev.apps.aro-01.int.gov.ab.ca
+            - name: GRAFANA_URL
+              value: ''
+          readinessProbe:
+            httpGet:
+              path: /api/config
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/config
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: diagnostic-logs-poc
+  labels:
+    app: diagnostic-logs-poc
+spec:
+  selector:
+    app: diagnostic-logs-poc
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: diagnostic-logs-poc
+  labels:
+    app: diagnostic-logs-poc
+spec:
+  to:
+    kind: Service
+    name: diagnostic-logs-poc
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

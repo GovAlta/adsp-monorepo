@@ -534,6 +534,28 @@ objects:
                 endpoint: 0.0.0.0:4319
 
         processors:
+          # PoC log processors -------------------------------------------------
+          # Drop any log record that is not an intentional diagnostic entry.
+          # Services emit adsp.diagnostic=true only via the SDK helper.
+          filter/diagnostic-logs:
+            error_mode: ignore
+            logs:
+              log_record:
+                - attributes["adsp.diagnostic"] != "true"
+          # Route diagnostic logs to per-tenant Loki pipelines.
+          # Each pipeline uses a static X-Scope-OrgID header; a filter here
+          # drops records that do not belong to the target tenant.
+          filter/loki-tenant-a:
+            error_mode: ignore
+            logs:
+              log_record:
+                - resource.attributes["adsp.tenant_id"] != "urn:ads:platform:tenant-service:v2:/tenants/tenant-a"
+          filter/loki-tenant-b:
+            error_mode: ignore
+            logs:
+              log_record:
+                - resource.attributes["adsp.tenant_id"] != "urn:ads:platform:tenant-service:v2:/tenants/tenant-b"
+          # --------------------------------------------------------------------
           memory_limiter:
             check_interval: 1s
             # Keep limit_mib at roughly 80% of the container memory limit below. Set above it and
@@ -556,6 +578,17 @@ objects:
             send_batch_max_size: 1024
 
         exporters:
+          # PoC: push diagnostic log entries to Loki via its native OTLP endpoint.
+          # Two exporters with static X-Scope-OrgID headers implement per-tenant
+          # isolation; the matching filter/loki-tenant-* processors gate each pipeline.
+          otlphttp/loki-tenant-a:
+            endpoint: http://loki-poc:3100/otlp
+            headers:
+              X-Scope-OrgID: tenant-a
+          otlphttp/loki-tenant-b:
+            endpoint: http://loki-poc:3100/otlp
+            headers:
+              X-Scope-OrgID: tenant-b
           otlp_grpc:
             endpoint: ${TEMPO_NAME}:4317
             tls:
@@ -656,6 +689,16 @@ objects:
               receivers: [otlp/routed, service_graph, span_metrics]
               processors: [memory_limiter, resource, batch]
               exporters: [prometheus]
+            # PoC: diagnostic log entries only. filter/diagnostic-logs drops non-diagnostic
+            # records; per-tenant filters gate each pipeline so X-Scope-OrgID is static.
+            logs/tenant-a:
+              receivers: [otlp]
+              processors: [memory_limiter, filter/diagnostic-logs, filter/loki-tenant-a]
+              exporters: [otlphttp/loki-tenant-a]
+            logs/tenant-b:
+              receivers: [otlp]
+              processors: [memory_limiter, filter/diagnostic-logs, filter/loki-tenant-b]
+              exporters: [otlphttp/loki-tenant-b]
   - apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -1088,6 +1131,34 @@ objects:
       # mapped from the HTTP method, so httpMethod must stay GET -- POST maps to create, which
       # view does not grant. $CLUSTER_METRICS_* are Grafana environment variable interpolation,
       # set on the Grafana container, not template parameters.
+      # PoC: one Loki datasource per simulated tenant. X-Scope-OrgID is set via
+      # a provisioned HTTP header so each datasource is scoped to that tenant only.
+      # Add more entries here when testing additional tenants.
+      loki-poc.yaml: |
+        apiVersion: 1
+        datasources:
+          - name: Loki (tenant-a)
+            uid: loki-tenant-a
+            type: loki
+            access: proxy
+            url: http://loki-poc:3100
+            isDefault: false
+            editable: false
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+            secureJsonData:
+              httpHeaderValue1: tenant-a
+          - name: Loki (tenant-b)
+            uid: loki-tenant-b
+            type: loki
+            access: proxy
+            url: http://loki-poc:3100
+            isDefault: false
+            editable: false
+            jsonData:
+              httpHeaderName1: X-Scope-OrgID
+            secureJsonData:
+              httpHeaderValue1: tenant-b
       cluster-prometheus.yaml: |
         apiVersion: 1
         datasources:

@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diagnostic Logs PoC</title>
+  <style>
+    :root {
+      --bg: #f5f5f5;
+      --surface: #ffffff;
+      --border: #d0d0d0;
+      --text: #1a1a1a;
+      --muted: #666;
+      --info: #0063a3;
+      --warn: #c06000;
+      --error: #c0001a;
+      --info-bg: #e8f2fb;
+      --warn-bg: #fff3e0;
+      --error-bg: #fce8ea;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); font-size: 15px; }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    header h1 { font-size: 18px; font-weight: 600; }
+    header p  { color: var(--muted); font-size: 13px; }
+
+    main {
+      max-width: 1100px;
+      margin: 24px auto;
+      padding: 0 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .tenant-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .tenant-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tenant-header h2 { font-size: 15px; font-weight: 600; }
+    .tenant-urn { font-size: 11px; color: var(--muted); font-family: monospace; margin-top: 2px; }
+
+    .scenarios { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; }
+    .scenario-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      cursor: pointer;
+      text-align: left;
+      font-size: 13px;
+      transition: background 0.1s;
+    }
+    .scenario-btn:hover:not(:disabled) { background: #f0f4f8; }
+    .scenario-btn:disabled { opacity: 0.5; cursor: default; }
+    .scenario-btn .label { flex: 1; }
+    .scenario-btn .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      margin-left: 8px;
+      flex-shrink: 0;
+    }
+    .badge.error { background: var(--error-bg); color: var(--error); }
+    .badge.warn  { background: var(--warn-bg);  color: var(--warn);  }
+    .badge.info  { background: var(--info-bg);  color: var(--info);  }
+
+    .log-section { border-top: 1px solid var(--border); }
+    .log-header {
+      padding: 10px 18px;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .log-header a {
+      font-weight: 400;
+      color: #0063a3;
+      text-decoration: none;
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: 12px;
+    }
+    .log-header a:hover { text-decoration: underline; }
+    .log-list {
+      padding: 0 18px 14px;
+      max-height: 220px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .log-entry {
+      font-size: 12px;
+      font-family: monospace;
+      padding: 6px 10px;
+      border-radius: 4px;
+      border-left: 3px solid;
+    }
+    .log-entry.error { background: var(--error-bg); border-color: var(--error); }
+    .log-entry.warn  { background: var(--warn-bg);  border-color: var(--warn);  }
+    .log-entry.info  { background: var(--info-bg);  border-color: var(--info);  }
+    .log-entry .ts   { color: var(--muted); margin-right: 6px; }
+    .log-entry .code { font-weight: 600; margin-right: 6px; }
+    .empty { color: var(--muted); font-size: 12px; font-style: italic; }
+
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Diagnostic Logs PoC</h1>
+    <p>OTel logs → collector → Loki (multi-tenant) → Grafana</p>
+  </header>
+  <main id="app"><p style="color:var(--muted)">Loading…</p></main>
+
+  <script>
+    // Set GRAFANA_URL in the deployment env to enable "View in Grafana" links.
+    const GRAFANA = window.__GRAFANA_URL__ || '';
+    const sessionLogs = {};
+
+    function grafanaUrl(tenant) {
+      if (!GRAFANA) return null;
+      const expr = `{service_name="diagnostic-logs-poc"} | json | adsp_tenant_id="${tenant}"`;
+      return `${GRAFANA}/explore?left={"datasource":"Loki (${tenant})","queries":[{"expr":${JSON.stringify(expr)},"queryType":"range"}],"range":{"from":"now-1h","to":"now"}}`;
+    }
+
+    function renderEntry(e) {
+      const ts = new Date(e.timestamp).toLocaleTimeString();
+      return `<div class="log-entry ${e.level}">
+        <span class="ts">${ts}</span><span class="code">${e.code}</span><span class="msg">${e.message}</span>
+      </div>`;
+    }
+
+    function updateLog(tenant) {
+      const list = document.getElementById(`log-${tenant}`);
+      const entries = sessionLogs[tenant] || [];
+      list.innerHTML = entries.length
+        ? entries.slice(0, 20).map(renderEntry).join('')
+        : '<span class="empty">No entries yet — click a scenario above.</span>';
+    }
+
+    function renderPanel(tenant, scenarios) {
+      const urn = `urn:ads:platform:tenant-service:v2:/tenants/${tenant}`;
+      const grafanaHref = grafanaUrl(tenant);
+      const grafanaLink = grafanaHref
+        ? `<a href="${grafanaHref}" target="_blank" rel="noopener">View in Grafana →</a>`
+        : '';
+
+      const btns = scenarios.map(s => `
+        <button class="scenario-btn" data-tenant="${tenant}" data-id="${s.id}">
+          <span class="label">${s.label}</span>
+          <span class="badge ${s.level}">${s.level}</span>
+        </button>`).join('');
+
+      return `<div class="tenant-panel">
+        <div class="tenant-header">
+          <h2>${tenant}</h2>
+          <div class="tenant-urn">${urn}</div>
+        </div>
+        <div class="scenarios">${btns}</div>
+        <div class="log-section">
+          <div class="log-header">Emitted this session ${grafanaLink}</div>
+          <div class="log-list" id="log-${tenant}">
+            <span class="empty">No entries yet — click a scenario above.</span>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    async function init() {
+      const { tenants, scenarios } = await fetch('/api/config').then(r => r.json());
+      tenants.forEach(t => { sessionLogs[t] = []; });
+      document.getElementById('app').innerHTML = tenants.map(t => renderPanel(t, scenarios)).join('');
+
+      document.querySelectorAll('.scenario-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const { tenant, id: scenarioId } = btn.dataset;
+          btn.disabled = true;
+          try {
+            const entry = await fetch('/api/diagnostic', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tenant, scenarioId }),
+            }).then(r => r.json());
+
+            sessionLogs[tenant].unshift(entry);
+            updateLog(tenant);
+          } catch (err) {
+            console.error(err);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+    }
+
+    init().catch(console.error);
+  </script>
+</body>
+</html>
