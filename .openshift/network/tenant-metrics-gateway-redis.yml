@@ -1,0 +1,36 @@
+# Applied by hand per namespace, like the gateway's Redis itself; Delivery CI does not apply this file.
+# The tenant metrics gateway's Redis holds the users' sessions (encrypted) and grants. Only the gateway's pods, the
+# tenant metrics filter's pods (CS-6052), which read the grants, and kubelet health probes may connect to it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tenant-metrics-gateway-redis
+  labels:
+    app: tenant-metrics-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app: tenant-metrics-gateway
+      component: database
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tenant-metrics-gateway
+              component: api
+        - podSelector:
+            matchLabels:
+              app: tenant-metrics-filter
+              component: api
+      ports:
+        - port: 6379
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ''
+      ports:
+        - port: 6379
+          protocol: TCP

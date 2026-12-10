@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      labels:
+        app: tenant-metrics-gateway
+        component: api
+      name: tenant-metrics-gateway
+    data:
+      KEYCLOAK_ROOT_URL: https://access.adsp-dev.gov.ab.ca
+      DIRECTORY_URL: http://directory-service:3333
+      LOG_LEVEL: info
+      # Public URL of the gateway: its Route. <GATEWAY_URL>/gateway/callback must be a valid redirect URI of the
+      # gateway's client in the core realm.
+      GATEWAY_URL: https://tenant-metrics-gateway.example.ca
+      # Core realm identity provider to send users to, skipping the core realm's sign-in choices. Leave it out to show
+      # the choices, for users whose core account comes from another identity provider.
+      CORE_IDP_HINT: goa-ad
+      # Tenant Grafana (CS-6053), reachable only from the gateway. Its auth proxy takes X-WEBAUTH-USER, with
+      # X-WEBAUTH-NAME and X-WEBAUTH-ROLE as the Name and Role headers, and its root URL is GATEWAY_URL.
+      GRAFANA_URL: http://tenant-grafana:3000
+      # The shared tenant usage dashboard (CS-6054); /gateway/open adds var-tenant for each tenant.
+      DASHBOARD_PATH: /d/tenant-usage/tenant-usage
+      # Grants are checked again on the first request after RECHECK_SECONDS and expire after GRANT_TTL_SECONDS.
+      # RECHECK_SECONDS: "300"
+      # GRANT_TTL_SECONDS: "600"
+      # SESSION_IDLE_SECONDS: "1800"
+  - apiVersion: v1
+    kind: Secret
+    metadata:
+      labels:
+        app: tenant-metrics-gateway
+        component: api
+      name: tenant-metrics-gateway
+    # CLIENT_SECRET, STORE_SECRET, SESSION_SECRET and SECRET_SALT are required; the gateway does not start if one is
+    # missing, or if a store or session secret or the salt is shorter than 16 characters. Use long random values
+    # (32 characters or more). Changing any of them ends current sessions; users sign in again.
+    stringData:
+      CLIENT_ID: urn:ads:platform:tenant-metrics-gateway
+      CLIENT_SECRET:
+      STORE_SECRET:
+      SESSION_SECRET:
+      SECRET_SALT:
