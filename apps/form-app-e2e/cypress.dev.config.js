@@ -33,6 +33,7 @@ module.exports = defineConfig({
     configurationServiceApiUrl: '',
     tenantWebAppUrl: 'https://adsp-dev.gov.ab.ca/',
     formServiceApiUrl: 'https://form-service.adsp-dev.gov.ab.ca',
+    formAdminAppUrl: 'https://form-admin.adsp-dev.gov.ab.ca/',
   },
   retries: 2,
   defaultCommandTimeout: 10000,
@@ -44,7 +45,6 @@ module.exports = defineConfig({
   videosFolder: '../../dist/cypress/apps/form-app-e2e/videos',
   screenshotsFolder: '../../dist/cypress/apps/form-app-e2e/screenshots',
   chromeWebSecurity: false,
-  videoUploadOnPasses: false,
   reporter: 'junit',
   reporterOptions: {
     mochaFile: '../../dist/cypress/apps/form-app-e2e/results/results-[hash].xml',

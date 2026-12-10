@@ -195,6 +195,9 @@ async function initializeApp() {
     configurationHandler,
     provisioning,
     membershipReader,
+    membershipCacheSkipClients: environment.TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS.split(',')
+      .map((clientId) => clientId.trim())
+      .filter(Boolean),
     creationLimitPerUser: environment.TENANT_CREATION_LIMIT_PER_USER,
     workspaceRegistrar,
   });

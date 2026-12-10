@@ -335,6 +335,163 @@ class FormsPage {
       `//div[text()="${pageName}"]/ancestor::div[contains(@class,"review-section")]/goa-table/table/tbody/tr/td[1]//div[contains(text(), "${label}")]/ancestor::td//button[text()="Change"]`
     );
   }
+
+  accessRequestHeading() {
+    return cy.get('main h1');
+  }
+
+  accessRequestSubmitButton() {
+    return cy.get('goa-button[testid="access-request-submit"]');
+  }
+
+  accessRequestCancelButton() {
+    return cy.get('goa-button[testid="access-request-cancel"]');
+  }
+
+  accessRequestRestartButton() {
+    return cy.get('goa-button[testid="access-request-restart"]');
+  }
+
+  accessRequestCallout(testId: string) {
+    return cy.get(`goa-callout[testid="${testId}"]`);
+  }
+
+  appSignOutButton() {
+    return cy.get('goa-button').filter((_index, button) => button.textContent?.trim() === 'Sign out');
+  }
+
+  formAdminTagFilter() {
+    return cy.get('goa-dropdown[name="tag"]');
+  }
+
+  formAdminLoadDefinitionsButton() {
+    return cy.get('goa-icon-button[testid="load-definitions"]');
+  }
+
+  formAdminDefinitionRow(definitionId: string) {
+    return cy.xpath(`//table//tbody/tr[td[1][normalize-space(.)="${definitionId}"]]`);
+  }
+
+  formAdminSelectDefinitionButton(definitionId: string) {
+    return this.formAdminDefinitionRow(definitionId).find('goa-button');
+  }
+
+  formAdminDefinitionHeading() {
+    return cy.get('[data-testid="definition-heading"]');
+  }
+
+  formAdminAccessRequestsTab() {
+    return cy.get('goa-tabs[testid="definition-tabs"]');
+  }
+
+  formAdminAccessRequestsForbiddenCallout() {
+    return cy.get('goa-callout[testid="access-requests-forbidden"]');
+  }
+
+  formAdminAccessRequestStatusFilter() {
+    return cy.get('goa-dropdown[testid="access-request-status"]');
+  }
+
+  formAdminAccessRequestRow(email: string) {
+    return cy.xpath(`//goa-table[@testid="access-requests-table"]//tbody/tr[td[normalize-space(.)="${email}"]]`);
+  }
+
+  formAdminAccessRequestApplicant() {
+    return cy.get('[data-testid="access-request-applicant"]');
+  }
+
+  formAdminAccessRequestStatus() {
+    return cy.get('[data-testid="access-request-status-value"]');
+  }
+
+  formAdminAccessRequestReviewComment() {
+    return cy.get('goa-textarea[testid="access-request-comment"]');
+  }
+
+  formAdminAccessRequestReviewCommentText() {
+    return cy.get('[data-testid="access-request-review-comment"]');
+  }
+
+  formAdminAccessRequestReviewButton(decision: 'Approve' | 'Reject') {
+    const testId = decision === 'Approve' ? 'access-request-approve' : 'access-request-reject';
+    return cy.get(`goa-button[testid="${testId}"]`);
+  }
+
+  formAdminAccessRequestReviewConfirmButton() {
+    return cy.get('goa-button[testid="access-request-review-confirm"]');
+  }
+
+  formAdminAccessRequestSubmittedOn() {
+    return cy.xpath('//goa-form-item[@label="Submitted on"]');
+  }
+
+  tenantAdminEventLogMenuItem() {
+    return cy.xpath('//nav//*[@data-testid="menu-eventLog"]');
+  }
+
+  eventLogFiltersToggle() {
+    return cy.get('goa-button[testid="event-log-filters-toggle"]');
+  }
+
+  eventLogNamespaceFilter() {
+    return cy.get('goa-dropdown[name="event-log-namespace-filter"]').shadow().find('select');
+  }
+
+  eventLogNameFilter() {
+    return cy.get('goa-dropdown[name="event-log-name-filter"]').shadow().find('select');
+  }
+
+  eventLogDateRangeFilter() {
+    return cy.get('goa-dropdown[name="event-log-date-range-filter"]').shadow().find('select');
+  }
+
+  eventLogFromFilter() {
+    return cy.get('goa-input[name="event-log-from-filter"]').shadow().find('input');
+  }
+
+  eventLogToFilter() {
+    return cy.get('goa-input[name="event-log-to-filter"]').shadow().find('input');
+  }
+
+  eventLogSearchButton() {
+    return cy.get('goa-button[testid="event-log-filter-search"]');
+  }
+
+  eventLogRows() {
+    return cy.get('tbody').find('tr');
+  }
+
+  eventLogNotificationRows() {
+    return this.eventLogRows().filter((_index, row) => {
+      const namespace = row.querySelector('td[headers="namespace"]')?.textContent?.trim();
+      const name = row.querySelector('td[headers="name"]')?.textContent?.trim();
+      return namespace === 'notification-service' && name === 'notification-sent';
+    });
+  }
+
+  eventLogDetailsToggle(row: JQuery<HTMLElement>) {
+    return cy.wrap(row).find('goa-icon-button[testid="toggle-details-visibility"]');
+  }
+
+  eventLogDetails() {
+    return cy.get('td.event-details');
+  }
+
+  formAdminDefinitionRows() {
+    return cy.get('goa-table tbody tr');
+  }
+
+  formAdminMainContent() {
+    return cy.get('main');
+  }
+
+  formAdminAccessRequestReviewedOn() {
+    return cy.get('goa-form-item[label="Reviewed on"]');
+  }
+
+  accessRequestConsentCheckbox() {
+    return cy.get('goa-checkbox[testid="declaration-checkbox-test-id"]');
+  }
 }
 
 export default FormsPage;

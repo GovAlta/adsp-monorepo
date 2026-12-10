@@ -29,7 +29,22 @@ export function createMembershipReader(
   signIn: (realms: string[]) => Promise<KcAdminClient>,
   batchSize = 20,
 ): MembershipReader {
-  async function findMembership(client: KcAdminClient, realm: string, coreUserId: string): Promise<Membership | null> {
+  // Effective roles of one client, `<clientId>:<role>`; none where the realm doesn't have the client.
+  async function findClientRoles(client: KcAdminClient, realm: string, userId: string, clientId: string) {
+    const [target] = await client.clients.find({ realm, clientId });
+    if (!target) {
+      return [];
+    }
+    const roles = await client.users.listCompositeClientRoleMappings({ realm, id: userId, clientUniqueId: target.id });
+    return roles.map(({ name }) => `${clientId}:${name}`);
+  }
+
+  async function findMembership(
+    client: KcAdminClient,
+    realm: string,
+    coreUserId: string,
+    clientId?: string,
+  ): Promise<Membership | null> {
     const [user] = await client.users.find({
       realm,
       idpAlias: CORE_IDP_ALIAS,
@@ -39,10 +54,15 @@ export function createMembershipReader(
     if (!user?.enabled) {
       return null;
     }
-    return { userId: user.id, roles: toRoleNames(realm, await client.users.listRoleMappings({ realm, id: user.id })) };
+    const roles = toRoleNames(realm, await client.users.listRoleMappings({ realm, id: user.id }));
+    if (clientId) {
+      const effectiveRoles = await findClientRoles(client, realm, user.id, clientId);
+      roles.push(...effectiveRoles.filter((role) => !roles.includes(role)));
+    }
+    return { userId: user.id, roles };
   }
 
-  async function readBatch(coreUserId: string, realms: string[]): Promise<[string, Membership][]> {
+  async function readBatch(coreUserId: string, realms: string[], clientId?: string): Promise<[string, Membership][]> {
     let client: KcAdminClient;
     try {
       client = await signIn(realms);
@@ -53,7 +73,7 @@ export function createMembershipReader(
       }
       // A realm without its scope fails the whole token request; retry one by one so it doesn't hide the others.
       if (realms.length > 1) {
-        return (await Promise.all(realms.map((realm) => readBatch(coreUserId, [realm])))).flat();
+        return (await Promise.all(realms.map((realm) => readBatch(coreUserId, [realm], clientId)))).flat();
       }
       logger.warn(`Skipped memberships in realm '${realms[0]}': ${err.message}`, LOG_CONTEXT);
       return [];
@@ -62,7 +82,7 @@ export function createMembershipReader(
     const results = await Promise.all(
       realms.map(async (realm): Promise<[string, Membership][]> => {
         try {
-          const membership = await findMembership(client, realm, coreUserId);
+          const membership = await findMembership(client, realm, coreUserId, clientId);
           return membership ? [[realm, membership]] : [];
         } catch (err) {
           logger.warn(`Skipped memberships in realm '${realm}': ${err.message}`, LOG_CONTEXT);
@@ -74,10 +94,10 @@ export function createMembershipReader(
   }
 
   return {
-    async findMemberships(coreUserId, realms) {
+    async findMemberships(coreUserId, realms, clientId) {
       const memberships: Record<string, Membership> = {};
       for (let i = 0; i < realms.length; i += batchSize) {
-        for (const [realm, membership] of await readBatch(coreUserId, realms.slice(i, i + batchSize))) {
+        for (const [realm, membership] of await readBatch(coreUserId, realms.slice(i, i + batchSize), clientId)) {
           memberships[realm] = membership;
         }
       }

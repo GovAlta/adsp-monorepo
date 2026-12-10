@@ -21,7 +21,7 @@ export const PRESETS = {
   'membership-reader': {
     scopeClientId: 'tenant-membership-reader',
     scopePrefix: 'membership-reader-',
-    roles: ['view-users'],
+    roles: ['view-users', 'query-clients'],
   },
   'unified-workspace-registrar': {
     scopeClientId: 'tenant-unified-workspace-registrar',
