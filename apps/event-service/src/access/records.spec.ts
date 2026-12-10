@@ -8,6 +8,7 @@ describe('toAccessAuditRecord', () => {
   const adminId = '1d2c3b4a-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
   const userId = '9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d';
   const clientUuid = '4b5c6d7e-8f9a-4b0c-9d1e-2f3a4b5c6d7e';
+  const groupId = '5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f';
   const authDetails = {
     userId: adminId,
     realmId: 'core-realm-id',
@@ -96,6 +97,48 @@ describe('toAccessAuditRecord', () => {
       ['CREATE-CLIENT', `clients/${clientUuid}`, clientRepresentation, 'service-account.created'],
       ['DELETE-CLIENT', `clients/${clientUuid}`, null, 'service-account.deleted'],
       ['ACTION-CLIENT', `clients/${clientUuid}/client-secret`, null, 'service-account.credential-rotated'],
+      ['CREATE-REALM_ROLE_MAPPING', `users/${userId}/role-mappings/realm`, roleRepresentation, 'user.role-assigned'],
+      ['DELETE-REALM_ROLE_MAPPING', `users/${userId}/role-mappings/realm`, roleRepresentation, 'user.role-removed'],
+      ['ACTION-USER', `users/${userId}/reset-password`, null, 'user.password-reset'],
+      ['UPDATE-CLIENT', `clients/${clientUuid}`, clientRepresentation, 'service-account.updated'],
+      ['CREATE-GROUP', `groups/${groupId}`, '{"name":"case-workers"}', 'group.created'],
+      ['CREATE-GROUP', `groups/${groupId}/children/${clientUuid}`, '{"name":"sub"}', 'group.created'],
+      ['UPDATE-GROUP', `groups/${groupId}`, '{"name":"case-workers"}', 'group.updated'],
+      ['DELETE-GROUP', `groups/${groupId}`, null, 'group.deleted'],
+      ['CREATE-GROUP_MEMBERSHIP', `users/${userId}/groups/${groupId}`, null, 'user.group-added'],
+      ['DELETE-GROUP_MEMBERSHIP', `users/${userId}/groups/${groupId}`, null, 'user.group-removed'],
+      ['CREATE-REALM_ROLE', 'roles/case-reader', '{"name":"case-reader"}', 'role.created'],
+      ['UPDATE-REALM_ROLE', 'roles-by-id/' + groupId, '{"name":"case-reader"}', 'role.updated'],
+      ['DELETE-CLIENT_ROLE', `clients/${clientUuid}/roles/case-reader`, null, 'role.deleted'],
+      [
+        'CREATE-IDENTITY_PROVIDER',
+        'identity-provider/instances/alberta-ca',
+        '{"alias":"alberta-ca"}',
+        'identity-provider.created',
+      ],
+      [
+        'UPDATE-IDENTITY_PROVIDER',
+        'identity-provider/instances/alberta-ca',
+        '{"alias":"alberta-ca"}',
+        'identity-provider.updated',
+      ],
+      ['DELETE-IDENTITY_PROVIDER', 'identity-provider/instances/alberta-ca', null, 'identity-provider.deleted'],
+      ['UPDATE-AUTH_FLOW', `authentication/flows/${groupId}`, null, 'authentication.configuration-changed'],
+      ['CREATE-CLIENT_SCOPE', `client-scopes/${groupId}`, '{"name":"profile"}', 'client-scope.changed'],
+      ['DELETE-CLIENT_SCOPE', `client-scopes/${groupId}`, null, 'client-scope.changed'],
+      [
+        'UPDATE-PROTOCOL_MAPPER',
+        `client-scopes/${groupId}/protocol-mappers/models/${clientUuid}`,
+        null,
+        'client-scope.changed',
+      ],
+      [
+        'CREATE-AUTH_EXECUTION',
+        'authentication/flows/browser/executions/execution',
+        null,
+        'authentication.configuration-changed',
+      ],
+      ['DELETE-AUTHENTICATOR_CONFIG', `authentication/config/${groupId}`, null, 'authentication.configuration-changed'],
       ['UPDATE-REALM', null, '{"realm":"test-tenant-realm"}', 'realm.configuration-changed'],
       ['UPDATE-REALM', 'events/config', '{"eventsEnabled":true}', 'realm.configuration-changed'],
     ])('records %s on %s as %s', (name, resourcePath, representation, action) => {
@@ -253,11 +296,10 @@ describe('toAccessAuditRecord', () => {
 
     it.each([
       ['DELETE-USER', `users/${userId}/federated-identity/core`],
-      ['ACTION-USER', `users/${userId}/reset-password`],
       ['UPDATE-USER_PROFILE', 'users/profile'],
-      ['UPDATE-CLIENT', `clients/${clientUuid}`],
-      ['CREATE-REALM_ROLE_MAPPING', `users/${userId}/role-mappings/realm`],
-      ['CREATE-GROUP_MEMBERSHIP', `users/${userId}/groups/${clientUuid}`],
+      ['CREATE-GROUP', `groups/${groupId}/role-mappings/realm`],
+      ['UPDATE-REALM_ROLE', `roles/case-reader/composites`],
+      ['CREATE-IDENTITY_PROVIDER', 'identity-provider/instances/alberta-ca/mappers/mapper-id'],
       ['ACTION-CLIENT', `clients/${clientUuid}/push-revocation`],
     ])('does not record %s on %s', (name, resourcePath) => {
       const event = adminEvent(name, { resourcePath, representation: roleRepresentation });
@@ -265,6 +307,39 @@ describe('toAccessAuditRecord', () => {
       const record = toAccessAuditRecord(event);
 
       expect(record).toBeUndefined();
+    });
+
+    it('never records the client secret of an identity provider', () => {
+      const event = adminEvent('UPDATE-IDENTITY_PROVIDER', {
+        resourcePath: 'identity-provider/instances/alberta-ca',
+        representation: JSON.stringify({ alias: 'alberta-ca', config: { clientSecret: 'idp-secret-value' } }),
+      });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record.details.resource).toEqual({ type: 'identity-provider', id: 'alberta-ca' });
+      expect(JSON.stringify(record)).not.toContain('idp-secret-value');
+    });
+
+    it('records the group of a membership change as metadata of the user', () => {
+      const event = adminEvent('CREATE-GROUP_MEMBERSHIP', { resourcePath: `users/${userId}/groups/${groupId}` });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record.details.resource).toEqual({ type: 'user', id: userId });
+      expect(record.details.metadata).toMatchObject({ groupId });
+    });
+
+    it('records a client role with its name and client', () => {
+      const event = adminEvent('CREATE-CLIENT_ROLE', {
+        resourcePath: `clients/${clientUuid}/roles/case-reader`,
+        representation: '{"name":"case-reader"}',
+      });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record.details.resource).toEqual({ type: 'role', id: 'case-reader', name: 'case-reader' });
+      expect(record.details.metadata).toMatchObject({ clientId: clientUuid });
     });
 
     it('does not record an admin event without an administrator', () => {
@@ -398,6 +473,23 @@ describe('toAccessAuditRecord', () => {
       expect(JSON.stringify(record)).not.toMatch(/callback|192\.0\.2\.20/);
     });
 
+    it.each(['IDENTITY_PROVIDER_LOGIN_ERROR', 'IDENTITY_PROVIDER_RESPONSE_ERROR'])(
+      'records %s as a failed user.login-failed with the identity provider',
+      (name) => {
+        const event = userEvent(name, {
+          error: 'identity_provider_login_failure',
+          details: { identity_provider: 'alberta-ca', username: 'jordan.tester' },
+        });
+
+        const record = toAccessAuditRecord(event);
+
+        expect(record).toMatchObject({
+          action: { name: 'user.login-failed' },
+          details: { status: 'failure', metadata: { identityProvider: 'alberta-ca' } },
+        });
+      },
+    );
+
     it('records the session of the failed login when present', () => {
       const event = userEvent('LOGIN_ERROR', { userId, sessionId: 'b7c8d9e0-f1a2-4b3c-8d4e-5f6a7b8c9d0e' });
 
@@ -406,7 +498,7 @@ describe('toAccessAuditRecord', () => {
       expect(record.details.sessionId).toBe('b7c8d9e0-f1a2-4b3c-8d4e-5f6a7b8c9d0e');
     });
 
-    it.each(['LOGIN', 'CODE_TO_TOKEN', 'CLIENT_LOGIN', 'LOGOUT', 'REFRESH_TOKEN'])('does not record %s', (name) => {
+    it.each(['CODE_TO_TOKEN', 'REFRESH_TOKEN'])('does not record %s', (name) => {
       const event = userEvent(name, { error: null, userId });
 
       const record = toAccessAuditRecord(event);
@@ -416,6 +508,103 @@ describe('toAccessAuditRecord', () => {
 
     it('does not record a login failure without a Keycloak event ID', () => {
       const event = userEvent('LOGIN_ERROR', { id: undefined });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toBeUndefined();
+    });
+  });
+
+  describe('successful user events', () => {
+    it.each([
+      ['LOGIN', 'user.login'],
+      ['LOGOUT', 'user.logout'],
+      ['UPDATE_PASSWORD', 'user.password-changed'],
+      ['RESET_PASSWORD', 'user.password-changed'],
+    ])('records %s as %s with the user as actor and resource', (name, action) => {
+      const event = userEvent(name, { error: null, userId, sessionId: 'b7c8d9e0-f1a2-4b3c-8d4e-5f6a7b8c9d0e' });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toMatchObject({
+        action: { name: action },
+        details: {
+          status: 'success',
+          actor: { id: userId, type: 'user' },
+          resource: { type: 'user', id: userId },
+          sessionId: 'b7c8d9e0-f1a2-4b3c-8d4e-5f6a7b8c9d0e',
+          metadata: { realm: 'test-tenant-realm', clientId: 'tenant-app' },
+        },
+      });
+    });
+
+    it('does not copy the username, details or IP address of a login', () => {
+      const event = userEvent('LOGIN', { error: null, userId });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(JSON.stringify(record)).not.toMatch(/jordan|callback|192\.0\.2\.20/);
+    });
+
+    it('does not record a login without a user', () => {
+      const event = userEvent('LOGIN', { error: null });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toBeUndefined();
+    });
+
+    it('records CLIENT_LOGIN_ERROR as a failed service-account.login-failed named by the submitted client', () => {
+      const event = userEvent('CLIENT_LOGIN_ERROR', {
+        error: 'invalid_client_credentials',
+        clientId: 'c'.repeat(3000),
+        details: {},
+      });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toMatchObject({
+        action: { name: 'service-account.login-failed' },
+        details: {
+          status: 'failure',
+          actor: { id: 'unknown', type: 'service', name: 'c'.repeat(255) },
+          metadata: { realm: 'test-tenant-realm', reason: 'invalid_client_credentials' },
+        },
+      });
+      expect(record.details.resource).toBeUndefined();
+    });
+
+    it('records IMPERSONATE with the impersonator as actor name and the impersonated user as resource', () => {
+      const event = userEvent('IMPERSONATE', {
+        error: null,
+        userId,
+        details: { impersonator: 'admin.tester', impersonator_realm: 'core', username: 'jordan.tester' },
+      });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toMatchObject({
+        action: { name: 'user.impersonated' },
+        details: {
+          status: 'success',
+          actor: { id: 'unknown', type: 'user', name: 'admin.tester' },
+          resource: { type: 'user', id: userId },
+          metadata: { realm: 'test-tenant-realm', impersonatorRealm: 'core' },
+        },
+      });
+      expect(JSON.stringify(record)).not.toMatch(/jordan|192\.0\.2\.20/);
+    });
+
+    it('does not record an IMPERSONATE without a user', () => {
+      const event = userEvent('IMPERSONATE', { error: null });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toBeUndefined();
+    });
+
+    it.each(['CLIENT_LOGIN'])('does not record %s', (name) => {
+      const event = userEvent(name, { error: null, userId, clientId: 'tenant-app' });
 
       const record = toAccessAuditRecord(event);
 

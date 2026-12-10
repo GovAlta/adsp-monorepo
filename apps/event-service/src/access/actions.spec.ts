@@ -19,12 +19,32 @@ describe('access service audit actions', () => {
     ['service-account.deleted', 'critical'],
     ['realm.configuration-changed', 'critical'],
     ['user.login-failed', 'warning'],
+    ['user.login', 'info'],
+    ['user.logout', 'info'],
+    ['user.impersonated', 'warning'],
+    ['service-account.updated', 'warning'],
+    ['user.group-added', 'warning'],
+    ['user.group-removed', 'warning'],
+    ['group.created', 'info'],
+    ['group.updated', 'warning'],
+    ['group.deleted', 'warning'],
+    ['role.created', 'info'],
+    ['role.updated', 'warning'],
+    ['role.deleted', 'warning'],
+    ['identity-provider.created', 'warning'],
+    ['identity-provider.updated', 'critical'],
+    ['identity-provider.deleted', 'critical'],
+    ['authentication.configuration-changed', 'warning'],
+    ['client-scope.changed', 'warning'],
+    ['user.password-changed', 'warning'],
+    ['user.password-reset', 'warning'],
+    ['service-account.login-failed', 'warning'],
   ])('registers %s with %s severity', (action, severity) => {
     expect(catalog[action]?.severity).toBe(severity);
   });
 
   it('registers only the cataloged actions', () => {
-    expect(Object.keys(catalog)).toHaveLength(10);
+    expect(Object.keys(catalog)).toHaveLength(30);
   });
 
   it.each(AccessAuditActions.map(({ name }) => name))('registers %s as a version 1 security action', (action) => {
