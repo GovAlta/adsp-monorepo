@@ -1,0 +1,1735 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Tenant usage of the File Service: uploads, downloads, deletions, upload failures and stored files. Uses the datasource variable so the same file works in platform and tenant Grafana.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Files stored by upload or copy in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Files uploaded",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Files uploaded",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Stored size of files uploaded or copied in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 3,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Uploaded size",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Uploaded size",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Rejected or failed uploads in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 6,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Upload failures",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Upload failures",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Downloads whose content stream completed in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 9,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Downloads",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Downloads",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Bytes delivered by completed downloads in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Downloaded size",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Downloaded size",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Files marked for deletion, explicitly or by retention, in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 15,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Files deleted",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Files deleted",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Current files not marked for deletion (refreshed every 15 minutes).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 18,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (max by (adsp_tenant_id, file_type_id) (adsp_file_stored_files{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"})) or vector(0)",
+          "instant": true,
+          "legendFormat": "Stored files",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Stored files",
+      "type": "stat",
+      "id": 8
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Current size of files not marked for deletion (refreshed every 15 minutes).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 21,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (max by (adsp_tenant_id, file_type_id) (adsp_file_stored_bytes{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"})) or vector(0)",
+          "instant": true,
+          "legendFormat": "Stored size",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Stored size",
+      "type": "stat",
+      "id": 9
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 10,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Files uploaded per interval, by source: upload or copy.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (source) (((max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{source}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Files uploaded",
+      "type": "timeseries",
+      "id": 11
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Completed downloads per interval.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Downloads",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Downloads",
+      "type": "timeseries",
+      "id": 12
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Files marked for deletion per interval, by reason: explicit or retention.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (reason) (((max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{reason}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Files deleted",
+      "type": "timeseries",
+      "id": 13
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Rejected (client) or failed (server) uploads per interval.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (reason) (((max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{reason}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Upload failures",
+      "type": "timeseries",
+      "id": 14
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Bytes uploaded, downloaded and marked for deletion per interval.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "min": 0,
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Uploaded",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Downloaded",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Deleted",
+          "range": true,
+          "refId": "C"
+        }
+      ],
+      "title": "Data transferred",
+      "type": "timeseries",
+      "id": 15
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Size of files not marked for deletion over time.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "min": 0,
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (max by (adsp_tenant_id, file_type_id) (adsp_file_stored_bytes{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}))",
+          "instant": false,
+          "legendFormat": "Stored size",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Stored size",
+      "type": "timeseries",
+      "id": 16
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "id": 17,
+      "panels": [],
+      "title": "Breakdown",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "File types with the largest current stored size.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 1,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 0,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (file_type_id) (max by (adsp_tenant_id, file_type_id) (adsp_file_stored_bytes{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}))))",
+          "instant": true,
+          "legendFormat": "{{file_type_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 file types by stored size",
+      "type": "bargauge",
+      "id": 18
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "File types with the most files uploaded in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 8,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (file_type_id) (((max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))))",
+          "instant": true,
+          "legendFormat": "{{file_type_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 file types by uploads",
+      "type": "bargauge",
+      "id": 19
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "File types with the most completed downloads in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (file_type_id) (((max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))))",
+          "instant": true,
+          "legendFormat": "{{file_type_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 file types by downloads",
+      "type": "bargauge",
+      "id": 20
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "id": 21,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Counts and sizes in the selected time range; stored files and size are current values.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Uploaded size"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Downloaded size"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stored size"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Stored size"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Stored size"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (max by (adsp_tenant_id, file_type_id) (adsp_file_stored_files{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (max by (adsp_tenant_id, file_type_id) (adsp_file_stored_bytes{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\", file_type_id=~\"${file_type:pipe}\"}))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "H"
+        }
+      ],
+      "title": "Usage by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "adsp_tenant_id": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value #F": 6,
+              "Value #G": 7,
+              "Value #H": 8
+            },
+            "renameByName": {
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "Files uploaded",
+              "Value #B": "Uploaded size",
+              "Value #C": "Upload failures",
+              "Value #D": "Downloads",
+              "Value #E": "Downloaded size",
+              "Value #F": "Files deleted",
+              "Value #G": "Stored files",
+              "Value #H": "Stored size"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Stored size"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 22
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "id": 23,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 48
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\nFile service records these OpenTelemetry metrics (meter `file-service`). The platform OpenTelemetry Collector exports them to Prometheus.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `adsp_file_uploads_total`, `adsp_file_upload_bytes_total` | Counter | Files stored by upload or copy (`source`), and their stored size. |\n| `adsp_file_upload_failures_total` | Counter | Rejected (`reason=client`) or failed (`reason=server`) uploads. |\n| `adsp_file_downloads_total`, `adsp_file_download_bytes_total` | Counter | Downloads whose content stream completed, and the bytes delivered. |\n| `adsp_file_deletions_total`, `adsp_file_deletion_bytes_total` | Counter | Files marked for deletion explicitly or by retention (`reason`), and their size. |\n| `adsp_file_stored_files`, `adsp_file_stored_bytes` | Gauge | Current files not marked for deletion, and their size. Refreshed from the database every 15 minutes. |\n\n**How to read the numbers**\n\n- Counts are exact: each pod's counter value at the end of the range minus its value at the start (0 for a pod whose series starts in the range), deduplicated across collector replicas and summed across pods. Events recorded by a pod before its container restarted in the range are not counted.\n- Summary and table values cover the selected time range. Trend bars are per interval (at least 1 hour).\n- Tenant is the bare tenant ID (`adsp_tenant_id`).\n- Prometheus keeps 7 days of data, so counts for ranges longer than 7 days are not reliable.\n- Every replica reports the same shared stored file totals, so panels take the `max` across replicas, never the `sum`.\n- `file_type_id` is `unknown` when the file type could not be resolved.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 24
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "file-service",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, select the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_file_(uploads_total|upload_failures_total|downloads_total|deletions_total|stored_files)\", service_name=\"file-service\"}[$__range])))",
+        "description": "Tenant ID (adsp_tenant_id). Lists only tenants with file-service usage data visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_file_(uploads_total|upload_failures_total|downloads_total|deletions_total|stored_files)\", service_name=\"file-service\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (file_type_id) (last_over_time({__name__=~\"adsp_file_(uploads_total|upload_failures_total|downloads_total|deletions_total|stored_files)\", service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "description": "File type ID (unknown when the file type could not be resolved).",
+        "hide": 0,
+        "includeAll": true,
+        "label": "File type",
+        "multi": true,
+        "name": "file_type",
+        "options": [],
+        "query": "query_result(count by (file_type_id) (last_over_time({__name__=~\"adsp_file_(uploads_total|upload_failures_total|downloads_total|deletions_total|stored_files)\", service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/file_type_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "File Service Tenant Usage",
+  "uid": "adsp-file-service-tenant-usage"
+}

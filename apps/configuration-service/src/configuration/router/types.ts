@@ -17,12 +17,17 @@ export interface DeleteRequest {
 
 export interface CreateRevisionRequest {
   operation: typeof OPERATION_CREATE_REVISION;
+  expectedRevision?: number | null;
+  expectedLastUpdated?: string;
+  configuration?: Record<string, unknown>;
+  setActive?: boolean;
 }
 
 export interface SetActiveRevision {
   operation: typeof OPERATION_SET_ACTIVE_REVISION;
   setActiveRevision?: number;
   revision?: number;
+  forwardOnly?: boolean;
 }
 export type PostRequests = CreateRevisionRequest | SetActiveRevision;
 

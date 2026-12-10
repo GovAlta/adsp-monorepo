@@ -5,6 +5,7 @@ import * as request from 'supertest';
 import { Logger } from 'winston';
 import { createErrorHandler } from './handler';
 import { NotFoundError } from './notFound';
+import { ConflictError } from './conflict';
 
 describe('createErrorHandler', () => {
   const loggerMock = { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() } as unknown as Logger;
@@ -187,6 +188,20 @@ describe('createErrorHandler', () => {
     expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.NOT_FOUND);
     expect(loggerMock.error).not.toHaveBeenCalled();
     expect(loggerMock.warn).not.toHaveBeenCalled();
+  });
+
+  it('reports a conflict with status 409 and its message', () => {
+    const res = createRes();
+
+    createErrorHandler(loggerMock)(
+      new ConflictError('Revision 3 is not the latest revision.'),
+      req as never,
+      res as never,
+      jest.fn(),
+    );
+
+    expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.CONFLICT);
+    expect(res.json).toHaveBeenCalledWith({ errorMessage: 'Revision 3 is not the latest revision.' });
   });
 
   it('reports an unrecognized error as a server error', () => {

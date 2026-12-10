@@ -1,0 +1,1196 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Tenant usage of the PDF Service: PDF generation jobs requested and completed by template and outcome, and generation time. Uses the datasource variable so the same file works in platform and tenant Grafana.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "PDF generation jobs enqueued in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "PDFs requested",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "PDFs requested",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "PDF generation jobs completed successfully in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "PDFs generated",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "PDFs generated",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "PDF generation jobs that failed after retries in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Generation failures",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Generation failures",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Successful jobs as a share of completed jobs in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(sum (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range]))) or vector(0)) / sum (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])))",
+          "instant": true,
+          "legendFormat": "Success rate",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Success rate",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "95th percentile time from enqueue to successful completion in the selected time range, estimated from histogram buckets and capped at the maximum. The template filter does not apply.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "clamp_max(histogram_quantile(0.95, sum by (le) (((max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range])))), scalar(max(max_over_time(adsp_pdf_generation_duration_max_seconds{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range]))))",
+          "instant": true,
+          "legendFormat": "Generation time (p95)",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Generation time (p95)",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Longest time from enqueue to successful completion in the selected time range. The template filter does not apply.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(max_over_time(adsp_pdf_generation_duration_max_seconds{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range]))",
+          "instant": true,
+          "legendFormat": "Generation time (max)",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Generation time (max)",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 8,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "PDF generation jobs enqueued per interval.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Requested",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "PDFs requested",
+      "type": "timeseries",
+      "id": 9
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "PDF generation jobs completed per interval, by outcome.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (outcome) (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{outcome}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "PDFs completed",
+      "type": "timeseries",
+      "id": 10
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Time from enqueue to successful completion per interval: median, 95th percentile and maximum.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "always",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 2,
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "max"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.5, sum by (le) (((max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__interval])) - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__interval]))))",
+          "instant": false,
+          "legendFormat": "p50",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (((max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__interval])) - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__interval]))))",
+          "instant": false,
+          "legendFormat": "p95",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(max_over_time(adsp_pdf_generation_duration_max_seconds{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__interval])) > 0",
+          "instant": false,
+          "legendFormat": "max",
+          "range": true,
+          "refId": "C"
+        }
+      ],
+      "title": "Generation time",
+      "type": "timeseries",
+      "id": 11
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 12,
+      "panels": [],
+      "title": "Breakdown",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Templates with the most PDF generation jobs in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (template_id) (((max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])))))",
+          "instant": true,
+          "legendFormat": "{{template_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 templates by requests",
+      "type": "bargauge",
+      "id": 13
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Templates with the most failed PDF generation jobs in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (template_id) (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{template_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 templates by failures",
+      "type": "bargauge",
+      "id": 14
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "id": 15,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Counts and generation time in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Generation time (p95)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PDFs requested"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "PDFs requested"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"success\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", template_id=~\"${template:pipe}\", outcome=\"failure\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, adsp_tenant_id) (((max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_bucket{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"success\"}[$__range]))))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        }
+      ],
+      "title": "Usage by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "adsp_tenant_id": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4
+            },
+            "renameByName": {
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "PDFs requested",
+              "Value #B": "PDFs generated",
+              "Value #C": "Generation failures",
+              "Value #D": "Generation time (p95)"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "PDFs requested"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 16
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "id": 17,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 39
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\nPDF service records these OpenTelemetry metrics (meter `pdf-service`). The platform OpenTelemetry Collector exports them to Prometheus.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `adsp_pdf_generation_requested_total` | Counter | PDF generation jobs enqueued, by `template_id`. |\n| `adsp_pdf_generation_completed_total` | Counter | PDF generation jobs completed, by `template_id` and `outcome` (`success` or `failure`). Retried attempts are not counted. |\n| `adsp_pdf_generation_duration_seconds` | Histogram | Time from enqueue to completion, by `outcome`. |\n| `adsp_pdf_generation_duration_max_seconds` | Gauge | Longest generation time since the previous collection, by `outcome`; 0 when no job completed. |\n\n**How to read the numbers**\n\n- Counts are exact: each pod's counter value at the end of the range minus its value at the start (0 for a pod whose series starts in the range), deduplicated across collector replicas and summed across pods. Events recorded by a pod before its container restarted in the range are not counted.\n- Summary and table values cover the selected time range. Trend bars are per interval (at least 1 hour).\n- Tenant is the bare tenant ID (`adsp_tenant_id`).\n- Prometheus keeps 7 days of data, so counts for ranges longer than 7 days are not reliable.\n- Generation time panels show successful jobs; percentiles are estimated from histogram buckets (0.1 s to 600 s), so they are approximate and can exceed the measured maximum; the summary caps them at the maximum.\n- Generation time has no template, so the Template filter does not apply to it.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 18
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "pdf-service",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, select the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_pdf_generation_(requested_total|completed_total)\", service_name=\"pdf-service\"}[$__range])))",
+        "description": "Tenant ID (adsp_tenant_id). Lists only tenants with pdf-service usage data visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_pdf_generation_(requested_total|completed_total)\", service_name=\"pdf-service\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (template_id) (last_over_time({__name__=~\"adsp_pdf_generation_(requested_total|completed_total)\", service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "description": "PDF template ID. Does not apply to generation time.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Template",
+        "multi": true,
+        "name": "template",
+        "options": [],
+        "query": "query_result(count by (template_id) (last_over_time({__name__=~\"adsp_pdf_generation_(requested_total|completed_total)\", service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/template_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "PDF Service Tenant Usage",
+  "uid": "adsp-pdf-service-tenant-usage"
+}
