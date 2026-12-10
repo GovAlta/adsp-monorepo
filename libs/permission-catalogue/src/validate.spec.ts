@@ -80,17 +80,12 @@ describe('validateCatalogue', () => {
     });
   });
 
-  it('reports overlapping endpoints where neither is more specific', () => {
+  it('allows crossed overlapping endpoints, because the leftmost literal decides', () => {
     const catalogue = formCatalogue();
     catalogue.permissions[5].endpoints.push({ method: 'GET', path: '/form/v1/drafts/active/:part' });
     catalogue.permissions[6].endpoints.push({ method: 'GET', path: '/form/v1/drafts/:draftId/history' });
 
-    expect(validateCatalogue(catalogue)).toEqual([
-      {
-        path: 'permissions[6].endpoints[1]',
-        message: `GET /form/v1/drafts/:draftId/history on ${service} is in both 'form.create' and 'form.save'.`,
-      },
-    ]);
+    expect(validateCatalogue(catalogue)).toEqual([]);
   });
 
   it('allows a literal endpoint that is more specific than a parameter endpoint of another permission', () => {
