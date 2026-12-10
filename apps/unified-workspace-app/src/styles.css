@@ -548,6 +548,9 @@ button {
 .tenants-other {
   margin-top: var(--goa-space-l);
 }
+.tenant-subscriptions + .tenant-subscriptions {
+  margin-top: var(--goa-space-l);
+}
 .tenants-list {
   display: flex;
   flex-direction: column;

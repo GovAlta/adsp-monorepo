@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { GoabBadge, GoabButton, GoabCallout, GoabDropdown, GoabDropdownItem } from '@abgov/react-components';
+import {
+  GoabBadge,
+  GoabButton,
+  GoabCallout,
+  GoabDropdown,
+  GoabDropdownItem,
+  GoabTab,
+  GoabTabs,
+  GoabText,
+} from '@abgov/react-components';
+import type { GoabTabsOnChangeDetail } from '@abgov/ui-components-common';
 import { DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
 import { FilterBar } from '../components/FilterBar';
@@ -63,12 +73,18 @@ function ManageSubscriptionButton({ subscriberId }: { subscriberId: string }) {
   );
 }
 
-function SubscriptionsTable({ subscriptions }: { subscriptions: Subscription[] }) {
+function SubscriptionsTable({
+  subscriptions,
+  showTenant = true,
+}: {
+  subscriptions: Subscription[];
+  showTenant?: boolean;
+}) {
   return (
     <DataTable>
       <thead>
         <tr>
-          <th>Tenant</th>
+          {showTenant && <th>Tenant</th>}
           <th>Type Name</th>
           <th>Channels</th>
           <th></th>
@@ -77,7 +93,7 @@ function SubscriptionsTable({ subscriptions }: { subscriptions: Subscription[] }
       <tbody>
         {subscriptions.map((subscription) => (
           <tr key={`${subscription.subscriberId}:${subscription.typeName}`}>
-            <td>{subscription.tenantName}</td>
+            {showTenant && <td>{subscription.tenantName}</td>}
             <td>{subscription.typeName}</td>
             <td>
               <div className="chip-row">
@@ -96,9 +112,29 @@ function SubscriptionsTable({ subscriptions }: { subscriptions: Subscription[] }
   );
 }
 
+function groupByTenant(
+  subscriptions: Subscription[],
+): Array<{ tenantId: string; tenantName: string; subscriptions: Subscription[] }> {
+  const groups = new Map<string, { tenantId: string; tenantName: string; subscriptions: Subscription[] }>();
+  for (const subscription of subscriptions) {
+    const group = groups.get(subscription.tenantId);
+    if (group) {
+      group.subscriptions.push(subscription);
+    } else {
+      groups.set(subscription.tenantId, {
+        tenantId: subscription.tenantId,
+        tenantName: subscription.tenantName,
+        subscriptions: [subscription],
+      });
+    }
+  }
+  return Array.from(groups.values()).sort((a, b) => a.tenantName.localeCompare(b.tenantName));
+}
+
 export function Subscriptions() {
   const [search, setSearch] = useState('');
   const [tenantFilter, setTenantFilter] = useState(ALL_TENANTS);
+  const [activeTab, setActiveTab] = useState(1);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [failures, setFailures] = useState<TenantFailure[]>([]);
   const [loadingSubscriptions, setLoadingSubscriptions] = useState(true);
@@ -148,6 +184,7 @@ export function Subscriptions() {
     (s) => (tenantFilter === ALL_TENANTS || s.tenantId === tenantFilter) && matchSearch(s),
   );
   const tenantCount = new Set(subscriptions.map((s) => s.tenantId)).size;
+  const grouped = groupByTenant(filtered);
 
   return (
     <div className="page">
@@ -199,7 +236,27 @@ export function Subscriptions() {
           (filtered.length === 0 ? (
             <EmptyState icon="notifications" heading={`No subscriptions match "${search}"`} />
           ) : (
-            <SubscriptionsTable subscriptions={filtered} />
+            <GoabTabs
+              initialTab={activeTab}
+              onChange={(detail: GoabTabsOnChangeDetail) => setActiveTab(detail.tab)}
+            >
+              <GoabTab heading="All Subscriptions">
+                <SubscriptionsTable subscriptions={filtered} />
+              </GoabTab>
+              <GoabTab heading="By Tenant">
+                {grouped.map((group) => (
+                  <section key={group.tenantId} className="tenant-subscriptions">
+                    <div className="section-header">
+                      <GoabText tag="h2" size="heading-s" mt="none" mb="none">
+                        {group.tenantName}
+                      </GoabText>
+                      <GoabBadge type="information" content={String(group.subscriptions.length)} />
+                    </div>
+                    <SubscriptionsTable subscriptions={group.subscriptions} showTenant={false} />
+                  </section>
+                ))}
+              </GoabTab>
+            </GoabTabs>
           ))
         )}
       </LoadState>

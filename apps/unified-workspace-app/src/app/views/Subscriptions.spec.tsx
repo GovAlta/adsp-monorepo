@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLinks } from '../links';
 import { tenantFetch } from '../tokenHandler';
 import { useTenantConnections } from '../TenantConnectionsContext';
@@ -63,6 +63,10 @@ const renderSubscriptions = async ({
   return view;
 };
 
+const tabPanel = (container: HTMLElement, index: number) => container.querySelectorAll('goa-tab')[index] as HTMLElement;
+const allSubscriptionsTab = (container: HTMLElement) => within(tabPanel(container, 0));
+const byTenantTab = (container: HTMLElement) => within(tabPanel(container, 1));
+
 describe('Subscriptions', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -79,18 +83,19 @@ describe('Subscriptions', () => {
   });
 
   test('lists every subscription with its tenant and type', async () => {
-    await renderSubscriptions();
+    const { container } = await renderSubscriptions();
+    const tab = allSubscriptionsTab(container);
 
-    expect(screen.getAllByText('Health Link Alberta').length).toBe(2);
-    expect(screen.getByText('Land Titles')).toBeTruthy();
-    expect(screen.getByText('Form status updates')).toBeTruthy();
-    expect(screen.getByText('Payment received')).toBeTruthy();
+    expect(tab.getAllByText('Health Link Alberta').length).toBe(2);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.getByText('Form status updates')).toBeTruthy();
+    expect(tab.getByText('Payment received')).toBeTruthy();
   });
 
   test('shows the channels for each subscription', async () => {
     const { container } = await renderSubscriptions();
 
-    const badges = Array.from(container.querySelectorAll('goa-badge'));
+    const badges = Array.from(tabPanel(container, 0).querySelectorAll('goa-badge'));
     expect(badges.map((badge) => badge.getAttribute('content'))).toEqual(
       expect.arrayContaining(['email', 'sms', 'slack']),
     );
@@ -109,9 +114,9 @@ describe('Subscriptions', () => {
 
   test('opens the subscriber app for that subscriber when Manage is clicked', async () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
-    await renderSubscriptions();
+    const { container } = await renderSubscriptions();
 
-    fireEvent(screen.getAllByText('Manage')[0], new CustomEvent('_click'));
+    fireEvent(allSubscriptionsTab(container).getAllByText('Manage')[0], new CustomEvent('_click'));
 
     expect(open).toHaveBeenCalledWith(
       'https://subscriber.example.ca/2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
@@ -137,8 +142,9 @@ describe('Subscriptions', () => {
       new CustomEvent('_change', { detail: { name: 'search', value: 'land titles' } }),
     );
 
-    expect(screen.getByText('Land Titles')).toBeTruthy();
-    expect(screen.queryByText('Health Link Alberta')).toBeNull();
+    const tab = allSubscriptionsTab(container);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
   });
 
   test('narrows the list to one tenant from the tenant dropdown', async () => {
@@ -149,8 +155,9 @@ describe('Subscriptions', () => {
       new CustomEvent('_change', { detail: { name: 'tenant', value: 'urn:t2' } }),
     );
 
-    expect(screen.getByText('Land Titles')).toBeTruthy();
-    expect(screen.queryByText('Health Link Alberta')).toBeNull();
+    const tab = allSubscriptionsTab(container);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
   });
 
   test('shows a message when no subscription matches the search', async () => {
@@ -183,29 +190,71 @@ describe('Subscriptions', () => {
   });
 
   test('treats a 404 for a tenant as no subscriptions there, not a failure', async () => {
-    await renderSubscriptions({ statuses: { 'urn:t1': 404 } });
+    const { container } = await renderSubscriptions({ statuses: { 'urn:t1': 404 } });
+    const tab = allSubscriptionsTab(container);
 
-    expect(screen.queryByText('Health Link Alberta')).toBeNull();
-    expect(screen.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
+    expect(tab.getByText('Land Titles')).toBeTruthy();
     expect(screen.queryByText(/Couldn't load subscriptions/)).toBeNull();
   });
 
   test('shows a failure callout when a tenant request fails with a non-404 status', async () => {
-    await renderSubscriptions({ statuses: { 'urn:t1': 500 } });
+    const { container } = await renderSubscriptions({ statuses: { 'urn:t1': 500 } });
 
     expect(screen.getByText("Couldn't load subscriptions for 1 tenant.")).toBeTruthy();
-    expect(screen.getByText('Land Titles')).toBeTruthy();
+    expect(allSubscriptionsTab(container).getByText('Land Titles')).toBeTruthy();
   });
 
   test('shows a failure callout for every failed tenant in a mix of success, 404 and failure', async () => {
-    await renderSubscriptions({
+    const { container } = await renderSubscriptions({
       memberTenants: [...tenants, { id: 'urn:t3', name: 'Third', roles: ['tenant-admin'] }],
       states: { 'urn:t1': 'connected', 'urn:t2': 'connected', 'urn:t3': 'connected' },
       statuses: { 'urn:t2': 404, 'urn:t3': 500 },
     });
+    const tab = allSubscriptionsTab(container);
 
     expect(screen.getByText("Couldn't load subscriptions for 1 tenant.")).toBeTruthy();
-    expect(screen.getAllByText('Health Link Alberta').length).toBe(2);
-    expect(screen.queryByText('Land Titles')).toBeNull();
+    expect(tab.getAllByText('Health Link Alberta').length).toBe(2);
+    expect(tab.queryByText('Land Titles')).toBeNull();
+  });
+
+  test('shows the By Tenant and All Subscriptions tabs', async () => {
+    const { container } = await renderSubscriptions();
+
+    expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
+      'All Subscriptions',
+      'By Tenant',
+    ]);
+  });
+
+  test('groups subscriptions under each tenant in the By Tenant tab', async () => {
+    const { container } = await renderSubscriptions();
+    const tab = byTenantTab(container);
+
+    expect(tab.getByText('Health Link Alberta')).toBeTruthy();
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.getByText('Form status updates')).toBeTruthy();
+    expect(tab.getByText('Application health check change')).toBeTruthy();
+    expect(tab.getByText('Payment received')).toBeTruthy();
+  });
+
+  test('shows a count badge for each tenant group in the By Tenant tab', async () => {
+    const { container } = await renderSubscriptions();
+
+    const badges = Array.from(tabPanel(container, 1).querySelectorAll('goa-badge'));
+    expect(badges.map((badge) => badge.getAttribute('content'))).toEqual(expect.arrayContaining(['2', '1']));
+  });
+
+  test('narrows the By Tenant tab to one tenant from the tenant dropdown', async () => {
+    const { container } = await renderSubscriptions();
+
+    fireEvent(
+      container.querySelector('goa-dropdown') as Element,
+      new CustomEvent('_change', { detail: { name: 'tenant', value: 'urn:t2' } }),
+    );
+
+    const tab = byTenantTab(container);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
   });
 });
