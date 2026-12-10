@@ -281,13 +281,75 @@ describe('createServerSignIn', () => {
     });
   });
 
-  it('asks the caller to sign in again once the token is forgotten', async () => {
+  it('asks the caller to sign in again once the token is forgotten, and revokes its refresh token', async () => {
     const signIn = createSignIn();
     await signInAs(signIn, USER_X);
+    const before = kit.revokeRequests().length;
 
     await signIn.forget(USER_X.callerSub, USER_X.realm);
 
     await promptFor(signIn, USER_X);
+    const [revoked] = kit.revokeRequests().slice(before);
+    expect(revoked.get('client_id')).toBe(TEST_SERVER_CLIENT_ID);
+    expect(revoked.get('token_type_hint')).toBe('refresh_token');
+  });
+
+  it('forgets the token even when Keycloak refuses the revocation', async () => {
+    const signIn = createSignIn();
+    await signInAs(signIn, USER_X);
+    const fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValueOnce(new Error('connection refused'));
+
+    try {
+      await signIn.forget(USER_X.callerSub, USER_X.realm);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    await promptFor(signIn, USER_X);
+  });
+
+  it('drops a refresh token Keycloak gives no lifetime when it is not an offline token', async () => {
+    const signIn = createSignIn();
+    await signInAs(signIn, USER_X, { accessExpiresIn: 10, refreshExpiresIn: 0 });
+    const before = kit.tokenRequests().length;
+
+    await promptFor(signIn, USER_X);
+
+    expect(kit.tokenRequests().length).toBe(before);
+  });
+
+  it('stops refreshing 10 hours after sign-in, however long Keycloak would allow', async () => {
+    let now = Date.now();
+    const clock = () => now;
+    const signIn = createSignIn({ store: createMemorySignInStore({ now: clock }), now: clock });
+    await signInAs(signIn, USER_X, { accessExpiresIn: 10, refreshExpiresIn: 30 * 24 * 60 * 60 });
+
+    now += 10 * 60 * 60_000;
+    const before = kit.tokenRequests().length;
+
+    await promptFor(signIn, USER_X);
+    expect(kit.tokenRequests().length).toBe(before);
+  });
+
+  it('keeps refreshing a token saved before sign-ins were capped', async () => {
+    let now = Date.now();
+    const clock = () => now;
+    const store = createMemorySignInStore({ now: clock });
+    const signIn = createSignIn({ store, now: clock });
+    await signInAs(signIn, USER_X, { accessExpiresIn: 10 });
+    // Rewrites the stored token the way an earlier release saved it.
+    const key = `token:${USER_X.realm}:${USER_X.callerSub}`;
+    const legacy = { ...(await store.get<Record<string, unknown>>(key)) };
+    delete legacy.signInExpiresAt;
+    await store.set(key, legacy, 30 * 60_000);
+    const before = kit.tokenRequests().length;
+
+    now += 60_000;
+    await signIn.getToken(USER_X);
+    now += 60_000;
+    await signIn.getToken(USER_X);
+
+    expect(lastGrantTypes(before)).toEqual(['refresh_token', 'refresh_token']);
   });
 
   describe('a sign-in for a page on this server', () => {
@@ -305,6 +367,40 @@ describe('createServerSignIn', () => {
 
       expect(returnTo).toEqual(TARGET);
       expect(onSignedIn).not.toHaveBeenCalled();
+      await expect(signIn.getToken(USER_X)).resolves.toMatchObject({ accessToken: expect.any(String) });
+    });
+
+    it("revokes the caller's previous refresh token once the new sign-in is kept", async () => {
+      const store = createMemorySignInStore();
+      const signIn = createSignIn({ store });
+      const key = `token:${USER_X.realm}:${USER_X.callerSub}`;
+      await signInAs(signIn, USER_X);
+      const previous = (await store.get<{ refreshToken: string }>(key))?.refreshToken;
+      const before = kit.revokeRequests().length;
+
+      const state = await signIn.beginPageSignIn(USER_X, TARGET);
+      await signIn.completeSignIn(state, kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state)));
+
+      const current = (await store.get<{ refreshToken: string }>(key))?.refreshToken;
+      expect(current).not.toBe(previous);
+      expect(
+        kit
+          .revokeRequests()
+          .slice(before)
+          .map((form) => form.get('token')),
+      ).toEqual([previous]);
+    });
+
+    it("keeps the caller's token when the new sign-in is refused", async () => {
+      const signIn = createSignIn();
+      await signInAs(signIn, USER_X);
+      const before = kit.revokeRequests().length;
+      const state = await signIn.beginPageSignIn(USER_X, TARGET);
+      const code = kit.issueCode(TEST_CORE_REALM, await challengeFor(signIn, state), { claims: { sub: 'user-2' } });
+
+      await expect(signIn.completeSignIn(state, code)).rejects.toBeInstanceOf(SignInFailedError);
+
+      expect(kit.revokeRequests().length).toBe(before);
       await expect(signIn.getToken(USER_X)).resolves.toMatchObject({ accessToken: expect.any(String) });
     });
 
@@ -372,6 +468,59 @@ describe('createServerSignIn for a tenant realm', () => {
     expect(`${url.origin}${url.pathname}`).toBe(`${kit.issuer(TENANT_A)}/protocol/openid-connect/auth`);
     expect(url.searchParams.get('client_id')).toBe(TEST_TENANT_CLIENT_ID);
     expect(url.searchParams.get('kc_idp_hint')).toBe('core');
+  });
+
+  it('asks the tenant realm for an offline token, so the sign-in outlives SSO Session Idle', async () => {
+    const signIn = createSignIn();
+    const { state } = await promptFor(signIn, X_IN_A);
+
+    const url = new URL((await signIn.authorizationUrl(state)) as string);
+
+    expect(url.searchParams.get('scope')).toBe('openid offline_access');
+  });
+
+  describe('with an offline token Keycloak gives no lifetime', () => {
+    const OFFLINE: IssuedCodeOptions = {
+      claims: ADMIN_CLAIMS,
+      accessExpiresIn: 10,
+      refreshExpiresIn: 0,
+      scope: 'openid offline_access',
+    };
+
+    it('keeps refreshing it until 10 hours after sign-in, and no longer', async () => {
+      let now = Date.now();
+      const clock = () => now;
+      const signIn = createSignIn({ store: createMemorySignInStore({ now: clock }), now: clock });
+      const { completed } = await completeTenantSignIn(signIn, X_IN_A, OFFLINE);
+      await completed;
+
+      now += 9 * 60 * 60_000;
+      const beforeRefresh = kit.tokenRequests().length;
+      await expect(signIn.getToken(X_IN_A)).resolves.toMatchObject({ accessToken: expect.any(String) });
+      expect(lastGrantTypes(beforeRefresh)).toEqual(['refresh_token']);
+
+      now += 60 * 60_000;
+      const atLimit = kit.tokenRequests().length;
+      await promptFor(signIn, X_IN_A);
+      expect(kit.tokenRequests().length).toBe(atLimit);
+    });
+
+    it('revokes it when the token is forgotten, ending the offline session', async () => {
+      const signIn = createSignIn();
+      const { completed } = await completeTenantSignIn(signIn, X_IN_A, { ...OFFLINE, accessExpiresIn: 300 });
+      await completed;
+      const before = kit.revokeRequests().length;
+
+      await signIn.forget(X_IN_A.callerSub, X_IN_A.realm);
+
+      expect(
+        kit
+          .revokeRequests()
+          .slice(before)
+          .map((form) => form.get('client_id')),
+      ).toEqual([TEST_TENANT_CLIENT_ID]);
+      await promptFor(signIn, X_IN_A);
+    });
   });
 
   it('never hints an identity provider for the core realm', async () => {

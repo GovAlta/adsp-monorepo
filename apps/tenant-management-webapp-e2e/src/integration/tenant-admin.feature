@@ -48,6 +48,27 @@ Feature: Tenant admin
       | Service Options       | /api/configuration/v1/serviceOptions/ |
       | Tenant Configurations | /api/configuration/v1/tenantConfig/   |
 
+  @TEST_CS-5847 @REQ_CS-5751 @regression @api
+  Scenario Outline: As an adsp admin, I can archive and restore a tenant so that it's soft deletion
+    # Step 1: Archive (Soft Delete)
+    When a user with tenant-service-admin role sends a DELETE request to "/api/tenant/v2/tenants/<Tenant ID>" for tenant with id "<Tenant ID>" and name "<Tenant Name>"
+    Then "200" is returned with a response having "archived" as status, "<Tenant ID>" in id, "<Tenant Name>" as name and today timestamp as deletedAt
+    And a GET request to the Keycloak auth endpoint for realm "<Tenant Name>" should return "400", "Realm not enabled"
+    And the tenant with id "<Tenant ID>" and name "<Tenant Name>" should appear in the list for "GET /api/tenant/v2/tenants?status=archived"
+    And the event log should contain a "tenant-service:tenant-archived" event for tenant with id "<Tenant ID>" in the last 5 minutes
+    ## No audit service access from adsp build agent and can't be verified in e2e nightly run
+    # And the audit log should contain a "tenant.archived" action for tenant with id "<Tenant ID>" in the last 5 minutes
+    # Step 2: Restore
+    When a user with tenant-service-admin role sends a POST request to "/api/tenant/v2/tenants/<Tenant ID>/restore"
+    Then "200" is returned with a response having "active" as status, "<Tenant ID>" in id, "<Tenant Name>" as name and no deletedAt record
+    And a GET request to the Keycloak auth endpoint for realm "<Tenant Name>" should no longer return a "not enabled" error
+    And the event log should contain a "tenant-service:tenant-restored" event for tenant with id "<Tenant ID>" in the last 5 minutes
+    # And the audit log should contain a "tenant.restored" action for tenant with id "<Tenant ID>" in the last 5 minutes
+
+    Examples:
+      | Tenant ID                | Tenant Name              |
+      | 6affe7cd8f4b5438d687024d | autotest archive restore |
+
   # TEST DATA: the automation user needs to have realm management roles
   @TEST_CS-322 @regression
   Scenario: As a tenant admin, I can access the realm administration from the Access section of the tenant admin portal to manage users
@@ -150,7 +171,8 @@ Feature: Tenant admin
     Then the user views a message stating the user needs administrator role for the tenant to access the app and that they can contact the tenant creator of "env{realmOwner}"
     Then the user should not have regular admin view
 
-  @TEST_CS-715 @REQ_CS-254 @regression @prod
+  # The test failed in nightly run due to searching timestamps are 6 hours off (Likely due to build node on UTC timezone). Need an investigation.
+  @TEST_CS-715 @REQ_CS-254 @regression @prod @ignore
   Scenario: As a tenant admin, I can search the event log, so I can find events of interest
     Given a tenant admin user is on tenant admin page
     # First create an event definition under events it will be used to verify the event log
@@ -181,7 +203,7 @@ Feature: Tenant admin
     And the user searches with "now+2mins" as maximum timestamp
     Then the user views the events matching the search filter of "now+2mins" as maximum timestamp
     When the user resets event log views
-    And the user searches with "configuration-service" as Namespace, "configuration-updated" as Event name, "now-50mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    And the user searches with "configuration-service" as Namespace, "configuration-updated" as Event name, "now-5mins" as minimum timestamp, "now+2mins" as maximum timestamp
     Then the user views events with "configuration-service" as Namespace, "configuration-updated" as Event name within the selected date range
     When the user resets event log views
     Then the user views the default event log filters

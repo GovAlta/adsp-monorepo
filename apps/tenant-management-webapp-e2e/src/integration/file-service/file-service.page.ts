@@ -207,5 +207,25 @@ class FileServicePage {
   fileTypeClassificationDropdownItems() {
     return cy.xpath('//goa-dropdown[@name="securityClassifications"]/goa-dropdown-item');
   }
+
+  fileTypeMaximumSizeInput() {
+    return cy.get('goa-input[testid="max-file-size-input"]');
+  }
+
+  fileTypeMaximumSizeFormItem() {
+    return cy.get('goa-form-item[label="Maximum file size"]');
+  }
+
+  uploadedFilesFileInput() {
+    return cy.get('input[data-testid="import-input"]');
+  }
+
+  uploadedFilesTypeDropdown() {
+    return cy.get('goa-dropdown[testid="file-type-name-dropdown-1"]');
+  }
+
+  uploadedFilesUploadButton() {
+    return cy.contains('goa-button', 'Upload');
+  }
 }
 export default FileServicePage;
