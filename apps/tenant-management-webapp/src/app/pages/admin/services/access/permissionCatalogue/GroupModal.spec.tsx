@@ -7,6 +7,7 @@ const goaElement = (testId: string) =>
 const change = (testId: string, value: string) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
 const click = (testId: string) => fireEvent(goaElement(testId), new CustomEvent('_click'));
+const idHint = () => goaElement('group-id').closest('goa-form-item')?.getAttribute('helptext');
 
 describe('GroupModal', () => {
   const group = { id: 'forms', service: 'urn:ads:platform:form-service', name: 'Forms' };
@@ -35,14 +36,51 @@ describe('GroupModal', () => {
     const onSave = jest.fn();
     render(<GroupModal onSave={onSave} onCancel={jest.fn()} />);
 
-    change('group-id', 'archives');
-    change('group-service', 'urn:ads:platform:form-service');
     change('group-name', 'Archives');
+    change('group-service', 'urn:ads:platform:form-service');
     click('group-save');
 
     expect(onSave).toHaveBeenCalledWith(
       { id: 'archives', service: 'urn:ads:platform:form-service', name: 'Archives' },
       undefined,
     );
+  });
+
+  it('shows the name field before the ID field', () => {
+    render(<GroupModal onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    expect(goaElement('group-name').compareDocumentPosition(goaElement('group-id'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('derives a read-only ID from the name of a new group', () => {
+    render(<GroupModal onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    change('group-name', 'PDF generation');
+
+    expect(goaElement('group-id').getAttribute('value')).toBe('pdf-generation');
+    expect(goaElement('group-id').getAttribute('disabled')).toBe('true');
+    expect(idHint()).toBeNull();
+  });
+
+  it('keeps the ID when the name changes while editing', () => {
+    const onSave = jest.fn();
+    render(<GroupModal group={group} onSave={onSave} onCancel={jest.fn()} />);
+
+    change('group-name', 'Form instances');
+    click('group-save');
+
+    expect(goaElement('group-id').getAttribute('value')).toBe('forms');
+    expect(onSave.mock.calls[0][0].id).toBe('forms');
+    expect(idHint()).toBeNull();
+  });
+
+  it('gives every field a bottom margin', () => {
+    render(<GroupModal onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    const items = Array.from(document.querySelectorAll('goa-form-item'));
+    expect(items).toHaveLength(4);
+    expect(items.map((item) => item.getAttribute('mb'))).toEqual(['s', 's', 's', 's']);
   });
 });

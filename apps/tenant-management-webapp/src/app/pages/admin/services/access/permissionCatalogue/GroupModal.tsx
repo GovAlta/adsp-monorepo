@@ -2,6 +2,7 @@ import React, { FunctionComponent, useState } from 'react';
 import { GoabButton, GoabButtonGroup, GoabFormItem, GoabInput, GoabModal, GoabTextArea } from '@abgov/react-components';
 import type { GoabInputOnChangeDetail, GoabTextAreaOnChangeDetail } from '@abgov/ui-components-common';
 import type { PermissionGroup } from '@core-services/permission-catalogue';
+import { toKebabName } from '@lib/kebabName';
 import { SaveError, SaveErrorCallout } from './SaveErrorCallout';
 
 interface Props {
@@ -38,16 +39,21 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
       }
     >
       <SaveErrorCallout error={error} onSignIn={onSignIn} />
-      <GoabFormItem label="ID">
+      <GoabFormItem mb="s" label="Name">
         <GoabInput
-          name="group-id"
-          value={form.id}
+          name="group-name"
+          value={form.name}
           width="100%"
-          onChange={(detail: GoabInputOnChangeDetail) => set({ id: detail.value })}
-          testId="group-id"
+          onChange={(detail: GoabInputOnChangeDetail) =>
+            set(group ? { name: detail.value } : { name: detail.value, id: toKebabName(detail.value) })
+          }
+          testId="group-name"
         />
       </GoabFormItem>
-      <GoabFormItem label="Service" helpText="Service URN, for example urn:ads:platform:file-service.">
+      <GoabFormItem mb="s" label="ID">
+        <GoabInput name="group-id" value={form.id} disabled={true} width="100%" onChange={() => {}} testId="group-id" />
+      </GoabFormItem>
+      <GoabFormItem mb="s" label="Service" helpText="Service URN, for example urn:ads:platform:file-service.">
         <GoabInput
           name="group-service"
           value={form.service}
@@ -57,16 +63,7 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
           testId="group-service"
         />
       </GoabFormItem>
-      <GoabFormItem label="Name">
-        <GoabInput
-          name="group-name"
-          value={form.name}
-          width="100%"
-          onChange={(detail: GoabInputOnChangeDetail) => set({ name: detail.value })}
-          testId="group-name"
-        />
-      </GoabFormItem>
-      <GoabFormItem label="Description" requirement="optional">
+      <GoabFormItem mb="s" label="Description" requirement="optional">
         <GoabTextArea
           name="group-description"
           value={form.description ?? ''}

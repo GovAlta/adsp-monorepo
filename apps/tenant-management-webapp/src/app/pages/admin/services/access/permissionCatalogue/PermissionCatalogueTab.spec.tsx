@@ -46,6 +46,35 @@ describe('PermissionCatalogueTab', () => {
     );
   });
 
+  it('gives every group table the same column widths', async () => {
+    renderTab(createApi());
+    await waitFor(() => expect(rows()).toHaveLength(23));
+
+    const widths = Array.from(document.querySelectorAll('table colgroup')).map((colgroup) =>
+      Array.from(colgroup.querySelectorAll('col')).map((col) => (col as HTMLElement).style.width),
+    );
+    expect(widths).toHaveLength(5);
+    expect(new Set(widths.map((value) => value.join(','))).size).toBe(1);
+    expect(widths[0]).toHaveLength(5);
+  });
+
+  it('shows the row actions as labelled icon buttons', async () => {
+    renderTab(createApi());
+    await waitFor(() => expect(rows()).toHaveLength(23));
+
+    expect(goaElement('permission-edit-form.read').tagName).toBe('GOA-ICON-BUTTON');
+    expect(goaElement('permission-edit-form.read').getAttribute('arialabel')).toBe('Edit form.read');
+    expect(goaElement('permission-delete-form.read').getAttribute('arialabel')).toBe('Delete form.read');
+    expect(goaElement('group-edit-forms').getAttribute('arialabel')).toBe('Edit group Forms');
+  });
+
+  it('renders a notification control so save messages are shown', async () => {
+    renderTab(createApi());
+    await waitFor(() => expect(rows()).toHaveLength(23));
+
+    expect(goaElement('permission-catalogue-notifications')).toBeTruthy();
+  });
+
   it('filters the rows by the search', async () => {
     renderTab(createApi());
     await waitFor(() => expect(rows()).toHaveLength(23));

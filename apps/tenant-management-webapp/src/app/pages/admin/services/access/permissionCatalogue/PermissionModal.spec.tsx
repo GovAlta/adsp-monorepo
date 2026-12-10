@@ -83,4 +83,63 @@ describe('PermissionModal', () => {
     click('catalogue-sign-in');
     expect(onSignIn).toHaveBeenCalled();
   });
+
+  it('gives every field a bottom margin', () => {
+    render(<PermissionModal catalogue={formCatalogue()} onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    const items = Array.from(document.querySelectorAll('goa-form-item'));
+    expect(items).toHaveLength(6);
+    expect(items.every((item) => item.getAttribute('mb') === 's')).toBe(true);
+  });
+
+  describe('service and group', () => {
+    const fileService = 'urn:ads:platform:file-service';
+    const formService = 'urn:ads:platform:form-service';
+    const withFiles = () => {
+      const catalogue = formCatalogue();
+      catalogue.groups.unshift({ id: 'files', service: fileService, name: 'Files' });
+      return catalogue;
+    };
+    const options = (testId: string) =>
+      Array.from(goaElement(testId).querySelectorAll('goa-dropdown-item')).map((item) => item.getAttribute('value'));
+
+    it('lists the services of the catalogue in a dropdown', () => {
+      render(<PermissionModal catalogue={withFiles()} onSave={jest.fn()} onCancel={jest.fn()} />);
+
+      expect(goaElement('permission-service').tagName).toBe('GOA-DROPDOWN');
+      expect(options('permission-service')).toEqual([fileService, formService]);
+    });
+
+    it('lists the groups of the selected service', () => {
+      render(<PermissionModal catalogue={withFiles()} onSave={jest.fn()} onCancel={jest.fn()} />);
+
+      change('permission-service', formService);
+
+      expect(options('permission-group')).toEqual([
+        'formDefinitions',
+        'forms',
+        'submissions',
+        'dataRegisters',
+        'accessRequests',
+      ]);
+    });
+
+    it('disables the group dropdown until a service is selected', () => {
+      render(<PermissionModal catalogue={withFiles()} onSave={jest.fn()} onCancel={jest.fn()} />);
+
+      expect(goaElement('permission-group').getAttribute('disabled')).toBe('true');
+      change('permission-service', fileService);
+      expect(goaElement('permission-group').getAttribute('disabled')).not.toBe('true');
+    });
+
+    it('shows the service and group of a permission that is edited', () => {
+      const catalogue = withFiles();
+      render(
+        <PermissionModal catalogue={catalogue} permission={catalogue.permissions[4]} onSave={jest.fn()} onCancel={jest.fn()} />,
+      );
+
+      expect(goaElement('permission-service').getAttribute('value')).toBe(formService);
+      expect(goaElement('permission-group').getAttribute('value')).toBe('forms');
+    });
+  });
 });

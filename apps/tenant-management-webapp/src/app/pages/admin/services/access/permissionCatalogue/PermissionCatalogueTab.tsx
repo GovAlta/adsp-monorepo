@@ -6,7 +6,9 @@ import {
   GoabCircularProgress,
   GoabDropdown,
   GoabDropdownItem,
+  GoabIconButton,
   GoabInput,
+  GoabTemporaryNotificationCtrl,
   GoabTooltip,
 } from '@abgov/react-components';
 import { TemporaryNotification } from '@abgov/ui-components-common';
@@ -41,6 +43,7 @@ import { createPermissionCatalogueApi } from './permissionCatalogueHttpApi';
 import { useCoreSession } from './useCoreSession';
 
 const ALL_SERVICES = '';
+const COLUMN_WIDTHS = ['18%', '14%', '30%', '30%', '8%'];
 const CONFLICT_MESSAGE =
   'Another admin changed the catalogue. Your change was not saved. Reload to see the latest version.';
 const SESSION_EXPIRED_MESSAGE = 'Your ADSP admin session expired. Sign in again, then save.';
@@ -70,7 +73,7 @@ function toSaveError(err: unknown): SaveError {
 }
 
 const ConnectedPermissionCatalogueTab: FunctionComponent = () => {
-  const baseUrl = useSelector((state: RootState) => state.config.serviceUrls?.tenantManagementApi);
+  const baseUrl = useSelector((state: RootState) => state.config.serviceUrls?.permissionCatalogueApiUrl);
   const { client } = useCoreSession();
   const api = useMemo(
     () =>
@@ -169,6 +172,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
 
   return (
     <section data-testid="permission-catalogue">
+      <GoabTemporaryNotificationCtrl testId="permission-catalogue-notifications" />
       <p>
         Permissions that registered applications can grant to their roles. Each permission allows one or more service
         endpoints.
@@ -213,57 +217,68 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
             </GoabDropdown>
           </Filters>
 
-          <GoabButtonGroup alignment="start">
-            <GoabButton type="secondary" leadingIcon="add" onClick={() => open({ kind: 'group' })} testId="add-group">
-              Add group
-            </GoabButton>
-            <GoabButton
-              type="primary"
-              leadingIcon="add"
-              disabled={catalogue.groups.length === 0}
-              onClick={() => open({ kind: 'permission' })}
-              testId="add-permission"
-            >
-              Add permission
-            </GoabButton>
-          </GoabButtonGroup>
+          <Toolbar>
+            <GoabButtonGroup alignment="start">
+              <GoabButton type="secondary" leadingIcon="add" onClick={() => open({ kind: 'group' })} testId="add-group">
+                Add group
+              </GoabButton>
+              <GoabButton
+                type="primary"
+                leadingIcon="add"
+                disabled={catalogue.groups.length === 0}
+                onClick={() => open({ kind: 'permission' })}
+                testId="add-permission"
+              >
+                Add permission
+              </GoabButton>
+            </GoabButtonGroup>
+          </Toolbar>
 
           {catalogue.permissions.length === 0 && <p>No permissions yet.</p>}
 
           {sections.map(({ service: sectionService, groups }) => (
-            <div key={sectionService} data-testid={`permission-service-${sectionService}`}>
+            <ServiceSection key={sectionService} data-testid={`permission-service-${sectionService}`}>
               <h3>{sectionService}</h3>
               {groups.map(({ group, permissions }) => (
-                <div key={group.id}>
+                <GroupSection key={group.id}>
                   <GroupHeading>
                     <h4>{group.name}</h4>
-                    <GoabButton
-                      type="tertiary"
-                      size="compact"
+                    <GoabIconButton
+                      icon="create"
+                      size="small"
+                      title="Edit group"
+                      ariaLabel={`Edit group ${group.name}`}
                       onClick={() => open({ kind: 'group', group })}
                       testId={`group-edit-${group.id}`}
-                    >
-                      Edit group
-                    </GoabButton>
+                    />
                     {canRemoveGroup(catalogue, group.service, group.id) ? (
-                      <GoabButton
-                        type="tertiary"
-                        size="compact"
+                      <GoabIconButton
+                        icon="trash"
+                        size="small"
+                        title="Delete group"
+                        ariaLabel={`Delete group ${group.name}`}
                         onClick={() => open({ kind: 'delete-group', group })}
                         testId={`group-delete-${group.id}`}
-                      >
-                        Delete group
-                      </GoabButton>
+                      />
                     ) : (
                       <GoabTooltip content={GROUP_IN_USE_MESSAGE}>
-                        <GoabButton type="tertiary" size="compact" disabled={true} testId={`group-delete-${group.id}`}>
-                          Delete group
-                        </GoabButton>
+                        <GoabIconButton
+                          icon="trash"
+                          size="small"
+                          disabled={true}
+                          ariaLabel={`Delete group ${group.name}`}
+                          testId={`group-delete-${group.id}`}
+                        />
                       </GoabTooltip>
                     )}
                   </GroupHeading>
-                  {group.description && <p>{group.description}</p>}
-                  <DataTable>
+                  {group.description && <GroupDescription>{group.description}</GroupDescription>}
+                  <DataTable style={{ tableLayout: 'fixed' }}>
+                    <colgroup>
+                      {COLUMN_WIDTHS.map((width, index) => (
+                        <col key={index} style={{ width }} />
+                      ))}
+                    </colgroup>
                     <thead>
                       <tr>
                         <th>ID</th>
@@ -285,30 +300,32 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
                             ))}
                           </td>
                           <td>
-                            <GoabButton
-                              type="tertiary"
-                              size="compact"
-                              onClick={() => open({ kind: 'permission', permission })}
-                              testId={`permission-edit-${permission.id}`}
-                            >
-                              Edit
-                            </GoabButton>
-                            <GoabButton
-                              type="tertiary"
-                              size="compact"
-                              onClick={() => open({ kind: 'delete-permission', id: permission.id })}
-                              testId={`permission-delete-${permission.id}`}
-                            >
-                              Delete
-                            </GoabButton>
+                            <Actions>
+                              <GoabIconButton
+                                icon="create"
+                                size="small"
+                                title="Edit"
+                                ariaLabel={`Edit ${permission.id}`}
+                                onClick={() => open({ kind: 'permission', permission })}
+                                testId={`permission-edit-${permission.id}`}
+                              />
+                              <GoabIconButton
+                                icon="trash"
+                                size="small"
+                                title="Delete"
+                                ariaLabel={`Delete ${permission.id}`}
+                                onClick={() => open({ kind: 'delete-permission', id: permission.id })}
+                                testId={`permission-delete-${permission.id}`}
+                              />
+                            </Actions>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </DataTable>
-                </div>
+                </GroupSection>
               ))}
-            </div>
+            </ServiceSection>
           ))}
 
           {dialog?.kind === 'permission' && (
@@ -360,13 +377,43 @@ const Filters = styled.div`
   margin-bottom: var(--goa-space-l);
 `;
 
+const Toolbar = styled.div`
+  margin-bottom: var(--goa-space-xl);
+`;
+
+const ServiceSection = styled.section`
+  margin-bottom: var(--goa-space-2xl);
+
+  h3 {
+    margin: 0 0 var(--goa-space-m);
+  }
+`;
+
+const GroupSection = styled.div`
+  margin-bottom: var(--goa-space-xl);
+`;
+
 const GroupHeading = styled.div`
   display: flex;
-  gap: var(--goa-space-s);
+  gap: var(--goa-space-2xs);
   align-items: center;
+  margin-bottom: var(--goa-space-xs);
+
+  h4 {
+    margin: 0 var(--goa-space-xs) 0 0;
+  }
+`;
+
+const GroupDescription = styled.p`
+  margin: 0 0 var(--goa-space-s);
+`;
+
+const Actions = styled.div`
+  display: flex;
+  gap: var(--goa-space-2xs);
 `;
 
 const Endpoint = styled.code`
   display: block;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 `;

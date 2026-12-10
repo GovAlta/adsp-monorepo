@@ -9,9 +9,14 @@ import {
   GoabModal,
   GoabTextArea,
 } from '@abgov/react-components';
-import type { GoabDropdownOnChangeDetail, GoabInputOnChangeDetail, GoabTextAreaOnChangeDetail } from '@abgov/ui-components-common';
+import type {
+  GoabDropdownOnChangeDetail,
+  GoabInputOnChangeDetail,
+  GoabTextAreaOnChangeDetail,
+} from '@abgov/ui-components-common';
 import type { HttpMethod, Permission, PermissionCatalogue } from '@core-services/permission-catalogue';
 import styled from 'styled-components';
+import { catalogueServices } from './catalogueView';
 import { SaveError, SaveErrorCallout } from './SaveErrorCallout';
 
 const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
@@ -74,7 +79,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
       }
     >
       <SaveErrorCallout error={error} onSignIn={onSignIn} />
-      <GoabFormItem label="ID" helpText="resource.operation, for example file.upload. It cannot change later.">
+      <GoabFormItem mb="s" label="ID" helpText="resource.operation, for example file.upload. It cannot change later.">
         <GoabInput
           name="permission-id"
           value={form.id}
@@ -84,7 +89,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
           testId="permission-id"
         />
       </GoabFormItem>
-      <GoabFormItem label="Name">
+      <GoabFormItem mb="s" label="Name">
         <GoabInput
           name="permission-name"
           value={form.name}
@@ -93,7 +98,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
           testId="permission-name"
         />
       </GoabFormItem>
-      <GoabFormItem label="Description">
+      <GoabFormItem mb="s" label="Description">
         <GoabTextArea
           name="permission-description"
           value={form.description}
@@ -102,19 +107,29 @@ export const PermissionModal: FunctionComponent<Props> = ({
           testId="permission-description"
         />
       </GoabFormItem>
-      <GoabFormItem label="Service" helpText="Service URN, for example urn:ads:platform:file-service.">
-        <GoabInput
+      <GoabFormItem mb="s" label="Service" helpText="To add a service, add a group for it first.">
+        <GoabDropdown
           name="permission-service"
           value={form.service}
+          placeholder="Select a service"
           width="100%"
-          onChange={(detail: GoabInputOnChangeDetail) => set({ service: detail.value, group: '' })}
+          onChange={(detail: GoabDropdownOnChangeDetail) => set({ service: detail.value, group: '' })}
           testId="permission-service"
-        />
+        >
+          {catalogueServices(catalogue).map((service) => (
+            <GoabDropdownItem key={service} value={service} label={service} />
+          ))}
+        </GoabDropdown>
       </GoabFormItem>
-      <GoabFormItem label="Group">
+      <GoabFormItem mb="s" label="Group">
+        {/* The key remounts the dropdown, so it shows the groups of a newly selected service. */}
         <GoabDropdown
+          key={form.service}
           name="permission-group"
           value={form.group}
+          placeholder={form.service ? 'Select a group' : 'Select a service first'}
+          disabled={!form.service}
+          width="100%"
           onChange={(detail: GoabDropdownOnChangeDetail) => set({ group: detail.value })}
           testId="permission-group"
         >
@@ -123,14 +138,16 @@ export const PermissionModal: FunctionComponent<Props> = ({
           ))}
         </GoabDropdown>
       </GoabFormItem>
-      <GoabFormItem label="Endpoints">
+      <GoabFormItem mb="s" label="Endpoints">
         {form.endpoints.map(({ method, path }, index) => (
           <EndpointRow key={index}>
             <GoabDropdown
               name={`endpoint-method-${index}`}
               value={method}
               width="12ch"
-              onChange={(detail: GoabDropdownOnChangeDetail) => setEndpoint(index, { method: detail.value as HttpMethod })}
+              onChange={(detail: GoabDropdownOnChangeDetail) =>
+                setEndpoint(index, { method: detail.value as HttpMethod })
+              }
               testId={`endpoint-method-${index}`}
             >
               {METHODS.map((value) => (
