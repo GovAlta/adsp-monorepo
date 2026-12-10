@@ -25,13 +25,33 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | user.created | info | user | A user is created. |
 | user.updated | info | user | A user is updated. |
 | user.deleted | critical | user | A user is deleted. |
-| user.role-assigned | warning | user | Client roles are assigned to a user. |
-| user.role-removed | warning | user | Client roles are removed from a user. |
+| user.role-assigned | warning | user | Client or realm roles are assigned to a user. |
+| user.role-removed | warning | user | Client or realm roles are removed from a user. |
 | service-account.created | warning | service-account | A client is created. |
 | service-account.credential-rotated | critical | service-account | The secret of a client is regenerated. |
 | service-account.deleted | critical | service-account | A client is deleted. |
 | realm.configuration-changed | critical | realm | The realm settings, including its event settings, are updated. |
-| user.login-failed | warning | user, when known | A login attempt fails (`LOGIN_ERROR`). Recorded with `failure` status. |
+| user.login-failed | warning | user, when known | A login attempt fails (`LOGIN_ERROR`, `IDENTITY_PROVIDER_LOGIN_ERROR`, `IDENTITY_PROVIDER_RESPONSE_ERROR`). Recorded with `failure` status; brokered failures add the `identityProvider` alias. |
+| user.group-added | warning | user | A user is added to a group. |
+| user.group-removed | warning | user | A user is removed from a group. |
+| group.created | info | group | A group is created. |
+| group.updated | warning | group | A group is updated. |
+| group.deleted | warning | group | A group is deleted. |
+| role.created | info | role | A realm or client role is created. |
+| role.updated | warning | role | A realm or client role is updated. |
+| role.deleted | warning | role | A realm or client role is deleted. |
+| service-account.updated | warning | service-account | The settings of a client are updated. |
+| identity-provider.created | critical | identity-provider | An identity provider is added. |
+| identity-provider.updated | critical | identity-provider | An identity provider is updated. |
+| identity-provider.deleted | critical | identity-provider | An identity provider is removed. |
+| authentication.configuration-changed | critical | realm | An authentication flow, execution or authenticator configuration is changed. |
+| client-scope.changed | warning | client-scope | A client scope or one of its protocol mappers is created, updated or deleted; the operation is in `metadata.operationType`. |
+| user.login | info | user | A user signs in (`LOGIN`, including brokered logins). |
+| user.logout | info | user | A user signs out (`LOGOUT`). |
+| user.impersonated | critical | user | An administrator impersonates a user (`IMPERSONATE`). The impersonator is recorded by username as the actor name, with actor ID `unknown`, because Keycloak does not record its ID. |
+| user.password-changed | warning | user | A user updates or resets their own password (`UPDATE_PASSWORD`, `RESET_PASSWORD`). |
+| user.password-reset | warning | user | An administrator resets the password of a user. |
+| service-account.login-failed | warning | none | A client fails to authenticate (`CLIENT_LOGIN_ERROR`). Recorded with `failure` status. |
 
 Every client is recorded as a `service-account` resource, since a deleted client cannot be told apart from other clients. Resources are identified by their Keycloak ID: users are named by username and created clients by client ID when available. Realm resources use the realm ID of the event.
 
@@ -46,9 +66,9 @@ Records never include the Keycloak representation itself, regenerated client sec
 
 ### Limits and exclusions
 
-Login failures are limited to 60 records per tenant per minute (event service `ACCESS_AUDIT_LOGIN_FAILURES_PER_MINUTE`). Further failures in that minute are dropped, and event service logs a warning with the number dropped. Other actions are not limited.
+Login failures (user and client) are limited to 60 records per tenant per minute (event service `ACCESS_AUDIT_LOGIN_FAILURES_PER_MINUTE`). Further failures in that minute are dropped, and event service logs a warning with the number dropped. Other actions are not limited.
 
-Successful logins, token issuance, logouts, client updates, realm role mappings, group membership, password resets and federated identity links are not recorded.
+Successful client (service-account) logins, token issuance, group and identity provider mappers, assignment of scopes to clients and federated identity links are not recorded. Audit records of user events are written only when the matching Keycloak event types (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `IMPERSONATE`, `UPDATE_PASSWORD`, `RESET_PASSWORD`, `CLIENT_LOGIN_ERROR`, `IDENTITY_PROVIDER_LOGIN_ERROR`, `IDENTITY_PROVIDER_RESPONSE_ERROR`) are enabled in the realm. Keycloak does not store the `IDENTITY_PROVIDER_*` error types by default, so the `adsp-event-listener` must also forward them.
 
 Recording is controlled by the event service `ACCESS_AUDIT_ENABLED` environment variable. When it is unset, recording follows `AUDIT_ENABLED` and is on by default. Set `ACCESS_AUDIT_ENABLED=false` (or `0`) to turn recording off, or `true` to force it on even when `AUDIT_ENABLED=false`. When recording is off, access events are still consumed and acknowledged, so the queue does not back up, but no audit records are written. The action catalog is still registered, so turning recording back on needs only a restart. See [turn audit recording off](audit-service.md#turn-audit-recording-off).
 

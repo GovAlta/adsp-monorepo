@@ -8,9 +8,29 @@ import {
   ServiceAccountCreatedAuditAction,
   ServiceAccountCredentialRotatedAuditAction,
   ServiceAccountDeletedAuditAction,
+  ServiceAccountLoginFailedAuditAction,
+  ServiceAccountUpdatedAuditAction,
+  GroupCreatedAuditAction,
+  GroupDeletedAuditAction,
+  GroupUpdatedAuditAction,
+  IdentityProviderCreatedAuditAction,
+  IdentityProviderDeletedAuditAction,
+  IdentityProviderUpdatedAuditAction,
+  AuthenticationConfigurationChangedAuditAction,
+  ClientScopeChangedAuditAction,
+  RoleCreatedAuditAction,
+  RoleDeletedAuditAction,
+  RoleUpdatedAuditAction,
+  UserGroupAddedAuditAction,
+  UserGroupRemovedAuditAction,
   UserCreatedAuditAction,
   UserDeletedAuditAction,
+  UserImpersonatedAuditAction,
+  UserLoginAuditAction,
   UserLoginFailedAuditAction,
+  UserLogoutAuditAction,
+  UserPasswordChangedAuditAction,
+  UserPasswordResetAuditAction,
   UserRoleAssignedAuditAction,
   UserRoleRemovedAuditAction,
   UserUpdatedAuditAction,
@@ -63,12 +83,20 @@ interface AdminRule {
   describe: (path: RegExpMatchArray, payload: AccessAdminEventPayload) => AdminRecordContent | undefined;
 }
 
-type UserEventRule = (payload: AccessUserEventPayload) => AccessAuditRecord;
+type UserEventRule = (payload: AccessUserEventPayload) => AccessAuditRecord | undefined;
 
 const USER_PATH = /^users\/([^/]+)$/;
 const CLIENT_ROLE_MAPPING_PATH = /^users\/([^/]+)\/role-mappings\/clients\/([^/]+)$/;
+const REALM_ROLE_MAPPING_PATH = /^users\/([^/]+)\/role-mappings\/realm$/;
+const RESET_PASSWORD_PATH = /^users\/([^/]+)\/reset-password$/;
 const CLIENT_PATH = /^clients\/([^/]+)$/;
 const CLIENT_SECRET_PATH = /^clients\/([^/]+)\/client-secret$/;
+const GROUP_PATH = /^groups\/(?:[^/]+\/children\/)?([^/]+)$/;
+const GROUP_MEMBERSHIP_PATH = /^users\/([^/]+)\/groups\/([^/]+)$/;
+const ROLE_PATH = /^(?:roles|roles-by-id|clients\/([^/]+)\/roles)\/([^/]+)$/;
+const IDENTITY_PROVIDER_PATH = /^identity-provider\/instances\/([^/]+)$/;
+const AUTHENTICATION_PATH = /^authentication\/.+$/;
+const CLIENT_SCOPE_PATH = /^client-scopes\/([^/]+)(?:\/.*)?$/;
 const ANY_PATH = /^.*$/;
 
 // Keycloak copies representations from the admin request, including PII; only named fields are read from them.
@@ -93,15 +121,29 @@ const describeUser: AdminRule['describe'] = ([, userId], payload) => ({
   },
 });
 
-const describeClientRoleMapping: AdminRule['describe'] = ([, userId, clientId], payload) => {
+function roleNames(payload: AccessAdminEventPayload): string[] {
   const representation = parseRepresentation(payload);
-  const roles = Array.isArray(representation)
+  return Array.isArray(representation)
     ? representation.map((role) => stringField(role, 'name')).filter((name) => !!name)
     : [];
+}
+
+const describeClientRoleMapping: AdminRule['describe'] = ([, userId, clientId], payload) => {
+  const roles = roleNames(payload);
   return roles.length
     ? { resource: { type: AccessResourceTypes.User, id: userId }, metadata: { roles, clientId } }
     : undefined;
 };
+
+const describeRealmRoleMapping: AdminRule['describe'] = ([, userId], payload) => {
+  const roles = roleNames(payload);
+  return roles.length ? { resource: { type: AccessResourceTypes.User, id: userId }, metadata: { roles } } : undefined;
+};
+
+// The representation of a password reset holds the new credential, so it is never read.
+const describeUserOnly: AdminRule['describe'] = ([, userId]) => ({
+  resource: { type: AccessResourceTypes.User, id: userId },
+});
 
 const describeClient: AdminRule['describe'] = ([, clientUuid], payload) => ({
   resource: {
@@ -120,6 +162,48 @@ const describeRealm: AdminRule['describe'] = (_path, { realmId }) => ({
   resource: { type: AccessResourceTypes.Realm, id: realmId },
 });
 
+const describeGroup: AdminRule['describe'] = ([, groupId], payload) => ({
+  resource: {
+    type: AccessResourceTypes.Group,
+    id: groupId,
+    name: stringField(parseRepresentation(payload), 'name'),
+  },
+});
+
+const describeGroupMembership: AdminRule['describe'] = ([, userId, groupId]) => ({
+  resource: { type: AccessResourceTypes.User, id: userId },
+  metadata: { groupId },
+});
+
+const describeRole: AdminRule['describe'] = ([, clientUuid, roleId], payload) => ({
+  resource: {
+    type: AccessResourceTypes.Role,
+    id: roleId,
+    name: stringField(parseRepresentation(payload), 'name'),
+  },
+  metadata: { clientId: clientUuid },
+});
+
+// The representation of an identity provider holds its client secret, so it is never read.
+const describeIdentityProvider: AdminRule['describe'] = ([, alias]) => ({
+  resource: { type: AccessResourceTypes.IdentityProvider, id: alias },
+});
+
+// Protocol mapper representations can hold claim configuration, so only the scope ID is recorded.
+const describeClientScope: AdminRule['describe'] = ([, scopeId]) => ({
+  resource: { type: AccessResourceTypes.ClientScope, id: scopeId },
+});
+
+const adminRules = (
+  resourceType: string,
+  path: RegExp,
+  describe: AdminRule['describe'],
+  actions: { CREATE?: AuditAction; UPDATE?: AuditAction; DELETE?: AuditAction },
+): [string, AdminRule][] =>
+  Object.entries(actions).map(([operation, action]) => [`${operation}-${resourceType}`, { action, path, describe }]);
+
+const AUTHENTICATION_RESOURCE_TYPES = ['AUTH_FLOW', 'AUTH_EXECUTION_FLOW', 'AUTH_EXECUTION', 'AUTHENTICATOR_CONFIG'];
+
 const ADMIN_RULES = new Map<string, AdminRule>([
   ['CREATE-USER', { action: UserCreatedAuditAction, path: USER_PATH, describe: describeUser }],
   ['UPDATE-USER', { action: UserUpdatedAuditAction, path: USER_PATH, describe: describeUser }],
@@ -132,13 +216,58 @@ const ADMIN_RULES = new Map<string, AdminRule>([
     'DELETE-CLIENT_ROLE_MAPPING',
     { action: UserRoleRemovedAuditAction, path: CLIENT_ROLE_MAPPING_PATH, describe: describeClientRoleMapping },
   ],
+  [
+    'CREATE-REALM_ROLE_MAPPING',
+    { action: UserRoleAssignedAuditAction, path: REALM_ROLE_MAPPING_PATH, describe: describeRealmRoleMapping },
+  ],
+  [
+    'DELETE-REALM_ROLE_MAPPING',
+    { action: UserRoleRemovedAuditAction, path: REALM_ROLE_MAPPING_PATH, describe: describeRealmRoleMapping },
+  ],
+  ['ACTION-USER', { action: UserPasswordResetAuditAction, path: RESET_PASSWORD_PATH, describe: describeUserOnly }],
   ['CREATE-CLIENT', { action: ServiceAccountCreatedAuditAction, path: CLIENT_PATH, describe: describeClient }],
   ['DELETE-CLIENT', { action: ServiceAccountDeletedAuditAction, path: CLIENT_PATH, describe: describeClient }],
   [
     'ACTION-CLIENT',
     { action: ServiceAccountCredentialRotatedAuditAction, path: CLIENT_SECRET_PATH, describe: describeClientSecret },
   ],
+  ['UPDATE-CLIENT', { action: ServiceAccountUpdatedAuditAction, path: CLIENT_PATH, describe: describeClient }],
   ['UPDATE-REALM', { action: RealmConfigurationChangedAuditAction, path: ANY_PATH, describe: describeRealm }],
+  ...adminRules('GROUP', GROUP_PATH, describeGroup, {
+    CREATE: GroupCreatedAuditAction,
+    UPDATE: GroupUpdatedAuditAction,
+    DELETE: GroupDeletedAuditAction,
+  }),
+  ...adminRules('GROUP_MEMBERSHIP', GROUP_MEMBERSHIP_PATH, describeGroupMembership, {
+    CREATE: UserGroupAddedAuditAction,
+    DELETE: UserGroupRemovedAuditAction,
+  }),
+  ...['REALM_ROLE', 'CLIENT_ROLE'].flatMap((resourceType) =>
+    adminRules(resourceType, ROLE_PATH, describeRole, {
+      CREATE: RoleCreatedAuditAction,
+      UPDATE: RoleUpdatedAuditAction,
+      DELETE: RoleDeletedAuditAction,
+    }),
+  ),
+  ...adminRules('IDENTITY_PROVIDER', IDENTITY_PROVIDER_PATH, describeIdentityProvider, {
+    CREATE: IdentityProviderCreatedAuditAction,
+    UPDATE: IdentityProviderUpdatedAuditAction,
+    DELETE: IdentityProviderDeletedAuditAction,
+  }),
+  ...['CLIENT_SCOPE', 'PROTOCOL_MAPPER'].flatMap((resourceType) =>
+    adminRules(resourceType, CLIENT_SCOPE_PATH, describeClientScope, {
+      CREATE: ClientScopeChangedAuditAction,
+      UPDATE: ClientScopeChangedAuditAction,
+      DELETE: ClientScopeChangedAuditAction,
+    }),
+  ),
+  ...AUTHENTICATION_RESOURCE_TYPES.flatMap((resourceType) =>
+    adminRules(resourceType, AUTHENTICATION_PATH, describeRealm, {
+      CREATE: AuthenticationConfigurationChangedAuditAction,
+      UPDATE: AuthenticationConfigurationChangedAuditAction,
+      DELETE: AuthenticationConfigurationChangedAuditAction,
+    }),
+  ),
 ]);
 
 // Keycloak limits usernames and client IDs to 255 characters, but failed logins carry whatever the caller typed.
@@ -157,11 +286,76 @@ const toLoginFailedRecord: UserEventRule = ({ id, realmId, userId, clientId, ses
     actor: { id: userId || UNKNOWN_ACTOR_ID, type: 'user', name: bounded(stringField(details, 'username')) },
     resource: userId ? { type: AccessResourceTypes.User, id: userId } : undefined,
     sessionId: sessionId || undefined,
-    metadata: { realm: realmId, clientId: bounded(clientId), reason: error },
+    metadata: {
+      realm: realmId,
+      clientId: bounded(clientId),
+      reason: error,
+      identityProvider: bounded(stringField(details, 'identity_provider')),
+    },
   },
 });
 
-const USER_EVENT_RULES = new Map<string, UserEventRule>([['LOGIN_ERROR', toLoginFailedRecord]]);
+// Successful user events carry the user ID; only the client and session are read, never the details.
+const toUserEventRule =
+  (action: AuditAction): UserEventRule =>
+  ({ id, realmId, userId, clientId, sessionId }) =>
+    userId
+      ? {
+          action,
+          details: {
+            eventId: id,
+            status: 'success',
+            actor: { id: userId, type: 'user' },
+            resource: { type: AccessResourceTypes.User, id: userId },
+            sessionId: sessionId || undefined,
+            metadata: { realm: realmId, clientId: bounded(clientId) },
+          },
+        }
+      : undefined;
+
+// The client ID of a failed client login is whatever the caller submitted, so it is a bounded name, never the actor ID.
+const toServiceAccountLoginFailedRecord: UserEventRule = ({ id, realmId, clientId, sessionId, error }) => ({
+  action: ServiceAccountLoginFailedAuditAction,
+  details: {
+    eventId: id,
+    status: 'failure',
+    actor: { id: UNKNOWN_ACTOR_ID, type: 'service', name: bounded(clientId) },
+    sessionId: sessionId || undefined,
+    metadata: { realm: realmId, reason: error },
+  },
+});
+
+// Keycloak records the impersonator by username only, so it is the actor name; the impersonated user is the resource.
+const toImpersonatedRecord: UserEventRule = ({ id, realmId, userId, clientId, sessionId, details }) =>
+  userId
+    ? {
+        action: UserImpersonatedAuditAction,
+        details: {
+          eventId: id,
+          status: 'success',
+          actor: { id: UNKNOWN_ACTOR_ID, type: 'user', name: bounded(stringField(details, 'impersonator')) },
+          resource: { type: AccessResourceTypes.User, id: userId },
+          sessionId: sessionId || undefined,
+          metadata: {
+            realm: realmId,
+            clientId: bounded(clientId),
+            impersonatorRealm: bounded(stringField(details, 'impersonator_realm')),
+          },
+        },
+      }
+    : undefined;
+
+const USER_EVENT_RULES = new Map<string, UserEventRule>([
+  ['LOGIN_ERROR', toLoginFailedRecord],
+  ['IDENTITY_PROVIDER_LOGIN_ERROR', toLoginFailedRecord],
+  ['IDENTITY_PROVIDER_RESPONSE_ERROR', toLoginFailedRecord],
+  ['LOGIN', toUserEventRule(UserLoginAuditAction)],
+  ['LOGOUT', toUserEventRule(UserLogoutAuditAction)],
+  ['IMPERSONATE', toImpersonatedRecord],
+  ['UPDATE_PASSWORD', toUserEventRule(UserPasswordChangedAuditAction)],
+  ['RESET_PASSWORD', toUserEventRule(UserPasswordChangedAuditAction)],
+  ['CLIENT_LOGIN_ERROR', toServiceAccountLoginFailedRecord],
+]);
 
 const isString = (value: unknown): value is string => typeof value === 'string' && !!value;
 
@@ -184,7 +378,12 @@ function isUserEventPayload(payload: unknown): payload is AccessUserEventPayload
 
 // Admin events carry no event ID, so a name-based UUID (RFC 9562 v8 from SHA-256) makes redelivered events idempotent.
 // The recorded content is part of the name, so distinct changes in the same millisecond, such as two role grants, differ.
-function toAdminEventId(event: DomainEvent, resourcePath: string, actorId: string, content: AdminRecordContent): string {
+function toAdminEventId(
+  event: DomainEvent,
+  resourcePath: string,
+  actorId: string,
+  content: AdminRecordContent,
+): string {
   const hash = createHash('sha256')
     .update(
       [event.tenantId, event.name, event.timestamp.toISOString(), resourcePath, actorId, JSON.stringify(content)].join(
