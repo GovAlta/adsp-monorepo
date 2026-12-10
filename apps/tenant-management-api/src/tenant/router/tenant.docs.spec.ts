@@ -240,7 +240,9 @@ describe('tenant routers documented behaviour', () => {
 
       it('responds 429 when a core user has reached the creation limit', async () => {
         const existingAdmin = { ...coreUser, email: 'admin@test.co' } as User;
-        const res = await request(createApp(existingAdmin)).post('/api/tenant/v1').send({ name: 'New Tenant' });
+        const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 1 }))
+          .post('/api/tenant/v1')
+          .send({ name: 'New Tenant' });
         expect(res.status).toBe(429);
         expect(res.body.errorMessage).toContain('up to 1 tenant');
       });
@@ -796,7 +798,9 @@ describe('tenant routers documented behaviour', () => {
 
       it('responds 429, naming the limit, when a core user has reached the creation limit', async () => {
         const existingAdmin = { ...coreUser, email: 'admin@test.co' } as User;
-        const res = await request(createApp(existingAdmin)).post('/api/tenant/v2/tenants').send({ name: 'New Tenant' });
+        const res = await request(createApp(existingAdmin, undefined, { creationLimitPerUser: 1 }))
+          .post('/api/tenant/v2/tenants')
+          .send({ name: 'New Tenant' });
         expect(res.status).toBe(429);
         expect(res.body.errorMessage).toContain('You can create up to 1 tenant and you already administer 1.');
         expect(repositoryMock.save).not.toHaveBeenCalled();

@@ -83,7 +83,7 @@ A tenant represents a team or program area using ADSP. Its ID is a URN, for exam
 - `active`: the tenant and its realm are ready.
 - `archived`: the tenant was deleted with `DELETE /api/tenant/v2/tenants/{id}`. Its realm is disabled and it is excluded from searches (unless `status=archived` is requested). The tenant is retained until an archived tenant is purged with `DELETE /api/tenant/v2/tenants/{id}?purge=true`, or it can be restored. If the realm can't be deleted during a purge, the tenant stays archived so the purge can be tried again.
 
-A user can be the administrator of only one tenant, unless a `tenant-service-admin` creates the tenant.
+A user can create tenants up to the per-user creation limit (`TENANT_CREATION_LIMIT_PER_USER`, three by default), unless they have `tenant-service-admin`.
 
 ### Realm
 
