@@ -1,0 +1,1172 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Tenant usage of the Event Service: events sent by class and type, and failed event submissions. Uses the datasource variable so the same file works in platform and tenant Grafana.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Events successfully sent through the event service in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Events issued",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Events issued",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Events of tenant event definitions and ad hoc events in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Application events",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Application events",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Events of platform (core) event definitions sent for the tenant in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Core events",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Core events",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Event submissions that failed for a known tenant in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Failed submissions",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Failed submissions",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Failed submissions as a share of all submissions (issued plus failed) in the selected time range. The event class and type filters do not apply.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(sum (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) or vector(0)) / (sum (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) + (sum (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) or vector(0)))",
+          "instant": true,
+          "legendFormat": "Failure rate",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Failure rate",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Distinct event types issued in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "count(sum by (event_type) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range]))) > 0) or vector(0)",
+          "instant": true,
+          "legendFormat": "Event types",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Event types",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 8,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Events issued per interval, by event class.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (event_class) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{event_class}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Events issued",
+      "type": "timeseries",
+      "id": 9
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Failed event submissions per interval, by reason: validation, send_error or unauthorized.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (reason) (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{reason}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Failed submissions",
+      "type": "timeseries",
+      "id": 10
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 11,
+      "panels": [],
+      "title": "Breakdown",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Event types with the most events issued in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (event_type) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])))))",
+          "instant": true,
+          "legendFormat": "{{event_type}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 event types",
+      "type": "bargauge",
+      "id": 12
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Events issued in the selected time range, by event class.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 6,
+        "x": 12,
+        "y": 17
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (event_class) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])))",
+          "instant": true,
+          "legendFormat": "{{event_class}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Events issued by class",
+      "type": "piechart",
+      "id": 13
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Failed event submissions in the selected time range, by reason.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 6,
+        "x": 18,
+        "y": 17
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (reason) (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+          "instant": true,
+          "legendFormat": "{{reason}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Failed submissions by reason",
+      "type": "piechart",
+      "id": 14
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "id": 15,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Counts in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Events issued"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Events issued"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"application\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\", event_class=\"core\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "count by (adsp_tenant_id) (sum by (adsp_tenant_id, event_type) (((max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\", event_type=~\"${event_type:pipe}\"}[$__range]))) > 0)",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "E"
+        }
+      ],
+      "title": "Usage by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "adsp_tenant_id": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5
+            },
+            "renameByName": {
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "Events issued",
+              "Value #B": "Application events",
+              "Value #C": "Core events",
+              "Value #D": "Failed submissions",
+              "Value #E": "Event types"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Events issued"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 16
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "id": 17,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 39
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\nEvent service records these OpenTelemetry metrics (meter `event-service`). The platform OpenTelemetry Collector exports them to Prometheus.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `adsp_event_events_issued_total` | Counter | Events successfully sent through the event service, by `event_class` and `event_type` (`<namespace>:<name>`, or `_adhoc` for events without a definition). |\n| `adsp_event_submissions_failed_total` | Counter | Event submissions that failed for a known tenant, by `reason`: `validation`, `send_error` or `unauthorized`. Failures without a resolved tenant are not recorded. |\n\n**How to read the numbers**\n\n- Counts are exact: each pod's counter value at the end of the range minus its value at the start (0 for a pod whose series starts in the range), deduplicated across collector replicas and summed across pods. Events recorded by a pod before its container restarted in the range are not counted.\n- Summary and table values cover the selected time range. Trend bars are per interval (at least 1 hour).\n- Tenant is the bare tenant ID (`adsp_tenant_id`).\n- Prometheus keeps 7 days of data, so counts for ranges longer than 7 days are not reliable.\n- `event_class` follows the resolved event definition, not the caller: `core` events are platform event definitions sent for the tenant, `application` events are tenant definitions and ad hoc events.\n- The Event class and Event type filters apply only to events issued; failed submissions have no class or type.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 18
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "event-service",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, select the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])))",
+        "description": "Tenant ID (adsp_tenant_id). Lists only tenants with event-service usage data visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "description": "application: tenant and ad hoc events; core: platform event definitions. Applies only to events issued.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Event class",
+        "multi": true,
+        "name": "event_class",
+        "options": [],
+        "query": "application,core",
+        "type": "custom"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (event_type) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\"}[$__range])))",
+        "description": "Event type as <namespace>:<name> (_adhoc for events without a definition). Applies only to events issued.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Event type",
+        "multi": true,
+        "name": "event_type",
+        "options": [],
+        "query": "query_result(count by (event_type) (last_over_time(adsp_event_events_issued_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\", event_class=~\"${event_class:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/event_type=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Event Service Tenant Usage",
+  "uid": "adsp-event-service-tenant-usage"
+}
