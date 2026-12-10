@@ -511,12 +511,17 @@ sum(
 
 For each pod series, this is the last value in the range minus the value just before it, taking 0 for
 a series that first appears in the range and the last value for a counter that reset. `max without
-(instance)` deduplicates a pod exposed by two collector replicas (see
-[Replicas and collector replicas](#replicas-and-collector-replicas)). `increase()` is wrong for
-low-volume business counters in two ways: a series appears with its first event already counted, so a
-tenant's single submission reads 0, and a pod exposed twice is counted twice. Measured in dev on
-2026-12-10 over 7 days, `increase()` gave 8,352 file uploads where the raw samples had 5,230, and 0 for
-the CS-6032 test forms where the raw samples had 2. The exact delta matched the raw samples in every
+(instance)` makes a pod one series whichever collector replica exposes it. Each pod is exposed by one
+replica (see [Replicas and collector replicas](#replicas-and-collector-replicas)), but when the ready
+replicas change, a pod moves to another replica and its counter continues under a new `instance`.
+Without the `max`, that series would first appear in the range and its whole cumulative value would be
+counted; measured in dev on 2026-12-10, after a collector rollout, file uploads over the previous 20
+hours read 6 without it and 0 with it. Before the routing was deployed to dev (2026-12-09 12:48 MST),
+the same pod was also exposed by both replicas at once.
+
+`increase()` is wrong for low-volume business counters: a series appears with its first event already
+counted, so a tenant's single submission reads 0. Measured in dev on 2026-12-10 over 7 days, it gave 0
+for the CS-6032 test forms where the raw samples had 2. The exact delta matched the raw samples in every
 case checked, and the CS-6032 verification counts in dev and uat.
 
 Gauges that every replica reports from a shared database count (`adsp_form_drafts_outstanding`,
