@@ -1,12 +1,13 @@
 import { InvalidOperationError } from '@core-services/core-common';
 import * as HttpStatusCodes from 'http-status-codes';
 import { Logger } from 'winston';
+import { environment } from '../../environments/environment';
 import { TenantRepository } from '../repository';
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
 
-/** Today's one tenant per user, for routers created without TENANT_CREATION_LIMIT_PER_USER. */
-export const DEFAULT_CREATION_LIMIT_PER_USER = 1;
+/** TENANT_CREATION_LIMIT_PER_USER (3 by default), for routers created without an explicit limit. */
+export const DEFAULT_CREATION_LIMIT_PER_USER = environment.TENANT_CREATION_LIMIT_PER_USER;
 
 // An InvalidOperationError, because the shared error handler answers only the error types it knows.
 export class TenantCreationLimitError extends InvalidOperationError {

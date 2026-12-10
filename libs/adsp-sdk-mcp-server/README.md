@@ -656,7 +656,7 @@ caller, the name, the environment and the elicitation. Confirmations live in the
 they work across replicas with `redis`. The page's form can only post back to this server
 (`form-action 'self'`), and the page is never cached, framed or sent as a referrer.
 
-The creation limit is tenant-service's (`TENANT_CREATION_LIMIT_PER_USER`, one tenant per user by default;
+The creation limit is tenant-service's (`TENANT_CREATION_LIMIT_PER_USER`, three tenants per user by default;
 `tenant-service-admin` has none), counted from every tenant the user administers, archived included. This server
 only reads it, so the limit is still enforced when tenant-service doesn't have the endpoint (a `404` skips the
 check).
