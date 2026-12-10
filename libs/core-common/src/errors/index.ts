@@ -1,3 +1,4 @@
+export * from './conflict';
 export * from './invalidOperation';
 export * from './invalidValue';
 export * from './validationFailed';

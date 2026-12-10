@@ -1,5 +1,5 @@
 import { adspId, AdspId, User } from '@abgov/adsp-service-sdk';
-import { AjvValidationService, createErrorHandler, InvalidOperationError } from '@core-services/core-common';
+import { AjvValidationService, ConflictError, createErrorHandler, InvalidOperationError } from '@core-services/core-common';
 import { createDocumentedResponseRecorder } from '@core-services/core-common/testing';
 import * as express from 'express';
 import { Express } from 'express';
@@ -32,6 +32,8 @@ describe('configuration router documented behaviour', () => {
     saveRevision: jest.fn(),
     getActiveRevision: jest.fn(),
     setActiveRevision: jest.fn(),
+    setActiveRevisionForward: jest.fn(),
+    createRevision: jest.fn(),
   };
   const eventServiceMock = { send: jest.fn() };
   const validationService = new AjvValidationService(loggerMock);
@@ -113,6 +115,10 @@ describe('configuration router documented behaviour', () => {
     repositoryMock.find.mockResolvedValue({ results: [], page: { size: 0 } });
     repositoryMock.getRevisions.mockResolvedValue({ results: [], page: { size: 0 } });
     repositoryMock.saveRevision.mockImplementation((_entity, revision) => Promise.resolve(revision));
+    repositoryMock.createRevision.mockImplementation((_entity, revision) => Promise.resolve(revision));
+    repositoryMock.setActiveRevisionForward.mockImplementation((_entity, revision) =>
+      Promise.resolve({ revision, configuration: {} }),
+    );
     repositoryMock.getActiveRevision.mockResolvedValue(null);
     repositoryMock.setActiveRevision.mockImplementation((_entity, revision) =>
       Promise.resolve({ revision, configuration: {} }),
@@ -332,12 +338,122 @@ describe('configuration router documented behaviour', () => {
       expect(res.body.latest.revision).toBe(2);
     });
 
+    it('moves the active revision forward only with forwardOnly', async () => {
+      repositoryMock.setActiveRevisionForward.mockResolvedValueOnce({ revision: 1, configuration: {} });
+
+      const res = await request(createApp(admin))
+        .post('/configuration/v2/configuration/app/settings')
+        .send({ operation: 'SET-ACTIVE-REVISION', revision: 1, forwardOnly: true });
+
+      expect(res.status).toBe(200);
+      expect(repositoryMock.setActiveRevisionForward).toHaveBeenCalledWith(expect.anything(), 1);
+      expect(repositoryMock.setActiveRevision).not.toHaveBeenCalled();
+    });
+
+    it('responds 400 when forwardOnly is not a boolean', async () => {
+      const res = await request(createApp(admin))
+        .post('/configuration/v2/configuration/app/settings')
+        .send({ operation: 'SET-ACTIVE-REVISION', revision: 1, forwardOnly: 'yes' });
+
+      expect(res.status).toBe(400);
+    });
+
     it('allows the configuration-admin role to set the active revision', async () => {
       const res = await request(createApp(admin))
         .post('/configuration/v2/configuration/app/settings')
         .send({ operation: 'SET-ACTIVE-REVISION', revision: 1 });
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ namespace: 'app', name: 'settings', active: 1 });
+    });
+
+    describe('CREATE-REVISION with a precondition', () => {
+      const lastUpdated = new Date('2026-12-10T16:20:00.123Z');
+      const settings = (latest?: { revision: number; lastUpdated: Date }) =>
+        new ConfigurationEntity(
+          'app',
+          'settings',
+          loggerMock,
+          repositoryMock as never,
+          validationService,
+          latest ? { ...latest, created: lastUpdated, configuration: { theme: 'dark' } } : undefined,
+          tenantId,
+          definitions['app:settings'],
+        );
+      const post = (body: Record<string, unknown>) =>
+        request(createApp(admin)).post('/configuration/v2/configuration/app/settings').send(body);
+
+      beforeEach(() => {
+        repositoryMock.get.mockResolvedValue(settings({ revision: 1, lastUpdated }));
+      });
+
+      it('creates the next revision with the given configuration and makes it active', async () => {
+        const res = await post({
+          operation: 'CREATE-REVISION',
+          expectedRevision: 1,
+          expectedLastUpdated: lastUpdated.toISOString(),
+          configuration: { theme: 'light' },
+          setActive: true,
+        });
+
+        expect(res.status).toBe(200);
+        expect(res.body.latest.revision).toBe(2);
+        expect(res.body.latest.configuration).toEqual({ theme: 'light' });
+        expect(repositoryMock.setActiveRevisionForward).toHaveBeenCalledWith(expect.anything(), 2);
+      });
+
+      it('creates revision 0 when expectedRevision is null and no revision exists', async () => {
+        repositoryMock.get.mockResolvedValue(settings());
+
+        const res = await post({ operation: 'CREATE-REVISION', expectedRevision: null, configuration: {} });
+
+        expect(res.status).toBe(200);
+        expect(res.body.latest.revision).toBe(0);
+      });
+
+      it.each([
+        ['expectedRevision is not the latest revision', { expectedRevision: 0 }],
+        ['expectedRevision is null and a revision exists', { expectedRevision: null }],
+        ['expectedLastUpdated is not the latest lastUpdated', { expectedRevision: 1, expectedLastUpdated: '2026-12-10T16:21:00.000Z' }],
+      ])('responds 409 when %s', async (_case, precondition) => {
+        const res = await post({ operation: 'CREATE-REVISION', ...precondition });
+
+        expect(res.status).toBe(409);
+        expect(repositoryMock.createRevision).not.toHaveBeenCalled();
+      });
+
+      it('responds 409 when expectedRevision is a string of an older revision', async () => {
+        const res = await post({ operation: 'CREATE-REVISION', expectedRevision: '0' });
+
+        expect(res.status).toBe(409);
+        expect(repositoryMock.createRevision).not.toHaveBeenCalled();
+      });
+
+      it('responds 409 when the revision already exists', async () => {
+        repositoryMock.createRevision.mockRejectedValueOnce(new ConflictError('Revision 2 already exists.'));
+
+        const res = await post({ operation: 'CREATE-REVISION', expectedRevision: 1 });
+
+        expect(res.status).toBe(409);
+      });
+
+      it('responds 400 when the configuration does not match the definition schema', async () => {
+        const res = await post({ operation: 'CREATE-REVISION', configuration: { theme: 5 } });
+
+        expect(res.status).toBe(400);
+        expect(repositoryMock.createRevision).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['expectedRevision is not a number', { expectedRevision: 'x' }],
+        ['expectedRevision is negative', { expectedRevision: -1 }],
+        ['expectedLastUpdated is not a date-time', { expectedLastUpdated: 'yesterday' }],
+        ['configuration is not an object', { configuration: 'text' }],
+        ['setActive is not a boolean', { setActive: 'yes' }],
+      ])('responds 400 when %s', async (_case, fields) => {
+        const res = await post({ operation: 'CREATE-REVISION', ...fields });
+
+        expect(res.status).toBe(400);
+      });
     });
 
     it.each(['CREATE-REVISION', 'SET-ACTIVE-REVISION'])(

@@ -468,7 +468,15 @@ export const configurationOperations =
 
       switch (request.operation) {
         case OPERATION_CREATE_REVISION: {
-          const updated = await configuration.createRevision(user);
+          const { expectedRevision, expectedLastUpdated, configuration: content, setActive } = request;
+          const previousActive =
+            setActive && configuration.tenantId ? (await configuration.getActiveRevision())?.revision : undefined;
+          const updated = await configuration.createRevision(user, {
+            expectedRevision,
+            expectedLastUpdated,
+            configuration: content,
+            setActive,
+          });
 
           res.send(mapConfiguration(apiId, updated));
 
@@ -496,6 +504,19 @@ export const configurationOperations =
                 sizeBytes,
               ),
             );
+
+            if (setActive) {
+              eventService.send(
+                activeRevisionSet(
+                  user,
+                  updated.tenantId,
+                  updated.namespace,
+                  updated.name,
+                  (await updated.getActiveRevision())?.revision,
+                  previousActive,
+                ),
+              );
+            }
           }
 
           logger.info(
@@ -520,22 +541,33 @@ export const configurationOperations =
           }
 
           const oldRevision = await configuration.getActiveRevision();
-          if (oldRevision?.revision !== request.revision) {
-            const newRevision = await configuration.setActiveRevision(user, request.revision);
+          const alreadyLater = request.forwardOnly && oldRevision?.revision > request.revision;
+          let active = request.revision;
+          if (alreadyLater) {
+            active = oldRevision.revision;
+          } else if (oldRevision?.revision !== request.revision) {
+            const newRevision = await configuration.setActiveRevision(
+              user,
+              request.revision,
+              request.forwardOnly ? { forwardOnly: true } : undefined,
+            );
+            active = newRevision.revision;
             auditConfiguration(auditService, logger, ConfigurationActiveRevisionSetAuditAction, user, configuration, {
               operation: request.operation,
               metadata: { revision: newRevision.revision, previousRevision: oldRevision?.revision ?? null },
             });
-            eventService.send(
-              activeRevisionSet(
-                user,
-                configuration.tenantId,
-                configuration.namespace,
-                configuration.name,
-                newRevision.revision,
-                oldRevision?.revision,
-              ),
-            );
+            if (configuration.tenantId) {
+              eventService.send(
+                activeRevisionSet(
+                  user,
+                  configuration.tenantId,
+                  configuration.namespace,
+                  configuration.name,
+                  newRevision.revision,
+                  oldRevision?.revision,
+                ),
+              );
+            }
 
             logger.info(
               `Active revision ${configuration.namespace}:${configuration.name}:${oldRevision?.revision} changed to revision ${newRevision.revision}` +
@@ -558,7 +590,7 @@ export const configurationOperations =
             );
           }
 
-          res.send(mapActiveRevision(configuration, request.revision));
+          res.send(mapActiveRevision(configuration, active));
 
           break;
         }
@@ -729,6 +761,11 @@ export function createConfigurationRouter({
       body('operation').isString().isIn([OPERATION_SET_ACTIVE_REVISION, OPERATION_CREATE_REVISION]),
       body('revision').optional().isNumeric(),
       body('setActiveRevision').optional().isNumeric(),
+      body('expectedRevision').optional({ nullable: true }).isInt({ min: 0 }).toInt(),
+      body('expectedLastUpdated').optional().isISO8601(),
+      body('configuration').optional().isObject(),
+      body('setActive').optional().isBoolean({ strict: true }),
+      body('forwardOnly').optional().isBoolean({ strict: true }),
     ),
     getConfigurationEntity(serviceId, configurationRepository, rateLimitHandler),
     configurationOperations(apiId, logger, eventService, auditService),

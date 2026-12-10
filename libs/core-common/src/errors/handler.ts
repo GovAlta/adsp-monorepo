@@ -2,6 +2,7 @@ import { AdspIdFormatError, UnauthorizedUserError, GoAError } from '@abgov/adsp-
 import { ErrorRequestHandler } from 'express';
 import * as HttpStatusCodes from 'http-status-codes';
 import { Logger } from 'winston';
+import { ConflictError } from './conflict';
 import { InvalidValueError } from './invalidValue';
 import { InvalidOperationError } from './invalidOperation';
 import { NotFoundError } from './notFound';
@@ -48,6 +49,7 @@ export const createErrorHandler =
       err instanceof UnauthorizedUserError ||
       err instanceof NotFoundError ||
       err instanceof InvalidOperationError ||
+      err instanceof ConflictError ||
       err instanceof InvalidValueError ||
       err instanceof AdspIdFormatError ||
       err instanceof ValidationFailedError

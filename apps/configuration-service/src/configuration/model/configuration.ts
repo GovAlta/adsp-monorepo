@@ -1,9 +1,18 @@
 import { AdspId, isAllowedUser, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
-import { InvalidOperationError, Results, ValidationService } from '@core-services/core-common';
+import { ConflictError, InvalidOperationError, Results, ValidationService } from '@core-services/core-common';
 import { ConfigurationRepository } from '../repository';
 import { ConfigurationServiceRoles, DirectoryServiceRoles, ExportServiceRoles } from '../roles';
 import { ConfigurationRevision, Configuration, RevisionCriteria, ConfigurationDefinition } from '../types';
 import type { Logger } from 'winston';
+
+export interface CreateRevisionOptions<C> {
+  /** The latest revision the caller saw. null means the caller expects no revision yet. */
+  expectedRevision?: number | null;
+  /** The lastUpdated time of the latest revision the caller saw. Detects an UPDATE or REPLACE of that revision. */
+  expectedLastUpdated?: string;
+  configuration?: C;
+  setActive?: boolean;
+}
 
 /**
  * Represents an aggregate context for configuration revisions.
@@ -139,19 +148,56 @@ export class ConfigurationEntity<C = Record<string, unknown>> implements Configu
     return this;
   }
 
-  public async createRevision(user: User): Promise<ConfigurationEntity<C>> {
+  public async createRevision(user: User, options: CreateRevisionOptions<C> = {}): Promise<ConfigurationEntity<C>> {
     if (!this.canModify(user)) {
       throw new UnauthorizedUserError('modify configuration', user);
     }
+
+    this.assertPrecondition(options);
+
+    if (options.configuration) {
+      this.validationService.validate(
+        `configuration '${this.namespace}:${this.name}'`,
+        this.getSchemaKey(),
+        options.configuration
+      );
+    }
+
+    const now = new Date();
     const newRevision: ConfigurationRevision<C> = {
       revision: this.latest ? this.latest.revision + 1 : 0,
-      created: new Date(),
-      lastUpdated: new Date(),
-      configuration: this.latest?.configuration || ({} as C),
+      created: now,
+      lastUpdated: now,
+      configuration: options.configuration || this.latest?.configuration || ({} as C),
     };
 
-    this.latest = await this.repository.saveRevision(this, newRevision);
+    this.latest = await this.repository.createRevision(this, newRevision);
+    if (options.setActive) {
+      this.active = await this.repository.setActiveRevisionForward(this, this.latest.revision);
+    }
     return this;
+  }
+
+  private assertPrecondition({ expectedRevision, expectedLastUpdated }: CreateRevisionOptions<C>): void {
+    const key = `${this.namespace}:${this.name}`;
+    if (expectedRevision === null && this.latest) {
+      throw new ConflictError(`Configuration ${key} already has revision ${this.latest.revision}.`);
+    }
+
+    if (typeof expectedRevision === 'number' && expectedRevision !== this.latest?.revision) {
+      throw new ConflictError(
+        `Revision ${expectedRevision} is not the latest revision of ${key}. The latest revision is ${
+          this.latest?.revision ?? 'none'
+        }.`
+      );
+    }
+
+    if (
+      expectedLastUpdated !== undefined &&
+      new Date(expectedLastUpdated).getTime() !== new Date(this.latest?.lastUpdated).getTime()
+    ) {
+      throw new ConflictError(`The latest revision of ${key} changed after ${expectedLastUpdated}.`);
+    }
   }
 
   public async getRevisions(
@@ -173,12 +219,18 @@ export class ConfigurationEntity<C = Record<string, unknown>> implements Configu
     return this.active;
   }
 
-  public async setActiveRevision(user: User, active: number): Promise<ConfigurationRevision<C>> {
+  public async setActiveRevision(
+    user: User,
+    active: number,
+    { forwardOnly = false }: { forwardOnly?: boolean } = {}
+  ): Promise<ConfigurationRevision<C>> {
     if (!this.canModify(user)) {
       throw new UnauthorizedUserError('modify configuration', user);
     }
 
-    this.active = await this.repository.setActiveRevision(this, active);
+    this.active = forwardOnly
+      ? await this.repository.setActiveRevisionForward(this, active)
+      : await this.repository.setActiveRevision(this, active);
     return this.active;
   }
 
