@@ -32,10 +32,11 @@ you see your dev tenants. Ctrl+C stops everything; `npm run auw:local -- --stop`
 
 - The app's dev server proxies `/token-handler/v1/multi-tenant` to the local Token Handler, and `/api` through its core
   target to the local AUW service, the same routes `api.conf` sets up in the cluster (`proxy.conf.json`).
-- The first run registers your local Token Handler's client in the dev core realm and each dev tenant; later runs only
-  register what's missing, such as new tenants. Registrations are kept in the Redis container's volume.
-- The core realm registration uses a shared initial access token in the `token-handler-local-dev` secret. If it has
-  run out, a platform admin replaces it with `npm run auw:local -- --set-core-token`.
+- Everyone signs in to the dev core realm with one shared local development client, whose ID and secret are in the
+  `token-handler-local-dev` secret; each run loads it into your local Token Handler. If it's missing, a platform admin
+  sets it up and stores it with `npm run auw:local -- --set-core-client`.
+- The first run registers your local Token Handler's client in each dev tenant; later runs only register what's
+  missing, such as new tenants. Registrations are kept in the Redis container's volume.
 - Run Token Handler against `adsp-dev` only this way: it sets `PUBLISH_PLATFORM_CLIENTS=false`, so your local
   `unified-workspace` client isn't published to dev's shared configuration.
 
