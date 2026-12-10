@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Runs the ADSP Unified Workspace locally against adsp-dev: Token Handler, the AUW service and the AUW app, signed in
-// with your own GoA account and showing your dev tenants. The local Token Handler has its own Redis and its own client
-// registrations, and doesn't publish its clients to dev's shared configuration, so nothing here changes dev's behaviour.
+// with your own GoA account and showing your dev tenants. The local Token Handler has its own Redis, signs in to the core
+// realm with the one client all developers share, registers itself in each tenant, and doesn't publish its clients to
+// dev's shared configuration, so nothing here changes dev's behaviour.
 //
 // Needs Node, Docker or Podman, and `oc login` to adsp-dev. Run with --help for usage.
 
 /* global fetch */
 import { Buffer } from 'node:buffer';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,9 +35,11 @@ export const REDIS_CONTAINER = 'auw-local-redis';
 const REDIS_VOLUME = 'auw-local-redis-data';
 const REDIS_PORT = 6391;
 
-// Holds a multi-use initial access token for the core realm, so each developer's first run can register there.
+// Holds the core-realm client every developer's local Token Handler shares. A platform admin creates it once in the
+// admin console, with the tenant-service audience mapper that self-registered clients can't have.
 export const LOCAL_DEV_SECRET = 'token-handler-local-dev';
-const CORE_TOKEN_KEY = 'CORE_INITIAL_ACCESS_TOKEN';
+const CORE_CLIENT_ID_KEY = 'CORE_CLIENT_ID';
+const CORE_CLIENT_SECRET_KEY = 'CORE_CLIENT_SECRET';
 const REGISTRAR_CLIENT_ID = 'tenant-unified-workspace-registrar';
 const REGISTRAR_SCOPE_PREFIX = 'unified-workspace-registrar-';
 const SCOPE_ADMIN_CLIENT_ID = 'tenant-client-secret-rotation-scope-admin';
@@ -50,9 +53,9 @@ Runs Token Handler, the AUW service and the AUW app locally against ${NAMESPACE}
 Ctrl+C stops everything.
 
 Usage:
-  npm run auw:local                       start, registering the local client where it's missing
-  npm run auw:local -- --stop             stop the local Redis container (registrations are kept)
-  npm run auw:local -- --set-core-token   platform admins: store a new shared core-realm initial access token
+  npm run auw:local                        start, registering the local client in tenants where it's missing
+  npm run auw:local -- --stop              stop the local Redis container (registrations are kept)
+  npm run auw:local -- --set-core-client   platform admins: store the shared core-realm client's ID and secret
   npm run auw:local -- --help
 
 Needs Node, Docker or Podman, and oc logged in to ${NAMESPACE}.
@@ -62,14 +65,14 @@ const log = (message) => console.log(`[auw-local] ${message}`);
 const exe = (name) => (process.platform === 'win32' ? `${name}.exe` : name);
 
 export function parseArgs(argv) {
-  const known = ['--stop', '--set-core-token', '--help'];
+  const known = ['--stop', '--set-core-client', '--help'];
   const unknown = argv.filter((arg) => !known.includes(arg));
   if (unknown.length) {
     throw new Error(`Unknown option ${unknown[0]}.${USAGE}`);
   }
   return {
     stop: argv.includes('--stop'),
-    setCoreToken: argv.includes('--set-core-token'),
+    setCoreClient: argv.includes('--set-core-client'),
     help: argv.includes('--help'),
   };
 }
@@ -125,7 +128,8 @@ function readDevSecrets() {
     adminSecret: readSecret('tenant-management-api', 'CLIENT_SECRET'),
     registrarSecret: readSecret('tenant-management-api', 'TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_SECRET'),
     scopeAdminSecret: readSecret('tenant-management-api', 'CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET'),
-    coreInitialAccessToken: readSecret(LOCAL_DEV_SECRET, CORE_TOKEN_KEY, { optional: true }),
+    coreClientId: readSecret(LOCAL_DEV_SECRET, CORE_CLIENT_ID_KEY, { optional: true }),
+    coreClientSecret: readSecret(LOCAL_DEV_SECRET, CORE_CLIENT_SECRET_KEY, { optional: true }),
   };
 }
 
@@ -183,8 +187,53 @@ function ensureRedis(runtime) {
   }
 }
 
-const redisHas = (runtime, key) =>
-  execFileSync(runtime, ['exec', REDIS_CONTAINER, 'redis-cli', 'EXISTS', key], { encoding: 'utf8' }).trim() === '1';
+const redisCli = (runtime, ...args) =>
+  execFileSync(runtime, ['exec', REDIS_CONTAINER, 'redis-cli', ...args], { encoding: 'utf8' }).trim();
+
+async function waitForRedis(runtime) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    try {
+      if (redisCli(runtime, 'PING') === 'PONG') return;
+    } catch {
+      // Not accepting connections yet.
+    }
+    await sleep(1000);
+  }
+  throw new Error(`Redis container ${REDIS_CONTAINER} didn't start.`);
+}
+
+// The same format as serializeAndEncrypt in apps/token-handler/src/util.ts, so the local Token Handler can read it.
+export function encryptForTokenHandler(data, storeSecret, secretSalt) {
+  const key = scryptSync(storeSecret, secretSalt, 32);
+  const iv = randomBytes(16);
+  const cipher = createCipheriv('aes-256-cbc', key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(data), 'utf-8'), cipher.final()]);
+  return `${iv.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+// Written on every run, before Token Handler starts, so a replaced shared client reaches everyone. There's no
+// registration URL or token, so a local Token Handler can't change or delete the shared client.
+function installCoreClient(runtime, local, dev) {
+  if (!dev.coreClientId || !dev.coreClientSecret) {
+    throw new Error(
+      `No shared core client in secret ${LOCAL_DEV_SECRET}. ` +
+        'Ask a platform admin to set one up and run npm run auw:local -- --set-core-client.',
+    );
+  }
+  const credentials = {
+    realm: 'core',
+    clientId: dev.coreClientId,
+    clientSecret: dev.coreClientSecret,
+    registrationUrl: '',
+    registrationToken: '',
+  };
+  redisCli(
+    runtime,
+    'SET',
+    `reg:core-realm:${CLIENT_ID}`,
+    encryptForTokenHandler(credentials, local.STORE_SECRET, local.SECRET_SALT),
+  );
+}
 
 async function clientCredentials(realm, clientId, clientSecret, scope) {
   const response = await fetch(`${KEYCLOAK_URL}/auth/realms/${realm}/protocol/openid-connect/token`, {
@@ -225,29 +274,6 @@ async function tenantRealms(dev) {
     if (page.length < 100) break;
   }
   return realmsFromClients(clients).filter((realm) => !EXCLUDED_REALMS.includes(realm));
-}
-
-async function registerCore(runtime, dev, adminToken) {
-  if (redisHas(runtime, `reg:core-realm:${CLIENT_ID}`)) return;
-  if (!dev.coreInitialAccessToken) {
-    throw new Error(
-      `No shared core-realm initial access token in secret ${LOCAL_DEV_SECRET}. ` +
-        'Ask a platform admin to run npm run auw:local -- --set-core-token.',
-    );
-  }
-  log('Registering the local client in the core realm...');
-  try {
-    await request(`${TOKEN_HANDLER_URL}${MULTI_TENANT_PATH}/clients/${CLIENT_ID}/core-registration`, {
-      token: adminToken,
-      method: 'POST',
-      body: { registrationToken: dev.coreInitialAccessToken },
-    });
-  } catch (err) {
-    throw new Error(
-      `Couldn't register in the core realm (${err.message}). The shared initial access token may be used up or ` +
-        'expired: ask a platform admin to run npm run auw:local -- --set-core-token.',
-    );
-  }
 }
 
 async function registerTenants(dev, adminToken) {
@@ -345,10 +371,13 @@ async function run() {
   checkOcLogin();
   const runtime = containerRuntime();
   const dev = readDevSecrets();
+  const local = localSecrets();
   ensureRedis(runtime);
+  await waitForRedis(runtime);
+  installCoreClient(runtime, local, dev);
 
   log(`Starting Token Handler on ${TOKEN_HANDLER_URL}...`);
-  start('token-handler', 'npx nx serve token-handler', tokenHandlerEnv(localSecrets(), dev));
+  start('token-handler', 'npx nx serve token-handler', tokenHandlerEnv(local, dev));
   await waitFor(`${TOKEN_HANDLER_URL}/health`, 'Token Handler');
 
   log('Starting the AUW service and app...');
@@ -356,60 +385,60 @@ async function run() {
   start('app', 'npx nx serve unified-workspace-app', {});
 
   const adminToken = await clientCredentials('core', dev.adminClientId, dev.adminSecret);
-  await registerCore(runtime, dev, adminToken);
   await registerTenants(dev, adminToken);
 
   await waitFor(APP_URL, 'The AUW app');
   log(`Ready: open ${APP_URL} and sign in with your GoA account. Ctrl+C stops everything.`);
 }
 
-// Checks a pasted core-realm initial access token, since the prompt doesn't show it; returns when it expires.
-export function checkCoreInitialAccessToken(token, now = Date.now()) {
-  const parts = token.split('.');
-  if (parts.length !== 3) {
-    throw new Error(`That isn't one token (it has ${parts.length} parts, not 3); it may have been pasted twice.`);
-  }
-  let claims;
-  try {
-    claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-  } catch {
-    throw new Error("That isn't a token Keycloak issued.");
-  }
-  if (claims.typ !== 'InitialAccessToken' || claims.iss !== `${KEYCLOAK_URL}/auth/realms/core`) {
-    throw new Error(`That isn't an initial access token from the ${NAMESPACE} core realm.`);
-  }
-  if (claims.exp && claims.exp * 1000 <= now) throw new Error('That token has expired.');
-  return claims.exp ? new Date(claims.exp * 1000) : null;
-}
-
-async function setCoreToken() {
-  checkOcLogin();
-  console.log(
-    'Create an initial access token in the dev core realm (Clients > Client registration > Initial access token)\n' +
-      'with a count such as 25 and an expiry such as 30 days, then paste it here once. It is not shown.',
-  );
-  const token = await new Promise((resolve) => {
+function ask(question, { hidden = false } = {}) {
+  return new Promise((resolve) => {
     const prompt = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    prompt._writeToOutput = () => undefined;
-    prompt.question('', (answer) => {
+    prompt.question(question, (answer) => {
       prompt.close();
-      console.log();
+      if (hidden) console.log();
       resolve(answer.trim());
     });
+    if (hidden) prompt._writeToOutput = () => undefined;
   });
-  if (!token) throw new Error('No token entered.');
-  const expires = checkCoreInitialAccessToken(token);
+}
+
+// Token introspection authenticates the client itself: 200 for a valid ID and secret, 401 otherwise. Unlike a token
+// request, it doesn't need a service account, so the shared client can be checked without signing anyone in.
+export function checkClientCredentialsResponse(status) {
+  if (status === 401) throw new Error("Keycloak doesn't accept that client ID and secret in the core realm.");
+  if (status !== 200) throw new Error(`Keycloak couldn't check the client (HTTP ${status}).`);
+}
+
+async function setCoreClient() {
+  checkOcLogin();
+  console.log(
+    `Enter the shared local development client from the ${NAMESPACE} core realm (see the AUW local development\n` +
+      'runbook): its Client ID, then its secret from the Credentials tab. The secret is not shown.',
+  );
+  const clientId = await ask('Client ID: ');
+  const clientSecret = await ask('Client secret: ', { hidden: true });
+  if (!clientId || !clientSecret) throw new Error('Both the client ID and secret are needed.');
+
+  const response = await fetch(`${KEYCLOAK_URL}/auth/realms/core/protocol/openid-connect/token/introspect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, token: 'credentials-check' }),
+  });
+  checkClientCredentialsResponse(response.status);
+
   const secret = {
     apiVersion: 'v1',
     kind: 'Secret',
     type: 'Opaque',
     metadata: { name: LOCAL_DEV_SECRET, namespace: NAMESPACE, labels: { app: 'auw-local-development' } },
-    data: { [CORE_TOKEN_KEY]: Buffer.from(token).toString('base64') },
+    data: {
+      [CORE_CLIENT_ID_KEY]: Buffer.from(clientId).toString('base64'),
+      [CORE_CLIENT_SECRET_KEY]: Buffer.from(clientSecret).toString('base64'),
+    },
   };
   oc(['apply', '-n', NAMESPACE, '-f', '-'], JSON.stringify(secret));
-  log(
-    `Stored in secret ${LOCAL_DEV_SECRET} in ${NAMESPACE}${expires ? `; it expires ${expires.toLocaleString()}` : ''}.`,
-  );
+  log(`Stored client ${clientId} in secret ${LOCAL_DEV_SECRET} in ${NAMESPACE}. Developers get it on their next run.`);
 }
 
 async function main() {
@@ -418,8 +447,8 @@ async function main() {
     console.log(USAGE);
   } else if (options.stop) {
     execFileSync(containerRuntime(), ['stop', REDIS_CONTAINER], { stdio: 'inherit' });
-  } else if (options.setCoreToken) {
-    await setCoreToken();
+  } else if (options.setCoreClient) {
+    await setCoreClient();
   } else {
     process.on('SIGINT', () => stopAll(0));
     await run();
@@ -430,6 +459,8 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((err) => {
     console.error(`[auw-local] ${err.message}`);
-    stopAll(1);
+    // Exiting straight after the hidden prompt closes trips a libuv assertion on Windows, so exit only to stop a stack.
+    if (children.length) stopAll(1);
+    else process.exitCode = 1;
   });
 }
