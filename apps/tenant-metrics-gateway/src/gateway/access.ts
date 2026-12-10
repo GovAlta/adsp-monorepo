@@ -44,6 +44,23 @@ function signInRequired(req: Request, res: Response) {
   }
 }
 
+// The session's tokens as stored now: another request of the session, on this pod or another, may have refreshed them.
+function storedTokens(req: Request): Promise<TokenSet | undefined> {
+  return new Promise((resolve) =>
+    req.sessionStore.get(req.sessionID, (err, stored) => resolve(err ? undefined : stored?.tokens)),
+  );
+}
+
+function saveSession(req: Request): Promise<void> {
+  return new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
+}
+
+function applyCheck(req: Request, { tokens, grants, checkedAt }: CheckResult) {
+  req.session.tokens = tokens;
+  req.session.grants = grants;
+  req.session.grantsCheckedAt = checkedAt;
+}
+
 export function noAccess(req: Request, res: Response, status: number, message: string): void {
   if (wantsPage(req)) {
     res.status(status).type('text').send(message);
@@ -69,7 +86,7 @@ export function createAccessHandler({
   // Requests of the same session wait for one check instead of each calling Keycloak and tenant service.
   const checks = new Map<string, Promise<CheckResult>>();
 
-  async function freshTokens(tokens: TokenSet): Promise<TokenSet> {
+  async function freshTokens(tokens: TokenSet, reloadTokens: () => Promise<TokenSet | undefined>): Promise<TokenSet> {
     if (tokens.expiresAt - Date.now() > REFRESH_MARGIN_MS) {
       return tokens;
     }
@@ -87,14 +104,25 @@ export function createAccessHandler({
     } catch (err) {
       const status = err.response?.status;
       if (status === 400 || status === 401) {
+        // With refresh token rotation, Keycloak also refuses a token that another request of the session refreshed
+        // first (on another pod, say). Then the session carries on with the tokens that request saved.
+        const stored = await reloadTokens();
+        if (stored?.refreshToken && stored.refreshToken !== tokens.refreshToken) {
+          return freshTokens(stored, async () => undefined);
+        }
         throw new SessionEndedError(`Refresh refused with status ${status}.`);
       }
       throw err;
     }
   }
 
-  async function check(login: string, sessionTokens: TokenSet, previous: Grant[]): Promise<CheckResult> {
-    const tokens = await freshTokens(sessionTokens);
+  async function check(
+    login: string,
+    sessionTokens: TokenSet,
+    previous: Grant[],
+    reloadTokens: () => Promise<TokenSet | undefined>,
+  ): Promise<CheckResult> {
+    const tokens = await freshTokens(sessionTokens, reloadTokens);
     const checkedAt = Date.now();
     const grants = toGrants(await memberships.findMemberships(tokens.accessToken), viewerRole, checkedAt, grantTtlMs);
     await grantStore.save(login, grants, grantTtlMs);
@@ -124,15 +152,18 @@ export function createAccessHandler({
       try {
         let pending = checks.get(req.sessionID);
         if (!pending) {
-          pending = check(user.login, req.session.tokens, req.session.grants ?? []).finally(() =>
-            checks.delete(req.sessionID),
-          );
+          pending = check(user.login, req.session.tokens, req.session.grants ?? [], () => storedTokens(req))
+            .then(async (result) => {
+              // Saved before the check is let go, so the session's next request reads the new tokens instead of
+              // refreshing the old ones again.
+              applyCheck(req, result);
+              await saveSession(req);
+              return result;
+            })
+            .finally(() => checks.delete(req.sessionID));
           checks.set(req.sessionID, pending);
         }
-        const result = await pending;
-        req.session.tokens = result.tokens;
-        req.session.grants = result.grants;
-        req.session.grantsCheckedAt = result.checkedAt;
+        applyCheck(req, await pending);
       } catch (err) {
         if (err instanceof SessionEndedError) {
           logger.info(`Session of ${user.login} ended: ${err.message}`, { ...LOG_CONTEXT, user: user.login });

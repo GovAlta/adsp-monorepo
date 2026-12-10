@@ -31,6 +31,16 @@ interface SessionStoreProps {
   secretSalt: string;
 }
 
+// A stored session that doesn't decrypt, e.g. after STORE_SECRET or SECRET_SALT changed, counts as no session, so the
+// user signs in again instead of every request failing until the cookie expires.
+export function parseSession(key: Buffer, text: string): unknown {
+  try {
+    return decrypt(key, text);
+  } catch {
+    return null;
+  }
+}
+
 // Sessions hold the users' core realm tokens, so they are encrypted in Redis.
 export function createSessionStore({ redisClient, storeSecret, secretSalt }: SessionStoreProps): session.Store {
   const RedisStore = createRedisSession(session);
@@ -38,7 +48,7 @@ export function createSessionStore({ redisClient, storeSecret, secretSalt }: Ses
   return new RedisStore({
     client: redisClient,
     prefix: 'tmg:sess:',
-    serializer: { stringify: (data: unknown) => encrypt(key, data), parse: (text: string) => decrypt(key, text) },
+    serializer: { stringify: (data: unknown) => encrypt(key, data), parse: (text: string) => parseSession(key, text) },
   });
 }
 

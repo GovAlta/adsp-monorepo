@@ -22,10 +22,14 @@ describe('access', () => {
   const asViewer = { ...tenantA, roles: ['urn:ads:platform:tenant-service:tenant-admin', viewerRole] };
   const withoutViewer = { ...tenantA, roles: ['urn:ads:platform:tenant-service:tenant-admin'] };
 
-  function createApp() {
+  // Holds /slow open, as a slow Grafana response would.
+  let slowResponse: Promise<void>;
+  let slowReached: boolean;
+
+  function createApp(store: session.Store = new session.MemoryStore()) {
     const app = express();
     app.use(express.json());
-    app.use(createSessionMiddleware({ store: new session.MemoryStore(), sessionSecret: 'secret', idleSeconds: 3600 }));
+    app.use(createSessionMiddleware({ store, sessionSecret: 'secret', idleSeconds: 3600 }));
     // Stands in for the sign-in callback.
     app.post('/sign-in', (req, res) => {
       req.session.user = { sub: 'abc', login: 'core:abc', name: 'Tester' };
@@ -51,11 +55,16 @@ describe('access', () => {
     app.get('/gateway/status', access, getStatus);
     app.get('/d/usage', access, (_req, res) => res.send('dashboard'));
     app.post('/api/ds/query', access, (_req, res) => res.json({ ok: true }));
+    app.get('/slow', access, async (_req, res) => {
+      slowReached = true;
+      await slowResponse;
+      res.send('slow');
+    });
     return app;
   }
 
-  async function signedIn(tokens?: TokenSet) {
-    const agent = request.agent(createApp());
+  async function signedIn(tokens?: TokenSet, store?: session.Store) {
+    const agent = request.agent(createApp(store));
     await (tokens ? agent.post('/sign-in').send(tokens) : agent.post('/sign-in')).expect(204);
     return agent;
   }
@@ -68,6 +77,8 @@ describe('access', () => {
     membershipsMock.findMemberships.mockReset();
     grantStoreMock.save.mockReset().mockResolvedValue(undefined);
     grantStoreMock.remove.mockReset().mockResolvedValue(undefined);
+    slowResponse = Promise.resolve();
+    slowReached = false;
   });
 
   afterEach(() => {
@@ -156,6 +167,50 @@ describe('access', () => {
     expect(grantStoreMock.remove).toHaveBeenCalledWith('core:abc');
     expect(membershipsMock.findMemberships).not.toHaveBeenCalled();
     await agent.get('/gateway/status').set('Accept', 'application/json').expect(401);
+  });
+
+  it('saves the refreshed tokens before the response ends, so the next request does not refresh again', async () => {
+    oidcMock.refresh.mockResolvedValueOnce({
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2',
+      expiresAt: now + 300000,
+    });
+    membershipsMock.findMemberships.mockResolvedValue([asViewer]);
+    const agent = await signedIn({ accessToken: 'access-1', refreshToken: 'refresh-1', expiresAt: now });
+    let finishSlow!: () => void;
+    slowResponse = new Promise((resolve) => (finishSlow = resolve));
+
+    const slow = agent.get('/slow').then((res) => res.status);
+    while (!slowReached) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await agent.get('/d/usage').expect(200);
+    finishSlow();
+
+    expect(await slow).toBe(200);
+    expect(oidcMock.refresh).toHaveBeenCalledTimes(1);
+    expect(membershipsMock.findMemberships).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the session when its refresh token was already refreshed by another request', async () => {
+    const store = new session.MemoryStore();
+    membershipsMock.findMemberships.mockResolvedValue([asViewer]);
+    // Another pod refreshes first and saves the new tokens; Keycloak then refuses the old refresh token.
+    oidcMock.refresh.mockImplementationOnce(async () => {
+      const sessions = await new Promise<Record<string, session.SessionData>>((resolve) =>
+        store.all((_err, all) => resolve(all as Record<string, session.SessionData>)),
+      );
+      const [[sid, stored]] = Object.entries(sessions);
+      const tokens = { accessToken: 'access-2', refreshToken: 'refresh-2', expiresAt: now + 300000 };
+      await new Promise((resolve) => store.set(sid, { ...stored, tokens }, resolve));
+      throw Object.assign(new Error('invalid_grant'), { response: { status: 400 } });
+    });
+    const agent = await signedIn({ accessToken: 'access-1', refreshToken: 'refresh-1', expiresAt: now }, store);
+
+    await agent.get('/d/usage').expect(200);
+
+    expect(membershipsMock.findMemberships).toHaveBeenCalledWith('access-2');
+    expect(grantStoreMock.remove).not.toHaveBeenCalled();
   });
 
   it('keeps unexpired grants through a failed check, and refuses once there are none', async () => {
