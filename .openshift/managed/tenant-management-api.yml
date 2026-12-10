@@ -133,6 +133,9 @@ objects:
                 # Recovery runs only in the single job pod, so serving pods never remove a tenant another pod is provisioning.
                 - name: TENANT_PROVISIONING_RECOVERY_ENABLED
                   value: 'false'
+                # Broker secret rotation must run only in the dedicated job pod.
+                - name: BROKER_SECRET_ROTATION_JOB_ENABLED
+                  value: 'false'
                 - name: MONGO_USER
                   valueFrom:
                     secretKeyRef:

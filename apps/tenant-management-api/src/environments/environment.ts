@@ -79,6 +79,7 @@ export const environment = envalid.cleanEnv(
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_ID: envalid.str({ default: 'tenant-client-secret-rotation-notifier' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX: envalid.str({ default: 'rotation-notice-' }),
+    BROKER_SECRET_ROTATION_JOB_ENABLED: envalid.bool({ default: false }),
     // Small master client (manage-clients and view-clients on master-realm) that only creates the per-realm scopes of
     // a new realm: the rotation notice scope and the membership reader scope.
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: '' }),
