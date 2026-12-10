@@ -68,14 +68,7 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
         this.logger.error(`Error encountered ensuring index: ${err}`);
       }
     };
-    this.revisionModel.on('index', (err: unknown) => {
-      if (err) {
-        this.logger.error(
-          `Error encountered ensuring index: ${err}. Without the unique revision index, CREATE-REVISION cannot ` +
-            'detect two requests that create the same revision. Remove duplicate revisions, then restart the service.',
-        );
-      }
-    });
+    this.revisionModel.on('index', handleIndexError);
     this.activeRevisionModel.on('index', handleIndexError);
   }
 
@@ -359,7 +352,11 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
     entity: ConfigurationEntity<C>,
     revision: ConfigurationRevision<C>,
   ): Promise<ConfigurationRevision<C>> {
+    const tenant = entity.tenantId?.toString();
+    // Azure Cosmos DB cannot add a unique index to a collection that has documents, but _id is always unique. An _id
+    // made from the revision's key makes a second insert of the same revision fail with a duplicate key error.
     const doc: Record<string, unknown> = {
+      _id: `${entity.namespace}:${entity.name}:${revision.revision}${tenant ? `:${tenant}` : ''}`,
       namespace: entity.namespace,
       name: entity.name,
       revision: revision.revision,
@@ -367,13 +364,13 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
       lastUpdated: revision.lastUpdated,
       configuration: renamePrefixProperties(revision.configuration, '$', this.META_PREFIX),
     };
-    if (entity.tenantId) {
-      doc.tenant = entity.tenantId.toString();
+    if (tenant) {
+      doc.tenant = tenant;
     }
 
     try {
-      const created = await this.revisionModel.create(doc);
-      return this.fromDoc<C>(created.toObject());
+      await this.revisionModel.collection.insertOne(doc);
+      return this.fromDoc<C>(doc as unknown as ConfigurationRevisionDoc);
     } catch (err) {
       if (err?.code === DUPLICATE_KEY_ERROR) {
         throw new ConflictError(
