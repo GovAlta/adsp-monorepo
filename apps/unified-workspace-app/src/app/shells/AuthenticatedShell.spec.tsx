@@ -27,7 +27,6 @@ jest.mock('../views/Services', () => mockView('Services'));
 jest.mock('../views/Catalogue', () => mockView('Catalogue'));
 jest.mock('../views/Announcements', () => mockView('Announcements'));
 jest.mock('../views/Subscriptions', () => mockView('Subscriptions'));
-jest.mock('../views/NotificationsView', () => mockView('NotificationsView'));
 jest.mock('../views/FormAdmin', () => mockView('FormAdmin'));
 jest.mock('../views/EventLogs', () => mockView('EventLogs'));
 jest.mock('../views/AuditLog', () => mockView('AuditLog'));

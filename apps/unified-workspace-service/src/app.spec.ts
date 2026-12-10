@@ -40,7 +40,6 @@ const platformRoutes = [
   '/api/metrics/platform',
   '/api/audit',
   '/api/feedback',
-  '/api/notifications/history',
   '/api/forms',
   '/api/events',
   '/api/services/adoption',
@@ -68,7 +67,6 @@ describe('workspace API access', () => {
     ['post', '/api/announcements'],
     ['put', '/api/announcements/ann-1'],
     ['delete', '/api/announcements/ann-1'],
-    ['post', '/api/notifications/send'],
   ] as const)('rejects %s %s for a user without a platform role', async (method, path) => {
     const res = await request(createApp(signedInAs('none')))
       [method](path)

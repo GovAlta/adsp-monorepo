@@ -25,7 +25,6 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   { hash: 'services', label: 'Services', icon: 'settings', group: 'workspace', access: 'user' },
   { hash: 'announcements', label: 'Announcements', icon: 'megaphone', group: 'workspace', access: 'user' },
   { hash: 'subscriptions', label: 'Subscriptions', icon: 'notifications', group: 'operations', access: 'user' },
-  { hash: 'notifications', label: 'Notifications', icon: 'mail', group: 'operations', access: 'platform' },
   { hash: 'forms', label: 'Form Admin', icon: 'document-text', group: 'operations', access: 'platform' },
   { hash: 'adoption', label: 'Service Adoption', icon: 'analytics', group: 'operations', access: 'platform' },
   { hash: 'events', label: 'Event Logs', icon: 'pulse', group: 'operations', access: 'platform' },
@@ -39,5 +38,10 @@ export function visibleSections(
   session: SessionResponse,
   sections: WorkspaceSection[] = WORKSPACE_SECTIONS,
 ): WorkspaceSection[] {
-  return sections.filter((section) => section.access === 'user' || isPlatformUser(session));
+  const isPlatform = isPlatformUser(session);
+  return sections
+    .filter((section) => section.access === 'user' || isPlatform)
+    .map((section) =>
+      section.hash === 'subscriptions' && isPlatform ? { ...section, label: 'Subscriptions & Notifications' } : section,
+    );
 }

@@ -11,7 +11,6 @@ import { Feedback } from '../views/Feedback';
 import { FormAdmin } from '../views/FormAdmin';
 import { MyTenants } from '../views/MyTenants';
 import { NotFound } from '../views/NotFound';
-import { NotificationsView } from '../views/NotificationsView';
 import { Overview } from '../views/Overview';
 import { PlatformAdmin } from '../views/PlatformAdmin';
 import { Reports } from '../views/Reports';
@@ -32,8 +31,7 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
   services: () => <Catalogue />,
   adoption: (session) => <Services session={session} />,
   announcements: (session) => <Announcements session={session} />,
-  subscriptions: () => <Subscriptions />,
-  notifications: (session) => <NotificationsView session={session} />,
+  subscriptions: (session) => <Subscriptions session={session} />,
   forms: (session) => <FormAdmin session={session} />,
   events: () => <EventLogs />,
   audit: (session) => <AuditLog session={session} />,
