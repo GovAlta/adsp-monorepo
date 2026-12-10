@@ -175,3 +175,32 @@ Feature: File service
     Then the user views files with "autotest-type3" type on uploaded files page
     When the user clicks Reset button on uploaded files page
     Then the user views files for other types than "autotest-type3" on uploaded files page
+
+  @TEST_CS-6029 @REQ_CS-5784 @FileTypes @regression
+  Scenario: As a tenant admin, I can set a maximum file size for a file type
+    Given a service owner user is on Files overview page
+    And the user uses a desktop viewport for the file type editor
+    When the user selects "File types" tab for "File"
+    And the user clicks Add file type button on file types page
+    And the user enters "autotest-test-limit" on Add file type modal
+    And the user clicks Save button on Add file type modal
+    Then the user views file type page of "autotest-test-limit"
+    When the user enters "0.001" MB as the maximum file size on file type page
+    Then the user views the maximum file size error "Maximum file size must be a number from 0.01 to 1024 MB (1 GB)."
+    When the user enters "1025" MB as the maximum file size on file type page
+    Then the user views the maximum file size error "Maximum file size must be a number from 0.01 to 1024 MB (1 GB)."
+    When the user enters "1" MB as the maximum file size on file type page
+    Then the maximum file size error is no longer displayed
+    When the user clicks Save button on file type page
+    And the user clicks Back button on file type page
+    And the user clicks "Edit" button for the file type of "autotest-test-limit", "Protected A", "N/A"
+    Then the user views "1" MB as the maximum file size on file type page
+    When the user clicks Back button on file type page
+    And the user selects "Uploaded files" tab for "File"
+    Then the user views uploaded files page
+    When the user uploads a "2" MB file with file type "autotest-test-limit" on uploaded files page
+    Then the file upload response status is "413"
+    When the user selects "File types" tab for "File"
+    And the user clicks "Delete" button for the file type of "autotest-test-limit", "Protected A", "N/A"
+    And the user clicks Delete button on file type modal
+    Then the user "should not view" the file type of "autotest-test-limit", "Protected A", "N/A"

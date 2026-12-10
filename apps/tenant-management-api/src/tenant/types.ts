@@ -28,8 +28,9 @@ export interface Membership {
 }
 
 export interface MembershipReader {
-  // Keyed by realm, for the realms where the core user has a linked account.
-  findMemberships(coreUserId: string, realms: string[]): Promise<Record<string, Membership>>;
+  // Keyed by realm, for the realms where the core user has a linked account. With a client ID, the roles also include
+  // the account's effective roles of that client, such as those it gets through a composite role or a group.
+  findMemberships(coreUserId: string, realms: string[], clientId?: string): Promise<Record<string, Membership>>;
 }
 
 export interface WorkspaceClientRegistrar {

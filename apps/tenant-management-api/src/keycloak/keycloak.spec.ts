@@ -378,7 +378,7 @@ describe('KeycloakRealmService', () => {
               attributes: {
                 'pkce.code.challenge.method': 'S256',
                 'access.token.lifespan': '600',
-                'client.session.idle.timeout': '3600',
+                'client.offline.session.idle.timeout': '36000',
               },
               redirectUris: ['https://mcp.example.test/oauth/callback', 'http://localhost:3000/oauth/callback'],
               webOrigins: [],
@@ -647,7 +647,7 @@ describe('KeycloakRealmService', () => {
   });
 
   describe('createMembershipScope', () => {
-    it('creates the realm scope with only view-users and attaches it to the membership reader client', async () => {
+    it('creates the realm scope with only view-users and query-clients and attaches it to the membership reader client', async () => {
       const service = new KeycloakRealmServiceImpl(
         loggerMock,
         'https://access-service',
@@ -676,7 +676,10 @@ describe('KeycloakRealmService', () => {
       );
       expect(keycloakClientMock.clientScopes.addClientScopeMappings).toHaveBeenCalledWith(
         { realm: 'master', id: 'scope-123', client: 'my-realm-client-123' },
-        [{ id: 'view-users-id', name: 'view-users' }],
+        [
+          { id: 'view-users-id', name: 'view-users' },
+          { id: 'query-clients-id', name: 'query-clients' },
+        ],
       );
       expect(keycloakClientMock.clients.addOptionalClientScope).toHaveBeenCalledWith({
         realm: 'master',

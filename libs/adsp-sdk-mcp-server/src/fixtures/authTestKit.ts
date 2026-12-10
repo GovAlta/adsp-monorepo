@@ -22,6 +22,8 @@ export interface IssuedCodeOptions {
   refreshClaims?: Record<string, unknown>;
   accessExpiresIn?: number;
   refreshExpiresIn?: number;
+  /** The `scope` of the token response, such as `openid offline_access`; absent by default. */
+  scope?: string;
 }
 
 export interface AuthTestKit {
@@ -38,6 +40,8 @@ export interface AuthTestKit {
   issueCode(realm: string, codeChallenge: string, options?: IssuedCodeOptions): string;
   /** Form bodies the token endpoint received, oldest first. */
   tokenRequests(): URLSearchParams[];
+  /** Form bodies the revocation endpoint received, oldest first. A revoked refresh token stops working. */
+  revokeRequests(): URLSearchParams[];
   /** `down` makes the token endpoint answer 500. */
   setTokenMode(mode: 'ok' | 'down'): void;
   hostedAuth(publicUrl?: string, directoryServiceUrl?: string): HostedAuthConfig;
@@ -70,6 +74,7 @@ export async function createAuthTestKit(): Promise<AuthTestKit> {
   const codes = new Map<string, Grant & { codeChallenge: string }>();
   const refreshTokens = new Map<string, Grant & { clientId: string }>();
   const tokenBodies: URLSearchParams[] = [];
+  const revokeBodies: URLSearchParams[] = [];
   let tokenMode: 'ok' | 'down' = 'ok';
   let accessServiceUrl = '';
   const issuer = (realm: string) => `${accessServiceUrl}/auth/realms/${realm}`;
@@ -99,6 +104,7 @@ export async function createAuthTestKit(): Promise<AuthTestKit> {
       refresh_token: refreshToken,
       refresh_expires_in: grant.refreshExpiresIn ?? 1800,
       token_type: 'Bearer',
+      ...(grant.scope && { scope: grant.scope }),
     };
   }
 
@@ -144,6 +150,14 @@ export async function createAuthTestKit(): Promise<AuthTestKit> {
     const tokenPath = /^\/auth\/realms\/([^/]+)\/protocol\/openid-connect\/token$/.exec(req.url ?? '');
     if (tokenPath && req.method === 'POST') {
       void handleToken(decodeURIComponent(tokenPath[1]), req, res);
+      return;
+    }
+    if (/^\/auth\/realms\/[^/]+\/protocol\/openid-connect\/revoke$/.test(req.url ?? '') && req.method === 'POST') {
+      void readForm(req).then((form) => {
+        revokeBodies.push(form);
+        refreshTokens.delete(form.get('token') ?? '');
+        res.writeHead(200).end();
+      });
       return;
     }
     const match = /^\/auth\/realms\/([^/]+)\/protocol\/openid-connect\/certs$/.exec(req.url ?? '');
@@ -211,6 +225,7 @@ export async function createAuthTestKit(): Promise<AuthTestKit> {
       return code;
     },
     tokenRequests: () => [...tokenBodies],
+    revokeRequests: () => [...revokeBodies],
     setTokenMode: (mode) => {
       tokenMode = mode;
     },

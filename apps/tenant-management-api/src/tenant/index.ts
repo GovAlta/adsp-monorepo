@@ -28,6 +28,7 @@ interface TenantMiddlewareProps {
   realmService: RealmService;
   provisioning: ProvisioningTracker;
   membershipReader?: MembershipReader;
+  membershipCacheSkipClients?: string[];
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
 }
@@ -43,6 +44,7 @@ export function applyTenantMiddleware(
     realmService,
     provisioning,
     membershipReader,
+    membershipCacheSkipClients,
     creationLimitPerUser,
     workspaceRegistrar,
   }: TenantMiddlewareProps,
@@ -64,6 +66,7 @@ export function applyTenantMiddleware(
     auditService,
     provisioning,
     membershipReader,
+    membershipCacheSkipClients,
     creationLimitPerUser,
     workspaceRegistrar,
   });

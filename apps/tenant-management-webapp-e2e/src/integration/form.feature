@@ -42,7 +42,7 @@ Feature: Form
     And the user enters "Doctor, Nurse" as options and checks Required in Add question modal
     And the user clicks Save button in Add question modal
     When the user clicks "Add question" button in Access requests tab
-    And the user enters "residence" as question name, "Are you an Alberta resident?" as label and "Checkbox" as type in Add question modal
+    And the user enters "residence" as question name, "Are you an Alberta resident?" as label, "Checkbox" as type, "I agree" as checkbox text in Add question modal
     And the user clicks Save button in Add question modal
     Then the user views questions "phone_number, profession, residence" in Access requests tab
     And the user views the question of "profession" with options "Doctor, Nurse" and Required "Yes" in Access requests tab
