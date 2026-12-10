@@ -48,6 +48,7 @@ export interface ServiceUrls {
   auditServiceApiUrl?: string;
   tokenHandlerApiUrl?: string;
   clientSecretRotationApiUrl?: string;
+  permissionCatalogueApiUrl?: string;
   sharepointServiceApiUrl?: string;
 }
 

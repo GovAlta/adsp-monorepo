@@ -73,6 +73,18 @@ describe('fetchConfig sharepoint url and feature flags', () => {
     expect((await runConfig()).serviceUrls.sharepointServiceApiUrl).toBe('https://sharepoint-service.example');
   });
 
+  it('uses the tenant service directory entry for the permission catalogue API', async () => {
+    delete process.env.NX_PUBLIC_PERMISSION_CATALOGUE_API_URL;
+    mockDirectory(entries);
+    expect((await runConfig()).serviceUrls.permissionCatalogueApiUrl).toBe('https://tenant-service.example');
+  });
+
+  it('uses NX_PUBLIC_PERMISSION_CATALOGUE_API_URL when set', async () => {
+    process.env.NX_PUBLIC_PERMISSION_CATALOGUE_API_URL = 'http://localhost:3333';
+    mockDirectory(entries);
+    expect((await runConfig()).serviceUrls.permissionCatalogueApiUrl).toBe('http://localhost:3333');
+  });
+
   it('uses NX_PUBLIC_SHAREPOINT_SERVICE_URL when set', async () => {
     process.env.NX_PUBLIC_SHAREPOINT_SERVICE_URL = 'http://localhost:3350';
     mockDirectory([...entries, sharepointEntry]);
