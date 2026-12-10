@@ -234,6 +234,16 @@ jobs:
               (.metadata.annotations["image.openshift.io/triggers"] | fromjson | .[0].from.name) as $tag
               | .spec.template.spec.containers[0].image = ($images[$tag] // error("No image imported for \($tag)"))
             else . end)' "$RUNNER_TEMP/objects.json" > "$RUNNER_TEMP/pinned.json"
+      # Before the stack is applied: Grafana reads its optional dashboard volumes when its pod starts,
+      # so a dashboard ConfigMap created after the rollout stays empty in the new pod.
+      - name: Apply dashboards
+        if: needs.validate.outputs.dashboards == 'true'
+        env:
+          TARGET: ${{ github.job }}
+        run: |
+          set -euo pipefail
+          tools/observability/apply-dashboards.sh "adsp-$TARGET" "$DASHBOARDS_CM"
+          tools/observability/apply-dashboards.sh "adsp-$TARGET" "$TENANT_DASHBOARDS_CM" .openshift/observability/tenant-dashboards
       - name: Apply
         if: needs.validate.outputs.stack == 'true'
         env:
@@ -289,14 +299,6 @@ jobs:
             }
             echo "$deployment runs $actual"
           done
-      - name: Apply dashboards
-        if: needs.validate.outputs.dashboards == 'true'
-        env:
-          TARGET: ${{ github.job }}
-        run: |
-          set -euo pipefail
-          tools/observability/apply-dashboards.sh "adsp-$TARGET" "$DASHBOARDS_CM"
-          tools/observability/apply-dashboards.sh "adsp-$TARGET" "$TENANT_DASHBOARDS_CM" .openshift/observability/tenant-dashboards
 
   uat-approval:
     needs: [validate, mirror, dev]
