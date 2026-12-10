@@ -22,10 +22,12 @@ Run one stack per environment, owned by the platform team.
 `observability-stack.yml` deploys all three components together:
 
 - Tempo with persistent local storage and OTLP ingest (`4317`/`4318`)
-- OpenTelemetry Collector with retry queue, batching, and environment tagging
+- OpenTelemetry Collector with retry queue, batching, environment tagging, and per-pod routing of
+  metrics across replicas (see [Replicas and collector replicas](#replicas-and-collector-replicas))
 - Grafana with a pre-provisioned Tempo datasource and route
 - A Cluster Prometheus datasource for OpenShift cluster monitoring, scoped to the namespace; see
   [Cluster metrics](#cluster-metrics)
+- NetworkPolicies that limit who can reach the collector and Prometheus; see [Network access](#network-access)
 
 Application services should target the collector service, not Tempo directly.
 
@@ -181,9 +183,59 @@ Application services should export traces to:
 - OTLP gRPC: `http://otel-collector:4317`
 - OTLP HTTP: `http://otel-collector:4318`
 
+Only ADSP platform workloads in the same namespace can reach these; see [Network access](#network-access).
+
 Grafana reaches Tempo internally at:
 
 - `http://tempo:3200`
+
+## Network access
+
+Three ingress NetworkPolicies limit who can reach the collector and the two Prometheus instances. Each
+selects only its own pods; nothing else in the namespace is affected, and pods in other namespaces are
+refused.
+
+| Policy | Pods | Allowed from (same namespace) | Ports |
+|---|---|---|---|
+| `otel-collector-ingress` | `app=otel-collector` | `component=api` or `component=job` | 4317, 4318 (OTLP) |
+| | | `app=otel-collector` (metric routing, CS-6049) | 4319 |
+| | | `app=prometheus` (scrape) | 8889, 8888 |
+| `prometheus-ingress` | `app=prometheus` | `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
+| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write); `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
+
+- ADSP services, gateways and jobs already label their pods `component: api` or `component: job`, so no
+  service needs a redeploy. Databases, RabbitMQ and `component: app` frontends do not, and cannot send
+  telemetry (`api-docs-app` still carries `component: api`).
+- Rules for CS-6037, CS-6049 and CS-6052 have no effect until those ports or pods are deployed.
+- Kubelet probes, `oc port-forward`, `oc exec` and the Grafana Route are not affected.
+- The deploy account's `edit` role covers NetworkPolicies, so the workflow applies them.
+
+To allow a new workload:
+
+- **Send telemetry:** give its pod template `component: api` or `component: job`.
+- **Query a Prometheus:** add its `app` label to the `from` list of `prometheus-ingress` or
+  `prometheus-long-term-ingress`, in review. For a one-off query, use
+  `oc port-forward deployment/prometheus 9090` instead.
+
+### Verifying in an environment
+
+```sh
+ns=adsp-dev
+body='{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"netpol-probe"}}]},"scopeMetrics":[{"metrics":[{"name":"netpol_probe","gauge":{"dataPoints":[{"asInt":"1"}]}}]}]}]}'
+probe() {  # probe <name> [labels]
+  oc run "$1" -n $ns --rm -i --restart=Never --image=registry.access.redhat.com/ubi9/ubi-minimal \
+    ${2:+--labels="$2"} --command -- sh -c "
+      curl -s -m 5 -o /dev/null -w 'otlp %{http_code}\n' -H 'Content-Type: application/json' \
+        -d '$body' http://otel-collector:4318/v1/metrics || echo 'otlp blocked'
+      curl -s -m 5 -o /dev/null -w 'prometheus %{http_code}\n' 'http://prometheus:9090/api/v1/query?query=up' \
+        || echo 'prometheus blocked'"
+}
+probe netpol-denied                     # otlp blocked, prometheus blocked
+probe netpol-allowed component=api      # otlp 200, prometheus blocked
+oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://prometheus:9090/api/v1/query?query=up' | head -c 80   # {"status":"success"...
+```
+
+Then check in Grafana that Tempo and Prometheus still show every service.
 
 ## Cluster metrics
 
@@ -266,18 +318,38 @@ as `exported_instance` because `instance` is the scrape target. Without a per-re
 a service produced identical label sets and the exporter kept only the last writer, so counters read
 low and `increase()` mistook the drops for resets.
 
-A pod's series is not pinned to one collector replica. OTLP goes through the load-balanced service, so
-successive exports from one pod land on different collectors and each collector keeps the last value
-it received; measured in dev on 2026-12-04, 155 of 195 `http_server_request_count_total` series were
-on both collector targets, 110 of them with different values. Counters are cumulative, so the larger
-value is the current one. Totals for reports therefore take the max across collector targets first,
-then sum the pods:
+Each pod's metric series is exposed by one collector replica. OTLP ingest goes through the
+load-balanced service, so an export can land on any replica. That replica's `load_balancing/metrics`
+exporter forwards it, by a hash of its resource attributes (which include `service.instance.id`), to
+the owning replica's `otlp/routed` receiver on port `4319`. Replicas are found through the headless
+`otel-collector-metrics` service, which lists only ready pods. Only the owning replica runs the metrics
+processors and the Prometheus exporter for that pod.
+
+Before this routing, successive exports from one pod landed on different collectors and each kept the
+last value it received; measured in dev on 2026-12-04, 155 of 195 `http_server_request_count_total`
+series were on both collector targets, 110 of them with different values, and totals had to take
+`max without (instance)` first. Totals for reports now sum the pods directly:
 
 ```promql
-sum without (service_instance_id, exported_instance) (
-  max without (instance) (http_server_request_count_total{service_name="form-service"})
+sum without (instance, service_instance_id, exported_instance) (
+  http_server_request_count_total{service_name="form-service"}
 )
 ```
+
+To check that no pod is exposed twice, this returns no series:
+
+```promql
+count without (instance) (http_server_request_count_total) > 1
+```
+
+When the set of ready collector replicas changes (rollout, scale or restart), about 1/N of the pods
+move to another replica. The replica that lost a pod keeps exposing its last value until the
+Prometheus exporter expires it (`metric_expiration`, 5 minutes by default), so for up to 5 minutes the
+check above can return series and summed totals read high. `max without (instance)` stays correct
+during that window.
+
+Span metrics and service graph metrics are not routed. Each replica derives them from the spans it
+received, so they are partial counts per replica and summing across replicas is already correct.
 
 Dashboard panels aggregate with `sum by (...)` or `histogram_quantile(... sum by (le) ...)`, which
 drops the per-pod labels, so this change does not alter them.

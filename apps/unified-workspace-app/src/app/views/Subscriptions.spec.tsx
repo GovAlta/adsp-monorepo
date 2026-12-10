@@ -1,35 +1,64 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useLinks } from '../links';
+import { tenantFetch } from '../tokenHandler';
+import { useTenantConnections } from '../TenantConnectionsContext';
 import { Subscriptions } from './Subscriptions';
 
 jest.mock('../links');
+jest.mock('../tokenHandler');
+jest.mock('../TenantConnectionsContext');
 
-const subscriptions = [
-  {
-    tenantId: 'urn:t1',
-    tenantName: 'Health Link Alberta',
-    typeName: 'Form status updates',
-    channels: ['email'],
-    subscriberId: '2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
-  },
-  {
-    tenantId: 'urn:t1',
-    tenantName: 'Health Link Alberta',
-    typeName: 'Application health check change',
-    channels: ['email', 'sms'],
-    subscriberId: '2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
-  },
-  {
-    tenantId: 'urn:t2',
-    tenantName: 'Land Titles',
-    typeName: 'Payment received',
-    channels: ['slack'],
-    subscriberId: 'a1c3e9f0-7b2d-4e5f-9a1b-2c3d4e5f6a7b',
-  },
+const tenants = [
+  { id: 'urn:t1', name: 'Health Link Alberta', roles: ['tenant-admin'] },
+  { id: 'urn:t2', name: 'Land Titles', roles: ['tenant-admin'] },
 ];
 
-const renderSubscriptions = async (body: object) => {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => body }) as unknown as typeof fetch;
+const subscriberResponses: Record<string, { id: string; subscriptions: unknown[] }> = {
+  'urn:t1': {
+    id: '2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
+    subscriptions: [
+      { typeId: 'form-status', type: { name: 'Form status updates', channels: ['email'] } },
+      { typeId: 'health-check', type: { name: 'Application health check change', channels: ['email', 'sms'] } },
+    ],
+  },
+  'urn:t2': {
+    id: 'a1c3e9f0-7b2d-4e5f-9a1b-2c3d4e5f6a7b',
+    subscriptions: [{ typeId: 'payment', type: { name: 'Payment received', channels: ['slack'] } }],
+  },
+};
+
+interface RenderOptions {
+  membershipsAvailable?: boolean;
+  memberTenants?: typeof tenants;
+  states?: Record<string, string>;
+  responses?: typeof subscriberResponses;
+}
+
+const renderSubscriptions = async ({
+  membershipsAvailable = true,
+  memberTenants = tenants,
+  states = { 'urn:t1': 'connected', 'urn:t2': 'connected' },
+  responses = subscriberResponses,
+}: RenderOptions = {}) => {
+  global.fetch = jest
+    .fn()
+    .mockResolvedValue({
+      ok: true,
+      json: async () => ({ tenants: memberTenants, membershipsAvailable }),
+    }) as unknown as typeof fetch;
+
+  jest
+    .mocked(useTenantConnections)
+    .mockReturnValue({ states, ready: true, connect: jest.fn(), connectAll: jest.fn() });
+
+  jest.mocked(tenantFetch).mockImplementation(
+    async (tenantId: string) =>
+      ({
+        ok: true,
+        json: async () => responses[tenantId] ?? { id: tenantId, subscriptions: [] },
+      }) as unknown as Response,
+  );
+
   const view = render(<Subscriptions />);
   await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
   return view;
@@ -37,6 +66,7 @@ const renderSubscriptions = async (body: object) => {
 
 describe('Subscriptions', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     jest.mocked(useLinks).mockReturnValue({
       environment: 'adsp-dev',
       tenantAdminUrl: null,
@@ -50,7 +80,7 @@ describe('Subscriptions', () => {
   });
 
   test('lists every subscription with its tenant and type', async () => {
-    await renderSubscriptions({ subscriptions, membershipsAvailable: true });
+    await renderSubscriptions();
 
     expect(screen.getAllByText('Health Link Alberta').length).toBe(2);
     expect(screen.getByText('Land Titles')).toBeTruthy();
@@ -59,7 +89,7 @@ describe('Subscriptions', () => {
   });
 
   test('shows the channels for each subscription', async () => {
-    const { container } = await renderSubscriptions({ subscriptions, membershipsAvailable: true });
+    const { container } = await renderSubscriptions();
 
     const badges = Array.from(container.querySelectorAll('goa-badge'));
     expect(badges.map((badge) => badge.getAttribute('content'))).toEqual(
@@ -67,14 +97,25 @@ describe('Subscriptions', () => {
     );
   });
 
+  test('only reads tenants the caller is connected to', async () => {
+    await renderSubscriptions({ states: { 'urn:t1': 'connected', 'urn:t2': 'failed' } });
+
+    expect(tenantFetch).toHaveBeenCalledWith(
+      'urn:t1',
+      'notification-service',
+      '/subscription/v1/subscribers/my-subscriber?includeSubscriptions=true',
+    );
+    expect(tenantFetch).not.toHaveBeenCalledWith('urn:t2', expect.anything(), expect.anything());
+  });
+
   test('opens the subscriber app for that subscriber when Manage is clicked', async () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
-    await renderSubscriptions({ subscriptions, membershipsAvailable: true });
+    await renderSubscriptions();
 
     fireEvent(screen.getAllByText('Manage')[0], new CustomEvent('_click'));
 
     expect(open).toHaveBeenCalledWith(
-      'https://subscriber.example.ca/subscriptions/2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
+      'https://subscriber.example.ca/2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
       '_blank',
       'noopener,noreferrer',
     );
@@ -84,13 +125,13 @@ describe('Subscriptions', () => {
     jest
       .mocked(useLinks)
       .mockReturnValue({ environment: null, tenantAdminUrl: null, subscriberAppUrl: null, groups: [] });
-    const { container } = await renderSubscriptions({ subscriptions, membershipsAvailable: true });
+    const { container } = await renderSubscriptions();
 
     expect(container.querySelector('goa-button')).toBeNull();
   });
 
   test('filters by tenant or subscription type', async () => {
-    const { container } = await renderSubscriptions({ subscriptions, membershipsAvailable: true });
+    const { container } = await renderSubscriptions();
 
     fireEvent(
       container.querySelector('goa-input') as Element,
@@ -102,7 +143,7 @@ describe('Subscriptions', () => {
   });
 
   test('narrows the list to one tenant from the tenant dropdown', async () => {
-    const { container } = await renderSubscriptions({ subscriptions, membershipsAvailable: true });
+    const { container } = await renderSubscriptions();
 
     fireEvent(
       container.querySelector('goa-dropdown') as Element,
@@ -114,7 +155,7 @@ describe('Subscriptions', () => {
   });
 
   test('shows a message when no subscription matches the search', async () => {
-    const { container } = await renderSubscriptions({ subscriptions, membershipsAvailable: true });
+    const { container } = await renderSubscriptions();
 
     fireEvent(
       container.querySelector('goa-input') as Element,
@@ -125,13 +166,18 @@ describe('Subscriptions', () => {
   });
 
   test('says there are no subscriptions, not that the search found nothing', async () => {
-    await renderSubscriptions({ subscriptions: [], membershipsAvailable: true });
+    await renderSubscriptions({
+      responses: {
+        'urn:t1': { id: 'sub-1', subscriptions: [] },
+        'urn:t2': { id: 'sub-2', subscriptions: [] },
+      },
+    });
 
     expect(screen.getByText('You have no active subscriptions')).toBeTruthy();
   });
 
   test('warns when tenant memberships are unavailable, instead of saying there are no subscriptions', async () => {
-    await renderSubscriptions({ subscriptions: [], membershipsAvailable: false });
+    await renderSubscriptions({ membershipsAvailable: false, memberTenants: [], states: {} });
 
     expect(screen.getByText(/tenant memberships couldn't be loaded/)).toBeTruthy();
     expect(screen.queryByText('You have no active subscriptions')).toBeNull();

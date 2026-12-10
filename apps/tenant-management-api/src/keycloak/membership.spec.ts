@@ -13,14 +13,26 @@ describe('membership', () => {
     },
   });
 
-  // Users in each realm, by core user ID.
-  function keycloakWith(users: Record<string, Record<string, { id: string; enabled: boolean }>>) {
+  const GATEWAY = 'urn:ads:platform:tenant-metrics-gateway';
+
+  // Users in each realm, by core user ID, and the realms that have the gateway client.
+  function keycloakWith(
+    users: Record<string, Record<string, { id: string; enabled: boolean }>>,
+    gatewayRealms: string[] = [],
+  ) {
     return {
       users: {
         find: jest.fn(({ realm, idpUserId }) =>
           Promise.resolve(users[realm]?.[idpUserId] ? [users[realm][idpUserId]] : []),
         ),
         listRoleMappings: jest.fn(({ realm }) => Promise.resolve(adspRoles(realm))),
+        // The viewer role comes through tenant-admin, so it's only in the effective (composite) mappings.
+        listCompositeClientRoleMappings: jest.fn(() => Promise.resolve([{ name: 'tenant-metrics-viewer' }])),
+      },
+      clients: {
+        find: jest.fn(({ realm, clientId }) =>
+          Promise.resolve(clientId === GATEWAY && gatewayRealms.includes(realm) ? [{ id: `${realm}-gateway` }] : []),
+        ),
       },
     };
   }
@@ -99,6 +111,62 @@ describe('membership', () => {
         'realm-b': { userId: 'b-user', roles: ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'] },
       });
       expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining("'realm-a'"), expect.anything());
+    });
+
+    it('adds the effective roles of the requested client, such as one included in tenant-admin', async () => {
+      const keycloak = keycloakWith({ 'realm-a': { 'core-user': { id: 'a-user', enabled: true } } }, ['realm-a']);
+      const reader = createMembershipReader(loggerMock, () =>
+        Promise.resolve(keycloak as unknown as KeycloakAdminClient),
+      );
+
+      expect(await reader.findMemberships('core-user', ['realm-a'], GATEWAY)).toEqual({
+        'realm-a': {
+          userId: 'a-user',
+          roles: ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin', `${GATEWAY}:tenant-metrics-viewer`],
+        },
+      });
+      expect(keycloak.users.listCompositeClientRoleMappings).toHaveBeenCalledWith({
+        realm: 'realm-a',
+        id: 'a-user',
+        clientUniqueId: 'realm-a-gateway',
+      });
+    });
+
+    it('lists an effective role that is also assigned directly only once', async () => {
+      const keycloak = keycloakWith({ 'realm-a': { 'core-user': { id: 'a-user', enabled: true } } });
+      keycloak.clients.find.mockResolvedValueOnce([{ id: 'tenant-service' }]);
+      keycloak.users.listCompositeClientRoleMappings.mockResolvedValueOnce([{ name: 'tenant-admin' }]);
+      const reader = createMembershipReader(loggerMock, () =>
+        Promise.resolve(keycloak as unknown as KeycloakAdminClient),
+      );
+
+      const memberships = await reader.findMemberships('core-user', ['realm-a'], 'urn:ads:platform:tenant-service');
+
+      expect(memberships['realm-a'].roles).toEqual(['reviewer', 'urn:ads:platform:tenant-service:tenant-admin']);
+    });
+
+    it('adds no roles for a client that the realm does not have', async () => {
+      const keycloak = keycloakWith({ 'realm-a': { 'core-user': { id: 'a-user', enabled: true } } });
+      const reader = createMembershipReader(loggerMock, () =>
+        Promise.resolve(keycloak as unknown as KeycloakAdminClient),
+      );
+
+      expect(await reader.findMemberships('core-user', ['realm-a'], GATEWAY)).toEqual({
+        'realm-a': { userId: 'a-user', roles: ['reviewer', 'urn:ads:platform:tenant-service:tenant-admin'] },
+      });
+      expect(keycloak.users.listCompositeClientRoleMappings).not.toHaveBeenCalled();
+    });
+
+    it('looks up no client without one requested', async () => {
+      const keycloak = keycloakWith({ 'realm-a': { 'core-user': { id: 'a-user', enabled: true } } }, ['realm-a']);
+      const reader = createMembershipReader(loggerMock, () =>
+        Promise.resolve(keycloak as unknown as KeycloakAdminClient),
+      );
+
+      await reader.findMemberships('core-user', ['realm-a']);
+
+      expect(keycloak.clients.find).not.toHaveBeenCalled();
+      expect(keycloak.users.listCompositeClientRoleMappings).not.toHaveBeenCalled();
     });
 
     it('fails on bad credentials instead of retrying every realm', async () => {

@@ -19,7 +19,7 @@ import {
   configurationSchema,
   createRestrictedDirectory,
 } from './token';
-import { createPlatformClients } from './platform-clients';
+import { createPlatformClients, overlayPlatformClients } from './platform-clients';
 import { applyMultiTenantMiddleware, CoreRealmConfiguration, createCoreRealmRepository } from './multi-tenant';
 import { createRedisRepository } from './redis';
 
@@ -104,10 +104,11 @@ const initializeApp = async (): Promise<express.Application> => {
       },
       combineConfiguration: function (tenant, core, tenantId) {
         upstreamDirectory ??= createRestrictedDirectory(directory, allowedUpstreamDomains, logger);
+        const coreClients = overlayPlatformClients(core?.['clients'], platformClients);
         // Requests without a tenant get no clients, except the core realm clients that only multi-tenant sign in uses.
         return tenantId
           ? new TokenHandlerConfiguration(accessServiceUrl, logger, upstreamDirectory, repository, tenantId, {
-              clients: combineClients(tenant?.['clients'], core?.['clients']),
+              clients: combineClients(tenant?.['clients'], coreClients),
             })
           : new CoreRealmConfiguration(
               accessServiceUrl,
@@ -115,13 +116,14 @@ const initializeApp = async (): Promise<express.Application> => {
               upstreamDirectory,
               repository,
               coreRealmRepository,
-              core?.['clients']
+              coreClients
             );
       },
       // Register core clients that are provided to all tenants.
-      serviceConfigurations: Object.keys(platformClients).length
-        ? [{ serviceId, configuration: { clients: platformClients } }]
-        : [],
+      serviceConfigurations:
+        environment.PUBLISH_PLATFORM_CLIENTS && Object.keys(platformClients).length
+          ? [{ serviceId, configuration: { clients: platformClients } }]
+          : [],
       enableConfigurationInvalidation: true,
       useLongConfigurationCacheTTL: true,
       events: [ClientRegisteredEventDefinition],

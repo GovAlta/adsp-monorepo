@@ -1,4 +1,5 @@
 import { UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import { InvalidOperationError } from '@core-services/core-common';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
 import { getMemberships } from './memberships';
@@ -13,7 +14,9 @@ describe('getMemberships', () => {
     { id: 'b', name: 'Tenant B', realm: 'realm-b', status: 'active' },
     { id: 'c', name: 'Tenant C', realm: 'realm-c', status: 'active' },
   ];
-  const coreUser = { id: 'core-user', name: 'Tester', isCore: true, roles: [] };
+  const coreUser = { id: 'core-user', name: 'Tester', isCore: true, roles: [], token: { azp: 'tenant-admin-app' } };
+  const gatewayUser = { ...coreUser, token: { azp: 'urn:ads:platform:tenant-metrics-gateway' } };
+  const request = (user: unknown, query: Record<string, unknown> = {}) => ({ user, query }) as unknown as Request;
 
   beforeEach(() => {
     repositoryMock.find.mockReset();
@@ -29,14 +32,10 @@ describe('getMemberships', () => {
     const res = { send: jest.fn() };
     const next = jest.fn();
 
-    await getMemberships(loggerMock, repositoryMock, readerMock)(
-      { user: coreUser } as unknown as Request,
-      res as unknown as Response,
-      next,
-    );
+    await getMemberships(loggerMock, repositoryMock, readerMock)(request(coreUser), res as unknown as Response, next);
 
     expect(repositoryMock.find).toHaveBeenCalledWith({ activeOnly: true });
-    expect(readerMock.findMemberships).toHaveBeenCalledWith('core-user', ['realm-a', 'realm-b', 'realm-c']);
+    expect(readerMock.findMemberships).toHaveBeenCalledWith('core-user', ['realm-a', 'realm-b', 'realm-c'], undefined);
     expect(res.send).toHaveBeenCalledWith({
       results: [
         {
@@ -63,10 +62,51 @@ describe('getMemberships', () => {
     const handler = getMemberships(loggerMock, repositoryMock, readerMock);
 
     for (let i = 0; i < 2; i++) {
-      await handler({ user: coreUser } as unknown as Request, { send: jest.fn() } as unknown as Response, jest.fn());
+      await handler(request(coreUser), { send: jest.fn() } as unknown as Response, jest.fn());
     }
 
     expect(readerMock.findMemberships).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the effective roles of the requested client, and caches them apart from the plain result', async () => {
+    readerMock.findMemberships.mockResolvedValue({ 'realm-a': { userId: 'a-user', roles: [] } });
+    const handler = getMemberships(loggerMock, repositoryMock, readerMock);
+    const client = 'urn:ads:platform:tenant-metrics-gateway';
+
+    await handler(request(coreUser, { client }), { send: jest.fn() } as unknown as Response, jest.fn());
+    await handler(request(coreUser), { send: jest.fn() } as unknown as Response, jest.fn());
+    await handler(request(coreUser, { client }), { send: jest.fn() } as unknown as Response, jest.fn());
+
+    // One read with the client and one without; the third call is served from the cache.
+    expect(readerMock.findMemberships.mock.calls.map(([, , clientId]) => clientId)).toStrictEqual([client, undefined]);
+  });
+
+  it.each([['tenant-metrics-viewer'], ['urn:ads:platform:x?y'], [['urn:ads:platform:a', 'urn:ads:platform:b']]])(
+    'rejects a client that is not one ADSP client ID: %p',
+    async (client) => {
+      const next = jest.fn();
+
+      await getMemberships(loggerMock, repositoryMock, readerMock)(
+        request(coreUser, { client }),
+        { send: jest.fn() } as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(readerMock.findMemberships).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads fresh memberships for callers of a cache skip client, and keeps the cache for others', async () => {
+    readerMock.findMemberships.mockResolvedValue({ 'realm-a': { userId: 'a-user', roles: [] } });
+    const handler = getMemberships(loggerMock, repositoryMock, readerMock, ['urn:ads:platform:tenant-metrics-gateway']);
+
+    for (const user of [gatewayUser, gatewayUser, coreUser, coreUser]) {
+      await handler(request(user), { send: jest.fn() } as unknown as Response, jest.fn());
+    }
+
+    // Both gateway calls read fresh; the first other call uses the result the second gateway call cached.
+    expect(readerMock.findMemberships).toHaveBeenCalledTimes(2);
   });
 
   it('rejects tenant users', async () => {
@@ -74,7 +114,7 @@ describe('getMemberships', () => {
     const next = jest.fn();
 
     await getMemberships(loggerMock, repositoryMock, readerMock)(
-      { user: tenantUser } as unknown as Request,
+      request(tenantUser),
       { send: jest.fn() } as unknown as Response,
       next,
     );

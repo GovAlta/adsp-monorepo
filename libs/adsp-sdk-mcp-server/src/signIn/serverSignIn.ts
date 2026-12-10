@@ -18,6 +18,10 @@ const REJECTION_TTL_MS = 5 * 60_000;
 const CORE_IDENTITY_PROVIDER = 'core';
 const TENANT_SERVICE_ID = 'urn:ads:platform:tenant-service';
 const TENANT_ADMIN_ROLE = 'tenant-admin';
+// Tenant sign-ins outlive the realm's 30-minute SSO Session Idle only as offline sessions.
+const OFFLINE_ACCESS_SCOPE = 'offline_access';
+// Refreshing never extends a sign-in past this, since offline sessions last up to the realm's 30 days.
+const SIGN_IN_MAX_MS = 10 * 60 * 60_000;
 
 export interface TenantIdentity {
   /** The verified email of the caller's core sign-in. A tenant-realm user is another record, so `sub` can't match. */
@@ -139,12 +143,17 @@ interface StoredToken extends ServerToken {
   accessExpiresAt: number;
   refreshToken?: string;
   refreshExpiresAt: number;
+  /** Set at sign-in and kept through refreshes. Absent on tokens saved before sign-ins were capped. */
+  signInExpiresAt?: number;
 }
+
+type RefreshGrant = Required<Pick<StoredToken, 'refreshToken' | 'signInExpiresAt'>>;
 
 interface TokenResponse {
   access_token?: unknown;
   refresh_token?: unknown;
   refresh_expires_in?: unknown;
+  scope?: unknown;
 }
 
 // Realms never contain ':', so the caller's sub can't make two keys collide.
@@ -187,7 +196,7 @@ export function createServerSignIn({
   const redirectUri = `${publicUrl}/oauth/callback`;
   // Keycloak rotates refresh tokens, so two refreshes racing with the same one would end the caller's session.
   const refreshing = new Map<string, Promise<StoredToken | undefined>>();
-  const endpoint = (realm: string, path: 'auth' | 'token') => {
+  const endpoint = (realm: string, path: 'auth' | 'token' | 'revoke') => {
     const val = `${issuerFor(accessServiceUrl, realm)}/protocol/openid-connect/${path}`;
     return val;
   };
@@ -205,10 +214,24 @@ export function createServerSignIn({
     return (await response.json()) as TokenResponse;
   }
 
+  // Best effort: the token is dropped either way, and Keycloak ends an unused offline session on its own.
+  async function revoke(realm: string, { clientId, refreshToken }: StoredToken): Promise<void> {
+    if (!refreshToken) {
+      return;
+    }
+    await fetch(endpoint(realm, 'revoke'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: clientId, token: refreshToken, token_type_hint: 'refresh_token' }),
+      signal: AbortSignal.timeout(fetchTimeoutMs),
+    }).catch(() => undefined);
+  }
+
   async function toStoredToken(
     request: ServerTokenRequest,
     body: TokenResponse,
     issuedAt: number,
+    signInExpiresAt: number,
   ): Promise<StoredToken> {
     if (typeof body.access_token !== 'string') {
       throw new SignInFailedError('Keycloak returned no access token');
@@ -232,7 +255,12 @@ export function createServerSignIn({
     }
 
     const refreshLifetimeSeconds = typeof body.refresh_expires_in === 'number' ? body.refresh_expires_in : 0;
-    const refreshable = typeof body.refresh_token === 'string' && refreshLifetimeSeconds > 0;
+    const offline = typeof body.scope === 'string' && body.scope.split(' ').includes(OFFLINE_ACCESS_SCOPE);
+    // Keycloak sends 0 for an offline token when the realm doesn't limit offline sessions.
+    const keycloakRefreshExpiresAt =
+      refreshLifetimeSeconds > 0 ? issuedAt + refreshLifetimeSeconds * 1000 : offline ? signInExpiresAt : 0;
+    const refreshExpiresAt = Math.min(keycloakRefreshExpiresAt, signInExpiresAt);
+    const refreshable = typeof body.refresh_token === 'string' && refreshExpiresAt > issuedAt;
     return {
       clientId: request.clientId,
       accessToken: body.access_token,
@@ -241,9 +269,8 @@ export function createServerSignIn({
         email: extra['email'],
         emailVerified: extra['emailVerified'] === true,
       }),
-      ...(refreshable
-        ? { refreshToken: body.refresh_token as string, refreshExpiresAt: issuedAt + refreshLifetimeSeconds * 1000 }
-        : { refreshExpiresAt: 0 }),
+      ...(refreshable ? { refreshToken: body.refresh_token as string, refreshExpiresAt } : { refreshExpiresAt: 0 }),
+      signInExpiresAt,
     };
   }
 
@@ -275,29 +302,29 @@ export function createServerSignIn({
     return undefined;
   }
 
-  function refresh(request: ServerTokenRequest, refreshToken: string): Promise<StoredToken | undefined> {
+  function refresh(request: ServerTokenRequest, grant: RefreshGrant): Promise<StoredToken | undefined> {
     const key = tokenKey(request);
     const inFlight = refreshing.get(key);
     if (inFlight) {
       return inFlight;
     }
     // Guards this process; the store's lock guards the others.
-    const refreshing_ = locked(request, refreshToken, key);
+    const refreshing_ = locked(request, grant, key);
     refreshing.set(key, refreshing_);
     return refreshing_;
   }
 
   async function locked(
     request: ServerTokenRequest,
-    refreshToken: string,
+    grant: RefreshGrant,
     key: string,
   ): Promise<StoredToken | undefined> {
     const lock = await store.acquire(`lock:refresh:${key}`, REFRESH_LOCK_TTL_MS);
     if (!lock) {
-      return awaitRefreshElsewhere(key, refreshToken).finally(() => refreshing.delete(key));
+      return awaitRefreshElsewhere(key, grant.refreshToken).finally(() => refreshing.delete(key));
     }
     try {
-      return await requestRefresh(request, refreshToken, key);
+      return await requestRefresh(request, grant, key);
     } finally {
       await lock.release();
     }
@@ -305,7 +332,7 @@ export function createServerSignIn({
 
   function requestRefresh(
     request: ServerTokenRequest,
-    refreshToken: string,
+    { refreshToken, signInExpiresAt }: RefreshGrant,
     key: string,
   ): Promise<StoredToken | undefined> {
     const issuedAt = now();
@@ -314,7 +341,7 @@ export function createServerSignIn({
       client_id: request.clientId,
       refresh_token: refreshToken,
     })
-      .then((body) => toStoredToken(request, body, issuedAt))
+      .then((body) => toStoredToken(request, body, issuedAt, signInExpiresAt))
       .then(async (token) => {
         await save(request, token);
         return token;
@@ -384,7 +411,8 @@ export function createServerSignIn({
         return toServerToken(stored);
       }
       if (stored.refreshToken && stored.refreshExpiresAt > now()) {
-        const refreshed = await refresh(request, stored.refreshToken);
+        const { refreshToken, signInExpiresAt = now() + SIGN_IN_MAX_MS } = stored;
+        const refreshed = await refresh(request, { refreshToken, signInExpiresAt });
         if (refreshed) {
           return toServerToken(refreshed);
         }
@@ -406,7 +434,10 @@ export function createServerSignIn({
     findToken,
 
     async forget(callerSub, realm) {
-      await store.delete(tokenKey({ callerSub, realm }));
+      const stored = await store.take<StoredToken>(tokenKey({ callerSub, realm }));
+      if (stored) {
+        await revoke(realm, stored);
+      }
     },
 
     async beginPageSignIn(request, returnTo) {
@@ -425,7 +456,7 @@ export function createServerSignIn({
         response_type: 'code',
         client_id: pending.clientId,
         redirect_uri: redirectUri,
-        scope: 'openid',
+        scope: pending.tenant ? `openid ${OFFLINE_ACCESS_SCOPE}` : 'openid',
         state,
         code_challenge: challengeFor(pending.codeVerifier),
         code_challenge_method: 'S256',
@@ -451,7 +482,7 @@ export function createServerSignIn({
       });
       let token: StoredToken;
       try {
-        token = await toStoredToken(pending, body, issuedAt);
+        token = await toStoredToken(pending, body, issuedAt, issuedAt + SIGN_IN_MAX_MS);
       } catch (err) {
         if (err instanceof TenantSignInRejectedError) {
           await store.set(rejectedKey(pending), err.reason, REJECTION_TTL_MS);
@@ -459,7 +490,12 @@ export function createServerSignIn({
         }
         throw err;
       }
+      const replaced = await store.get<StoredToken>(tokenKey(pending));
       await save(pending, token);
+      // Otherwise the replaced token's offline session lingers until Keycloak's idle timeout ends it.
+      if (replaced && replaced.refreshToken !== token.refreshToken) {
+        await revoke(pending.realm, replaced);
+      }
       if (pending.tenant) {
         await store.delete(rejectedKey(pending));
       }

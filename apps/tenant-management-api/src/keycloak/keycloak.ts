@@ -314,8 +314,8 @@ export class KeycloakRealmServiceImpl implements RealmService {
   }
 
   /**
-   * Creates the `<prefix><realm>` scope of the membership reader, holding only view-users of the new realm, the same way
-   * as the rotation notice scope. tools/keycloak/setup-realm-scopes.mjs repairs a missed one.
+   * Creates the `<prefix><realm>` scope of the membership reader, holding only MEMBERSHIP_READER_REALM_ROLES of the new
+   * realm, the same way as the rotation notice scope. tools/keycloak/setup-realm-scopes.mjs repairs a missed one.
    */
   private async createMembershipScope(realm: string): Promise<void> {
     await this.createRealmScope(realm, 'membership', MEMBERSHIP_READER_REALM_ROLES, this.membershipReader);

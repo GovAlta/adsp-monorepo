@@ -60,6 +60,8 @@ export const createEnvironment = (
       BUILDER_APP_URL: envalid.url({ default: '' }),
       // Public URL of the ADSP Unified Workspace; its client is registered in the core configuration if set.
       UNIFIED_WORKSPACE_APP_URL: envalid.url({ default: '' }),
+      // Local runs against a shared environment set this to false, so they don't overwrite its platform clients.
+      PUBLISH_PLATFORM_CLIENTS: envalid.bool({ default: true }),
     },
     {
       reporter: ({ errors }) => {
