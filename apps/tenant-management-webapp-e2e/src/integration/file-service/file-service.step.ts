@@ -1033,3 +1033,52 @@ Then('the user views files for other types than {string} on uploaded files page'
       expect(counter).to.gt(0);
     });
 });
+
+Given('the user uses a desktop viewport for the file type editor', function () {
+  cy.viewport(1920, 1080);
+});
+
+When('the user enters {string} MB as the maximum file size on file type page', function (size: string) {
+  fileServiceObj.fileTypeMaximumSizeInput().shadow().find('input').clear({ force: true });
+  fileServiceObj.fileTypeMaximumSizeInput().shadow().find('input').type(size, {
+    delay: 200,
+    force: true,
+  });
+});
+
+Then('the user views {string} MB as the maximum file size on file type page', function (size: string) {
+  fileServiceObj.fileTypeMaximumSizeInput().shadow().find('input').should('have.value', size);
+});
+
+Then('the user views the maximum file size error {string}', function (message: string) {
+  fileServiceObj.fileTypeMaximumSizeFormItem().should('have.attr', 'error', message);
+});
+
+Then('the maximum file size error is no longer displayed', function () {
+  fileServiceObj.fileTypeMaximumSizeFormItem().should(($item) => {
+    expect($item.attr('error') || '').to.equal('');
+  });
+});
+
+When(
+  'the user uploads a {string} MB file with file type {string} on uploaded files page',
+  function (size: string, fileType: string) {
+    const bytes = Number(size) * 1024 * 1024;
+    expect(bytes).to.be.a('number').and.to.be.greaterThan(0);
+    expect(Number.isInteger(bytes)).to.equal(true);
+    fileServiceObj
+      .uploadedFilesFileInput()
+      .selectFile(
+        { contents: Cypress.Buffer.alloc(bytes), fileName: 'autotest-size-limit.txt', mimeType: 'text/plain' },
+        { force: true }
+      );
+    fileServiceObj.uploadedFilesTypeDropdown().shadow().find('input').click({ force: true });
+    fileServiceObj.uploadedFilesTypeDropdown().shadow().find('li').contains(fileType).click({ force: true });
+    cy.intercept('POST', '**/file/v1/files*').as('fileSizeLimitUpload');
+    fileServiceObj.uploadedFilesUploadButton().shadow().find('button').should('not.be.disabled').click({ force: true });
+  }
+);
+
+Then('the file upload response status is {string}', function (status: string) {
+  cy.wait('@fileSizeLimitUpload').its('response.statusCode').should('eq', Number(status));
+});

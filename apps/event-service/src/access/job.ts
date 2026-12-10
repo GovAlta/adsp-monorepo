@@ -1,7 +1,7 @@
 import type { AuditService } from '@abgov/adsp-service-sdk';
 import type { DomainEvent } from '@core-services/core-common';
 import type { Logger } from 'winston';
-import { UserLoginFailedAuditAction } from './actions';
+import { ServiceAccountLoginFailedAuditAction, UserLoginFailedAuditAction } from './actions';
 import type { LoginFailureLimiter } from './limiter';
 import { toAccessAuditRecord } from './records';
 
@@ -24,7 +24,9 @@ export const createAccessAuditJob =
         done();
         return;
       }
-      if (record.action === UserLoginFailedAuditAction && !limiter.allow(event.tenantId)) {
+      const isLoginFailure =
+        record.action === UserLoginFailedAuditAction || record.action === ServiceAccountLoginFailedAuditAction;
+      if (isLoginFailure && !limiter.allow(event.tenantId)) {
         done();
         return;
       }

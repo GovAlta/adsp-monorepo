@@ -1686,6 +1686,37 @@ When(
   }
 );
 
+When(
+  'the user enters {string} as question name, {string} as label, {string} as type, {string} as checkbox text in Add question modal',
+  function (name: string, label: string, type: string, checkboxText: string) {
+    formObj
+      .accessRequestFieldModalInput('access-request-field-name')
+      .shadow()
+      .find('input')
+      .clear()
+      .type(name, { force: true, delay: 200 });
+    formObj
+      .accessRequestFieldModalInput('access-request-field-label')
+      .shadow()
+      .find('input')
+      .clear()
+      .type(label, { force: true, delay: 200 });
+    formObj.accessRequestFieldModalInput('access-request-field-type').shadow().find('input').click({ force: true });
+    formObj
+      .accessRequestFieldModalInput('access-request-field-type')
+      .shadow()
+      .find('li')
+      .contains(type)
+      .click({ force: true });
+    formObj
+      .accessRequestFieldModalInput('access-request-field-checkbox-text')
+      .shadow()
+      .find('input')
+      .clear()
+      .type(checkboxText, { force: true, delay: 200 });
+  }
+);
+
 When('the user enters {string} as options and checks Required in Add question modal', function (options: string) {
   const optionLines = options
     .split(',')
