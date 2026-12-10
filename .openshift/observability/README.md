@@ -65,13 +65,15 @@ Each deploy job runs the steps for the affected components:
    and dry-runs it against `adsp-<env>`.
 3. Points the environment's ImageStream tags in `adsp-build` at the source images (`oc tag`), which starts
    their import, and waits for it, failing if an import does not succeed.
-4. Applies everything except the ImageStreams and the RoleBinding to `adsp-<env>`, with each Deployment's
+4. If dashboards changed (or `component` is `all`/`dashboards`), applies both dashboard ConfigMaps with
+   `tools/observability/apply-dashboards.sh`; see [Dashboards](#dashboards). This runs before the stack is
+   applied because Grafana reads its optional dashboard volumes when its pod starts: a ConfigMap created
+   after Grafana rolls stays empty in the new pod until Grafana restarts again.
+5. Applies everything except the ImageStreams and the RoleBinding to `adsp-<env>`, with each Deployment's
    image set to the imported digest so it rolls once.
-5. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
+6. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
    components, the collector included, read their config only at startup.
-6. Waits for the four Deployments to roll out and checks that they run the imported images.
-7. If dashboards changed (or `component` is `all`/`dashboards`), applies both dashboard ConfigMaps with
-   `tools/observability/apply-dashboards.sh`; see [Dashboards](#dashboards).
+7. Waits for the four Deployments to roll out and checks that they run the imported images.
 
 It does not back up Grafana's database.
 
