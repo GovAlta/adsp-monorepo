@@ -153,7 +153,7 @@ export function createAdspMcpClient(callbackUrls) {
     attributes: {
       'pkce.code.challenge.method': 'S256',
       'access.token.lifespan': '600',
-      'client.session.idle.timeout': '3600',
+      'client.offline.session.idle.timeout': '36000',
     },
     redirectUris: callbackUrls,
     webOrigins: [],
