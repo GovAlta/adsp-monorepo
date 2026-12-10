@@ -17,6 +17,7 @@ const close = (server: Server) => new Promise<void>((resolve) => server.close(()
 describe('proxy', () => {
   const loggerMock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
   const user = { sub: 'abc', login: 'core:abc', name: 'Tester' };
+  const GATEWAY = 'https://tenant-metrics.example.gov.ab.ca';
   const forged = {
     'x-webauth-user': 'core:admin',
     'X-WEBAUTH-ROLE': 'Admin',
@@ -65,13 +66,16 @@ describe('proxy', () => {
     let gateway: Server;
     let gatewayPort: number;
     let received: IncomingHttpHeaders[];
+    let receivedUrls: string[];
 
     beforeAll(async () => {
       received = [];
+      receivedUrls = [];
       grafana = createServer((req, res) => {
         received.push(req.headers);
+        receivedUrls.push(req.url);
         res.setHeader('Set-Cookie', 'grafana_session=xyz');
-        res.end(`grafana ${req.url}`);
+        res.end('grafana');
       });
       wss = new WebSocket.Server({ server: grafana });
       wss.on('connection', (socket, req) => {
@@ -89,6 +93,7 @@ describe('proxy', () => {
       const proxy = createGrafanaProxy({
         logger: loggerMock,
         grafanaUrl: `http://127.0.0.1:${grafanaPort}`,
+        gatewayUrl: GATEWAY,
         sessionMiddleware,
       });
       app.use(sessionMiddleware);
@@ -114,6 +119,7 @@ describe('proxy', () => {
 
     beforeEach(() => {
       received = [];
+      receivedUrls = [];
     });
 
     async function sessionCookie() {
@@ -126,7 +132,8 @@ describe('proxy', () => {
 
       const res = await request(gateway).get('/d/usage?orgId=1').set(forged).set('Cookie', cookie).expect(200);
 
-      expect(res.text).toBe('grafana /d/usage?orgId=1');
+      expect(res.text).toBe('grafana');
+      expect(receivedUrls).toEqual(['/d/usage?orgId=1']);
       expect(received).toHaveLength(1);
       expect(received[0]).toEqual(
         expect.objectContaining({
@@ -157,7 +164,10 @@ describe('proxy', () => {
 
     it('proxies a WebSocket as the signed-in user, whatever identity headers the browser sends', async () => {
       const cookie = await sessionCookie();
-      const client = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/live/ws`, { headers: { ...forged, cookie } });
+      const client = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/live/ws`, {
+        headers: { ...forged, cookie },
+        origin: GATEWAY,
+      });
 
       const reply = await new Promise<string>((resolve, reject) => {
         client.on('open', () => client.send('hi'));
@@ -174,8 +184,24 @@ describe('proxy', () => {
       expect(received[0].cookie).toBeUndefined();
     });
 
+    it('refuses a WebSocket from a page on another origin, even with a session', async () => {
+      const cookie = await sessionCookie();
+      const client = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/live/ws`, {
+        headers: { cookie },
+        origin: 'https://other.gov.ab.ca',
+      });
+
+      const status = await new Promise<number>((resolve) => {
+        client.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+        client.on('error', () => resolve(0));
+      });
+
+      expect(status).toBe(403);
+      expect(received).toHaveLength(0);
+    });
+
     it('refuses a WebSocket without a session', async () => {
-      const client = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/live/ws`, { headers: forged });
+      const client = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/live/ws`, { headers: forged, origin: GATEWAY });
 
       const status = await new Promise<number>((resolve) => {
         client.on('unexpected-response', (_req, res) => resolve(res.statusCode));
@@ -196,6 +222,7 @@ describe('proxy', () => {
         createGrafanaProxy({
           logger: loggerMock,
           grafanaUrl: 'http://127.0.0.1:1',
+          gatewayUrl: GATEWAY,
           sessionMiddleware: (_req, _res, next) => next(),
         }).web,
       );

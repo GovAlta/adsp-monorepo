@@ -9,6 +9,7 @@ import { environment } from './environments/environment';
 import {
   createAccessHandler,
   createAuthRouter,
+  createCsrfOriginCheck,
   createCoreOidcClient,
   createGrafanaProxy,
   createMembershipsClient,
@@ -93,7 +94,12 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
     sessionSecret: environment.SESSION_SECRET,
     idleSeconds: environment.SESSION_IDLE_SECONDS,
   });
-  const grafanaProxy = createGrafanaProxy({ logger, grafanaUrl: environment.GRAFANA_URL, sessionMiddleware });
+  const grafanaProxy = createGrafanaProxy({
+    logger,
+    grafanaUrl: environment.GRAFANA_URL,
+    gatewayUrl: environment.GATEWAY_URL,
+    sessionMiddleware,
+  });
 
   app.use(traceHandler);
 
@@ -102,6 +108,7 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
     res.json(platform);
   });
 
+  app.use(createCsrfOriginCheck(logger, environment.GATEWAY_URL));
   app.use(sessionMiddleware);
 
   // The gateway's own pages. Grafana's responses pass through unchanged, so these headers don't apply to them.
@@ -115,7 +122,7 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
   });
   app.use('/gateway', gatewayRouter);
 
-  // Grafana's own sign-out link signs out of the gateway and the core realm.
+  // Grafana's own sign-out link signs out of tenant metrics.
   app.get('/logout', (_req, res) => res.redirect('/gateway/logout'));
   app.use(accessHandler, grafanaProxy.web);
 

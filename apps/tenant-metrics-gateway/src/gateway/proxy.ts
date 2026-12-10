@@ -5,6 +5,7 @@ import * as httpProxy from 'http-proxy';
 import { Socket } from 'net';
 import { Logger } from 'winston';
 import { activeGrants, noAccess } from './access';
+import { isFromGateway } from './csrf';
 import { SESSION_COOKIE } from './session';
 import { GatewayUser } from './types';
 
@@ -60,11 +61,19 @@ export interface GrafanaProxy {
 interface GrafanaProxyProps {
   logger: Logger;
   grafanaUrl: string;
+  // Public URL of the gateway: WebSockets are only accepted from its pages.
+  gatewayUrl: string;
   // The gateway's session middleware, to read the session of a WebSocket upgrade.
   sessionMiddleware: RequestHandler;
 }
 
-export function createGrafanaProxy({ logger, grafanaUrl, sessionMiddleware }: GrafanaProxyProps): GrafanaProxy {
+export function createGrafanaProxy({
+  logger,
+  grafanaUrl,
+  gatewayUrl,
+  sessionMiddleware,
+}: GrafanaProxyProps): GrafanaProxy {
+  const gatewayOrigin = new URL(gatewayUrl).origin;
   const proxy = httpProxy.createProxyServer({ target: grafanaUrl, ws: true, xfwd: true });
   proxy.on('error', (err, req, target) => {
     logger.warn(`Failed to proxy ${req.method} ${req.url?.split('?')[0]} to Grafana: ${err.message}`, LOG_CONTEXT);
@@ -90,6 +99,12 @@ export function createGrafanaProxy({ logger, grafanaUrl, sessionMiddleware }: Gr
     },
     upgrade(req, socket, head) {
       socket.on('error', () => socket.destroy());
+      // The session cookie also comes with a WebSocket opened by a page on a sibling subdomain; browsers always send
+      // Origin with one.
+      if (!isFromGateway(req, gatewayOrigin)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return;
+      }
       // Express doesn't run for upgrades, so the session is read with the middleware directly.
       sessionMiddleware(req as Request, {} as Response, (err?: unknown) => {
         const request = req as Request;

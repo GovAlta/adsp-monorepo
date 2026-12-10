@@ -1,4 +1,5 @@
 import { Request, RequestHandler, Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { decode } from 'jsonwebtoken';
 import { Logger } from 'winston';
 import { GrantStore } from './grants';
@@ -104,9 +105,17 @@ export function signOut(logger: Logger, grantStore: GrantStore): RequestHandler 
 
 export function createAuthRouter({ logger, oidc, grantStore }: AuthRouterProps): Router {
   const router = Router();
-  router.get('/login', startSignIn(oidc));
-  router.get('/callback', completeSignIn(logger, oidc));
-  router.get('/logout', signOut(logger, grantStore));
+  // Each sign-in calls Keycloak. 100 requests per 5 minute window (20 per minute) per address, as for the token
+  // handler's sign-in.
+  const rateLimitHandler = rateLimit({
+    windowMs: 5 * 60 * 1000,
+    limit: 100,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+  });
+  router.get('/login', rateLimitHandler, startSignIn(oidc));
+  router.get('/callback', rateLimitHandler, completeSignIn(logger, oidc));
+  router.get('/logout', rateLimitHandler, signOut(logger, grantStore));
   router.get('/signed-out', (_req, res) => {
     res.type('text').send('You are signed out of tenant metrics. Open it again from Reports to sign back in.');
   });

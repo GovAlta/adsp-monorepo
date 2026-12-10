@@ -127,6 +127,16 @@ describe('auth', () => {
     expect((await agent.get('/whoami')).body.user).toBeNull();
   });
 
+  it('limits sign-in requests from one address to 100 per 5 minutes', async () => {
+    const app = createApp();
+    for (let i = 0; i < 100; i++) {
+      await request(app).get('/gateway/login').expect(302);
+    }
+
+    await request(app).get('/gateway/login').expect(429);
+    await request(app).get('/gateway/callback?state=x&code=y').expect(429);
+  });
+
   describe('safeReturnTo', () => {
     it.each([
       ['/d/usage?var-tenant=a', '/d/usage?var-tenant=a'],
