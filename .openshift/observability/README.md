@@ -8,6 +8,7 @@ Files in this folder:
 
 - `observability-stack.yml`: one-template deployment of Tempo + Collector + Prometheus + Grafana.
 - `render-stack.sh`: renders the template for dev, uat or prod with the parameters it is deployed with.
+- `dashboards/`: Grafana dashboards provisioned through the `grafana-dashboards` ConfigMap.
 
 ## Topology
 
@@ -33,36 +34,43 @@ Application services should target the collector service, not Tempo directly.
 
 ## Deploy
 
-`.github/workflows/observability.yml` deploys the stack, the same way `.github/workflows/monitoring.yml`
-applies alerting:
+`.github/workflows/observability.yml` deploys the stack and the provisioned dashboards, the same way
+`.github/workflows/monitoring.yml` applies alerting:
 
 | Trigger | Deploys |
 |---|---|
-| Pull request changing the template, `render-stack.sh`, an `observability-stack.env` or the workflow | Nothing. Renders the stack for dev, uat and prod. |
-| Push to `main` changing the template, `render-stack.sh` or the workflow | dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
-| Push to `main` changing `.openshift/environments/<env>/observability-stack.env` | That environment (dev, or uat after approval). |
-| Manual run (Actions > Observability stack > Run workflow) on `main` | The chosen environment. The only way to deploy prod. |
+| Pull request changing the template, `render-stack.sh`, `dashboards/`, `apply-dashboards.sh`, an `observability-stack.env` or the workflow | Nothing. Renders the stack for dev, uat and prod and validates `dashboards/`. |
+| Push to `main` changing the template or `render-stack.sh` | Stack to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
+| Push to `main` changing `.openshift/environments/<env>/observability-stack.env` | Stack to that environment (dev, or uat after approval). |
+| Push to `main` changing `dashboards/` or `apply-dashboards.sh` | Dashboards to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
+| Push to `main` changing `.github/workflows/observability.yml` | Stack and dashboards to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
+| Manual run (Actions > Observability stack > Run workflow) on `main` | Selected component (`all`, `stack`, or `dashboards`) to the chosen environment. The only way to deploy prod. |
 
 The deploy jobs run in the `Dev`, `Staging` and `Production` GitHub Environments and log in with their
 `ARO_SERVER` and `ARO_TOKEN` secrets, the account Delivery CI deploys with. Deploying needs an account
 that can update ImageStreams in `adsp-build`, which personal accounts usually cannot.
 
-Before the deploy jobs, the workflow runs `mirror-images.yml`, which copies the images listed in
+Before stack deploy jobs, the workflow runs `mirror-images.yml`, which copies the images listed in
 `.openshift/mirror/images.json` (Tempo and Grafana) to `ghcr.io/govalta/mirror`. On pull requests it
-only checks them.
+only checks them; dashboard-only pushes skip image mirroring and stack rollout.
 
-Each deploy job:
+Each deploy job runs the steps for the affected components:
 
-1. Renders the template with `render-stack.sh <env>` and dry-runs it against `adsp-<env>`.
-2. Points the environment's ImageStream tags in `adsp-build` at the source images (`oc tag`), which starts
+1. If dashboards changed (or `component` is `all`/`dashboards`), resolves the dashboard ConfigMap name from
+   `render-stack.sh <env>` and server dry-runs it with `tools/observability/apply-dashboards.sh --dry-run`.
+2. If the stack changed (or `component` is `all`/`stack`), renders the template with `render-stack.sh <env>`
+   and dry-runs it against `adsp-<env>`.
+3. Points the environment's ImageStream tags in `adsp-build` at the source images (`oc tag`), which starts
    their import, and waits for it, failing if an import does not succeed.
-3. Applies everything except the ImageStreams and the RoleBinding to `adsp-<env>`, with each Deployment's
+4. Applies everything except the ImageStreams and the RoleBinding to `adsp-<env>`, with each Deployment's
    image set to the imported digest so it rolls once.
-4. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
+5. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
    components, the collector included, read their config only at startup.
-5. Waits for the four Deployments to roll out and checks that they run the imported images.
+6. Waits for the four Deployments to roll out and checks that they run the imported images.
+7. If dashboards changed (or `component` is `all`/`dashboards`), applies the dashboard ConfigMap with
+   `tools/observability/apply-dashboards.sh`; see [Dashboards](#dashboards).
 
-It does not back up Grafana's database or apply the dashboards; see [Dashboards](#dashboards).
+It does not back up Grafana's database.
 
 The deploy account has `edit` in `adsp-<env>`, which cannot read or write RoleBindings, so the job skips
 RoleBinding `grafana-metrics-view` (see [Cluster metrics](#cluster-metrics)). It exists in dev, uat and
@@ -376,7 +384,8 @@ Beware `rate()` and `increase()` across a deploy: a restart resets the counters 
 extrapolate the gap, which has produced findings off by two orders of magnitude here more than once.
 Confirm anything surprising against the raw counter delta before believing it.
 
-No dashboard covers `adsp_cache_lookups_total` or `adsp_job_duration_milliseconds` yet.
+`adsp_job_duration_milliseconds` is covered by `adsp-service-telemetry.json`; no dashboard covers
+`adsp_cache_lookups_total` yet.
 
 ## Dashboards
 
@@ -389,14 +398,18 @@ hand. `observability-stack.yml` mounts two ConfigMaps into Grafana:
   built from the files in this directory rather than inlined, because ~100KB of JSON in the template
   would make it unreadable. The volume is marked optional, so Grafana starts even before it exists.
 
-Apply or update the dashboards with:
+`.github/workflows/observability.yml` validates `dashboards/` on pull requests and deploys merged
+changes to `adsp-dev` automatically, to `adsp-uat` after `Staging-gate` approval, and to `adsp-prod`
+on a manual workflow run. To validate locally or apply to a namespace by hand:
 
 ```sh
+tools/observability/apply-dashboards.sh --validate
 tools/observability/apply-dashboards.sh adsp-dev
 ```
 
 The script validates each file against the conventions below and fails rather than shipping something
-Grafana would reject. It is idempotent, so it is safe to re-run.
+Grafana would reject. It replaces the ConfigMap in place without a `last-applied-configuration`
+annotation, so it is idempotent and removed files are pruned cleanly.
 
 UI edits are permitted (`allowUiUpdates: true`) so panels can be iterated on, but the ConfigMap is
 reloaded on pod restart and every 60s, so anything not exported back into this directory is eventually
@@ -407,6 +420,7 @@ overwritten. Export and commit when you are happy with a change.
 | `adsp-service-overview.json` | Is a service healthy, and which routes are slow or failing? |
 | `configuration-service-performance.json` | The same, narrowed to configuration-service, plus its internal benchmark phases. |
 | `adsp-service-dependencies.json` | What is a service waiting on? Outbound latency per callee, service graph edges, event bus depth. |
+| `adsp-service-telemetry.json` | What are a service's HTTP traffic, databases, message consumers and background jobs doing, and what span volume does it emit? HTTP by tenant, MongoDB, PostgreSQL, Redis, RabbitMQ handler/publish spans, SDK job runs and Tempo drill-down. |
 | `adsp-event-bus-rabbitmq.json` | Is the event bus about to block, and are domain events flowing without loss? Broker-side view. |
 | `adsp-workload-health.json` | Are pods running, restarting or short of replicas, and what CPU, memory and network do they use? From `Cluster Prometheus`, so it covers every workload in the namespace, not only SDK services. |
 
