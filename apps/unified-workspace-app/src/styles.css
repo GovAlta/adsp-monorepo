@@ -358,6 +358,15 @@ button {
   flex: 1 1 16rem;
   min-width: 0;
 }
+.tab-filter-bar {
+  margin-bottom: var(--goa-space-l);
+}
+.tab-filter-bar .filter-bar {
+  justify-content: flex-end;
+}
+.tab-filter-bar .filter-bar__search {
+  flex: 0 0 28rem;
+}
 .table-scroll {
   overflow-x: auto;
 }
@@ -546,9 +555,6 @@ button {
   padding-top: var(--goa-space-xs);
 }
 .tenants-other {
-  margin-top: var(--goa-space-l);
-}
-.tenant-subscriptions + .tenant-subscriptions {
   margin-top: var(--goa-space-l);
 }
 .tenants-list {
