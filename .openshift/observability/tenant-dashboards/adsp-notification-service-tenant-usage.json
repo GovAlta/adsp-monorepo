@@ -1,0 +1,1385 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Tenant usage of the Notification Service: notifications requested and sent by channel and type, send failures and processing time. Uses the datasource variable so the same file works in platform and tenant Grafana.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Notification work items generated and queued for sending in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Notifications requested",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Notifications requested",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Notifications accepted by the channel provider in the selected time range (not confirmation of delivery).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Notifications sent",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Notifications sent",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Failed provider send attempts in the selected time range, including attempts that are retried.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Send failures",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Send failures",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Failed send attempts with no retry following in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Terminal failures",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Terminal failures",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "95th percentile time from notification generation to acceptance by the provider in the selected time range, estimated from histogram buckets and capped at the maximum. The notification type filter does not apply.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "clamp_max(histogram_quantile(0.95, sum by (le) (((max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])))), scalar(max(max_over_time(adsp_notification_processing_duration_max_seconds{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range]))))",
+          "instant": true,
+          "legendFormat": "Processing time (p95)",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Processing time (p95)",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Longest time from generation to acceptance by the provider in the selected time range. The notification type filter does not apply.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(max_over_time(adsp_notification_processing_duration_max_seconds{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range]))",
+          "instant": true,
+          "legendFormat": "Processing time (max)",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Processing time (max)",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 8,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Notifications queued for sending per interval, by channel.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (channel) (((max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{channel}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Notifications requested",
+      "type": "timeseries",
+      "id": 9
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Notifications accepted by the provider per interval, by channel.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (channel) (((max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{channel}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Notifications sent",
+      "type": "timeseries",
+      "id": 10
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Failed send attempts per interval; terminal=true when no retry follows.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (terminal) (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "terminal={{terminal}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Send failures",
+      "type": "timeseries",
+      "id": 11
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Time from notification generation to acceptance by the provider per interval: median, 95th percentile and maximum.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "always",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 2,
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "max"
+          ],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.5, sum by (le) (((max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__interval]))))",
+          "instant": false,
+          "legendFormat": "p50",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (((max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__interval]))))",
+          "instant": false,
+          "legendFormat": "p95",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(max_over_time(adsp_notification_processing_duration_max_seconds{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__interval])) > 0",
+          "instant": false,
+          "legendFormat": "max",
+          "range": true,
+          "refId": "C"
+        }
+      ],
+      "title": "Processing time",
+      "type": "timeseries",
+      "id": 12
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "id": 13,
+      "panels": [],
+      "title": "Breakdown",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Notification types with the most notifications sent in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (notification_type_id) (((max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])))))",
+          "instant": true,
+          "legendFormat": "{{notification_type_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 notification types by sent",
+      "type": "bargauge",
+      "id": 14
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Notifications sent in the selected time range, by channel.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 6,
+        "x": 12,
+        "y": 26
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (channel) (((max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])))",
+          "instant": true,
+          "legendFormat": "{{channel}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Notifications sent by channel",
+      "type": "piechart",
+      "id": 15
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "95th percentile processing time in the selected time range, by channel.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 2,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 6,
+        "x": 18,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, histogram_quantile(0.95, sum by (le, channel) (((max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range]))))))",
+          "instant": true,
+          "legendFormat": "{{channel}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Processing time (p95) by channel",
+      "type": "bargauge",
+      "id": 16
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "id": 17,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Counts and processing time in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 280
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Processing time (p95)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Sent"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Sent"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\", notification_type_id=~\"${notification_type:pipe}\", terminal=\"true\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, adsp_tenant_id) (((max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_bucket{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range]))))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "E"
+        }
+      ],
+      "title": "Usage by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "adsp_tenant_id": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5
+            },
+            "renameByName": {
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "Requested",
+              "Value #B": "Sent",
+              "Value #C": "Send failures",
+              "Value #D": "Terminal failures",
+              "Value #E": "Processing time (p95)"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Sent"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 18
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "id": 19,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 48
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\nNotification service queue workers record these OpenTelemetry metrics (meter `notification-service`). The platform OpenTelemetry Collector exports them to Prometheus.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `adsp_notification_requested_total` | Counter | Notification work items generated and queued for sending, by `channel` and `notification_type_id`. |\n| `adsp_notification_sent_total` | Counter | Notifications accepted by the channel provider. This is not confirmation of delivery. |\n| `adsp_notification_send_failures_total` | Counter | Failed provider send attempts; `terminal=true` when no retry follows. |\n| `adsp_notification_processing_duration_seconds` | Histogram | Time from notification generation to acceptance by the provider, by `channel`. |\n| `adsp_notification_processing_duration_max_seconds` | Gauge | Longest processing time since the previous collection, by `channel`; 0 when nothing was sent. |\n\n**How to read the numbers**\n\n- Counts are exact: each pod's counter value at the end of the range minus its value at the start (0 for a pod whose series starts in the range), deduplicated across collector replicas and summed across pods. Events recorded by a pod before its container restarted in the range are not counted.\n- Summary and table values cover the selected time range. Trend bars are per interval (at least 1 hour).\n- Tenant is the bare tenant ID (`adsp_tenant_id`).\n- Prometheus keeps 7 days of data, so counts for ranges longer than 7 days are not reliable.\n- Percentiles are estimated from histogram buckets (0.1 s to 600 s), so they are approximate and can exceed the measured maximum; the summary caps them at the maximum.\n- Processing time has no notification type, so the Notification type filter does not apply to it.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 20
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "notification-service",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, select the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_notification_(requested_total|sent_total|send_failures_total)\", service_name=\"notification-service\"}[$__range])))",
+        "description": "Tenant ID (adsp_tenant_id). Lists only tenants with notification-service usage data visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_notification_(requested_total|sent_total|send_failures_total)\", service_name=\"notification-service\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (channel) (last_over_time({__name__=~\"adsp_notification_(requested_total|sent_total|send_failures_total)\", service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "description": "Notification channel.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Channel",
+        "multi": true,
+        "name": "channel",
+        "options": [],
+        "query": "query_result(count by (channel) (last_over_time({__name__=~\"adsp_notification_(requested_total|sent_total|send_failures_total)\", service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/channel=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (notification_type_id) (last_over_time({__name__=~\"adsp_notification_(requested_total|sent_total|send_failures_total)\", service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])))",
+        "description": "Notification type ID. Does not apply to processing time.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Notification type",
+        "multi": true,
+        "name": "notification_type",
+        "options": [],
+        "query": "query_result(count by (notification_type_id) (last_over_time({__name__=~\"adsp_notification_(requested_total|sent_total|send_failures_total)\", service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", channel=~\"${channel:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/notification_type_id=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Notification Service Tenant Usage",
+  "uid": "adsp-notification-service-tenant-usage"
+}

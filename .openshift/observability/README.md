@@ -9,6 +9,8 @@ Files in this folder:
 - `observability-stack.yml`: one-template deployment of Tempo + Collector + Prometheus + Grafana.
 - `render-stack.sh`: renders the template for dev, uat or prod with the parameters it is deployed with.
 - `dashboards/`: Grafana dashboards provisioned through the `grafana-dashboards` ConfigMap.
+- `tenant-dashboards/`: tenant usage dashboards provisioned through the `grafana-tenant-dashboards` ConfigMap
+  into the `Tenant Usage` folder; see [Tenant usage dashboards](#tenant-usage-dashboards).
 
 ## Topology
 
@@ -39,10 +41,10 @@ Application services should target the collector service, not Tempo directly.
 
 | Trigger | Deploys |
 |---|---|
-| Pull request changing the template, `render-stack.sh`, `dashboards/`, `apply-dashboards.sh`, an `observability-stack.env` or the workflow | Nothing. Renders the stack for dev, uat and prod and validates `dashboards/`. |
+| Pull request changing the template, `render-stack.sh`, `dashboards/`, `tenant-dashboards/`, `apply-dashboards.sh`, an `observability-stack.env` or the workflow | Nothing. Renders the stack for dev, uat and prod and validates `dashboards/` and `tenant-dashboards/`. |
 | Push to `main` changing the template or `render-stack.sh` | Stack to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
 | Push to `main` changing `.openshift/environments/<env>/observability-stack.env` | Stack to that environment (dev, or uat after approval). |
-| Push to `main` changing `dashboards/` or `apply-dashboards.sh` | Dashboards to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
+| Push to `main` changing `dashboards/`, `tenant-dashboards/` or `apply-dashboards.sh` | Dashboards to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
 | Push to `main` changing `.github/workflows/observability.yml` | Stack and dashboards to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
 | Manual run (Actions > Observability stack > Run workflow) on `main` | Selected component (`all`, `stack`, or `dashboards`) to the chosen environment. The only way to deploy prod. |
 
@@ -56,8 +58,9 @@ only checks them; dashboard-only pushes skip image mirroring and stack rollout.
 
 Each deploy job runs the steps for the affected components:
 
-1. If dashboards changed (or `component` is `all`/`dashboards`), resolves the dashboard ConfigMap name from
-   `render-stack.sh <env>` and server dry-runs it with `tools/observability/apply-dashboards.sh --dry-run`.
+1. If dashboards changed (or `component` is `all`/`dashboards`), resolves the names of the `dashboards` and
+   `tenant-dashboards` ConfigMaps from `render-stack.sh <env>` and server dry-runs both with
+   `tools/observability/apply-dashboards.sh --dry-run`.
 2. If the stack changed (or `component` is `all`/`stack`), renders the template with `render-stack.sh <env>`
    and dry-runs it against `adsp-<env>`.
 3. Points the environment's ImageStream tags in `adsp-build` at the source images (`oc tag`), which starts
@@ -67,7 +70,7 @@ Each deploy job runs the steps for the affected components:
 5. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
    components, the collector included, read their config only at startup.
 6. Waits for the four Deployments to roll out and checks that they run the imported images.
-7. If dashboards changed (or `component` is `all`/`dashboards`), applies the dashboard ConfigMap with
+7. If dashboards changed (or `component` is `all`/`dashboards`), applies both dashboard ConfigMaps with
    `tools/observability/apply-dashboards.sh`; see [Dashboards](#dashboards).
 
 It does not back up Grafana's database.
@@ -389,22 +392,28 @@ Confirm anything surprising against the raw counter delta before believing it.
 
 ## Dashboards
 
-`dashboards/` holds the Grafana dashboards as JSON, and they are provisioned rather than imported by
-hand. `observability-stack.yml` mounts two ConfigMaps into Grafana:
+`dashboards/` and `tenant-dashboards/` hold the Grafana dashboards as JSON, and they are provisioned
+rather than imported by hand. `observability-stack.yml` mounts three ConfigMaps into Grafana:
 
 - `grafana-dashboard-provider` -- the provisioning provider config, inline in `observability-stack.yml`, mounted at
-  `/etc/grafana/provisioning/dashboards`.
+  `/etc/grafana/provisioning/dashboards`. Provider `adsp` loads `/etc/grafana/dashboards` into the
+  General folder, and provider `adsp-tenant-usage` loads `/etc/grafana/tenant-dashboards` into the
+  `Tenant Usage` folder (uid `tenant-usage`).
 - `grafana-dashboards` -- the dashboard JSON itself, mounted at `/etc/grafana/dashboards`. This one is
   built from the files in this directory rather than inlined, because ~100KB of JSON in the template
   would make it unreadable. The volume is marked optional, so Grafana starts even before it exists.
+- `grafana-tenant-dashboards` -- the same for `tenant-dashboards/`, mounted at `/etc/grafana/tenant-dashboards`.
 
-`.github/workflows/observability.yml` validates `dashboards/` on pull requests and deploys merged
-changes to `adsp-dev` automatically, to `adsp-uat` after `Staging-gate` approval, and to `adsp-prod`
-on a manual workflow run. To validate locally or apply to a namespace by hand:
+`.github/workflows/observability.yml` validates both directories on pull requests, fails if a dashboard
+uid appears in both, and deploys merged changes to `adsp-dev` automatically, to `adsp-uat` after
+`Staging-gate` approval, and to `adsp-prod` on a manual workflow run. To validate locally or apply to a
+namespace by hand:
 
 ```sh
 tools/observability/apply-dashboards.sh --validate
+tools/observability/apply-dashboards.sh --validate .openshift/observability/tenant-dashboards
 tools/observability/apply-dashboards.sh adsp-dev
+tools/observability/apply-dashboards.sh adsp-dev grafana-tenant-dashboards .openshift/observability/tenant-dashboards
 ```
 
 The script validates each file against the conventions below and fails rather than shipping something
@@ -460,3 +469,58 @@ Interpolate with `${var:pipe}`, never `${var:regex}`. The regex formatter backsl
 metacharacters and PromQL rejects escapes such as `\(` and `\.`, so a label value containing a dot
 or a bracket makes the panel fail to parse rather than return no data. Set `allValue` to `.*` on
 multi-select variables so "All" also matches series where the label is absent.
+
+### Tenant usage dashboards
+
+`tenant-dashboards/` holds one dashboard per service with tenant usage metrics, in the `Tenant Usage`
+folder. They are built on the business counters each service records (see the metrics section of each
+service's page in `docs/services/`), not on the SDK HTTP metrics.
+
+| File | Answers |
+|---|---|
+| `adsp-form-service-tenant-usage.json` | How many forms does a tenant create, submit and delete, and how many drafts are open or inactive for 90 days? |
+| `adsp-file-service-tenant-usage.json` | How many files and bytes does a tenant upload, download and delete, how many uploads fail, and how much is stored? |
+| `adsp-event-service-tenant-usage.json` | How many events does a tenant send, by class and type, and how many submissions fail? |
+| `adsp-notification-service-tenant-usage.json` | How many notifications does a tenant request and send, by channel and type, how many sends fail, and how long does sending take? |
+| `adsp-pdf-service-tenant-usage.json` | How many PDFs does a tenant generate, by template, how many fail, and how long does generation take? |
+
+Every dashboard has the same rows: **Summary** (stat panels for the selected time range), **Trends**
+(one time series per metric, per interval of at least 1 hour), **Breakdown** (top 10 by type or
+template), **Tenants** (a table of the summary values per tenant) and a collapsed **About these
+metrics** with the metric definitions.
+
+They are written so the same file works in platform Grafana and in tenant Grafana:
+
+- Every panel and query variable selects Prometheus through the `datasource` variable (`${datasource}`).
+  Its regex hides `Cluster Prometheus`, which has no service metrics. In tenant Grafana, select the
+  tenant-filtered data source.
+- The `tenant` variable lists `adsp_tenant_id` values from the data and has no `allValue`, so All
+  expands to the listed ids rather than `.*`.
+- Queries filter on `service_name`, because `adsp-otel-demo` writes metrics with the same names in dev.
+
+Counts are exact counter deltas rather than `increase()`:
+
+```promql
+sum(
+  ((max without (instance) (last_over_time(<selector>[$__range]))
+    - (max without (instance) (last_over_time(<selector>[5m] offset $__range))
+       or max without (instance) (last_over_time(<selector>[$__range])) * 0)) >= 0)
+  or max without (instance) (last_over_time(<selector>[$__range]))
+)
+```
+
+For each pod series, this is the last value in the range minus the value just before it, taking 0 for
+a series that first appears in the range and the last value for a counter that reset. `max without
+(instance)` deduplicates a pod exposed by two collector replicas (see
+[Replicas and collector replicas](#replicas-and-collector-replicas)). `increase()` is wrong for
+low-volume business counters in two ways: a series appears with its first event already counted, so a
+tenant's single submission reads 0, and a pod exposed twice is counted twice. Measured in dev on
+2026-12-10 over 7 days, `increase()` gave 8,352 file uploads where the raw samples had 5,230, and 0 for
+the CS-6032 test forms where the raw samples had 2. The exact delta matched the raw samples in every
+case checked, and the CS-6032 verification counts in dev and uat.
+
+Gauges that every replica reports from a shared database count (`adsp_form_drafts_outstanding`,
+`adsp_file_stored_files`, `adsp_file_stored_bytes`) take `max` across replicas, never `sum`.
+
+Prometheus keeps 7 days. For a longer range the value before the range is no longer stored, so a count
+falls back to each pod's whole counter value in the range and is not reliable.
