@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLinks } from '../links';
 import { tenantFetch } from '../tokenHandler';
 import { useTenantConnections } from '../TenantConnectionsContext';
@@ -27,11 +27,23 @@ const subscriberResponses: Record<string, { id: string; subscriptions: unknown[]
   },
 };
 
+const typeResponses: Record<string, Array<{ id: string; name: string; channels: string[] }>> = {
+  'urn:t1': [
+    { id: 'form-status', name: 'Form status updates', channels: ['email'] },
+    { id: 'health-check', name: 'Application health check change', channels: ['email', 'sms'] },
+    { id: 'client-secret', name: 'Client secret rotation', channels: ['email'] },
+  ],
+  'urn:t2': [{ id: 'payment', name: 'Payment received', channels: ['slack'] }],
+};
+
 interface RenderOptions {
   membershipsAvailable?: boolean;
   memberTenants?: typeof tenants;
   states?: Record<string, string>;
   responses?: typeof subscriberResponses;
+  types?: typeof typeResponses;
+  statuses?: Record<string, number>;
+  typeStatuses?: Record<string, number>;
 }
 
 const renderSubscriptions = async ({
@@ -39,30 +51,36 @@ const renderSubscriptions = async ({
   memberTenants = tenants,
   states = { 'urn:t1': 'connected', 'urn:t2': 'connected' },
   responses = subscriberResponses,
+  types = typeResponses,
+  statuses = {},
+  typeStatuses = statuses,
 }: RenderOptions = {}) => {
-  global.fetch = jest
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      json: async () => ({ tenants: memberTenants, membershipsAvailable }),
-    }) as unknown as typeof fetch;
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ tenants: memberTenants, membershipsAvailable }),
+  }) as unknown as typeof fetch;
 
-  jest
-    .mocked(useTenantConnections)
-    .mockReturnValue({ states, ready: true, connect: jest.fn(), connectAll: jest.fn() });
+  jest.mocked(useTenantConnections).mockReturnValue({ states, ready: true, connect: jest.fn(), connectAll: jest.fn() });
 
-  jest.mocked(tenantFetch).mockImplementation(
-    async (tenantId: string) =>
-      ({
-        ok: true,
-        json: async () => responses[tenantId] ?? { id: tenantId, subscriptions: [] },
-      }) as unknown as Response,
-  );
+  jest.mocked(tenantFetch).mockImplementation(async (tenantId: string, _target: string, path: string) => {
+    const isTypesPath = path.startsWith('/subscription/v1/types');
+    const status = (isTypesPath ? typeStatuses : statuses)[tenantId] ?? 200;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () =>
+        isTypesPath ? (types[tenantId] ?? []) : (responses[tenantId] ?? { id: tenantId, subscriptions: [] }),
+    } as unknown as Response;
+  });
 
   const view = render(<Subscriptions />);
   await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
   return view;
 };
+
+const tabPanel = (container: HTMLElement, index: number) => container.querySelectorAll('goa-tab')[index] as HTMLElement;
+const allSubscriptionsTab = (container: HTMLElement) => within(tabPanel(container, 0));
+const byTenantTab = (container: HTMLElement) => within(tabPanel(container, 1));
 
 describe('Subscriptions', () => {
   beforeEach(() => {
@@ -79,19 +97,40 @@ describe('Subscriptions', () => {
     jest.restoreAllMocks();
   });
 
-  test('lists every subscription with its tenant and type', async () => {
-    await renderSubscriptions();
+  test('lists every subscription with its tenant, type name and type ID', async () => {
+    const { container } = await renderSubscriptions();
+    const tab = allSubscriptionsTab(container);
 
-    expect(screen.getAllByText('Health Link Alberta').length).toBe(2);
-    expect(screen.getByText('Land Titles')).toBeTruthy();
-    expect(screen.getByText('Form status updates')).toBeTruthy();
-    expect(screen.getByText('Payment received')).toBeTruthy();
+    expect(tab.getAllByText('Health Link Alberta').length).toBe(2);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.getByText('Form status updates')).toBeTruthy();
+    expect(tab.getByText('form-status')).toBeTruthy();
+    expect(tab.getByText('Payment received')).toBeTruthy();
+    expect(tab.getByText('payment')).toBeTruthy();
+  });
+
+  test('shows Total Subscriptions, Tenants and Channels stats for the My Subscriptions tab', async () => {
+    const { container } = await renderSubscriptions();
+    const tab = allSubscriptionsTab(container);
+
+    expect(tab.getByText('Total Subscriptions')).toBeTruthy();
+    expect(tab.getByText('Tenants')).toBeTruthy();
+    expect(tab.getByText('2')).toBeTruthy();
+    expect(tab.getByText('Channels Used')).toBeTruthy();
+    expect(tab.getAllByText('3').length).toBe(2);
+  });
+
+  test('shows every subscription as active in the My Subscriptions tab', async () => {
+    const { container } = await renderSubscriptions();
+
+    const badges = Array.from(tabPanel(container, 0).querySelectorAll('goa-badge[content="active"]'));
+    expect(badges.length).toBe(3);
   });
 
   test('shows the channels for each subscription', async () => {
     const { container } = await renderSubscriptions();
 
-    const badges = Array.from(container.querySelectorAll('goa-badge'));
+    const badges = Array.from(tabPanel(container, 0).querySelectorAll('goa-badge'));
     expect(badges.map((badge) => badge.getAttribute('content'))).toEqual(
       expect.arrayContaining(['email', 'sms', 'slack']),
     );
@@ -110,9 +149,9 @@ describe('Subscriptions', () => {
 
   test('opens the subscriber app for that subscriber when Manage is clicked', async () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
-    await renderSubscriptions();
+    const { container } = await renderSubscriptions();
 
-    fireEvent(screen.getAllByText('Manage')[0], new CustomEvent('_click'));
+    fireEvent(allSubscriptionsTab(container).getAllByText('Manage')[0], new CustomEvent('_click'));
 
     expect(open).toHaveBeenCalledWith(
       'https://subscriber.example.ca/2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
@@ -134,46 +173,79 @@ describe('Subscriptions', () => {
     const { container } = await renderSubscriptions();
 
     fireEvent(
-      container.querySelector('goa-input') as Element,
+      tabPanel(container, 0).querySelector('goa-input') as Element,
       new CustomEvent('_change', { detail: { name: 'search', value: 'land titles' } }),
     );
 
-    expect(screen.getByText('Land Titles')).toBeTruthy();
-    expect(screen.queryByText('Health Link Alberta')).toBeNull();
+    const tab = allSubscriptionsTab(container);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
   });
 
   test('narrows the list to one tenant from the tenant dropdown', async () => {
     const { container } = await renderSubscriptions();
 
     fireEvent(
-      container.querySelector('goa-dropdown') as Element,
-      new CustomEvent('_change', { detail: { name: 'tenant', value: 'urn:t2' } }),
+      tabPanel(container, 0).querySelector('goa-dropdown') as Element,
+      new CustomEvent('_change', { detail: { name: 'all-subscriptions-filter', value: 'urn:t2' } }),
     );
 
-    expect(screen.getByText('Land Titles')).toBeTruthy();
-    expect(screen.queryByText('Health Link Alberta')).toBeNull();
+    const tab = allSubscriptionsTab(container);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
   });
 
   test('shows a message when no subscription matches the search', async () => {
     const { container } = await renderSubscriptions();
 
     fireEvent(
-      container.querySelector('goa-input') as Element,
+      tabPanel(container, 0).querySelector('goa-input') as Element,
       new CustomEvent('_change', { detail: { name: 'search', value: 'no such tenant' } }),
     );
 
-    expect(screen.getByText('No subscriptions match "no such tenant"')).toBeTruthy();
+    expect(allSubscriptionsTab(container).getByText('No subscriptions match "no such tenant"')).toBeTruthy();
+  });
+
+  test('keeps the search box and tenant dropdown visible when a search matches nothing', async () => {
+    const { container } = await renderSubscriptions();
+
+    fireEvent(
+      tabPanel(container, 0).querySelector('goa-input') as Element,
+      new CustomEvent('_change', { detail: { name: 'search', value: 'no such tenant' } }),
+    );
+
+    const tab = tabPanel(container, 0);
+    expect(tab.querySelector('goa-input')).not.toBeNull();
+    expect(tab.querySelector('goa-dropdown')).not.toBeNull();
+  });
+
+  test('says there are no subscriptions for the tenant, not that an empty search matched nothing', async () => {
+    const { container } = await renderSubscriptions({
+      responses: {
+        'urn:t1': { id: 'sub-1', subscriptions: [] },
+        'urn:t2': subscriberResponses['urn:t2'],
+      },
+    });
+
+    fireEvent(
+      tabPanel(container, 0).querySelector('goa-dropdown') as Element,
+      new CustomEvent('_change', { detail: { name: 'all-subscriptions-filter', value: 'urn:t1' } }),
+    );
+
+    const tab = allSubscriptionsTab(container);
+    expect(tab.getByText('No subscriptions for this tenant')).toBeTruthy();
+    expect(tab.queryByText(/No subscriptions match/)).toBeNull();
   });
 
   test('says there are no subscriptions, not that the search found nothing', async () => {
-    await renderSubscriptions({
+    const { container } = await renderSubscriptions({
       responses: {
         'urn:t1': { id: 'sub-1', subscriptions: [] },
         'urn:t2': { id: 'sub-2', subscriptions: [] },
       },
     });
 
-    expect(screen.getByText('You have no active subscriptions')).toBeTruthy();
+    expect(allSubscriptionsTab(container).getByText('You have no active subscriptions')).toBeTruthy();
   });
 
   test('warns when tenant memberships are unavailable, instead of saying there are no subscriptions', async () => {
@@ -181,5 +253,157 @@ describe('Subscriptions', () => {
 
     expect(screen.getByText(/tenant memberships couldn't be loaded/)).toBeTruthy();
     expect(screen.queryByText('You have no active subscriptions')).toBeNull();
+  });
+
+  test('treats a 404 for a tenant as no subscriptions there, not a failure', async () => {
+    const { container } = await renderSubscriptions({ statuses: { 'urn:t1': 404 } });
+    const tab = allSubscriptionsTab(container);
+
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText(/Couldn't load subscriptions/)).toBeNull();
+  });
+
+  test('shows a failure callout when a tenant request fails with a non-404 status', async () => {
+    const { container } = await renderSubscriptions({ statuses: { 'urn:t1': 500 } });
+
+    expect(allSubscriptionsTab(container).getByText("Couldn't load subscriptions for 1 tenant.")).toBeTruthy();
+    expect(allSubscriptionsTab(container).getByText('Land Titles')).toBeTruthy();
+  });
+
+  test('shows a failure callout for every failed tenant in a mix of success, 404 and failure', async () => {
+    const { container } = await renderSubscriptions({
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Third', roles: ['tenant-admin'] }],
+      states: { 'urn:t1': 'connected', 'urn:t2': 'connected', 'urn:t3': 'connected' },
+      statuses: { 'urn:t2': 404, 'urn:t3': 500 },
+      types: { ...typeResponses, 'urn:t3': [] },
+    });
+    const tab = allSubscriptionsTab(container);
+
+    expect(tab.getByText("Couldn't load subscriptions for 1 tenant.")).toBeTruthy();
+    expect(tab.getAllByText('Health Link Alberta').length).toBe(2);
+    expect(tab.queryByText('Land Titles')).toBeNull();
+  });
+
+  test('shows the My Subscriptions and All Subscriptions tabs', async () => {
+    const { container } = await renderSubscriptions();
+
+    expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
+      'My Subscriptions',
+      'All Subscriptions',
+    ]);
+  });
+
+  test('hides the Manage column in the All Subscriptions tab', async () => {
+    const { container } = await renderSubscriptions();
+
+    expect(tabPanel(container, 1).querySelector('goa-button')).toBeNull();
+  });
+
+  test('lists every available subscription type for each tenant in the All Subscriptions tab, not just ones subscribed to', async () => {
+    const { container } = await renderSubscriptions();
+    const tab = byTenantTab(container);
+
+    expect(tab.getByText('Form status updates')).toBeTruthy();
+    expect(tab.getByText('Application health check change')).toBeTruthy();
+    expect(tab.getByText('Client secret rotation')).toBeTruthy();
+    expect(tab.getByText('client-secret')).toBeTruthy();
+    expect(tab.getByText('Payment received')).toBeTruthy();
+  });
+
+  test('marks a subscribed type as active and an unsubscribed type as inactive in the All Subscriptions tab', async () => {
+    const { container } = await renderSubscriptions();
+    const tab = byTenantTab(container);
+
+    const formStatusRow = tab.getByText('Form status updates').closest('tr') as HTMLElement;
+    const clientSecretRow = tab.getByText('Client secret rotation').closest('tr') as HTMLElement;
+    const statusOf = (row: HTMLElement) =>
+      row.querySelectorAll('td')[4].querySelector('goa-badge')?.getAttribute('content');
+
+    expect(statusOf(formStatusRow)).toBe('active');
+    expect(statusOf(clientSecretRow)).toBe('inactive');
+  });
+
+  test('shows Total Types, Active and Inactive stats for the All Subscriptions tab', async () => {
+    const { container } = await renderSubscriptions();
+    const tab = byTenantTab(container);
+
+    expect(tab.getByText('Total Types')).toBeTruthy();
+    expect(tab.getByText('4')).toBeTruthy();
+    expect(tab.getByText('Active')).toBeTruthy();
+    expect(tab.getByText('3')).toBeTruthy();
+    expect(tab.getByText('Inactive')).toBeTruthy();
+    expect(tab.getByText('1')).toBeTruthy();
+  });
+
+  test('lists every tenant the caller belongs to in the All Subscriptions dropdown, including ones not connected', async () => {
+    const { container } = await renderSubscriptions({
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: ['tenant-admin'] }],
+      states: { 'urn:t1': 'connected', 'urn:t2': 'connected' },
+    });
+
+    const values = Array.from(tabPanel(container, 1).querySelectorAll('goa-dropdown-item')).map((item) =>
+      item.getAttribute('value'),
+    );
+    expect(values).toEqual(expect.arrayContaining(['all', 'urn:t1', 'urn:t2', 'urn:t3']));
+  });
+
+  test('narrows the All Subscriptions tab to one tenant from the tenant dropdown', async () => {
+    const { container } = await renderSubscriptions();
+
+    fireEvent(
+      tabPanel(container, 1).querySelector('goa-dropdown') as Element,
+      new CustomEvent('_change', { detail: { name: 'by-tenant-filter', value: 'urn:t2' } }),
+    );
+
+    const tab = byTenantTab(container);
+    expect(tab.getByText('Land Titles')).toBeTruthy();
+    expect(tab.queryByText('Health Link Alberta')).toBeNull();
+  });
+
+  test('filters the All Subscriptions tab by type ID as well as name', async () => {
+    const { container } = await renderSubscriptions();
+
+    fireEvent(
+      tabPanel(container, 1).querySelector('goa-input') as Element,
+      new CustomEvent('_change', { detail: { name: 'search', value: 'client-secret' } }),
+    );
+
+    const tab = byTenantTab(container);
+    expect(tab.getByText('Client secret rotation')).toBeTruthy();
+    expect(tab.queryByText('Payment received')).toBeNull();
+  });
+
+  test('shows a failure callout scoped to the All Subscriptions tab when a type fetch fails', async () => {
+    const { container } = await renderSubscriptions({ typeStatuses: { 'urn:t1': 500 }, statuses: {} });
+
+    expect(byTenantTab(container).getByText("Couldn't load subscription types for 1 tenant.")).toBeTruthy();
+    expect(allSubscriptionsTab(container).queryByText(/Couldn't load subscriptions/)).toBeNull();
+  });
+
+  test('shows a message when no subscription type matches the search in the All Subscriptions tab', async () => {
+    const { container } = await renderSubscriptions();
+
+    fireEvent(
+      tabPanel(container, 1).querySelector('goa-input') as Element,
+      new CustomEvent('_change', { detail: { name: 'search', value: 'no such type' } }),
+    );
+
+    expect(byTenantTab(container).getByText('No subscription types match "no such type"')).toBeTruthy();
+  });
+
+  test('says there are no subscription types for the tenant, not that an empty search matched nothing', async () => {
+    const { container } = await renderSubscriptions({
+      types: { ...typeResponses, 'urn:t1': [] },
+    });
+
+    fireEvent(
+      tabPanel(container, 1).querySelector('goa-dropdown') as Element,
+      new CustomEvent('_change', { detail: { name: 'by-tenant-filter', value: 'urn:t1' } }),
+    );
+
+    const tab = byTenantTab(container);
+    expect(tab.getByText('No subscription types available for this tenant')).toBeTruthy();
+    expect(tab.queryByText(/No subscription types match/)).toBeNull();
   });
 });
