@@ -28,7 +28,7 @@ describe('application registration router', () => {
     token: { bearer: 'admin-token' },
   };
 
-  const realmClients: (Omit<RealmClient, 'protocol'> & { roles: string[] })[] = [
+  const realmClients: (Pick<RealmClient, 'id' | 'clientId'> & Partial<RealmClient> & { roles: string[] })[] = [
     {
       id: 'k1',
       clientId: 'form-admin-app',
@@ -42,6 +42,7 @@ describe('application registration router', () => {
     { id: 'k5', clientId: 'intake-api', bearerOnly: true, roles: [] },
     { id: 'k6', clientId: 'urn:ads:platform:tenant-admin-app', bearerOnly: false, roles: [] },
     { id: 'k7', clientId: 'account', bearerOnly: false, roles: [] },
+    { id: 'k8', clientId: 'intake-worker', serviceAccountsEnabled: true, roles: ['worker'] },
   ];
 
   const formAdminApp = (): ApplicationRegistration => ({
@@ -89,7 +90,14 @@ describe('application registration router', () => {
     registrations = { 'form-admin-app': formAdminApp() };
     store.getAll.mockImplementation(async () => registrations);
     keycloak.listClients.mockResolvedValue(
-      realmClients.map(({ roles: _roles, ...client }) => ({ ...client, protocol: 'openid-connect' })),
+      realmClients.map(({ roles: _roles, ...client }) => ({
+        bearerOnly: false,
+        protocol: 'openid-connect',
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        serviceAccountsEnabled: false,
+        ...client,
+      })),
     );
     keycloak.listClientRoles.mockImplementation(async (id) => realmClients.find((client) => client.id === id).roles);
     getActiveCatalogue.mockResolvedValue(formCatalogue());
@@ -247,7 +255,7 @@ describe('application registration router', () => {
       expect(store.save).not.toHaveBeenCalled();
     });
 
-    it.each(['intake-api', 'urn:ads:platform:tenant-admin-app', 'ghost-app'])(
+    it.each(['intake-api', 'intake-worker', 'urn:ads:platform:tenant-admin-app', 'ghost-app'])(
       'responds 400 for the client %s that cannot be registered',
       async (clientId) => {
         await create({ clientId, roles: {} }).expect(400);

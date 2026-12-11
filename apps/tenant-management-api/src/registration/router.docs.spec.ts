@@ -66,8 +66,26 @@ describe('application registration router documented behaviour', () => {
     jest.resetAllMocks();
     store.getAll.mockImplementation(async () => stored());
     keycloak.listClients.mockResolvedValue([
-      { id: 'k1', clientId: 'form-admin-app', name: 'Form Admin App', bearerOnly: false, protocol: 'openid-connect' },
-      { id: 'k2', clientId: 'intake-portal', name: 'Intake Portal', bearerOnly: false, protocol: 'openid-connect' },
+      {
+        id: 'k1',
+        clientId: 'form-admin-app',
+        name: 'Form Admin App',
+        bearerOnly: false,
+        protocol: 'openid-connect',
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        serviceAccountsEnabled: false,
+      },
+      {
+        id: 'k2',
+        clientId: 'intake-portal',
+        name: 'Intake Portal',
+        bearerOnly: false,
+        protocol: 'openid-connect',
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        serviceAccountsEnabled: false,
+      },
     ]);
     keycloak.listClientRoles.mockResolvedValue(['form-reviewer', 'applicant']);
   });

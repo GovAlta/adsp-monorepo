@@ -5,11 +5,15 @@ jest.mock('../environments/environment', () => ({
   environment: { TENANT_WEB_APP_CLIENT_ID: 'tenant-management-webapp', SUBSCRIBER_APP_CLIENT_ID: 'subscriber-webapp' },
 }));
 
-const client = (clientId: string, bearerOnly = false, protocol = 'openid-connect'): RealmClient => ({
+const client = (clientId: string, settings: Partial<RealmClient> = {}): RealmClient => ({
   id: `id-${clientId}`,
   clientId,
-  bearerOnly,
-  protocol,
+  bearerOnly: false,
+  protocol: 'openid-connect',
+  standardFlowEnabled: true,
+  implicitFlowEnabled: false,
+  serviceAccountsEnabled: false,
+  ...settings,
 });
 
 describe('isRegistrableClient', () => {
@@ -18,11 +22,25 @@ describe('isRegistrableClient', () => {
   });
 
   it('rejects a bearer-only client', () => {
-    expect(isRegistrableClient(client('intake-api', true))).toBe(false);
+    expect(isRegistrableClient(client('intake-api', { bearerOnly: true }))).toBe(false);
   });
 
   it('rejects a client that does not use OpenID Connect', () => {
-    expect(isRegistrableClient(client('saml-app', false, 'saml'))).toBe(false);
+    expect(isRegistrableClient(client('saml-app', { protocol: 'saml' }))).toBe(false);
+  });
+
+  it('rejects a client that has a service account', () => {
+    expect(isRegistrableClient(client('intake-worker', { serviceAccountsEnabled: true }))).toBe(false);
+  });
+
+  it('rejects a client that users cannot sign in to in a browser', () => {
+    expect(isRegistrableClient(client('intake-script', { standardFlowEnabled: false }))).toBe(false);
+  });
+
+  it('accepts a client that signs users in with the implicit flow only', () => {
+    expect(isRegistrableClient(client('legacy-app', { standardFlowEnabled: false, implicitFlowEnabled: true }))).toBe(
+      true,
+    );
   });
 
   it.each(['tenant-management-webapp', 'subscriber-webapp'])(

@@ -13,10 +13,19 @@ const KEYCLOAK_BUILT_IN_CLIENTS = [
 const PLATFORM_CLIENT_PREFIX = 'urn:ads:platform:';
 
 /**
- * An app is registrable only if its tokens can carry its own azp. A registration of a client that ADSP creates in
- * every realm, such as TMW's, would make the Proxy deny that client's own calls after enforcement starts.
+ * An app is registrable only if users sign in to it in a browser, so its tokens carry its own azp and its users'
+ * client roles. A client with a service account also gets tokens for itself, which have no user. A registration of a
+ * client that ADSP creates in every realm, such as TMW's, would make the Proxy deny that client's own calls after
+ * enforcement starts.
  */
-export function isRegistrableClient({ clientId, bearerOnly, protocol }: RealmClient): boolean {
+export function isRegistrableClient({
+  clientId,
+  bearerOnly,
+  protocol,
+  standardFlowEnabled,
+  implicitFlowEnabled,
+  serviceAccountsEnabled,
+}: RealmClient): boolean {
   // The environment can override the IDs of the TMW and subscriber app clients, as dev does.
   const platformClients = [
     'api-app-client',
@@ -28,6 +37,8 @@ export function isRegistrableClient({ clientId, bearerOnly, protocol }: RealmCli
   return (
     !bearerOnly &&
     protocol === 'openid-connect' &&
+    (standardFlowEnabled || implicitFlowEnabled) &&
+    !serviceAccountsEnabled &&
     !KEYCLOAK_BUILT_IN_CLIENTS.includes(clientId) &&
     !clientId.startsWith(PLATFORM_CLIENT_PREFIX) &&
     !platformClients.includes(clientId)
