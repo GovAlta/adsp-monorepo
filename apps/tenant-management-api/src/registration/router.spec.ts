@@ -338,7 +338,36 @@ describe('application registration router', () => {
         tenantIds: [],
       });
       expect(res.body.registeringTenantId).toBe(core);
-      expect(auditService.record.mock.calls[0][1].tenantId).toBeUndefined();
+    });
+
+    it('logs a core registration change with its scope, and sends no audit event, which needs a tenant', async () => {
+      await api(coreAdmin)
+        .post(`${REGISTRATION_API_PATH}/registrations`)
+        .send({ clientId: 'urn:ads:platform:tenant-admin-app', roles: {}, tenantScope: { type: 'all' } })
+        .expect(201);
+
+      expect(auditService.record).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.stringMatching(/urn:ads:platform:tenant-admin-app.*Core Admin.*Scope: all tenants/),
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      {},
+      { type: 'selected' },
+      { type: 'all', tenantIds: [acme] },
+      { type: 'selected', tenantIds: [acme], note: 'x' },
+      { type: 'selected', tenantIds: [acme, acme] },
+      { type: 'selected', tenantIds: [''] },
+      { type: 'some' },
+      'all',
+    ])('responds 400 when the tenant scope is %j, and stores nothing', async (tenantScope) => {
+      await api(coreAdmin)
+        .post(`${REGISTRATION_API_PATH}/registrations`)
+        .send({ clientId: 'urn:ads:platform:tenant-admin-app', roles: {}, tenantScope })
+        .expect(400);
+      expect(stored(core, 'urn:ads:platform:tenant-admin-app')).toBeUndefined();
     });
 
     it('stores the scope that a core admin names', async () => {
@@ -391,7 +420,11 @@ describe('application registration router', () => {
       await create({ clientId: 'intake-portal', roles: { applicant: ['formDefinition.read'] } }).expect(201);
       expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
         before: null,
-        after: { enabled: false, roles: { applicant: ['formDefinition.read'] } },
+        after: {
+          enabled: false,
+          roles: { applicant: ['formDefinition.read'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
       });
     });
   });
@@ -420,8 +453,16 @@ describe('application registration router', () => {
       expect(res.body.lastChange.at).toBe(now.toISOString());
       expect(recordedActions()).toEqual(['application-registration.updated']);
       expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
-        before: { enabled: true, roles: { 'form-reviewer': ['formDefinition.read'] } },
-        after: { enabled: true, roles: { 'form-reviewer': ['formDefinition.read', 'formDefinition.create'] } },
+        before: {
+          enabled: true,
+          roles: { 'form-reviewer': ['formDefinition.read'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
+        after: {
+          enabled: true,
+          roles: { 'form-reviewer': ['formDefinition.read', 'formDefinition.create'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
       });
     });
 
@@ -535,7 +576,11 @@ describe('application registration router', () => {
     it('records the deleted mappings in the change set', async () => {
       await api().delete(`${REGISTRATION_API_PATH}/registrations/form-admin-app`).expect(204);
       expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
-        before: { enabled: true, roles: { 'form-reviewer': ['formDefinition.read'] } },
+        before: {
+          enabled: true,
+          roles: { 'form-reviewer': ['formDefinition.read'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
         after: null,
       });
     });

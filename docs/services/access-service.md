@@ -152,7 +152,7 @@ All registrations are in one core configuration document (`platform:application-
 | `PUT /api/application-registration/v1/registrations/{clientId}`     | Replace the role mappings and the on/off state of a registration.      |
 | `DELETE /api/application-registration/v1/registrations/{clientId}`  | Delete a registration.                                                 |
 
-Each change is recorded in the `tenant-service` namespace of the [audit service](audit-service.md), with the admin who made it. A change to a core registration is recorded in core audit. All actions are version 1, in the `administrative` category and the `compliance` retention class.
+Each change is recorded in the `tenant-service` namespace of the [audit service](audit-service.md), with the admin who made it. The audit service keeps each event in one tenant, so a change to a core registration is not in the audit service. The tenant service logs it, with the admin, the roles and the scope. All actions are version 1, in the `administrative` category and the `compliance` retention class.
 
 | action                              | severity | recorded when                                                     |
 | :---------------------------------- | :------- | :---------------------------------------------------------------- |

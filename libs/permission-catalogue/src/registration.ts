@@ -138,6 +138,25 @@ export const applicationRegistrySchema: Record<string, unknown> = {
   },
 };
 
+export function isTenantScope(value: unknown): value is TenantScope {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const { type, tenantIds, ...others } = value as Record<string, unknown>;
+  if (Object.keys(others).length) {
+    return false;
+  }
+  if (type === 'all') {
+    return tenantIds === undefined;
+  }
+  return (
+    type === 'selected' &&
+    Array.isArray(tenantIds) &&
+    tenantIds.every((id) => typeof id === 'string' && id.length > 0) &&
+    new Set(tenantIds).size === tenantIds.length
+  );
+}
+
 export function normalizeRoles(roles: RegistrationRoles): RegistrationRoles {
   return Object.entries(roles).reduce<RegistrationRoles>((normalized, [role, permissionIds]) => {
     const unique = [...new Set(permissionIds)];

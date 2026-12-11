@@ -1,4 +1,4 @@
-import { GoAError, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
+import type { ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
 import { ConfigurationClient, ConflictError } from '@core-services/core-common';
 import {
   APPLICATION_REGISTRY_NAME,
@@ -10,7 +10,6 @@ import {
   PERMISSION_CATALOGUE_NAMESPACE,
   PermissionCatalogue,
 } from '@core-services/permission-catalogue';
-import * as HttpStatusCodes from 'http-status-codes';
 
 const MAX_WRITE_ATTEMPTS = 3;
 
@@ -65,9 +64,7 @@ export function createRegistrationStore(directory: ServiceDirectory, tokenProvid
           }
         }
       }
-      throw new GoAError('The application registry changed during the save. Try again.', {
-        statusCode: HttpStatusCodes.SERVICE_UNAVAILABLE,
-      });
+      throw new ConflictError('The application registry changed during the save. Try again.');
     },
   };
 }

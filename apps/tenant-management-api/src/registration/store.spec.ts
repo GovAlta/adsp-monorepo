@@ -110,7 +110,7 @@ describe('createRegistrationStore', () => {
     );
   });
 
-  it('fails with status 503 after 3 write conflicts', async () => {
+  it('fails with a conflict that the error handler maps to 409 after 3 write conflicts', async () => {
     jest
       .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
       .mockResolvedValue(documentWith(4, [registration(acme)]) as never);
@@ -118,9 +118,7 @@ describe('createRegistrationStore', () => {
       .spyOn(ConfigurationClient.prototype, 'createCoreRevision')
       .mockRejectedValue(new ConflictError('changed'));
 
-    await expect(store().change(acme, 'intake-app', (current) => current)).rejects.toMatchObject({
-      extra: { statusCode: 503 },
-    });
+    await expect(store().change(acme, 'intake-app', (current) => current)).rejects.toBeInstanceOf(ConflictError);
     expect(create).toHaveBeenCalledTimes(3);
   });
 

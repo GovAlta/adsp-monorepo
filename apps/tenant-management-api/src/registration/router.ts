@@ -19,6 +19,7 @@ import {
   CORE_REGISTERING_TENANT,
   CreateRegistrationRequest,
   findRegistrationIssues,
+  isTenantScope,
   normalizeRoles,
   PermissionCatalogue,
   RegistrableClient,
@@ -77,6 +78,9 @@ const formatRoles = (roles: RegistrationRoles) =>
     .map(([role, permissionIds]) => `${role} (${permissionIds.join(', ')})`)
     .join('; ') || 'none';
 const isCoreContext = ({ registeringTenantId }: RegistrationContext) => registeringTenantId === CORE_REGISTERING_TENANT;
+const formatScope = (scope: TenantScope) =>
+  scope.type === 'all' ? 'all tenants' : scope.tenantIds.length ? scope.tenantIds.join(', ') : 'no tenants';
+const auditedOf = ({ enabled, roles, tenantScope }: ApplicationRegistration) => ({ enabled, roles, tenantScope });
 
 const resolveContext =
   (createKeycloak: CreateRegistrationKeycloak): RequestHandler =>
@@ -129,11 +133,15 @@ export function createRegistrationRouter({
   const router = Router();
   router.use(resolveContext(createKeycloak));
 
-  const record = (action: AuditAction, context: RegistrationContext, clientId: string, changeSet?: AuditChangeSet) =>
-    void auditService.record(
-      action,
-      toRegistrationAuditDetails(context.user, { tenantId: context.tenantId, clientId }, { changeSet }),
-    );
+  // The audit service keeps each event in one tenant, so a core registration change is in the logs only.
+  const record = (action: AuditAction, context: RegistrationContext, clientId: string, changeSet?: AuditChangeSet) => {
+    if (context.tenantId) {
+      void auditService.record(
+        action,
+        toRegistrationAuditDetails(context.user, { tenantId: context.tenantId, clientId }, { changeSet }),
+      );
+    }
+  };
   const logMeta = (context: RegistrationContext) => ({
     context: LOG_CONTEXT,
     tenant: context.tenantId?.toString(),
@@ -197,12 +205,16 @@ export function createRegistrationRouter({
     res.status(400).send({ errorMessage: 'The application registration is not valid.', errors });
   };
 
-  const tenantScopeValidation = [
-    body('tenantScope').optional().isObject(),
-    body('tenantScope.type').optional().isIn(['all', 'selected']),
-    body('tenantScope.tenantIds').optional().isArray(),
-    body('tenantScope.tenantIds.*').optional().isString(),
-  ];
+  const tenantScopeValidation = body('tenantScope')
+    .optional()
+    .custom((value) => {
+      if (!isTenantScope(value)) {
+        throw new Error(
+          "tenantScope must be { type: 'all' } or { type: 'selected', tenantIds } with unique tenant IDs.",
+        );
+      }
+      return true;
+    });
 
   router.get(
     '/catalogue',
@@ -269,7 +281,7 @@ export function createRegistrationRouter({
       body('roles').isObject(),
       body('roles.*').isArray(),
       body('roles.*.*').isString(),
-      ...tenantScopeValidation,
+      tenantScopeValidation,
     ),
     handle(async (req, res, context) => {
       const { registeringTenantId, user, keycloak } = context;
@@ -298,11 +310,11 @@ export function createRegistrationRouter({
       });
       record(RegistrationCreatedAuditAction, context, clientId, {
         before: null,
-        after: { enabled: registration.enabled, roles: registration.roles },
+        after: auditedOf(registration),
       });
       logger.info(
         `Application registration for client ${clientId} created by ${formatUser(user)}. ` +
-          `Roles: ${formatRoles(registration.roles)}.`,
+          `Roles: ${formatRoles(registration.roles)}. Scope: ${formatScope(registration.tenantScope)}.`,
         logMeta(context),
       );
       res.status(201).send(toView(registration, client, clientRoles, permissionIds));
@@ -318,7 +330,7 @@ export function createRegistrationRouter({
       body('roles.*.*').isString(),
       body('expectedLastChangeAt').exists(),
       body('expectedLastChangeAt').optional({ nullable: true }).isISO8601(),
-      ...tenantScopeValidation,
+      tenantScopeValidation,
     ),
     handle(async (req, res, context) => {
       const { registeringTenantId, user, keycloak } = context;
@@ -352,8 +364,8 @@ export function createRegistrationRouter({
         };
       });
       record(RegistrationUpdatedAuditAction, context, clientId, {
-        before: { enabled: before.enabled, roles: before.roles },
-        after: { enabled: registration.enabled, roles: registration.roles },
+        before: auditedOf(before),
+        after: auditedOf(registration),
       });
       if (before.enabled !== enabled) {
         record(enabled ? RegistrationEnabledAuditAction : RegistrationDisabledAuditAction, context, clientId);
@@ -361,7 +373,8 @@ export function createRegistrationRouter({
       logger.info(
         `Application registration for client ${clientId} updated by ${formatUser(user)}. ` +
           `On: ${before.enabled} to ${enabled}. Roles before: ${formatRoles(before.roles)}. ` +
-          `Roles after: ${formatRoles(registration.roles)}.`,
+          `Roles after: ${formatRoles(registration.roles)}. Scope before: ${formatScope(before.tenantScope)}. ` +
+          `Scope after: ${formatScope(registration.tenantScope)}.`,
         logMeta(context),
       );
       res.send(toView(registration, client, clientRoles, permissionIds));
@@ -383,12 +396,12 @@ export function createRegistrationRouter({
         return null;
       });
       record(RegistrationDeletedAuditAction, context, clientId, {
-        before: { enabled: before.enabled, roles: before.roles },
+        before: auditedOf(before),
         after: null,
       });
       logger.info(
         `Application registration for client ${clientId} deleted by ${formatUser(user)}. ` +
-          `Roles: ${formatRoles(before.roles)}.`,
+          `Roles: ${formatRoles(before.roles)}. Scope: ${formatScope(before.tenantScope)}.`,
         logMeta(context),
       );
       res.sendStatus(204);

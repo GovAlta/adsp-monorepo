@@ -4,6 +4,7 @@ import {
   applicationRegistrationsSchema,
   applicationRegistrySchema,
   findRegistrationIssues,
+  isTenantScope,
   normalizeRoles,
   validateRegistration,
 } from './registration';
@@ -168,5 +169,30 @@ describe('applicationRegistrySchema', () => {
 
   it('rejects a tenant scope of an unknown type', () => {
     expect(validate({ registrations: [registration({ tenantScope: { type: 'some' } })] })).toThrow();
+  });
+});
+
+describe('isTenantScope', () => {
+  it.each([{ type: 'all' }, { type: 'selected', tenantIds: [] }, { type: 'selected', tenantIds: ['a', 'b'] }])(
+    'accepts %j',
+    (scope) => {
+      expect(isTenantScope(scope)).toBe(true);
+    },
+  );
+
+  it.each([
+    undefined,
+    null,
+    'all',
+    [],
+    {},
+    { type: 'selected' },
+    { type: 'all', tenantIds: ['a'] },
+    { type: 'selected', tenantIds: ['a'], note: 'x' },
+    { type: 'selected', tenantIds: ['a', 'a'] },
+    { type: 'selected', tenantIds: [''] },
+    { type: 'selected', tenantIds: [5] },
+  ])('rejects %j', (scope) => {
+    expect(isTenantScope(scope)).toBe(false);
   });
 });

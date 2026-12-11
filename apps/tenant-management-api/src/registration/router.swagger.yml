@@ -86,14 +86,15 @@ components:
       description: >
         The tenants where the registration applies. A tenant registration applies in its tenant only. A core admin sets
         the scope of a core registration: all tenants, or the selected tenant IDs. A core registration without a scope
-        applies in no tenant.
+        applies in no tenant. Any other shape gets a 400 response.
       properties:
         type:
           type: string
           enum: [all, selected]
         tenantIds:
           type: array
-          description: The tenant IDs. Only for the selected type.
+          uniqueItems: true
+          description: The tenant IDs. Required for the selected type, and not allowed for the all type.
           items:
             type: string
       required: [type]
