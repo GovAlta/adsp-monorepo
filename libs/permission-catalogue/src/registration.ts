@@ -2,18 +2,33 @@ import type { CatalogueChange, CatalogueError, Permission, PermissionGroup } fro
 
 export const APPLICATION_REGISTRATIONS_NAMESPACE = 'platform';
 export const APPLICATION_REGISTRATIONS_NAME = 'application-registrations';
+export const APPLICATION_REGISTRY_NAMESPACE = 'platform';
+export const APPLICATION_REGISTRY_NAME = 'application-registry';
+export const CORE_REGISTERING_TENANT = 'core';
 export const TENANT_ADMIN_ROLE = 'urn:ads:platform:tenant-service:tenant-admin';
 
 export type RegistrationRoles = Record<string, string[]>;
 
+export type TenantScope = { type: 'selected'; tenantIds: string[] } | { type: 'all' };
+
 export interface ApplicationRegistration {
+  registeringTenantId: string;
+  tenantScope: TenantScope;
   clientId: string;
   enabled: boolean;
   roles: RegistrationRoles;
   lastChange?: CatalogueChange;
 }
 
-export type ApplicationRegistrations = Record<string, ApplicationRegistration>;
+export interface ApplicationRegistry {
+  registrations: ApplicationRegistration[];
+}
+
+// The per-tenant documents that CS-5916 wrote, kept until CS-6111 moves them into the registry.
+export type LegacyApplicationRegistrations = Record<
+  string,
+  Omit<ApplicationRegistration, 'registeringTenantId' | 'tenantScope'>
+>;
 
 export interface RegistrationIssues {
   clientMissing: boolean;
@@ -36,12 +51,14 @@ export interface RegistrableClient {
 export interface CreateRegistrationRequest {
   clientId: string;
   roles: RegistrationRoles;
+  tenantScope?: TenantScope;
 }
 
 export interface UpdateRegistrationRequest {
   enabled: boolean;
   roles: RegistrationRoles;
   expectedLastChangeAt: string | null;
+  tenantScope?: TenantScope;
 }
 
 export interface TenantCatalogue {
@@ -49,31 +66,72 @@ export interface TenantCatalogue {
   permissions: Permission[];
 }
 
+const registrationProperties = {
+  clientId: { type: 'string', minLength: 1 },
+  enabled: { type: 'boolean' },
+  roles: {
+    type: 'object',
+    additionalProperties: {
+      type: 'array',
+      minItems: 1,
+      uniqueItems: true,
+      items: { type: 'string', minLength: 1 },
+    },
+  },
+  lastChange: {
+    type: 'object',
+    required: ['userId', 'userName', 'at'],
+    properties: {
+      userId: { type: 'string' },
+      userName: { type: 'string' },
+      at: { type: 'string' },
+    },
+  },
+};
+
 export const applicationRegistrationsSchema: Record<string, unknown> = {
   type: 'object',
   additionalProperties: {
     type: 'object',
     required: ['clientId', 'enabled', 'roles'],
     additionalProperties: false,
-    properties: {
-      clientId: { type: 'string', minLength: 1 },
-      enabled: { type: 'boolean' },
-      roles: {
+    properties: registrationProperties,
+  },
+};
+
+export const applicationRegistrySchema: Record<string, unknown> = {
+  type: 'object',
+  required: ['registrations'],
+  additionalProperties: false,
+  properties: {
+    registrations: {
+      type: 'array',
+      items: {
         type: 'object',
-        additionalProperties: {
-          type: 'array',
-          minItems: 1,
-          uniqueItems: true,
-          items: { type: 'string', minLength: 1 },
-        },
-      },
-      lastChange: {
-        type: 'object',
-        required: ['userId', 'userName', 'at'],
+        required: ['registeringTenantId', 'tenantScope', 'clientId', 'enabled', 'roles'],
+        additionalProperties: false,
         properties: {
-          userId: { type: 'string' },
-          userName: { type: 'string' },
-          at: { type: 'string' },
+          registeringTenantId: { type: 'string', minLength: 1 },
+          tenantScope: {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['type'],
+                additionalProperties: false,
+                properties: { type: { const: 'all' } },
+              },
+              {
+                type: 'object',
+                required: ['type', 'tenantIds'],
+                additionalProperties: false,
+                properties: {
+                  type: { const: 'selected' },
+                  tenantIds: { type: 'array', uniqueItems: true, items: { type: 'string', minLength: 1 } },
+                },
+              },
+            ],
+          },
+          ...registrationProperties,
         },
       },
     },
@@ -122,7 +180,7 @@ export function validateRegistration(
 }
 
 export function findRegistrationIssues(
-  registration: ApplicationRegistration,
+  registration: Pick<ApplicationRegistration, 'roles'>,
   { clientRoles, permissionIds }: { clientRoles: string[] | null; permissionIds: string[] },
 ): RegistrationIssues {
   const roles = Object.keys(registration.roles);

@@ -2,6 +2,7 @@ import { AjvValidationService } from '@core-services/core-common';
 import type { Logger } from 'winston';
 import {
   applicationRegistrationsSchema,
+  applicationRegistrySchema,
   findRegistrationIssues,
   normalizeRoles,
   validateRegistration,
@@ -78,12 +79,11 @@ describe('findRegistrationIssues', () => {
   });
 
   it('reports no issues for a valid registration', () => {
-    expect(
-      findRegistrationIssues(
-        { clientId: 'form-admin-app', enabled: false, roles: { reviewer: ['form.read'] } },
-        context,
-      ),
-    ).toEqual({ clientMissing: false, unknownRoles: [], unknownPermissions: [] });
+    expect(findRegistrationIssues({ roles: { reviewer: ['form.read'] } }, context)).toEqual({
+      clientMissing: false,
+      unknownRoles: [],
+      unknownPermissions: [],
+    });
   });
 });
 
@@ -135,5 +135,38 @@ describe('applicationRegistrationsSchema', () => {
     const document = valid();
     document['form-admin-app']['note'] = 'x';
     expect(validate(document)).toThrow();
+  });
+});
+
+describe('applicationRegistrySchema', () => {
+  const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
+  const service = new AjvValidationService(logger);
+  service.setSchema('platform:application-registry', applicationRegistrySchema);
+  const validate = (value: unknown) => () => service.validate('registry', 'platform:application-registry', value);
+  const registration = (overrides: Record<string, unknown> = {}) => ({
+    registeringTenantId: 'core',
+    tenantScope: { type: 'all' },
+    clientId: 'urn:ads:platform:tenant-admin-app',
+    enabled: false,
+    roles: {},
+    ...overrides,
+  });
+
+  it('accepts a core registration that applies in all tenants', () => {
+    expect(validate({ registrations: [registration()] })).not.toThrow();
+  });
+
+  it('accepts a registration that applies in selected tenants', () => {
+    const tenantScope = { type: 'selected', tenantIds: ['urn:ads:platform:tenant-service:v2:/tenants/acme'] };
+    expect(validate({ registrations: [registration({ tenantScope })] })).not.toThrow();
+  });
+
+  it('rejects a registration without a registering tenant', () => {
+    const { registeringTenantId: _registeringTenantId, ...withoutTenant } = registration();
+    expect(validate({ registrations: [withoutTenant] })).toThrow();
+  });
+
+  it('rejects a tenant scope of an unknown type', () => {
+    expect(validate({ registrations: [registration({ tenantScope: { type: 'some' } })] })).toThrow();
   });
 });
