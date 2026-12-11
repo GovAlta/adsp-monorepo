@@ -1,0 +1,31 @@
+# Applied by hand per namespace; Delivery CI does not apply this file.
+# The tenant metrics filter trusts X-Grafana-User, so only tenant Grafana (CS-6053) may call it, plus kubelet health
+# probes. To test in dev before CS-6053, add a podSelector for the prototype's app: tgp-grafana by hand.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tenant-metrics-filter
+  labels:
+    app: tenant-metrics-filter
+spec:
+  podSelector:
+    matchLabels:
+      app: tenant-metrics-filter
+      component: api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: tenant-grafana
+      ports:
+        - port: 3354
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ''
+      ports:
+        - port: 3354
+          protocol: TCP

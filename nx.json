@@ -119,6 +119,7 @@
         "apps/tenant-management-gateway/**/*",
         "apps/tenant-management-webapp/**/*",
         "apps/tenant-management-webapp-e2e/**/*",
+        "apps/tenant-metrics-filter/**/*",
         "apps/tenant-metrics-gateway/**/*",
         "apps/token-handler/**/*",
         "apps/unified-workspace-app/**/*",
