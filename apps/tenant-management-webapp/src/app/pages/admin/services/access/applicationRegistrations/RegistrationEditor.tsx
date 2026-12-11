@@ -130,10 +130,15 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
       </Secondary>
 
       {hasUnknown && (
-        <GoabCallout type="important" heading="Not in the catalogue or on the client" testId="registration-unknown">
+        <GoabCallout
+          type="important"
+          heading="Not in the catalogue or on the client"
+          mb="l"
+          testId="registration-unknown"
+        >
           {[...issues.unknownPermissions, ...issues.unknownRoles].join(', ')} cannot grant anything. The ADSP Proxy
           grants nothing for them. Remove them before you save.
-          <GoabButtonGroup alignment="start">
+          <GoabButtonGroup alignment="start" mt="s">
             <GoabButton
               type="secondary"
               size="compact"
@@ -148,6 +153,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
 
       <GoabFormItem
         label="Proxy"
+        mb="xl"
         helpText={
           saved
             ? 'When Off, the ADSP Proxy treats this app as unregistered, and its users keep their current authorization. You can turn it on only when at least one role has a permission.'
@@ -198,7 +204,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
               </div>
             </Summary>
 
-            <GoabFormItem label="Service">
+            <GoabFormItem label="Service" mb="s">
               <GoabDropdown
                 name="service"
                 value={service}
@@ -221,10 +227,11 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
                 <GoabAccordion
                   key={group.id}
                   heading={group.name}
+                  mb="s"
                   headingContent={<span>{`${selectedInGroup} / ${groupIds.length}`}</span>}
                   testId={`registration-group-${group.id}`}
                 >
-                  <GoabButtonGroup alignment="end">
+                  <GoabButtonGroup alignment="end" mb="s">
                     <GoabButton
                       type="tertiary"
                       size="compact"
@@ -263,7 +270,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
       </Columns>
 
       {(errors.length > 0 || serverErrors.length > 0) && (
-        <GoabCallout type="emergency" heading="The registration is not valid" testId="registration-errors">
+        <GoabCallout type="emergency" heading="The registration is not valid" mt="l" testId="registration-errors">
           <ul>
             {[...errors.map(({ message }) => message), ...serverErrors].map((message) => (
               <li key={message}>{message}</li>
@@ -272,9 +279,9 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
         </GoabCallout>
       )}
       {conflict && (
-        <GoabCallout type="important" heading="This registration changed" testId="registration-conflict">
+        <GoabCallout type="important" heading="This registration changed" mt="l" testId="registration-conflict">
           {CONFLICT_MESSAGE}
-          <GoabButtonGroup alignment="start">
+          <GoabButtonGroup alignment="start" mt="s">
             <GoabButton type="secondary" size="compact" onClick={reload} testId="registration-reload">
               Reload
             </GoabButton>
@@ -282,12 +289,12 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
         </GoabCallout>
       )}
       {error && (
-        <GoabCallout type="emergency" heading="Something went wrong" testId="registration-error">
+        <GoabCallout type="emergency" heading="Application registration" mt="l" testId="registration-error">
           {error}
         </GoabCallout>
       )}
 
-      <GoabButtonGroup alignment="end">
+      <GoabButtonGroup alignment="end" mt="xl">
         <GoabButton type="secondary" onClick={() => onDone(false)} testId="registration-cancel">
           Cancel
         </GoabButton>
@@ -301,10 +308,11 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
 
 const Secondary = styled.div`
   color: var(--goa-color-text-secondary);
-  margin-bottom: var(--goa-space-s);
+  margin-bottom: var(--goa-space-l);
 `;
 
 const Columns = styled.div`
+  margin-bottom: var(--goa-space-xl);
   display: flex;
   flex-wrap: wrap;
   gap: var(--goa-space-xl);
@@ -321,7 +329,7 @@ const Columns = styled.div`
 const RoleList = styled.div`
   display: flex;
   flex-direction: column;
-  gap: var(--goa-space-xs);
+  gap: var(--goa-space-s);
 `;
 
 const RoleButton = styled.button`

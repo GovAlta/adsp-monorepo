@@ -2,6 +2,7 @@ import React, { FunctionComponent, useCallback, useEffect, useMemo, useState } f
 import { GoabButton, GoabButtonGroup, GoabCallout, GoabCircularProgress, GoabModal } from '@abgov/react-components';
 import type { RegistrableClient, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import { useDispatch, useSelector } from 'react-redux';
+import styled from 'styled-components';
 import type { AppDispatch, RootState } from '@store/index';
 import { getAccessToken } from '@store/tenant/actions';
 import { AddRegistrationModal } from './AddRegistrationModal';
@@ -90,34 +91,38 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm
         Register an application so that the ADSP Proxy authorizes its users by their application roles. A registration
         maps the roles of one Keycloak client to permissions from the permission catalogue.
       </p>
-      <GoabButtonGroup alignment="start">
-        <GoabButton type="primary" onClick={openAdd} testId="registration-add">
-          Add registration
-        </GoabButton>
-      </GoabButtonGroup>
+      <Toolbar>
+        <GoabButtonGroup alignment="start">
+          <GoabButton type="primary" leadingIcon="add" onClick={openAdd} testId="registration-add">
+            Add registration
+          </GoabButton>
+        </GoabButtonGroup>
+      </Toolbar>
       {error && (
-        <GoabCallout type="emergency" heading="Something went wrong" testId="registrations-error">
+        <GoabCallout type="emergency" heading="Application registrations" mb="l" testId="registrations-error">
           {error}
         </GoabCallout>
       )}
       {notice && (
-        <GoabCallout type="information" testId="registrations-notice">
+        <GoabCallout type="information" mb="l" testId="registrations-notice">
           {notice}
         </GoabCallout>
       )}
-      {loading ? (
-        <GoabCircularProgress visible={true} size="small" />
-      ) : (
-        <RegistrationsTable
-          registrations={registrations}
-          onEdit={(view) => setEditing({ view })}
-          onDelete={(view) => setDeleting(view)}
-        />
+      {loading && <GoabCircularProgress visible={true} size="small" />}
+      {!loading && !error && registrations.length === 0 && <p>No registrations yet.</p>}
+      {!loading && registrations.length > 0 && (
+        <>
+          <RegistrationsTable
+            registrations={registrations}
+            onEdit={(view) => setEditing({ view })}
+            onDelete={(view) => setDeleting(view)}
+          />
+          <Note>
+            "Roles mapped" counts the client's roles that have at least one permission. While Proxy is Off, the ADSP
+            Proxy treats the app as unregistered, and its users keep their current authorization.
+          </Note>
+        </>
       )}
-      <p>
-        "Roles mapped" counts the client's roles that have at least one permission. While Proxy is Off, the ADSP Proxy
-        treats the app as unregistered, and its users keep their current authorization.
-      </p>
       {deleting && (
         <GoabModal
           heading="Delete registration"
@@ -184,3 +189,13 @@ const ConnectedApplicationRegistrationsTab: FunctionComponent = () => {
 
 export const ApplicationRegistrationsTab: FunctionComponent<{ api?: RegistrationApi }> = ({ api }) =>
   api ? <ApplicationRegistrationsView api={api} /> : <ConnectedApplicationRegistrationsTab />;
+
+const Toolbar = styled.div`
+  margin-bottom: var(--goa-space-xl);
+`;
+
+const Note = styled.p`
+  margin-top: var(--goa-space-m);
+  color: var(--goa-color-text-secondary);
+  font-size: var(--goa-font-size-3);
+`;

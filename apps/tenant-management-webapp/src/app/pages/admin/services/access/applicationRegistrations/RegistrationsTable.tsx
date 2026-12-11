@@ -10,6 +10,8 @@ interface RegistrationsTableProps {
   onDelete: (view: RegistrationView) => void;
 }
 
+const COLUMN_WIDTHS = ['28%', '12%', '12%', '10%', '26%', '12%'];
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export function statusText({ clientMissing, unknownRoles, unknownPermissions }: RegistrationIssues): string {
@@ -49,12 +51,8 @@ const RegistrationRow: FunctionComponent<{
           <ClientId>{clientId}</ClientId>
           <Secondary>{clientName ?? 'No name in Keycloak'}</Secondary>
         </td>
-        <td className="number" data-testid={`registration-roles-${clientId}`}>
-          {rolesMappedText(view)}
-        </td>
-        <td className="number" data-testid={`registration-permissions-${clientId}`}>
-          {permissionCount(view)}
-        </td>
+        <td data-testid={`registration-roles-${clientId}`}>{rolesMappedText(view)}</td>
+        <td data-testid={`registration-permissions-${clientId}`}>{permissionCount(view)}</td>
         <td data-testid={`registration-proxy-${clientId}`}>{enabled ? 'On' : 'Off'}</td>
         <td data-testid={`registration-status-${clientId}`}>{statusText(issues)}</td>
         <td className="actionCol">
@@ -95,12 +93,17 @@ const RegistrationRow: FunctionComponent<{
 };
 
 export const RegistrationsTable: FunctionComponent<RegistrationsTableProps> = ({ registrations, onEdit, onDelete }) => (
-  <DataTable data-testid="registrations-table">
+  <DataTable data-testid="registrations-table" style={{ tableLayout: 'fixed' }}>
+    <colgroup>
+      {COLUMN_WIDTHS.map((width, index) => (
+        <col key={index} style={{ width }} />
+      ))}
+    </colgroup>
     <thead>
       <tr>
         <th>Application</th>
-        <th className="number">Roles mapped</th>
-        <th className="number">Permissions</th>
+        <th>Roles mapped</th>
+        <th>Permissions</th>
         <th>Proxy</th>
         <th>Status</th>
         <th className="actionCol">Actions</th>
@@ -116,6 +119,7 @@ export const RegistrationsTable: FunctionComponent<RegistrationsTableProps> = ({
 
 const ClientId = styled.div`
   font-weight: var(--goa-font-weight-bold);
+  overflow-wrap: anywhere;
 `;
 
 const Secondary = styled.div`

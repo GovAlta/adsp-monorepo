@@ -183,6 +183,15 @@ describe('ApplicationRegistrationsTab', () => {
     expect(screen.getByTestId('registration-editor').textContent).toContain('form-admin-app');
   });
 
+  it('shows a message and no table when the tenant has no registrations', async () => {
+    const api = createApi();
+    api.list.mockResolvedValueOnce([]);
+    render(<ApplicationRegistrationsTab api={api} />);
+
+    await waitFor(() => expect(screen.getByText('No registrations yet.')).toBeTruthy());
+    expect(screen.queryByTestId('registrations-table')).toBeNull();
+  });
+
   it('shows the error message when the list cannot load', async () => {
     const api = createApi();
     api.list.mockRejectedValueOnce(new Error('Not permitted.'));
