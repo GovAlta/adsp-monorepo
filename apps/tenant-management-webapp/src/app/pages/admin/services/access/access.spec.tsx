@@ -665,6 +665,35 @@ describe('Access Page', () => {
     expect(queryByTestId('access-service-agent-chat')).toBeNull();
   });
 
+  describe('Application registrations tab', () => {
+    const renderPage = (resourceAccess?: Record<string, { roles: string[] }>) =>
+      render(
+        <Provider
+          store={mockStore({
+            config: { keycloakApi: mockKeycloak, tenantApi: { host: 'foo' }, serviceUrls: {}, featureFlags: {} },
+            access: { users: {}, metrics: {}, roles: {} },
+            user: { jwt: { token: '' } },
+            session: { realm: 'mock-realm', indicator: { show: false }, resourceAccess },
+            tenant: { realm: 'mock-realm' },
+          })}
+        >
+          <AccessPage />
+        </Provider>,
+      );
+
+    it('is shown for a user with the tenant-admin role of the tenant service', () => {
+      const { queryByTestId } = renderPage({ 'urn:ads:platform:tenant-service': { roles: ['tenant-admin'] } });
+
+      expect(queryByTestId('application-registrations-tab-btn')).not.toBeNull();
+    });
+
+    it('is hidden for a user without the tenant-admin role', () => {
+      const { queryByTestId } = renderPage({ 'urn:ads:platform:file-service': { roles: ['tenant-admin'] } });
+
+      expect(queryByTestId('application-registrations-tab-btn')).toBeNull();
+    });
+  });
+
   describe('Permission Catalogue tab', () => {
     const renderPage = () =>
       render(

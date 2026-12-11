@@ -1,0 +1,172 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { RegistrationView } from '@core-services/permission-catalogue';
+import { ApplicationRegistrationsTab } from './ApplicationRegistrationsTab';
+import { RegistrationApi, RegistrationNotFoundError } from './registrationApi';
+
+// Web component test IDs are rendered as the testid attribute.
+const goaElement = (testId: string) =>
+  document.querySelector(`[testid="${testId}"], [data-testid="${testId}"]`) as Element;
+const click = (testId: string) => {
+  const el = goaElement(testId);
+  if (el.tagName === 'BUTTON') {
+    fireEvent.click(el);
+  } else {
+    fireEvent(el, new CustomEvent('_click'));
+  }
+};
+const row = (clientId: string) => screen.getByTestId(`registration-row-${clientId}`);
+
+const noIssues = { clientMissing: false, unknownRoles: [], unknownPermissions: [] };
+const views = (): RegistrationView[] => [
+  {
+    clientId: 'form-admin-app',
+    clientName: 'Form Admin App',
+    enabled: true,
+    roles: {
+      'form-reviewer': ['formSubmission.read', 'formSubmission.setDisposition', 'x.gone'],
+      'form-supervisor': ['formDefinition.read', 'formSubmission.read'],
+    },
+    clientRoles: ['form-reviewer', 'form-supervisor', 'form-auditor'],
+    lastChange: { userId: 'u', userName: 'Jane Admin', at: '2026-12-10T22:00:00.000Z' },
+    issues: { ...noIssues, unknownPermissions: ['x.gone'] },
+  },
+  {
+    clientId: 'form-gateway',
+    clientName: 'Form Gateway',
+    enabled: true,
+    roles: { 'form-user': ['form.read'] },
+    clientRoles: ['form-user'],
+    issues: noIssues,
+  },
+  {
+    clientId: 'grants-portal',
+    enabled: false,
+    roles: { user: ['form.read'] },
+    clientRoles: [],
+    issues: { ...noIssues, clientMissing: true },
+  },
+  {
+    clientId: 'intake-portal',
+    enabled: false,
+    roles: { ghost: ['form.read'] },
+    clientRoles: ['applicant', 'clerk'],
+    issues: { ...noIssues, unknownRoles: ['ghost'] },
+  },
+];
+
+const createApi = (): jest.Mocked<RegistrationApi> => ({
+  getCatalogue: jest.fn().mockResolvedValue({ groups: [], permissions: [] }),
+  getClients: jest.fn().mockResolvedValue([
+    { clientId: 'intake-portal-2', name: 'Intake Portal 2', roles: ['applicant'] },
+    { clientId: 'case-app', roles: ['worker'] },
+  ]),
+  list: jest.fn().mockResolvedValue(views()),
+  create: jest.fn(),
+  update: jest.fn(),
+  delete: jest.fn().mockResolvedValue(undefined),
+});
+
+describe('ApplicationRegistrationsTab', () => {
+  it('shows each registration with its roles, permissions, proxy state and status', async () => {
+    render(<ApplicationRegistrationsTab api={createApi()} />);
+    await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+
+    expect(row('form-admin-app').textContent).toContain('Form Admin App');
+    expect(screen.getByTestId('registration-roles-form-admin-app').textContent).toBe('2 of 3');
+    expect(screen.getByTestId('registration-permissions-form-admin-app').textContent).toBe('4');
+    expect(screen.getByTestId('registration-proxy-form-admin-app').textContent).toBe('On');
+    expect(screen.getByTestId('registration-proxy-grants-portal').textContent).toBe('Off');
+    expect(screen.getByTestId('registration-roles-grants-portal').textContent).toBe('1');
+    expect(screen.getByTestId('registration-roles-intake-portal').textContent).toBe('0 of 2');
+  });
+
+  it.each([
+    ['form-admin-app', '1 permission not in catalogue'],
+    ['grants-portal', 'Client not found in this realm'],
+    ['intake-portal', '1 role not on the client'],
+    ['form-gateway', 'No issues'],
+  ])('shows the status of %s as "%s"', async (clientId, status) => {
+    render(<ApplicationRegistrationsTab api={createApi()} />);
+    await waitFor(() => expect(row(clientId)).toBeTruthy());
+
+    expect(screen.getByTestId(`registration-status-${clientId}`).textContent).toBe(status);
+  });
+
+  it('opens a details row that lists each client role with its permissions', async () => {
+    render(<ApplicationRegistrationsTab api={createApi()} />);
+    await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+    expect(screen.queryByTestId('registration-details-row-form-admin-app')).toBeNull();
+
+    click('registration-details-form-admin-app');
+
+    const details = screen.getByTestId('registration-details-row-form-admin-app');
+    expect(details.textContent).toContain('form-reviewer');
+    expect(details.textContent).toContain('formSubmission.read, formSubmission.setDisposition, x.gone');
+    expect(screen.getByTestId('registration-details-form-admin-app-form-auditor').textContent).toContain('Not mapped');
+  });
+
+  it('deletes a registration after confirmation', async () => {
+    const api = createApi();
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(row('form-gateway')).toBeTruthy());
+
+    click('registration-delete-form-gateway');
+    expect(api.delete).not.toHaveBeenCalled();
+    click('registration-delete-confirm');
+
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('form-gateway'));
+    await waitFor(() => expect(screen.queryByTestId('registration-row-form-gateway')).toBeNull());
+  });
+
+  it('reloads the list when the registration to delete no longer exists', async () => {
+    const api = createApi();
+    api.delete.mockRejectedValueOnce(new RegistrationNotFoundError('Not found.'));
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(row('form-gateway')).toBeTruthy());
+
+    click('registration-delete-form-gateway');
+    click('registration-delete-confirm');
+
+    await waitFor(() => expect(screen.getByText('This registration no longer exists.')).toBeTruthy());
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('adds a registration by selecting a client, then opens the editor', async () => {
+    const api = createApi();
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+
+    click('registration-add');
+    await waitFor(() => expect(goaElement('registration-add-client')).toBeTruthy());
+    expect(api.getClients).toHaveBeenCalled();
+    expect(goaElement('registration-add-continue').getAttribute('disabled')).toBe('true');
+
+    fireEvent(
+      goaElement('registration-add-client'),
+      new CustomEvent('_change', { detail: { name: 'client', value: 'case-app' } }),
+    );
+    expect(goaElement('registration-add-continue').hasAttribute('disabled')).toBe(false);
+    click('registration-add-continue');
+
+    await waitFor(() => expect(screen.getByTestId('registration-editor')).toBeTruthy());
+    expect(screen.getByTestId('registration-editor').textContent).toContain('case-app');
+  });
+
+  it('opens the editor for a registration from its edit button', async () => {
+    render(<ApplicationRegistrationsTab api={createApi()} />);
+    await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+
+    click('registration-edit-form-admin-app');
+
+    expect(screen.getByTestId('registration-editor').textContent).toContain('form-admin-app');
+  });
+
+  it('shows the error message when the list cannot load', async () => {
+    const api = createApi();
+    api.list.mockRejectedValueOnce(new Error('Not permitted.'));
+    render(<ApplicationRegistrationsTab api={api} />);
+
+    await waitFor(() => expect(screen.getByText('Not permitted.')).toBeTruthy());
+  });
+});
