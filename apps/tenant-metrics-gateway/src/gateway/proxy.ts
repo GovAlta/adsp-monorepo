@@ -121,7 +121,7 @@ export function createGrafanaProxy({
 }
 
 interface OpenHandlerProps {
-  // Where to land in tenant Grafana, e.g. the ADSP Templates folder (/dashboards/f/adsp-templates/) or a dashboard.
+  // Where to land in tenant Grafana, e.g. the Tenant Usage Overview (/d/adsp-tenant-usage-overview).
   dashboardPath: string;
   // Name of the dashboard's tenant variable.
   tenantVariable?: string;

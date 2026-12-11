@@ -59,7 +59,7 @@ export const createEnvironment = (
       GRANT_TTL_SECONDS: envalid.num({ default: 600 }),
       // Tenant Grafana, reachable only through the gateway, and where /gateway/open lands in it.
       GRAFANA_URL: envalid.url({ default: 'http://localhost:3000' }),
-      DASHBOARD_PATH: envalid.str({ default: '/dashboards/f/adsp-templates/' }),
+      DASHBOARD_PATH: envalid.str({ default: '/d/adsp-tenant-usage-overview' }),
       REDIS_HOST: envalid.str({ default: 'tenant-metrics-gateway-redis' }),
       REDIS_PORT: envalid.num({ default: 6379 }),
       REDIS_PASSWORD: envalid.str({ default: '' }),
