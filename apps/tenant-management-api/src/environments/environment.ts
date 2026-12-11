@@ -32,6 +32,7 @@ export const environment = envalid.cleanEnv(
   {
     ALLOW_SWAGGER_UI: envalid.bool({ default: false }),
     LOG_LEVEL: envalid.str({ default: 'debug' }),
+    OTEL_EXPORTER_OTLP_ENDPOINT: envalid.str({ default: '' }),
     MONGO_USER: envalid.str({ default: '' }),
     MONGO_PASSWORD: envalid.str({ default: '' }),
     MONGO_URI: envalid.str({ default: 'mongodb://localhost:27017' }),

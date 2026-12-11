@@ -32,6 +32,7 @@ import {
   scheduleTenantProvisioningRecoveryJob,
   ProvisioningTracker,
   createWorkspaceClientRegistrar,
+  createTenantInfoGauge,
 } from './tenant';
 import {
   createKeycloakInitialAccessTokens,
@@ -87,6 +88,7 @@ async function initializeApp() {
     directory,
     tokenProvider,
     traceHandler,
+    meterProvider,
   } = await initializePlatform(
     {
       serviceId,
@@ -95,6 +97,7 @@ async function initializeApp() {
       clientSecret: environment.CLIENT_SECRET,
       directoryUrl: new URL(environment.DIRECTORY_URL),
       accessServiceUrl: new URL(environment.KEYCLOAK_ROOT_URL),
+      metrics: environment.OTEL_EXPORTER_OTLP_ENDPOINT,
       configuration: {
         description:
           'Service roles with name, description, and whether the role is part of the tenant administrator role.',
@@ -282,6 +285,12 @@ async function initializeApp() {
       ),
       cron: CORE_CLIENT_SECRET_ROTATION_CRON,
     });
+  }
+
+  // The tenant-management-api-job Deployment runs this app with the purge job on and gets no API traffic, so only the
+  // API replicas report tenant names.
+  if (!environment.TENANT_PURGE_ENABLED) {
+    createTenantInfoGauge(meterProvider?.getMeter('tenant-service'), repositories.tenantRepository, logger);
   }
 
   if (environment.TENANT_PURGE_ENABLED) {
