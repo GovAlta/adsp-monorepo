@@ -94,7 +94,12 @@ const renderSubscriptions = async ({
   });
 
   const view = render(<Subscriptions session={session} />);
-  await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
+  await waitFor(() => {
+    const tab = tabPanel(view.container, 0);
+    // No tab yet means either the outer page skeleton (tenantsApi.loading) or the membership-unavailable callout;
+    // only the former should still be waited on.
+    expect(tab ? tab.querySelector('goa-skeleton') : view.container.querySelector('goa-skeleton')).toBeNull();
+  });
   return view;
 };
 
@@ -102,6 +107,12 @@ const tabPanel = (container: HTMLElement, index: number) => container.querySelec
 const allSubscriptionsTab = (container: HTMLElement) => within(tabPanel(container, 0));
 const byTenantTab = (container: HTMLElement) => within(tabPanel(container, 1));
 const allTypesTab = (container: HTMLElement) => within(tabPanel(container, 2));
+
+// Switching tabs lazily fetches that tab's data, so wait for its own skeleton to clear before asserting on it.
+const goToTab = async (container: HTMLElement, tab: number, panelIndex: number) => {
+  fireEvent(container.querySelector('goa-tabs') as Element, new CustomEvent('_change', { detail: { tab } }));
+  await waitFor(() => expect(tabPanel(container, panelIndex).querySelector('goa-skeleton')).toBeNull());
+};
 
 describe('Subscriptions', () => {
   beforeEach(() => {
@@ -315,12 +326,14 @@ describe('Subscriptions', () => {
 
   test('hides the Manage column in the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     expect(tabPanel(container, 1).querySelector('goa-button')).toBeNull();
   });
 
   test('lists every available subscription type for each tenant in the All Subscriptions tab, not just ones subscribed to', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
     const tab = byTenantTab(container);
 
     expect(tab.getByText('Form status updates')).toBeTruthy();
@@ -332,6 +345,7 @@ describe('Subscriptions', () => {
 
   test('marks a subscribed type as active and an unsubscribed type as inactive in the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
     const tab = byTenantTab(container);
 
     const formStatusRow = tab.getByText('Form status updates').closest('tr') as HTMLElement;
@@ -345,6 +359,7 @@ describe('Subscriptions', () => {
 
   test('shows Total Types, Active and Inactive stats for the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
     const badges = Array.from(tabPanel(container, 1).querySelectorAll('.stat-summary goa-badge')).map((badge) =>
       badge.getAttribute('content'),
     );
@@ -357,6 +372,7 @@ describe('Subscriptions', () => {
       memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: ['tenant-admin'] }],
       states: { 'urn:t1': 'connected', 'urn:t2': 'connected' },
     });
+    await goToTab(container, 2, 1);
 
     const values = Array.from(tabPanel(container, 1).querySelectorAll('goa-dropdown-item')).map((item) =>
       item.getAttribute('value'),
@@ -366,6 +382,7 @@ describe('Subscriptions', () => {
 
   test('narrows the All Subscriptions tab to one tenant from the tenant dropdown', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-dropdown') as Element,
@@ -379,6 +396,7 @@ describe('Subscriptions', () => {
 
   test('filters the All Subscriptions tab by type ID as well as name', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-input') as Element,
@@ -392,6 +410,7 @@ describe('Subscriptions', () => {
 
   test('shows a failure callout scoped to the All Subscriptions tab when a type fetch fails', async () => {
     const { container } = await renderSubscriptions({ typeStatuses: { 'urn:t1': 500 }, statuses: {} });
+    await goToTab(container, 2, 1);
 
     expect(byTenantTab(container).getByText("Couldn't load subscription types for 1 tenant.")).toBeTruthy();
     expect(allSubscriptionsTab(container).queryByText(/Couldn't load subscriptions/)).toBeNull();
@@ -399,6 +418,7 @@ describe('Subscriptions', () => {
 
   test('shows a message when no subscription type matches the search in the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-input') as Element,
@@ -412,6 +432,7 @@ describe('Subscriptions', () => {
     const { container } = await renderSubscriptions({
       types: { ...typeResponses, 'urn:t1': [] },
     });
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-dropdown') as Element,
@@ -463,6 +484,7 @@ describe('Subscriptions', () => {
         'urn:t3': [{ id: 'custom-type', name: 'Custom Access Notice', channels: ['sms'] }],
       },
     });
+    await goToTab(container, 3, 2);
 
     const tab = allTypesTab(container);
     expect(tab.getByText('Application health check')).toBeTruthy();
@@ -483,6 +505,7 @@ describe('Subscriptions', () => {
         'urn:t3': [{ id: 'health-check', name: 'Application health check', channels: ['email'] }],
       },
     });
+    await goToTab(container, 3, 2);
 
     const tab = allTypesTab(container);
     const coreRows = tab.getAllByText('Application health check').map((el) => el.closest('tr') as HTMLElement);
@@ -498,9 +521,8 @@ describe('Subscriptions', () => {
       session: adminSession,
       allTypeStatuses: { 'urn:t1': 500 },
     });
+    await goToTab(container, 3, 2);
 
-    expect(
-      allTypesTab(container).getByText("Couldn't load notification types for 1 tenant."),
-    ).toBeTruthy();
+    expect(allTypesTab(container).getByText("Couldn't load notification types for 1 tenant.")).toBeTruthy();
   });
 });
