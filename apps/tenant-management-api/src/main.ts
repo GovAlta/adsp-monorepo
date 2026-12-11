@@ -42,6 +42,9 @@ import {
   ACCESS_PAGE_PATH,
   applyRotationMiddleware,
   ClientSecretRotationRoles,
+  CORE_CLIENT_SECRET_ROTATION_CRON,
+  scheduleCoreClientSecretRotationJob,
+  createCoreClientSecretRotationFactory,
   createRotationKeycloakFactory,
   createRealmSettingsStore,
   createRotationServiceAccountFactory,
@@ -259,6 +262,20 @@ async function initializeApp() {
       getConfiguration: async () => resolveConfiguration(undefined),
       links: rotationLinks,
       cron: environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_SCHEDULE,
+    });
+  }
+
+  if (environment.BROKER_SECRET_ROTATION_JOB_ENABLED) {
+    scheduleCoreClientSecretRotationJob({
+      logger,
+      tenantRepository: repositories.tenantRepository,
+      createKeycloak: await createCoreClientSecretRotationFactory(
+        environment.KEYCLOAK_ROOT_URL,
+        environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID,
+        environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_SECRET,
+        logger,
+      ),
+      cron: CORE_CLIENT_SECRET_ROTATION_CRON,
     });
   }
 
