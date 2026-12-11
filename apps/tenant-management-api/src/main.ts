@@ -49,6 +49,11 @@ import {
   scheduleClientSecretNotifyJob,
 } from './rotation';
 import { applyCatalogueBodyParser, applyCatalogueMiddleware, registerCatalogueDefinition } from './catalogue';
+import {
+  applyRegistrationMiddleware,
+  createRegistrationKeycloakFactory,
+  RegistrationAuditActions,
+} from './registration';
 import { createShutdownHandler } from './shutdown';
 
 // Shared by tenant creation and shutdown, so shutdown can wait for realms still being provisioned.
@@ -106,7 +111,7 @@ async function initializeApp() {
         ...ClientSecretRotationEvents,
       ],
       notifications: [ClientSecretRotationNotificationType],
-      auditActions: [...TenantAuditActions, ...RotationAuditActions],
+      auditActions: [...TenantAuditActions, ...RotationAuditActions, ...RegistrationAuditActions],
       roles: [
         // Note: Tenant Admin role is a special composite role.
         {
@@ -225,11 +230,19 @@ async function initializeApp() {
   try {
     await registerCatalogueDefinition(directory, tokenProvider);
   } catch (err) {
-    logger.warn(`Failed to register the permission catalogue configuration definition: ${err}`, {
+    logger.warn(`Failed to register the permission catalogue and application registration definitions: ${err}`, {
       context: 'tenant-management-api',
     });
   }
   applyCatalogueMiddleware(app, { logger, directory, tokenProvider });
+  applyRegistrationMiddleware(app, {
+    logger,
+    directory,
+    tokenProvider,
+    auditService,
+    tenantHandler,
+    createKeycloak: await createRegistrationKeycloakFactory(environment.KEYCLOAK_ROOT_URL),
+  });
 
   if (environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED) {
     scheduleClientSecretNotifyJob({

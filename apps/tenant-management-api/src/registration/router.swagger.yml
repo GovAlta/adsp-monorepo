@@ -1,0 +1,438 @@
+components:
+  parameters:
+    RegistrationClientId:
+      name: clientId
+      in: path
+      required: true
+      description: >
+        Keycloak client ID of the application, URL-encoded. Client IDs can contain : and /, for example
+        urn%3Aads%3Aacme%3Aintake-app.
+      schema:
+        type: string
+  responses:
+    RegistrationUnauthorized:
+      description: Request does not include a valid bearer token.
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Unauthorized
+    RegistrationForbidden:
+      description: >
+        User is a core user, or does not have the urn:ads:platform:tenant-service:tenant-admin role in the tenant, or
+        Keycloak refused to show the clients of the realm to the user's token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RegistrationError'
+          example:
+            errorMessage: 'User (ID: 3f2b8c1e-5d4a-4f6b-9c7e-1a2b3c4d5e6f) not permitted to manage application registrations.'
+    RegistrationNotFound:
+      description: >
+        The tenant has no registration for this client ID. A client ID of a different tenant gets the same response.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RegistrationError'
+          example:
+            errorMessage: "application registration with ID 'intake-portal' could not be found."
+    RegistrationInvalid:
+      description: >
+        The request is not valid, the client cannot be registered, or the mappings break a rule. When the mappings
+        break a rule, errors lists each rule that failed.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              errorMessage:
+                type: string
+              errors:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    path:
+                      type: string
+                    message:
+                      type: string
+          example:
+            errorMessage: The application registration is not valid.
+            errors:
+              - path: roles.ghost
+                message: "Role 'ghost' is not a role of the client."
+  schemas:
+    RegistrationError:
+      type: object
+      properties:
+        errorMessage:
+          type: string
+    RegistrationRoles:
+      type: object
+      description: >
+        Client roles of the application, each with the IDs of the catalogue permissions that the role grants. Roles
+        with no permissions are removed on save.
+      additionalProperties:
+        type: array
+        items:
+          type: string
+      example:
+        form-reviewer:
+          - formSubmission.read
+          - formSubmission.setDisposition
+    ApplicationRegistration:
+      type: object
+      properties:
+        clientId:
+          type: string
+          description: Keycloak client ID of the application. The token's azp claim identifies the application.
+        enabled:
+          type: boolean
+          description: >
+            When false, the ADSP Proxy treats the application as unregistered, and its users keep their current
+            authorization. A new registration is false.
+        roles:
+          $ref: '#/components/schemas/RegistrationRoles'
+        lastChange:
+          type: object
+          readOnly: true
+          description: The admin who saved the registration last, and when. The API sets it.
+          properties:
+            userId:
+              type: string
+            userName:
+              type: string
+            at:
+              type: string
+              format: date-time
+        clientName:
+          type: string
+          readOnly: true
+          description: Name of the client in Keycloak, if it has one.
+        clientRoles:
+          type: array
+          readOnly: true
+          description: Roles of the client in Keycloak now. Empty when the client is not in the realm.
+          items:
+            type: string
+        issues:
+          type: object
+          readOnly: true
+          description: Problems found when the registration was read. They are never stored.
+          properties:
+            clientMissing:
+              type: boolean
+              description: The client is not in the realm now.
+            unknownRoles:
+              type: array
+              description: Mapped roles that the client does not have now.
+              items:
+                type: string
+            unknownPermissions:
+              type: array
+              description: Mapped permission IDs that the active catalogue does not have now.
+              items:
+                type: string
+      example:
+        clientId: form-admin-app
+        enabled: true
+        roles:
+          form-reviewer:
+            - formSubmission.read
+        lastChange:
+          userId: 3f2b8c1e-5d4a-4f6b-9c7e-1a2b3c4d5e6f
+          userName: Jane Admin
+          at: '2026-12-10T22:00:00.000Z'
+        clientName: Form Admin App
+        clientRoles:
+          - form-reviewer
+          - form-supervisor
+        issues:
+          clientMissing: false
+          unknownRoles: []
+          unknownPermissions: []
+
+paths:
+  /api/application-registration/v1/catalogue:
+    get:
+      tags:
+        - Application registration
+      description: >
+        Retrieves the active revision of the permission catalogue, without the endpoints of each permission. Requires a
+        tenant user with the urn:ads:platform:tenant-service:tenant-admin role. When no revision is active, the lists
+        are empty.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        service:
+                          type: string
+                        name:
+                          type: string
+                        description:
+                          type: string
+                  permissions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        description:
+                          type: string
+                        service:
+                          type: string
+                        group:
+                          type: string
+              example:
+                groups:
+                  - id: files
+                    service: urn:ads:platform:file-service
+                    name: Files
+                permissions:
+                  - id: file.download
+                    name: Download files
+                    description: Download files from the File Service.
+                    service: urn:ads:platform:file-service
+                    group: files
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+
+  /api/application-registration/v1/clients:
+    get:
+      tags:
+        - Application registration
+      description: >
+        Retrieves the clients of the tenant's realm that the user can register and that have no registration, each with
+        its client roles. The list includes only clients that sign users in with the standard flow or the implicit
+        flow. It does not include clients that have a service account or bearer-only clients. It also does not include
+        clients that do not use OpenID Connect, Keycloak's built-in clients, or the clients that ADSP creates in every
+        realm. The API reads Keycloak with the user's own token. Requires a tenant user with the urn:ads:platform:tenant-service:tenant-admin role.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clients:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        clientId:
+                          type: string
+                        name:
+                          type: string
+                        roles:
+                          type: array
+                          items:
+                            type: string
+              example:
+                clients:
+                  - clientId: intake-portal
+                    name: Intake Portal
+                    roles:
+                      - applicant
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+
+  /api/application-registration/v1/registrations:
+    get:
+      tags:
+        - Application registration
+      description: >
+        Retrieves the application registrations of the user's tenant, sorted by client ID. The tenant is always the
+        tenant of the token. Requires a tenant user with the urn:ads:platform:tenant-service:tenant-admin role.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registrations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApplicationRegistration'
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+    post:
+      tags:
+        - Application registration
+      description: >
+        Creates the registration of a client of the tenant's realm. The registration is off when created. Each role
+        must be a client role of the client, and each permission ID must be in the active catalogue. Requires a tenant
+        user with the urn:ads:platform:tenant-service:tenant-admin role.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  minLength: 1
+                roles:
+                  $ref: '#/components/schemas/RegistrationRoles'
+              required: [clientId, roles]
+            example:
+              clientId: intake-portal
+              roles:
+                applicant:
+                  - file.upload
+      responses:
+        201:
+          description: Registration created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationRegistration'
+        400:
+          $ref: '#/components/responses/RegistrationInvalid'
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+        409:
+          description: The client already has a registration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationError'
+              example:
+                errorMessage: "Client 'form-admin-app' already has an application registration."
+
+  /api/application-registration/v1/registrations/{clientId}:
+    parameters:
+      - $ref: '#/components/parameters/RegistrationClientId'
+    get:
+      tags:
+        - Application registration
+      description: >
+        Retrieves one application registration of the user's tenant. Requires a tenant user with the
+        urn:ads:platform:tenant-service:tenant-admin role.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationRegistration'
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+        404:
+          $ref: '#/components/responses/RegistrationNotFound'
+    put:
+      tags:
+        - Application registration
+      description: >
+        Replaces the role mappings and the on/off state of a registration. Send the lastChange.at value that you read,
+        or null if the registration had no lastChange. A registration can be on only when at least one role has a
+        permission. Requires a tenant user with the urn:ads:platform:tenant-service:tenant-admin role.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                roles:
+                  $ref: '#/components/schemas/RegistrationRoles'
+                expectedLastChangeAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+                  description: The lastChange.at value of the registration that you read.
+              required: [enabled, roles, expectedLastChangeAt]
+            example:
+              enabled: true
+              roles:
+                form-reviewer:
+                  - formSubmission.read
+              expectedLastChangeAt: '2026-12-10T22:00:00.000Z'
+      responses:
+        200:
+          description: Registration saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationRegistration'
+        400:
+          $ref: '#/components/responses/RegistrationInvalid'
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+        404:
+          $ref: '#/components/responses/RegistrationNotFound'
+        409:
+          description: Someone saved the registration after you read it. Read it again, then save.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationError'
+              example:
+                errorMessage: "The application registration of client 'form-admin-app' changed after it was read."
+    delete:
+      tags:
+        - Application registration
+      description: >
+        Deletes a registration. The ADSP Proxy then treats the application as unregistered. Requires a tenant user with
+        the urn:ads:platform:tenant-service:tenant-admin role.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      responses:
+        204:
+          description: Registration deleted.
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+        404:
+          $ref: '#/components/responses/RegistrationNotFound'
