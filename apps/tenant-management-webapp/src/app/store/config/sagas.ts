@@ -83,6 +83,7 @@ export function* fetchConfig(): SagaIterator {
             process.env.NX_PUBLIC_CLIENT_SECRET_ROTATION_API_URL ?? entryMapping['tenant-service'],
           sharepointServiceApiUrl: getSharepointServiceUrl(entryMapping),
           permissionCatalogueApiUrl: getPermissionCatalogueApiUrl(entryMapping),
+          applicationRegistrationApiUrl: getApplicationRegistrationApiUrl(entryMapping),
         },
         featureFlags: { ...defaultFeaturesVisible, ...data.featureFlags, ...getLocalFeatureFlags() },
       };
@@ -141,6 +142,9 @@ const getSharepointServiceUrl = (entryMapping): string =>
 // Set NX_PUBLIC_PERMISSION_CATALOGUE_API_URL in .local.env to point at a locally running tenant-management-api.
 const getPermissionCatalogueApiUrl = (entryMapping): string =>
   process.env.NX_PUBLIC_PERMISSION_CATALOGUE_API_URL || entryMapping['tenant-service'];
+
+const getApplicationRegistrationApiUrl = (entryMapping): string =>
+  process.env.NX_PUBLIC_APPLICATION_REGISTRATION_API_URL || entryMapping['tenant-service'];
 
 // Set NX_PUBLIC_FEATURE_FLAGS in .local.env (JSON, e.g. {"SharePoint":true}) to turn on features locally.
 const getLocalFeatureFlags = (): Record<string, boolean> => {
