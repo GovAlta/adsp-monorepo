@@ -1290,6 +1290,7 @@
         "type": "datasource"
       },
       {
+        "allValue": ".+",
         "current": {
           "text": [
             "All"

@@ -10,7 +10,8 @@ Files in this folder:
 - `render-stack.sh`: renders the template for dev, uat or prod with the parameters it is deployed with.
 - `dashboards/`: Grafana dashboards provisioned through the `grafana-dashboards` ConfigMap.
 - `tenant-dashboards/`: tenant usage dashboards provisioned through the `grafana-tenant-dashboards` ConfigMap
-  into the `Tenant Usage` folder; see [Tenant usage dashboards](#tenant-usage-dashboards).
+  into the platform Grafana's `Tenant Usage` folder and, read-only, into tenant Grafana's `ADSP Templates`
+  folder; see [Tenant usage dashboards](#tenant-usage-dashboards).
 - `../../tools/observability/thanos-blob.cjs`: creates the Thanos Blob Storage container and its SAS; see
   [Long-term metrics](#long-term-metrics).
 
@@ -313,8 +314,9 @@ data source.
   `tenant-grafana-ingress` lets in sends `X-WEBAUTH-ROLE: Admin` for an organization Admin. Teams and
   folders per tenant (CS-6055) are made that way. Anyone who can `oc port-forward` or `oc exec` in the
   namespace can do the same; they can already read its Secrets.
-- **Dashboards.** None yet. Shared tenant dashboards come with CS-6054; the tenant usage dashboards in
-  `tenant-dashboards/` are in the platform Grafana for now.
+- **Dashboards.** The tenant usage dashboards from `tenant-dashboards/` are the shared templates, read-only
+  in the `ADSP Templates` folder (CS-6054); see [Dashboards](#dashboards). The gateway's `/gateway/open`
+  lands in that folder. Tenants' own copies need a folder per tenant (CS-6055).
 - **Environments.** Dev and uat run it. Prod has `TENANT_GRAFANA_REPLICAS=0` until the gateway is
   deployed there.
 
@@ -649,6 +651,12 @@ rather than imported by hand. `observability-stack.yml` mounts three ConfigMaps 
   would make it unreadable. The volume is marked optional, so Grafana starts even before it exists.
 - `grafana-tenant-dashboards` -- the same for `tenant-dashboards/`, mounted at `/etc/grafana/tenant-dashboards`.
 
+Tenant Grafana mounts the same `grafana-tenant-dashboards` ConfigMap, with its own provider config
+`tenant-grafana-dashboard-provider`: provider `adsp-templates` loads it into the `ADSP Templates` folder
+(uid `adsp-templates`) with UI updates and deletion off, so nobody can change a template there. There is
+one copy of each dashboard, and a merged change reaches both Grafanas within about two minutes (the
+kubelet refreshes the mounted ConfigMap, then the provider reloads it every 60 seconds), without a restart.
+
 `.github/workflows/observability.yml` validates both directories on pull requests, fails if a dashboard
 uid appears in both, and deploys merged changes to `adsp-dev` automatically, to `adsp-uat` after
 `Staging-gate` approval, and to `adsp-prod` on a manual workflow run. To validate locally or apply to a
@@ -713,12 +721,13 @@ After exporting from the UI, normalise before committing with
 Interpolate with `${var:pipe}`, never `${var:regex}`. The regex formatter backslash-escapes regex
 metacharacters and PromQL rejects escapes such as `\(` and `\.`, so a label value containing a dot
 or a bracket makes the panel fail to parse rather than return no data. Set `allValue` to `.*` on
-multi-select variables so "All" also matches series where the label is absent.
+multi-select variables so "All" also matches series where the label is absent. The `tenant` variable
+of the tenant usage dashboards is the exception: see below.
 
 ### Tenant usage dashboards
 
-`tenant-dashboards/` holds one dashboard per service with tenant usage metrics, in the `Tenant Usage`
-folder. They are built on the business counters each service records (see the metrics section of each
+`tenant-dashboards/` holds one dashboard per service with tenant usage metrics, in the platform
+Grafana's `Tenant Usage` folder and tenant Grafana's `ADSP Templates` folder (CS-6054). They are built on the business counters each service records (see the metrics section of each
 service's page in `docs/services/`), not on the SDK HTTP metrics.
 
 | File | Answers |
@@ -737,10 +746,15 @@ metrics** with the metric definitions.
 They are written so the same file works in platform Grafana and in tenant Grafana:
 
 - Every panel and query variable selects Prometheus through the `datasource` variable (`${datasource}`).
-  Its regex hides `Cluster Prometheus`, which has no service metrics. In tenant Grafana, select the
-  tenant-filtered data source.
-- The `tenant` variable lists `adsp_tenant_id` values from the data and has no `allValue`, so All
-  expands to the listed ids rather than `.*`.
+  Its regex hides `Cluster Prometheus`, which has no service metrics. In tenant Grafana the only data
+  source is `Tenant metrics`, the tenant metrics filter.
+- The `tenant` variable lists `adsp_tenant_id` values from the data, which in tenant Grafana are only the
+  user's granted tenants. Its `allValue` is `.+`, so All matches every series with a tenant and not, as
+  `.*` would, the file-service gauges recorded without one. Without an `allValue`, All with no listed
+  tenants sends `adsp_tenant_id=~""`, which the filter's prom-label-proxy refuses.
+- Metric names are exact, or listed as `{__name__=~"adsp_<service>_(a|b)"}`, and on the filter's approved
+  list: the filter refuses any other name pattern and any other metric.
+  `tools/observability/tenant-dashboards.test.mjs` checks these rules.
 - Queries filter on `service_name`, because `adsp-otel-demo` writes metrics with the same names in dev.
 
 Counts are exact counter deltas rather than `increase()`:
