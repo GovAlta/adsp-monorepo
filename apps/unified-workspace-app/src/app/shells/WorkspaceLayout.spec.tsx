@@ -123,6 +123,14 @@ describe('WorkspaceLayout', () => {
     expect(link?.textContent).toBe(label);
   });
 
+  test('labels Subscriptions as Subscriptions & Notifications for a platform admin', () => {
+    const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
+
+    expect(container.querySelector('goa-side-menu > a[href="#subscriptions"]')?.textContent).toBe(
+      'Subscriptions & Notifications',
+    );
+  });
+
   test('marks only the active section as current', () => {
     const { container } = renderLayout({ activeHash: 'tenants' });
 
@@ -334,12 +342,6 @@ describe('WorkspaceLayout', () => {
     const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
 
     expect(container.querySelector('goa-side-menu > a[href="#audit"]')?.textContent).toBe('Audit Log');
-  });
-
-  test('lists notifications in the menu for a platform admin', () => {
-    const { container } = renderLayout({ session: adminSession, sections: visibleSections(adminSession) });
-
-    expect(container.querySelector('goa-side-menu > a[href="#notifications"]')?.textContent).toBe('Notifications');
   });
 
   test('goes to announcements from the header shortcut', () => {

@@ -5,24 +5,27 @@ import {
   GoabCallout,
   GoabDropdown,
   GoabDropdownItem,
-  GoabGrid,
   GoabTab,
   GoabTabs,
+  GoabText,
 } from '@abgov/react-components';
-import type { GoabTabsOnChangeDetail } from '@abgov/ui-components-common';
+import type { GoabBadgeType, GoabTabsOnChangeDetail } from '@abgov/ui-components-common';
+import { isPlatformUser } from '../access';
 import { DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
 import { FilterBar } from '../components/FilterBar';
 import { LoadState } from '../components/LoadState';
 import { PageHeader } from '../components/PageHeader';
-import { StatTile } from '../components/StatTile';
 import { StatusBadge } from '../components/StatusBadge';
 import { useLinks } from '../links';
 import { fetchPerTenant, type TenantFailure } from '../tenantFetchAll';
+import { tenantFetch } from '../tokenHandler';
 import { useTenantConnections } from '../TenantConnectionsContext';
+import type { SessionResponse } from '../types';
 import { useApi } from '../useApi';
 
 const ALL_TENANTS = 'all';
+const CATEGORY_TYPES: Record<string, GoabBadgeType> = { core: 'information', custom: 'archived' };
 
 interface Subscription {
   tenantId: string;
@@ -67,7 +70,18 @@ interface SubscriberDetails {
 interface NotificationTypeDefinition {
   id: string;
   name: string;
+  description?: string;
   channels?: string[];
+}
+
+interface AllTenantTypeRow {
+  tenantId: string;
+  tenantName: string;
+  typeId: string;
+  typeName: string;
+  description?: string;
+  channels: string[];
+  category: 'core' | 'custom';
 }
 
 async function getTenantSubscriptions(
@@ -125,6 +139,59 @@ async function getTenantTypeRows(
     failures.set(failure.tenantId, failure);
   }
   return { results, failures: Array.from(failures.values()) };
+}
+
+// Every tenant, not just ones the platform admin belongs to, read with the admin's own core token. A type ID shared
+// by most tenants is a platform-wide (core) definition every tenant inherits; one held by few tenants is custom -
+// this avoids needing the notification-service admin role that reading core definitions directly would require.
+async function getAllTenantTypeRows(
+  tenants: Array<{ id: string; name: string }>,
+): Promise<{ results: AllTenantTypeRow[]; failures: TenantFailure[] }> {
+  const outcomes = await Promise.all(
+    tenants.map(async (tenant): Promise<{ results: Omit<AllTenantTypeRow, 'category'>[]; failure?: TenantFailure }> => {
+      try {
+        const res = await tenantFetch(
+          'core',
+          'notification-service',
+          `/subscription/v1/types?tenantId=${encodeURIComponent(tenant.id)}`,
+        );
+        if (res.status === 404) return { results: [] };
+        if (!res.ok) {
+          return { results: [], failure: { tenantId: tenant.id, tenantName: tenant.name, status: res.status } };
+        }
+        const types: NotificationTypeDefinition[] = await res.json();
+        return {
+          results: types.map((type) => ({
+            tenantId: tenant.id,
+            tenantName: tenant.name,
+            typeId: type.id,
+            typeName: type.name,
+            description: type.description,
+            channels: type.channels ?? [],
+          })),
+        };
+      } catch {
+        return { results: [], failure: { tenantId: tenant.id, tenantName: tenant.name, status: 'error' } };
+      }
+    }),
+  );
+
+  const results = outcomes.flatMap((o) => o.results);
+  const tenantsWithResults = new Set(results.map((r) => r.tenantId)).size;
+  const tenantCountByTypeId = new Map<string, number>();
+  for (const row of results) {
+    tenantCountByTypeId.set(row.typeId, (tenantCountByTypeId.get(row.typeId) ?? 0) + 1);
+  }
+  const majorityThreshold = Math.ceil(tenantsWithResults / 2);
+
+  return {
+    results: results.map((row) => ({
+      ...row,
+      category:
+        tenantsWithResults > 1 && (tenantCountByTypeId.get(row.typeId) ?? 0) >= majorityThreshold ? 'core' : 'custom',
+    })),
+    failures: outcomes.flatMap((o) => (o.failure ? [o.failure] : [])),
+  };
 }
 
 function toSubscriptionRows(subscriptions: Subscription[]): SubscriptionRow[] {
@@ -204,7 +271,49 @@ function SubscriptionsTable({ rows, showManage = true }: { rows: SubscriptionRow
   );
 }
 
-export function Subscriptions() {
+function AllTypesTable({ rows }: { rows: AllTenantTypeRow[] }) {
+  return (
+    <DataTable>
+      <thead>
+        <tr>
+          <th>Tenant</th>
+          <th>Type Name</th>
+          <th>Type ID</th>
+          <th>Channels</th>
+          <th>Category</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={`${row.tenantId}:${row.typeId}`}>
+            <td>{row.tenantName}</td>
+            <td>
+              {row.typeName}
+              {row.description && (
+                <GoabText tag="div" size="body-s" color="secondary" mt="none" mb="none">
+                  {row.description}
+                </GoabText>
+              )}
+            </td>
+            <td>{row.typeId}</td>
+            <td>
+              <div className="chip-row">
+                {row.channels.map((channel) => (
+                  <GoabBadge key={channel} type="information" emphasis="subtle" content={channel} />
+                ))}
+              </div>
+            </td>
+            <td>
+              <GoabBadge type={CATEGORY_TYPES[row.category]} content={row.category} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </DataTable>
+  );
+}
+
+export function Subscriptions({ session }: { session: SessionResponse }) {
   const [search, setSearch] = useState('');
   const [tenantFilter, setTenantFilter] = useState(ALL_TENANTS);
   const [byTenantSearch, setByTenantSearch] = useState('');
@@ -216,9 +325,16 @@ export function Subscriptions() {
   const [typeRows, setTypeRows] = useState<TenantTypeRow[]>([]);
   const [typeFailures, setTypeFailures] = useState<TenantFailure[]>([]);
   const [loadingTypeRows, setLoadingTypeRows] = useState(true);
+  const [allTypeSearch, setAllTypeSearch] = useState('');
+  const [allTypeTenantFilter, setAllTypeTenantFilter] = useState(ALL_TENANTS);
+  const [allTypeRows, setAllTypeRows] = useState<AllTenantTypeRow[]>([]);
+  const [allTypeFailures, setAllTypeFailures] = useState<TenantFailure[]>([]);
+  const [loadingAllTypeRows, setLoadingAllTypeRows] = useState(true);
   const tenantsApi = useApi<{ tenants?: MemberTenant[]; membershipsAvailable?: boolean }>('/api/tenants?pageSize=1000');
   const { states } = useTenantConnections();
   const membershipsAvailable = tenantsApi.data?.membershipsAvailable !== false;
+  const canSeeAllTypes = isPlatformUser(session);
+  const allTenants = useMemo(() => tenantsApi.data?.tenants ?? [], [tenantsApi.data]);
 
   const memberTenants = useMemo(
     () => (tenantsApi.data?.tenants ?? []).filter((tenant) => tenant.roles),
@@ -226,7 +342,7 @@ export function Subscriptions() {
   );
 
   useEffect(() => {
-    if (tenantsApi.loading) return;
+    if (tenantsApi.loading || activeTab !== 1) return;
     const connected = memberTenants.filter((tenant) => states[tenant.id] === 'connected');
     if (connected.length === 0) {
       setSubscriptions([]);
@@ -245,10 +361,10 @@ export function Subscriptions() {
     return () => {
       active = false;
     };
-  }, [memberTenants, states, tenantsApi.loading]);
+  }, [memberTenants, states, tenantsApi.loading, activeTab]);
 
   useEffect(() => {
-    if (tenantsApi.loading) return;
+    if (tenantsApi.loading || activeTab !== 2) return;
     const connected = memberTenants.filter((tenant) => states[tenant.id] === 'connected');
     if (connected.length === 0) {
       setTypeRows([]);
@@ -267,9 +383,33 @@ export function Subscriptions() {
     return () => {
       active = false;
     };
-  }, [memberTenants, states, tenantsApi.loading]);
+  }, [memberTenants, states, tenantsApi.loading, activeTab]);
 
-  const loading = tenantsApi.loading || loadingSubscriptions || loadingTypeRows;
+  useEffect(() => {
+    if (tenantsApi.loading || !canSeeAllTypes || activeTab !== 3) {
+      setLoadingAllTypeRows(false);
+      return;
+    }
+    if (allTenants.length === 0) {
+      setAllTypeRows([]);
+      setAllTypeFailures([]);
+      setLoadingAllTypeRows(false);
+      return;
+    }
+    let active = true;
+    setLoadingAllTypeRows(true);
+    getAllTenantTypeRows(allTenants).then((outcome) => {
+      if (!active) return;
+      setAllTypeRows(outcome.results);
+      setAllTypeFailures(outcome.failures);
+      setLoadingAllTypeRows(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [allTenants, canSeeAllTypes, tenantsApi.loading, activeTab]);
+
+  const pageLoading = tenantsApi.loading;
 
   const tenantOptions = Array.from(new Map(subscriptions.map((s) => [s.tenantId, s.tenantName])).entries()).sort(
     (a, b) => a[1].localeCompare(b[1]),
@@ -302,14 +442,33 @@ export function Subscriptions() {
   const activeTypeCount = filteredTypeRows.filter((row) => row.status === 'active').length;
   const inactiveTypeCount = totalTypeCount - activeTypeCount;
 
+  const allTenantOptions = [...allTenants].sort((a, b) => a.name.localeCompare(b.name));
+
+  const matchAllTypeSearch = (row: AllTenantTypeRow) =>
+    !allTypeSearch ||
+    row.tenantName.toLowerCase().includes(allTypeSearch.toLowerCase()) ||
+    row.typeName.toLowerCase().includes(allTypeSearch.toLowerCase()) ||
+    row.typeId.toLowerCase().includes(allTypeSearch.toLowerCase());
+
+  const filteredAllTypeRows = allTypeRows.filter(
+    (row) => (allTypeTenantFilter === ALL_TENANTS || row.tenantId === allTypeTenantFilter) && matchAllTypeSearch(row),
+  );
+  const totalAllTypeCount = filteredAllTypeRows.length;
+  const coreAllTypeCount = filteredAllTypeRows.filter((row) => row.category === 'core').length;
+  const customAllTypeCount = totalAllTypeCount - coreAllTypeCount;
+
   return (
     <div className="page">
       <PageHeader
-        title="Subscriptions"
-        description={loading ? 'Loading…' : `${subscriptions.length} subscriptions across ${tenantCount} tenants`}
+        title={canSeeAllTypes ? 'Subscriptions & Notifications' : 'Subscriptions'}
+        description={
+          tenantsApi.loading || loadingSubscriptions
+            ? 'Loading…'
+            : `${subscriptions.length} subscriptions across ${tenantCount} tenants`
+        }
       />
 
-      <LoadState loading={loading} error={tenantsApi.error} onRetry={tenantsApi.reload}>
+      <LoadState loading={pageLoading} error={tenantsApi.error} onRetry={tenantsApi.reload}>
         {!membershipsAvailable ? (
           <GoabCallout type="important">
             Your tenant memberships couldn't be loaded, so subscriptions in tenants you belong to may be missing. Sign
@@ -322,102 +481,177 @@ export function Subscriptions() {
             onChange={(detail: GoabTabsOnChangeDetail) => setActiveTab(detail.tab)}
           >
             <GoabTab heading="My Subscriptions">
-              {failures.length > 0 && (
-                <GoabCallout type="important">
-                  Couldn't load subscriptions for {failures.length} tenant{failures.length === 1 ? '' : 's'}.
-                </GoabCallout>
-              )}
-              {subscriptions.length === 0 ? (
-                <EmptyState
-                  icon="notifications"
-                  heading="You have no active subscriptions"
-                  description="Subscriptions you create in a tenant appear here."
-                />
-              ) : (
-                <>
-                  <GoabGrid minChildWidth="12rem" gap="m" mb="l">
-                    <StatTile label="Total Subscriptions" value={filtered.length} />
-                    <StatTile label="Tenants" value={filteredTenantCount} />
-                    <StatTile label="Channels Used" value={filteredChannelCount} />
-                  </GoabGrid>
-                  <div className="tab-filter-bar">
-                    <FilterBar search={search} onSearch={setSearch} placeholder="Search by tenant or subscription type">
-                      <GoabDropdown
-                        name="all-subscriptions-filter"
-                        ariaLabel="Filter by tenant"
-                        value={tenantFilter}
-                        width="14rem"
-                        onChange={(detail) => setTenantFilter(detail.value ?? ALL_TENANTS)}
+              <LoadState loading={loadingSubscriptions}>
+                {failures.length > 0 && (
+                  <GoabCallout type="important">
+                    Couldn't load subscriptions for {failures.length} tenant{failures.length === 1 ? '' : 's'}.
+                  </GoabCallout>
+                )}
+                {subscriptions.length === 0 ? (
+                  <EmptyState
+                    icon="notifications"
+                    heading="You have no active subscriptions"
+                    description="Subscriptions you create in a tenant appear here."
+                  />
+                ) : (
+                  <>
+                    <div className="stat-summary">
+                      <GoabBadge
+                        type="information"
+                        emphasis="subtle"
+                        content={`${filtered.length} Total Subscriptions`}
+                      />
+                      <GoabBadge type="information" emphasis="subtle" content={`${filteredTenantCount} Tenants`} />
+                      <GoabBadge
+                        type="information"
+                        emphasis="subtle"
+                        content={`${filteredChannelCount} Channels Used`}
+                      />
+                    </div>
+                    <div className="tab-filter-bar">
+                      <FilterBar
+                        search={search}
+                        onSearch={setSearch}
+                        placeholder="Search by tenant or subscription type"
                       >
-                        <GoabDropdownItem value={ALL_TENANTS} label={`All tenants (${tenantCount})`} />
-                        {tenantOptions.map(([id, name]) => (
-                          <GoabDropdownItem key={id} value={id} label={name} />
+                        <GoabDropdown
+                          name="all-subscriptions-filter"
+                          ariaLabel="Filter by tenant"
+                          value={tenantFilter}
+                          width="14rem"
+                          onChange={(detail) => setTenantFilter(detail.value ?? ALL_TENANTS)}
+                        >
+                          <GoabDropdownItem value={ALL_TENANTS} label={`All tenants (${tenantCount})`} />
+                          {tenantOptions.map(([id, name]) => (
+                            <GoabDropdownItem key={id} value={id} label={name} />
+                          ))}
+                        </GoabDropdown>
+                      </FilterBar>
+                    </div>
+                    {filtered.length === 0 ? (
+                      <EmptyState
+                        icon="notifications"
+                        heading={search ? `No subscriptions match "${search}"` : 'No subscriptions for this tenant'}
+                      />
+                    ) : (
+                      <SubscriptionsTable rows={toSubscriptionRows(filtered)} />
+                    )}
+                  </>
+                )}
+              </LoadState>
+            </GoabTab>
+            <GoabTab heading="All Subscriptions">
+              <LoadState loading={loadingTypeRows}>
+                {typeFailures.length > 0 && (
+                  <GoabCallout type="important">
+                    Couldn't load subscription types for {typeFailures.length} tenant
+                    {typeFailures.length === 1 ? '' : 's'}.
+                  </GoabCallout>
+                )}
+                <div className="stat-summary">
+                  <GoabBadge type="information" emphasis="subtle" content={`${totalTypeCount} Total Types`} />
+                  <GoabBadge type="success" emphasis="subtle" content={`${activeTypeCount} Active`} />
+                  <GoabBadge type="archived" emphasis="subtle" content={`${inactiveTypeCount} Inactive`} />
+                </div>
+                <div className="tab-filter-bar">
+                  <FilterBar
+                    search={byTenantSearch}
+                    onSearch={setByTenantSearch}
+                    placeholder="Search by tenant or subscription type"
+                  >
+                    <GoabDropdown
+                      name="by-tenant-filter"
+                      ariaLabel="Select a tenant"
+                      value={byTenantFilter}
+                      width="14rem"
+                      onChange={(detail) => setByTenantFilter(detail.value ?? ALL_TENANTS)}
+                    >
+                      <GoabDropdownItem value={ALL_TENANTS} label={`All tenants (${memberTenants.length})`} />
+                      {byTenantOptions.map((tenant) => (
+                        <GoabDropdownItem key={tenant.id} value={tenant.id} label={tenant.name} />
+                      ))}
+                    </GoabDropdown>
+                  </FilterBar>
+                </div>
+                {typeRows.length === 0 ? (
+                  <EmptyState
+                    icon="notifications"
+                    heading="No subscription types available"
+                    description="Subscription types configured for your tenants appear here."
+                  />
+                ) : filteredTypeRows.length === 0 ? (
+                  <EmptyState
+                    icon="notifications"
+                    heading={
+                      byTenantSearch
+                        ? `No subscription types match "${byTenantSearch}"`
+                        : 'No subscription types available for this tenant'
+                    }
+                  />
+                ) : (
+                  <SubscriptionsTable rows={toTypeRows(filteredTypeRows)} showManage={false} />
+                )}
+              </LoadState>
+            </GoabTab>
+            {canSeeAllTypes && (
+              <GoabTab heading="All Notification Types">
+                <LoadState loading={loadingAllTypeRows}>
+                  {allTypeFailures.length > 0 && (
+                    <GoabCallout type="important">
+                      Couldn't load notification types for {allTypeFailures.length} tenant
+                      {allTypeFailures.length === 1 ? '' : 's'}.
+                    </GoabCallout>
+                  )}
+                  <div className="stat-summary">
+                    <GoabBadge type="information" emphasis="subtle" content={`${totalAllTypeCount} Total Types`} />
+                    <GoabBadge type={CATEGORY_TYPES['core']} emphasis="subtle" content={`${coreAllTypeCount} Core`} />
+                    <GoabBadge
+                      type={CATEGORY_TYPES['custom']}
+                      emphasis="subtle"
+                      content={`${customAllTypeCount} Custom`}
+                    />
+                  </div>
+                  <div className="tab-filter-bar">
+                    <FilterBar
+                      search={allTypeSearch}
+                      onSearch={setAllTypeSearch}
+                      placeholder="Search by tenant or notification type"
+                    >
+                      <GoabDropdown
+                        name="all-types-filter"
+                        ariaLabel="Select a tenant"
+                        value={allTypeTenantFilter}
+                        width="14rem"
+                        onChange={(detail) => setAllTypeTenantFilter(detail.value ?? ALL_TENANTS)}
+                      >
+                        <GoabDropdownItem value={ALL_TENANTS} label={`All tenants (${allTenants.length})`} />
+                        {allTenantOptions.map((tenant) => (
+                          <GoabDropdownItem key={tenant.id} value={tenant.id} label={tenant.name} />
                         ))}
                       </GoabDropdown>
                     </FilterBar>
                   </div>
-                  {filtered.length === 0 ? (
+                  {allTypeRows.length === 0 ? (
                     <EmptyState
                       icon="notifications"
-                      heading={search ? `No subscriptions match "${search}"` : 'No subscriptions for this tenant'}
+                      heading="No notification types available"
+                      description="Notification types configured across tenants appear here."
+                    />
+                  ) : filteredAllTypeRows.length === 0 ? (
+                    <EmptyState
+                      icon="notifications"
+                      heading={
+                        allTypeSearch
+                          ? `No notification types match "${allTypeSearch}"`
+                          : 'No notification types available for this tenant'
+                      }
                     />
                   ) : (
-                    <SubscriptionsTable rows={toSubscriptionRows(filtered)} />
+                    <AllTypesTable rows={filteredAllTypeRows} />
                   )}
-                </>
-              )}
-            </GoabTab>
-            <GoabTab heading="All Subscriptions">
-              {typeFailures.length > 0 && (
-                <GoabCallout type="important">
-                  Couldn't load subscription types for {typeFailures.length} tenant
-                  {typeFailures.length === 1 ? '' : 's'}.
-                </GoabCallout>
-              )}
-              <GoabGrid minChildWidth="12rem" gap="m" mb="l">
-                <StatTile label="Total Types" value={totalTypeCount} />
-                <StatTile label="Active" value={activeTypeCount} />
-                <StatTile label="Inactive" value={inactiveTypeCount} />
-              </GoabGrid>
-              <div className="tab-filter-bar">
-                <FilterBar
-                  search={byTenantSearch}
-                  onSearch={setByTenantSearch}
-                  placeholder="Search by tenant or subscription type"
-                >
-                  <GoabDropdown
-                    name="by-tenant-filter"
-                    ariaLabel="Select a tenant"
-                    value={byTenantFilter}
-                    width="14rem"
-                    onChange={(detail) => setByTenantFilter(detail.value ?? ALL_TENANTS)}
-                  >
-                    <GoabDropdownItem value={ALL_TENANTS} label={`All tenants (${memberTenants.length})`} />
-                    {byTenantOptions.map((tenant) => (
-                      <GoabDropdownItem key={tenant.id} value={tenant.id} label={tenant.name} />
-                    ))}
-                  </GoabDropdown>
-                </FilterBar>
-              </div>
-              {typeRows.length === 0 ? (
-                <EmptyState
-                  icon="notifications"
-                  heading="No subscription types available"
-                  description="Subscription types configured for your tenants appear here."
-                />
-              ) : filteredTypeRows.length === 0 ? (
-                <EmptyState
-                  icon="notifications"
-                  heading={
-                    byTenantSearch
-                      ? `No subscription types match "${byTenantSearch}"`
-                      : 'No subscription types available for this tenant'
-                  }
-                />
-              ) : (
-                <SubscriptionsTable rows={toTypeRows(filteredTypeRows)} showManage={false} />
-              )}
-            </GoabTab>
+                </LoadState>
+              </GoabTab>
+            )}
           </GoabTabs>
         )}
       </LoadState>

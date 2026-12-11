@@ -504,6 +504,13 @@ button {
   align-items: center;
   gap: var(--goa-space-xs);
 }
+.stat-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--goa-space-xs);
+  margin-bottom: var(--goa-space-l);
+}
 .chip-link {
   text-decoration: none;
 }

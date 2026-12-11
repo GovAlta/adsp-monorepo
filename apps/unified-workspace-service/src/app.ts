@@ -11,7 +11,6 @@ import { createAuditRouter } from './audit/router';
 import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
 import { createAnnouncementsRouter } from './announcements/router';
-import { createNotificationsRouter } from './notifications/router';
 import { createFormsRouter } from './forms/router';
 import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
@@ -60,7 +59,6 @@ export function createApp(authenticate: RequestHandler): express.Express {
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
   app.use('/api/audit', requirePlatformRole, createAuditRouter());
   app.use('/api/feedback', requirePlatformRole, createFeedbackRouter());
-  app.use('/api/notifications', requirePlatformRole, createNotificationsRouter());
   app.use('/api/forms', requirePlatformRole, createFormsRouter());
   app.use('/api/events', requirePlatformRole, createEventsRouter());
   app.use('/api/services/adoption', adoptionScanRateLimit);

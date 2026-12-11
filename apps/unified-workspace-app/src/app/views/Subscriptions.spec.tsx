@@ -2,11 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { useLinks } from '../links';
 import { tenantFetch } from '../tokenHandler';
 import { useTenantConnections } from '../TenantConnectionsContext';
+import type { SessionResponse } from '../types';
 import { Subscriptions } from './Subscriptions';
 
 jest.mock('../links');
 jest.mock('../tokenHandler');
 jest.mock('../TenantConnectionsContext');
+
+const nonAdminSession = { platformRole: 'none' } as SessionResponse;
+const adminSession = { platformRole: 'admin' } as SessionResponse;
 
 const tenants = [
   { id: 'urn:t1', name: 'Health Link Alberta', roles: ['tenant-admin'] },
@@ -37,6 +41,7 @@ const typeResponses: Record<string, Array<{ id: string; name: string; channels: 
 };
 
 interface RenderOptions {
+  session?: SessionResponse;
   membershipsAvailable?: boolean;
   memberTenants?: typeof tenants;
   states?: Record<string, string>;
@@ -44,9 +49,12 @@ interface RenderOptions {
   types?: typeof typeResponses;
   statuses?: Record<string, number>;
   typeStatuses?: Record<string, number>;
+  allTypes?: Record<string, Array<{ id: string; name: string; channels: string[] }>>;
+  allTypeStatuses?: Record<string, number>;
 }
 
 const renderSubscriptions = async ({
+  session = nonAdminSession,
   membershipsAvailable = true,
   memberTenants = tenants,
   states = { 'urn:t1': 'connected', 'urn:t2': 'connected' },
@@ -54,6 +62,8 @@ const renderSubscriptions = async ({
   types = typeResponses,
   statuses = {},
   typeStatuses = statuses,
+  allTypes = {},
+  allTypeStatuses = {},
 }: RenderOptions = {}) => {
   global.fetch = jest.fn().mockResolvedValue({
     ok: true,
@@ -63,6 +73,16 @@ const renderSubscriptions = async ({
   jest.mocked(useTenantConnections).mockReturnValue({ states, ready: true, connect: jest.fn(), connectAll: jest.fn() });
 
   jest.mocked(tenantFetch).mockImplementation(async (tenantId: string, _target: string, path: string) => {
+    if (tenantId === 'core') {
+      const targetTenantId = decodeURIComponent(path.match(/tenantId=([^&]+)/)?.[1] ?? '');
+      const status = allTypeStatuses[targetTenantId] ?? 200;
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => allTypes[targetTenantId] ?? [],
+      } as unknown as Response;
+    }
+
     const isTypesPath = path.startsWith('/subscription/v1/types');
     const status = (isTypesPath ? typeStatuses : statuses)[tenantId] ?? 200;
     return {
@@ -73,14 +93,26 @@ const renderSubscriptions = async ({
     } as unknown as Response;
   });
 
-  const view = render(<Subscriptions />);
-  await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
+  const view = render(<Subscriptions session={session} />);
+  await waitFor(() => {
+    const tab = tabPanel(view.container, 0);
+    // No tab yet means either the outer page skeleton (tenantsApi.loading) or the membership-unavailable callout;
+    // only the former should still be waited on.
+    expect(tab ? tab.querySelector('goa-skeleton') : view.container.querySelector('goa-skeleton')).toBeNull();
+  });
   return view;
 };
 
 const tabPanel = (container: HTMLElement, index: number) => container.querySelectorAll('goa-tab')[index] as HTMLElement;
 const allSubscriptionsTab = (container: HTMLElement) => within(tabPanel(container, 0));
 const byTenantTab = (container: HTMLElement) => within(tabPanel(container, 1));
+const allTypesTab = (container: HTMLElement) => within(tabPanel(container, 2));
+
+// Switching tabs lazily fetches that tab's data, so wait for its own skeleton to clear before asserting on it.
+const goToTab = async (container: HTMLElement, tab: number, panelIndex: number) => {
+  fireEvent(container.querySelector('goa-tabs') as Element, new CustomEvent('_change', { detail: { tab } }));
+  await waitFor(() => expect(tabPanel(container, panelIndex).querySelector('goa-skeleton')).toBeNull());
+};
 
 describe('Subscriptions', () => {
   beforeEach(() => {
@@ -111,13 +143,11 @@ describe('Subscriptions', () => {
 
   test('shows Total Subscriptions, Tenants and Channels stats for the My Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
-    const tab = allSubscriptionsTab(container);
+    const badges = Array.from(tabPanel(container, 0).querySelectorAll('.stat-summary goa-badge')).map((badge) =>
+      badge.getAttribute('content'),
+    );
 
-    expect(tab.getByText('Total Subscriptions')).toBeTruthy();
-    expect(tab.getByText('Tenants')).toBeTruthy();
-    expect(tab.getByText('2')).toBeTruthy();
-    expect(tab.getByText('Channels Used')).toBeTruthy();
-    expect(tab.getAllByText('3').length).toBe(2);
+    expect(badges).toEqual(['3 Total Subscriptions', '2 Tenants', '3 Channels Used']);
   });
 
   test('shows every subscription as active in the My Subscriptions tab', async () => {
@@ -296,12 +326,14 @@ describe('Subscriptions', () => {
 
   test('hides the Manage column in the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     expect(tabPanel(container, 1).querySelector('goa-button')).toBeNull();
   });
 
   test('lists every available subscription type for each tenant in the All Subscriptions tab, not just ones subscribed to', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
     const tab = byTenantTab(container);
 
     expect(tab.getByText('Form status updates')).toBeTruthy();
@@ -313,6 +345,7 @@ describe('Subscriptions', () => {
 
   test('marks a subscribed type as active and an unsubscribed type as inactive in the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
     const tab = byTenantTab(container);
 
     const formStatusRow = tab.getByText('Form status updates').closest('tr') as HTMLElement;
@@ -326,14 +359,12 @@ describe('Subscriptions', () => {
 
   test('shows Total Types, Active and Inactive stats for the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
-    const tab = byTenantTab(container);
+    await goToTab(container, 2, 1);
+    const badges = Array.from(tabPanel(container, 1).querySelectorAll('.stat-summary goa-badge')).map((badge) =>
+      badge.getAttribute('content'),
+    );
 
-    expect(tab.getByText('Total Types')).toBeTruthy();
-    expect(tab.getByText('4')).toBeTruthy();
-    expect(tab.getByText('Active')).toBeTruthy();
-    expect(tab.getByText('3')).toBeTruthy();
-    expect(tab.getByText('Inactive')).toBeTruthy();
-    expect(tab.getByText('1')).toBeTruthy();
+    expect(badges).toEqual(['4 Total Types', '3 Active', '1 Inactive']);
   });
 
   test('lists every tenant the caller belongs to in the All Subscriptions dropdown, including ones not connected', async () => {
@@ -341,6 +372,7 @@ describe('Subscriptions', () => {
       memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: ['tenant-admin'] }],
       states: { 'urn:t1': 'connected', 'urn:t2': 'connected' },
     });
+    await goToTab(container, 2, 1);
 
     const values = Array.from(tabPanel(container, 1).querySelectorAll('goa-dropdown-item')).map((item) =>
       item.getAttribute('value'),
@@ -350,6 +382,7 @@ describe('Subscriptions', () => {
 
   test('narrows the All Subscriptions tab to one tenant from the tenant dropdown', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-dropdown') as Element,
@@ -363,6 +396,7 @@ describe('Subscriptions', () => {
 
   test('filters the All Subscriptions tab by type ID as well as name', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-input') as Element,
@@ -376,6 +410,7 @@ describe('Subscriptions', () => {
 
   test('shows a failure callout scoped to the All Subscriptions tab when a type fetch fails', async () => {
     const { container } = await renderSubscriptions({ typeStatuses: { 'urn:t1': 500 }, statuses: {} });
+    await goToTab(container, 2, 1);
 
     expect(byTenantTab(container).getByText("Couldn't load subscription types for 1 tenant.")).toBeTruthy();
     expect(allSubscriptionsTab(container).queryByText(/Couldn't load subscriptions/)).toBeNull();
@@ -383,6 +418,7 @@ describe('Subscriptions', () => {
 
   test('shows a message when no subscription type matches the search in the All Subscriptions tab', async () => {
     const { container } = await renderSubscriptions();
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-input') as Element,
@@ -396,6 +432,7 @@ describe('Subscriptions', () => {
     const { container } = await renderSubscriptions({
       types: { ...typeResponses, 'urn:t1': [] },
     });
+    await goToTab(container, 2, 1);
 
     fireEvent(
       tabPanel(container, 1).querySelector('goa-dropdown') as Element,
@@ -405,5 +442,87 @@ describe('Subscriptions', () => {
     const tab = byTenantTab(container);
     expect(tab.getByText('No subscription types available for this tenant')).toBeTruthy();
     expect(tab.queryByText(/No subscription types match/)).toBeNull();
+  });
+
+  test('hides the All Notification Types tab for a non-platform user', async () => {
+    const { container } = await renderSubscriptions();
+
+    expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).not.toContain(
+      'All Notification Types',
+    );
+  });
+
+  test('titles the page Subscriptions for a non-platform user', async () => {
+    await renderSubscriptions();
+
+    expect(screen.getByText('Subscriptions')).toBeTruthy();
+    expect(screen.queryByText('Subscriptions & Notifications')).toBeNull();
+  });
+
+  test('titles the page Subscriptions & Notifications for a platform admin', async () => {
+    await renderSubscriptions({ session: adminSession });
+
+    expect(screen.getByText('Subscriptions & Notifications')).toBeTruthy();
+  });
+
+  test('shows the All Notification Types tab for a platform admin', async () => {
+    const { container } = await renderSubscriptions({ session: adminSession });
+
+    expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
+      'My Subscriptions',
+      'All Subscriptions',
+      'All Notification Types',
+    ]);
+  });
+
+  test('lists notification types for every tenant, including ones the admin is not a member of', async () => {
+    const { container } = await renderSubscriptions({
+      session: adminSession,
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: null }],
+      allTypes: {
+        'urn:t1': [{ id: 'health-check', name: 'Application health check', channels: ['email'] }],
+        'urn:t3': [{ id: 'custom-type', name: 'Custom Access Notice', channels: ['sms'] }],
+      },
+    });
+    await goToTab(container, 3, 2);
+
+    const tab = allTypesTab(container);
+    expect(tab.getByText('Application health check')).toBeTruthy();
+    expect(tab.getByText('Custom Access Notice')).toBeTruthy();
+    expect(tab.getByText('Access Service')).toBeTruthy();
+  });
+
+  test('marks a type shared by most tenants as Core and one held by a single tenant as Custom', async () => {
+    const { container } = await renderSubscriptions({
+      session: adminSession,
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: null }],
+      allTypes: {
+        'urn:t1': [
+          { id: 'health-check', name: 'Application health check', channels: ['email'] },
+          { id: 'custom-type', name: 'Custom Type', channels: ['email'] },
+        ],
+        'urn:t2': [{ id: 'health-check', name: 'Application health check', channels: ['email'] }],
+        'urn:t3': [{ id: 'health-check', name: 'Application health check', channels: ['email'] }],
+      },
+    });
+    await goToTab(container, 3, 2);
+
+    const tab = allTypesTab(container);
+    const coreRows = tab.getAllByText('Application health check').map((el) => el.closest('tr') as HTMLElement);
+    const customRow = tab.getByText('Custom Type').closest('tr') as HTMLElement;
+    const categoryOf = (row: HTMLElement) =>
+      row.querySelectorAll('td')[4].querySelector('goa-badge')?.getAttribute('content');
+    expect(coreRows.every((row) => categoryOf(row) === 'core')).toBe(true);
+    expect(categoryOf(customRow)).toBe('custom');
+  });
+
+  test('shows a failure callout scoped to the All Notification Types tab when a tenant fetch fails', async () => {
+    const { container } = await renderSubscriptions({
+      session: adminSession,
+      allTypeStatuses: { 'urn:t1': 500 },
+    });
+    await goToTab(container, 3, 2);
+
+    expect(allTypesTab(container).getByText("Couldn't load notification types for 1 tenant.")).toBeTruthy();
   });
 });
