@@ -19,8 +19,9 @@ components:
           example: Unauthorized
     RegistrationForbidden:
       description: >
-        User is a core user, or does not have the urn:ads:platform:tenant-service:tenant-admin role in the tenant, or
-        Keycloak refused to show the clients of the realm to the user's token.
+        User is a core user without the adsp-admin realm role, or a tenant user without the
+        urn:ads:platform:tenant-service:tenant-admin role. Or Keycloak refused to show the clients of the realm to the
+        user's token.
       content:
         application/json:
           schema:
@@ -38,8 +39,8 @@ components:
             errorMessage: "application registration with ID 'intake-portal' could not be found."
     RegistrationInvalid:
       description: >
-        The request is not valid, the client cannot be registered, or the mappings break a rule. When the mappings
-        break a rule, errors lists each rule that failed.
+        The request is not valid, the client cannot be registered, or the mappings break a rule. When the mappings break
+        a rule, errors lists each rule that failed.
       content:
         application/json:
           schema:
@@ -70,8 +71,8 @@ components:
     RegistrationRoles:
       type: object
       description: >
-        Client roles of the application, each with the IDs of the catalogue permissions that the role grants. Roles
-        with no permissions are removed on save.
+        Client roles of the application, each with the IDs of the catalogue permissions that the role grants. Roles with
+        no permissions are removed on save.
       additionalProperties:
         type: array
         items:
@@ -80,9 +81,33 @@ components:
         form-reviewer:
           - formSubmission.read
           - formSubmission.setDisposition
+    TenantScope:
+      type: object
+      description: >
+        The tenants where the registration applies. A tenant registration applies in its tenant only. A core admin sets
+        the scope of a core registration: all tenants, or the selected tenant IDs. A core registration without a scope
+        applies in no tenant.
+      properties:
+        type:
+          type: string
+          enum: [all, selected]
+        tenantIds:
+          type: array
+          description: The tenant IDs. Only for the selected type.
+          items:
+            type: string
+      required: [type]
     ApplicationRegistration:
       type: object
       properties:
+        registeringTenantId:
+          type: string
+          readOnly: true
+          description: >
+            The tenant that created the registration: its tenant ID, or core for a core registration. The API sets it
+            from the token, and it never changes.
+        tenantScope:
+          $ref: '#/components/schemas/TenantScope'
         clientId:
           type: string
           description: Keycloak client ID of the application. The token's azp claim identifies the application.
@@ -134,6 +159,11 @@ components:
               items:
                 type: string
       example:
+        registeringTenantId: urn:ads:platform:tenant-service:v2:/tenants/acme
+        tenantScope:
+          type: selected
+          tenantIds:
+            - urn:ads:platform:tenant-service:v2:/tenants/acme
         clientId: form-admin-app
         enabled: true
         roles:
@@ -159,8 +189,8 @@ paths:
         - Application registration
       description: >
         Retrieves the active revision of the permission catalogue, with the endpoints of each permission. Requires a
-        tenant user with the urn:ads:platform:tenant-service:tenant-admin role. When no revision is active, the lists
-        are empty.
+        tenant user with the urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm
+        role. When no revision is active, the lists are empty.
       x-adsp-roles:
         anyOf:
           - urn:ads:platform:tenant-service:tenant-admin
@@ -237,10 +267,11 @@ paths:
         - Application registration
       description: >
         Retrieves the clients of the tenant's realm that the user can register and that have no registration, each with
-        its client roles. The list includes only clients that sign users in with the standard flow or the implicit
-        flow. It does not include clients that have a service account or bearer-only clients. It also does not include
-        clients that do not use OpenID Connect, Keycloak's built-in clients, or the clients that ADSP creates in every
-        realm. The API reads Keycloak with the user's own token. Requires a tenant user with the urn:ads:platform:tenant-service:tenant-admin role.
+        its client roles. The list includes only clients that sign users in with the standard flow or the implicit flow.
+        It does not include clients that have a service account or bearer-only clients. It also does not include clients
+        that do not use OpenID Connect, Keycloak's built-in clients, or the clients that ADSP creates in every realm.
+        The API reads Keycloak with the user's own token. Requires a tenant user with the
+        urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm role.
       x-adsp-roles:
         anyOf:
           - urn:ads:platform:tenant-service:tenant-admin
@@ -281,8 +312,9 @@ paths:
       tags:
         - Application registration
       description: >
-        Retrieves the application registrations of the user's tenant, sorted by client ID. The tenant is always the
-        tenant of the token. Requires a tenant user with the urn:ads:platform:tenant-service:tenant-admin role.
+        Retrieves the registrations that the user's tenant created, sorted by client ID. For a core user, these are the
+        core registrations. The tenant is always the tenant of the token. Requires a tenant user with the
+        urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm role.
       x-adsp-roles:
         anyOf:
           - urn:ads:platform:tenant-service:tenant-admin
@@ -306,9 +338,10 @@ paths:
       tags:
         - Application registration
       description: >
-        Creates the registration of a client of the tenant's realm. The registration is off when created. Each role
-        must be a client role of the client, and each permission ID must be in the active catalogue. Requires a tenant
-        user with the urn:ads:platform:tenant-service:tenant-admin role.
+        Creates the registration of a client of the user's realm. The registration is off when created. A tenant
+        registration applies in its tenant only. A core admin can set tenantScope. Each role must be a client role of
+        the client, and each permission ID must be in the active catalogue. Requires a tenant user with the
+        urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm role.
       x-adsp-roles:
         anyOf:
           - urn:ads:platform:tenant-service:tenant-admin
@@ -324,6 +357,8 @@ paths:
                   minLength: 1
                 roles:
                   $ref: '#/components/schemas/RegistrationRoles'
+                tenantScope:
+                  $ref: '#/components/schemas/TenantScope'
               required: [clientId, roles]
             example:
               clientId: intake-portal
@@ -359,8 +394,8 @@ paths:
       tags:
         - Application registration
       description: >
-        Retrieves one application registration of the user's tenant. Requires a tenant user with the
-        urn:ads:platform:tenant-service:tenant-admin role.
+        Retrieves one registration that the user's tenant created. Requires a tenant user with the
+        urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm role.
       x-adsp-roles:
         anyOf:
           - urn:ads:platform:tenant-service:tenant-admin
@@ -383,7 +418,9 @@ paths:
       description: >
         Replaces the role mappings and the on/off state of a registration. Send the lastChange.at value that you read,
         or null if the registration had no lastChange. A registration can be on only when at least one role has a
-        permission. Requires a tenant user with the urn:ads:platform:tenant-service:tenant-admin role.
+        permission. A core admin can change tenantScope. For a tenant registration, the API keeps the stored scope.
+        Requires a tenant user with the urn:ads:platform:tenant-service:tenant-admin role, or a core user with the
+        adsp-admin realm role.
       x-adsp-roles:
         anyOf:
           - urn:ads:platform:tenant-service:tenant-admin
@@ -403,6 +440,8 @@ paths:
                   format: date-time
                   nullable: true
                   description: The lastChange.at value of the registration that you read.
+                tenantScope:
+                  $ref: '#/components/schemas/TenantScope'
               required: [enabled, roles, expectedLastChangeAt]
             example:
               enabled: true
@@ -438,7 +477,7 @@ paths:
         - Application registration
       description: >
         Deletes a registration. The ADSP Proxy then treats the application as unregistered. Requires a tenant user with
-        the urn:ads:platform:tenant-service:tenant-admin role.
+        the urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm role.
       x-adsp-roles:
         anyOf:
           - urn:ads:platform:tenant-service:tenant-admin

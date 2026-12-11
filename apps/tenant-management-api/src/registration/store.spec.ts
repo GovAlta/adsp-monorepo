@@ -1,4 +1,3 @@
-import { adspId } from '@abgov/adsp-service-sdk';
 import { ConfigurationClient, ConflictError } from '@core-services/core-common';
 import { ApplicationRegistration, emptyCatalogue } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
