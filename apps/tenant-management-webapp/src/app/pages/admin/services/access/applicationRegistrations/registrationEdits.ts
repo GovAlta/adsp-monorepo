@@ -1,15 +1,5 @@
 import type { RegistrationIssues, RegistrationRoles } from '@core-services/permission-catalogue';
 
-export function setGroupSelection(
-  roles: RegistrationRoles,
-  role: string,
-  groupIds: string[],
-  selected: string[],
-): RegistrationRoles {
-  const kept = (roles[role] ?? []).filter((id) => !groupIds.includes(id) || selected.includes(id));
-  return { ...roles, [role]: [...kept, ...selected.filter((id) => !kept.includes(id))] };
-}
-
 export function setGroup(
   roles: RegistrationRoles,
   role: string,

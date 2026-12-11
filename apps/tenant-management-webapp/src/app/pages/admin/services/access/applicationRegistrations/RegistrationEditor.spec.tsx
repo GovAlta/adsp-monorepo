@@ -18,11 +18,6 @@ const click = (testId: string) => {
 };
 const check = (testId: string, checked: boolean) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, checked, value: '' } }));
-const selectInGroup = (groupId: string, value: string[]) =>
-  fireEvent(
-    goaElement(`registration-group-list-${groupId}`),
-    new CustomEvent('_change', { detail: { name: groupId, value } }),
-  );
 const choose = (testId: string, value: string) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
 const optionLabels = (testId: string) =>
@@ -132,7 +127,6 @@ describe('RegistrationEditor', () => {
     expect(text('registration-selected-count')).toBe('2 of 23 selected');
     expect(goaElement('registration-group-forms')).toBeTruthy();
     expect(goaElement('registration-group-files')).toBeNull();
-    expect(goaElement('registration-group-list-forms')).toBeTruthy();
     expect(goaElement('registration-permission-form.create')).toBeTruthy();
   });
 
@@ -193,7 +187,7 @@ describe('RegistrationEditor', () => {
     expect(goaElement('registration-enabled').getAttribute('disabled')).toBe('true');
     expect(goaElement('registration-enabled').hasAttribute('checked')).toBe(false);
 
-    selectInGroup('forms', ['form.read']);
+    check('registration-permission-form.read', true);
     click('registration-save');
 
     await waitFor(() =>
@@ -206,7 +200,7 @@ describe('RegistrationEditor', () => {
     const api = createApi();
     render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
 
-    selectInGroup('forms', ['form.read', 'form.create']);
+    check('registration-permission-form.create', true);
     check('registration-enabled', false);
     click('registration-save');
 
@@ -217,6 +211,30 @@ describe('RegistrationEditor', () => {
         expectedLastChangeAt: at,
       }),
     );
+  });
+
+  it('checks the box of each permission that the selected role has, and only those', () => {
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+    const checkbox = (id: string) => goaElement(`registration-permission-${id}`);
+
+    expect(checkbox('form.read').getAttribute('checked')).toBe('true');
+    expect(checkbox('form.create').hasAttribute('checked')).toBe(false);
+
+    check('registration-permission-form.create', true);
+    expect(checkbox('form.create').getAttribute('checked')).toBe('true');
+    expect(summaryBadges()).toContain('form.create');
+
+    check('registration-permission-form.read', false);
+    expect(checkbox('form.read').hasAttribute('checked')).toBe(false);
+    expect(summaryBadges()).not.toContain('form.read');
+  });
+
+  it('checks the boxes of a whole group when the admin selects all', () => {
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+
+    click('registration-group-select-forms');
+
+    expect(goaElement('registration-permission-form.create').getAttribute('checked')).toBe('true');
   });
 
   it('selects and clears a whole group', () => {

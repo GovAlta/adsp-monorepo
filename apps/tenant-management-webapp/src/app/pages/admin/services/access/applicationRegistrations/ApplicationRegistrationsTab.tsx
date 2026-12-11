@@ -211,7 +211,7 @@ const Loading = styled.div`
 `;
 
 const Note = styled.p`
-  margin-top: var(--goa-space-m);
+  margin-top: var(--goa-space-xl);
   color: var(--goa-color-text-secondary);
   font-size: var(--goa-font-size-3);
 `;
