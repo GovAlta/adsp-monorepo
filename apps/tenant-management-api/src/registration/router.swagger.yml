@@ -222,8 +222,8 @@ paths:
         - Application registration
       description: >
         Retrieves the clients of the tenant's realm that the user can register and that have no registration, each with
-        its client roles. The list leaves out bearer-only clients, Keycloak's built-in clients, and the clients that
-        ADSP creates in every realm. The API reads Keycloak with the user's own token. Requires a tenant user with the
+        its client roles. The list leaves out bearer-only clients, clients that do not use OpenID Connect, Keycloak's
+        built-in clients, and the clients that ADSP creates in every realm. The API reads Keycloak with the user's own token. Requires a tenant user with the
         urn:ads:platform:tenant-service:tenant-admin role.
       x-adsp-roles:
         anyOf:

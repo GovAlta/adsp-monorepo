@@ -65,6 +65,8 @@ const contextKey = Symbol('registration-context');
 type RegistrationRequest = Request & { [contextKey]: RegistrationContext };
 
 const formatUser = (user: User) => `${user.name} (ID: ${user.id})`;
+const hasRegistration = (registrations: ApplicationRegistrations, clientId: string) =>
+  Object.prototype.hasOwnProperty.call(registrations, clientId);
 const formatRoles = (roles: RegistrationRoles) =>
   Object.entries(roles)
     .map(([role, permissionIds]) => `${role} (${permissionIds.join(', ')})`)
@@ -147,11 +149,10 @@ export function createRegistrationRouter({
   };
 
   const findRegistration = (registrations: ApplicationRegistrations, clientId: string) => {
-    const registration = registrations[clientId];
-    if (!registration) {
+    if (!hasRegistration(registrations, clientId)) {
       throw new NotFoundError('application registration', clientId);
     }
-    return registration;
+    return registrations[clientId];
   };
 
   const findRegistrableClient = (clients: RealmClient[], clientId: string) => {
@@ -184,7 +185,7 @@ export function createRegistrationRouter({
     handle(async (_req, res, { tenantId, keycloak }) => {
       const [registrations, clients] = await Promise.all([store.getAll(tenantId), keycloak.listClients()]);
       const registrable = clients
-        .filter((client) => isRegistrableClient(client) && !registrations[client.clientId])
+        .filter((client) => isRegistrableClient(client) && !hasRegistration(registrations, client.clientId))
         .sort((a, b) => a.clientId.localeCompare(b.clientId));
       const result: RegistrableClient[] = await Promise.all(
         registrable.map(async ({ id, clientId, name }) => ({
@@ -225,12 +226,17 @@ export function createRegistrationRouter({
 
   router.post(
     '/registrations',
-    createValidationHandler(body('clientId').isString().notEmpty(), body('roles').isObject()),
+    createValidationHandler(
+      body('clientId').isString().notEmpty(),
+      body('roles').isObject(),
+      body('roles.*').isArray(),
+      body('roles.*.*').isString(),
+    ),
     handle(async (req, res, context) => {
       const { tenantId, user, keycloak } = context;
       const { clientId, roles }: CreateRegistrationRequest = req.body;
       const registrations = await store.getAll(tenantId);
-      if (registrations[clientId]) {
+      if (hasRegistration(registrations, clientId)) {
         throw new ConflictError(`Client '${clientId}' already has an application registration.`);
       }
 
@@ -249,7 +255,10 @@ export function createRegistrationRouter({
         lastChange: { userId: user.id, userName: user.name, at: now().toISOString() },
       };
       await store.save(tenantId, registration);
-      record(RegistrationCreatedAuditAction, context, clientId);
+      record(RegistrationCreatedAuditAction, context, clientId, {
+        before: null,
+        after: { enabled: registration.enabled, roles: registration.roles },
+      });
       logger.info(
         `Application registration for client ${clientId} created by ${formatUser(user)}. ` +
           `Roles: ${formatRoles(registration.roles)}.`,
@@ -264,6 +273,8 @@ export function createRegistrationRouter({
     createValidationHandler(
       body('enabled').isBoolean(),
       body('roles').isObject(),
+      body('roles.*').isArray(),
+      body('roles.*.*').isString(),
       body('expectedLastChangeAt').exists(),
       body('expectedLastChangeAt').optional({ nullable: true }).isISO8601(),
     ),
@@ -315,7 +326,10 @@ export function createRegistrationRouter({
       const { clientId } = req.params;
       const stored = findRegistration(await store.getAll(tenantId), clientId);
       await store.delete(tenantId, clientId);
-      record(RegistrationDeletedAuditAction, context, clientId);
+      record(RegistrationDeletedAuditAction, context, clientId, {
+        before: { enabled: stored.enabled, roles: stored.roles },
+        after: null,
+      });
       logger.info(
         `Application registration for client ${clientId} deleted by ${formatUser(user)}. ` +
           `Roles: ${formatRoles(stored.roles)}.`,

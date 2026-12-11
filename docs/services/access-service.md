@@ -126,7 +126,7 @@ Tenant admins manage registrations on the **Application registrations** tab of t
 Rules:
 
 - Create the client and its roles in Keycloak first. Only roles that exist on the client can be mapped.
-- Bearer-only clients, Keycloak's built-in clients and the clients that ADSP creates in every realm cannot be registered.
+- Bearer-only clients, clients that do not use OpenID Connect, Keycloak's built-in clients and the clients that ADSP creates in every realm cannot be registered.
 - A new registration is off. While it is off, the proxy treats the application as unregistered, and its users keep their current authorization. Turn it on when the users have their application roles.
 - A registration can be on only when at least one role has a permission.
 - If another admin saved the registration after you opened it, the save fails, and you must reload the registration first.

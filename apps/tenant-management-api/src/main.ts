@@ -49,7 +49,11 @@ import {
   scheduleClientSecretNotifyJob,
 } from './rotation';
 import { applyCatalogueBodyParser, applyCatalogueMiddleware, registerCatalogueDefinition } from './catalogue';
-import { applyRegistrationMiddleware, RegistrationAuditActions } from './registration';
+import {
+  applyRegistrationMiddleware,
+  createRegistrationKeycloakFactory,
+  RegistrationAuditActions,
+} from './registration';
 import { createShutdownHandler } from './shutdown';
 
 // Shared by tenant creation and shutdown, so shutdown can wait for realms still being provisioned.
@@ -231,12 +235,13 @@ async function initializeApp() {
     });
   }
   applyCatalogueMiddleware(app, { logger, directory, tokenProvider });
-  await applyRegistrationMiddleware(app, {
+  applyRegistrationMiddleware(app, {
     logger,
     directory,
     tokenProvider,
     auditService,
-    keycloakRootUrl: environment.KEYCLOAK_ROOT_URL,
+    tenantHandler,
+    createKeycloak: await createRegistrationKeycloakFactory(environment.KEYCLOAK_ROOT_URL),
   });
 
   if (environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED) {

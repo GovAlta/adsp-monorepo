@@ -31,6 +31,8 @@ const action = (
 export const RegistrationCreatedAuditAction = action(
   'application-registration.created',
   'An application registration was created. It maps client roles of the application to permissions.',
+  AuditSeverities.Info,
+  true,
 );
 export const RegistrationUpdatedAuditAction = action(
   'application-registration.updated',
@@ -51,6 +53,7 @@ export const RegistrationDeletedAuditAction = action(
   'application-registration.deleted',
   'An application registration was deleted.',
   AuditSeverities.Warning,
+  true,
 );
 
 export const RegistrationAuditActions: AuditAction[] = [

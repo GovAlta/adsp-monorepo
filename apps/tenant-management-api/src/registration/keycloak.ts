@@ -8,6 +8,7 @@ export interface RealmClient {
   clientId: string;
   name?: string;
   bearerOnly: boolean;
+  protocol: string;
 }
 
 export interface RegistrationKeycloak {
@@ -40,11 +41,12 @@ export function toRegistrationKeycloak(client: Pick<KcAdminClient, 'clients'>): 
   return {
     listClients: () =>
       withAccessCheck(async () =>
-        (await client.clients.find()).map(({ id, clientId, name, bearerOnly }) => ({
+        (await client.clients.find()).map(({ id, clientId, name, bearerOnly, protocol }) => ({
           id,
           clientId,
           name,
           bearerOnly: !!bearerOnly,
+          protocol: protocol ?? 'openid-connect',
         })),
       ),
     listClientRoles: (id) =>

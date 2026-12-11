@@ -1,8 +1,8 @@
 import type { AuditService, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
-import type { Application } from 'express';
+import type { Application, RequestHandler } from 'express';
 import * as passport from 'passport';
 import type { Logger } from 'winston';
-import { createRegistrationKeycloakFactory } from './keycloak';
+import type { CreateRegistrationKeycloak } from './keycloak';
 import { createRegistrationRouter, REGISTRATION_API_PATH } from './router';
 import { createActiveCatalogueReader, createRegistrationStore } from './store';
 
@@ -16,22 +16,24 @@ interface RegistrationMiddlewareProps {
   logger: Logger;
   directory: ServiceDirectory;
   tokenProvider: TokenProvider;
-  auditService: AuditService;
-  keycloakRootUrl: string;
+  auditService: Pick<AuditService, 'record'>;
+  tenantHandler: RequestHandler;
+  createKeycloak: CreateRegistrationKeycloak;
 }
 
-export async function applyRegistrationMiddleware(
+export function applyRegistrationMiddleware(
   app: Application,
-  { logger, directory, tokenProvider, auditService, keycloakRootUrl }: RegistrationMiddlewareProps,
-): Promise<Application> {
+  { logger, directory, tokenProvider, auditService, tenantHandler, createKeycloak }: RegistrationMiddlewareProps,
+): Application {
   app.use(
     REGISTRATION_API_PATH,
     passport.authenticate(['jwt', 'jwt-tenant'], { session: false }),
+    tenantHandler,
     createRegistrationRouter({
       logger,
       store: createRegistrationStore(directory, tokenProvider),
       getActiveCatalogue: createActiveCatalogueReader(directory, tokenProvider),
-      createKeycloak: await createRegistrationKeycloakFactory(keycloakRootUrl),
+      createKeycloak,
       auditService,
     }),
   );

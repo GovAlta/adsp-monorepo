@@ -28,7 +28,7 @@ describe('application registration router', () => {
     token: { bearer: 'admin-token' },
   };
 
-  const realmClients: (RealmClient & { roles: string[] })[] = [
+  const realmClients: (Omit<RealmClient, 'protocol'> & { roles: string[] })[] = [
     {
       id: 'k1',
       clientId: 'form-admin-app',
@@ -88,7 +88,9 @@ describe('application registration router', () => {
     createKeycloak.mockImplementation(() => keycloak);
     registrations = { 'form-admin-app': formAdminApp() };
     store.getAll.mockImplementation(async () => registrations);
-    keycloak.listClients.mockResolvedValue(realmClients.map(({ roles: _roles, ...client }) => client));
+    keycloak.listClients.mockResolvedValue(
+      realmClients.map(({ roles: _roles, ...client }) => ({ ...client, protocol: 'openid-connect' })),
+    );
     keycloak.listClientRoles.mockImplementation(async (id) => realmClients.find((client) => client.id === id).roles);
     getActiveCatalogue.mockResolvedValue(formCatalogue());
   });
@@ -209,6 +211,10 @@ describe('application registration router', () => {
     it('responds 404 when there is no registration', async () => {
       await api().get(`${REGISTRATION_API_PATH}/registrations/intake-portal`).expect(404);
     });
+
+    it('responds 404 for the name of an inherited object property', async () => {
+      await api().get(`${REGISTRATION_API_PATH}/registrations/constructor`).expect(404);
+    });
   });
 
   describe('POST /registrations', () => {
@@ -263,6 +269,22 @@ describe('application registration router', () => {
 
     it('responds 400 when the client ID is missing', async () => {
       await create({ roles: {} }).expect(400);
+    });
+
+    it.each([{ applicant: 5 }, { applicant: {} }, { applicant: ['formDefinition.read', 5] }])(
+      'responds 400 when roles is %j',
+      async (roles) => {
+        await create({ clientId: 'intake-portal', roles }).expect(400);
+        expect(store.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('records the created mappings in the change set', async () => {
+      await create({ clientId: 'intake-portal', roles: { applicant: ['formDefinition.read'] } }).expect(201);
+      expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
+        before: null,
+        after: { enabled: false, roles: { applicant: ['formDefinition.read'] } },
+      });
     });
   });
 
@@ -335,6 +357,11 @@ describe('application registration router', () => {
       await update({ enabled: false, roles: {}, expectedLastChangeAt: earlier }, 'old-app').expect(400);
     });
 
+    it('responds 400 when a role value is not a list', async () => {
+      await update({ enabled: false, roles: { 'form-reviewer': {} }, expectedLastChangeAt: earlier }).expect(400);
+      expect(store.save).not.toHaveBeenCalled();
+    });
+
     it('responds 400 when expectedLastChangeAt is missing', async () => {
       await update({ enabled: true, roles: formAdminApp().roles }).expect(400);
     });
@@ -351,6 +378,20 @@ describe('application registration router', () => {
     it('responds 404 when there is no registration', async () => {
       await api().delete(`${REGISTRATION_API_PATH}/registrations/intake-portal`).expect(404);
       expect(store.delete).not.toHaveBeenCalled();
+    });
+
+    it('responds 404 for the name of an inherited object property, and records nothing', async () => {
+      await api().delete(`${REGISTRATION_API_PATH}/registrations/constructor`).expect(404);
+      expect(store.delete).not.toHaveBeenCalled();
+      expect(auditService.record).not.toHaveBeenCalled();
+    });
+
+    it('records the deleted mappings in the change set', async () => {
+      await api().delete(`${REGISTRATION_API_PATH}/registrations/form-admin-app`).expect(204);
+      expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
+        before: { enabled: true, roles: { 'form-reviewer': ['formDefinition.read'] } },
+        after: null,
+      });
     });
   });
 });

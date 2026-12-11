@@ -13,13 +13,13 @@ describe('toRegistrationKeycloak', () => {
 
   it('lists the clients of the realm', async () => {
     clients.find.mockResolvedValue([
-      { id: 'k1', clientId: 'form-admin-app', name: 'Form Admin App', bearerOnly: false },
+      { id: 'k1', clientId: 'form-admin-app', name: 'Form Admin App', bearerOnly: false, protocol: 'openid-connect' },
       { id: 'k2', clientId: 'intake-api', bearerOnly: true },
     ]);
 
     await expect(keycloak.listClients()).resolves.toEqual([
-      { id: 'k1', clientId: 'form-admin-app', name: 'Form Admin App', bearerOnly: false },
-      { id: 'k2', clientId: 'intake-api', name: undefined, bearerOnly: true },
+      { id: 'k1', clientId: 'form-admin-app', name: 'Form Admin App', bearerOnly: false, protocol: 'openid-connect' },
+      { id: 'k2', clientId: 'intake-api', name: undefined, bearerOnly: true, protocol: 'openid-connect' },
     ]);
   });
 
