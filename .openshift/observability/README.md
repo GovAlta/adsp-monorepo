@@ -275,7 +275,8 @@ data source.
   tokens are off, and no initial admin user is created, so there is no password to sign in with. Because
   Grafana trusts those headers, `tenant-grafana-ingress` lets only the gateway's pods reach it.
 - **Users.** Everyone joins organization 1 as a Viewer, and nobody can create an organization.
-- **Off:** snapshots, public dashboards and alerting (D14), and calls to grafana.com and gravatar.com.
+- **Off:** snapshots, public dashboards and alerting (D14), Grafana's own `/metrics` endpoint (it needs no
+  sign-in, and the gateway would pass it on), and calls to grafana.com and gravatar.com.
 - **Data source.** One provisioned, read-only Prometheus data source, `Tenant metrics` (uid
   `tenant-metrics`), pointing at the tenant metrics filter (`TENANT_GRAFANA_DATASOURCE_URL`). Grafana sends
   the user in `X-Grafana-User`, and the filter limits every query to that user's granted tenants. If the

@@ -1571,6 +1571,10 @@ objects:
                   value: 'false'
                 - name: GF_UNIFIED_ALERTING_ENABLED
                   value: 'false'
+                # Grafana's own /metrics needs no sign-in, and the gateway passes it on, so any signed-in user would see
+                # instance-wide counts such as users and teams. Nothing scrapes tenant Grafana.
+                - name: GF_METRICS_ENABLED
+                  value: 'false'
                 # The filter reads the user from X-Grafana-User.
                 - name: GF_DATAPROXY_SEND_USER_HEADER
                   value: 'true'
