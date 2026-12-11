@@ -16,6 +16,7 @@ import type { GoabCheckboxOnChangeDetail, GoabDropdownOnChangeDetail } from '@ab
 import {
   findRegistrationIssues,
   normalizeRoles,
+  Permission,
   PermissionEndpoint,
   RegistrationRoles,
   RegistrationView,
@@ -63,6 +64,10 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
   const [saving, setSaving] = useState(false);
 
   const permissionIds = useMemo(() => catalogue.permissions.map(({ id }) => id), [catalogue]);
+  const permissionById = useMemo(
+    () => new Map<string, Permission>(catalogue.permissions.map((permission) => [permission.id, permission])),
+    [catalogue],
+  );
   const current = { clientId, enabled, roles };
   const issues = findRegistrationIssues(current, { clientRoles: clientMissing ? null : clientRoles, permissionIds });
   const errors = validateRegistration(current, { clientRoles, permissionIds });
@@ -251,15 +256,25 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
                   </Secondary>
                 </SummaryHeader>
                 {rolePermissions.length > 0 && (
-                  <Badges>
-                    {rolePermissions.map((id) =>
-                      issues.unknownPermissions.includes(id) ? (
-                        <GoabBadge key={id} type="important" content={`${id} (not in catalogue)`} icon={false} />
-                      ) : (
-                        <GoabBadge key={id} type="information" content={id} icon={false} />
-                      ),
-                    )}
-                  </Badges>
+                  <SummaryList>
+                    {rolePermissions.map((id) => (
+                      <li key={id} data-testid={`registration-summary-${id}`}>
+                        <strong>{id}</strong>
+                        {issues.unknownPermissions.includes(id) ? (
+                          <GoabBadge type="important" content="Not in catalogue" icon={false} />
+                        ) : (
+                          <SummaryEndpoints>
+                            {(permissionById.get(id)?.endpoints ?? []).map((endpoint, index) => (
+                              <React.Fragment key={endpointText(endpoint)}>
+                                {index > 0 && ', '}
+                                <code>{endpointText(endpoint)}</code>
+                              </React.Fragment>
+                            ))}
+                          </SummaryEndpoints>
+                        )}
+                      </li>
+                    ))}
+                  </SummaryList>
                 )}
               </Summary>
 
@@ -455,9 +470,22 @@ const EndpointLines = styled.ul`
   overflow-wrap: anywhere;
 `;
 
-const Badges = styled.div`
+const SummaryList = styled.ul`
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: var(--goa-space-xs);
-  margin-top: var(--goa-space-s);
+  margin: var(--goa-space-s) 0 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--goa-space-s);
+  }
+`;
+
+const SummaryEndpoints = styled.span`
+  overflow-wrap: anywhere;
 `;

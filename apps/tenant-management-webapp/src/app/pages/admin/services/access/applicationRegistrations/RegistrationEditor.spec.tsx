@@ -22,10 +22,8 @@ const choose = (testId: string, value: string) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
 const optionLabels = (testId: string) =>
   Array.from(goaElement(testId).querySelectorAll('goa-dropdown-item')).map((item) => item.getAttribute('label'));
-const summaryBadges = () =>
-  Array.from(screen.getByTestId('registration-summary').querySelectorAll('goa-badge')).map((badge) =>
-    badge.getAttribute('content'),
-  );
+const summaryPermissions = () =>
+  Array.from(screen.getByTestId('registration-summary').querySelectorAll('li strong')).map((el) => el.textContent);
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 const codes = (el: Element) => Array.from(el.querySelectorAll('code')).map((code) => code.textContent);
 
@@ -91,7 +89,7 @@ describe('RegistrationEditor', () => {
     choose('registration-role', 'form-auditor');
 
     expect(text('registration-selected-count')).toBe('0 of 23 selected');
-    expect(summaryBadges()).toEqual([]);
+    expect(summaryPermissions()).toEqual([]);
   });
 
   it('says what to do when the client has no roles', () => {
@@ -172,7 +170,19 @@ describe('RegistrationEditor', () => {
       <RegistrationEditor api={createApi()} target={{ view: withUnknown }} catalogue={catalogue} onDone={jest.fn()} />,
     );
 
-    expect(summaryBadges()).toEqual(['form.read', 'file.download', 'x.gone (not in catalogue)']);
+    expect(summaryPermissions()).toEqual(['form.read', 'file.download', 'x.gone']);
+    const unknownRow = screen.getByTestId('registration-summary-x.gone');
+    expect(unknownRow.querySelector('goa-badge').getAttribute('content')).toBe('Not in catalogue');
+    expect(codes(unknownRow)).toEqual([]);
+  });
+
+  it('lists the endpoints of each permission of the role in the summary, in all services', () => {
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+
+    expect(codes(screen.getByTestId('registration-summary-file.download'))).toEqual([
+      'GET /file/v1/files/:fileId/download',
+    ]);
+    expect(codes(screen.getByTestId('registration-summary-form.read'))).toHaveLength(3);
   });
 
   it('removes unknown roles and permissions from the warning, which then closes', () => {
@@ -188,7 +198,7 @@ describe('RegistrationEditor', () => {
     click('registration-remove-unknown');
 
     expect(goaElement('registration-unknown')).toBeNull();
-    expect(summaryBadges()).toEqual(['form.read']);
+    expect(summaryPermissions()).toEqual(['form.read']);
   });
 
   it('disables save and shows the errors while the mappings are not valid', () => {
@@ -255,11 +265,11 @@ describe('RegistrationEditor', () => {
 
     check('registration-permission-form.create', true);
     expect(checkbox('form.create').getAttribute('checked')).toBe('true');
-    expect(summaryBadges()).toContain('form.create');
+    expect(summaryPermissions()).toContain('form.create');
 
     check('registration-permission-form.read', false);
     expect(checkbox('form.read').hasAttribute('checked')).toBe(false);
-    expect(summaryBadges()).not.toContain('form.read');
+    expect(summaryPermissions()).not.toContain('form.read');
   });
 
   it('checks the boxes of a whole group when the admin selects all', () => {
