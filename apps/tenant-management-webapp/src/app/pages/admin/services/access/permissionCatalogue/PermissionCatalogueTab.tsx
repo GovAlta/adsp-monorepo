@@ -1,9 +1,11 @@
 import React, { FunctionComponent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  GoabAccordion,
   GoabButton,
   GoabButtonGroup,
   GoabCallout,
   GoabCircularProgress,
+  GoabContainer,
   GoabDropdown,
   GoabDropdownItem,
   GoabIconButton,
@@ -43,7 +45,7 @@ import { createPermissionCatalogueApi } from './permissionCatalogueHttpApi';
 import { useCoreSession } from './useCoreSession';
 
 const ALL_SERVICES = '';
-const COLUMN_WIDTHS = ['18%', '14%', '30%', '30%', '8%'];
+const COLUMN_WIDTHS = ['19%', '14%', '25%', '34%', '8%'];
 const CONFLICT_MESSAGE =
   'Another admin changed the catalogue. Your change was not saved. Reload to see the latest version.';
 const SESSION_EXPIRED_MESSAGE = 'Your ADSP admin session expired. Sign in again, then save.';
@@ -58,6 +60,13 @@ interface Props {
   api?: PermissionCatalogueApi;
   onSignIn?: () => void;
 }
+
+// IDs and paths have no spaces. Break opportunities at dots and slashes keep them from overflowing the cell.
+function withBreaks(text: string, boundary: RegExp): React.ReactNode[] {
+  return text.split(boundary).flatMap((part, index) => (index === 0 ? [part] : [<wbr key={index} />, part]));
+}
+
+const groupKey = (service: string, groupId: string) => `${service}:${groupId}`;
 
 function toSaveError(err: unknown): SaveError {
   if (err instanceof CatalogueConflictError) {
@@ -100,6 +109,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
   const [service, setService] = useState(ALL_SERVICES);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,6 +137,30 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
         : [],
     [catalogue, search, service],
   );
+  const visibleGroups = useMemo(
+    () => sections.flatMap(({ service, groups }) => groups.map(({ group }) => groupKey(service, group.id))),
+    [sections],
+  );
+  const allOpen = visibleGroups.length > 0 && visibleGroups.every((key) => openGroups.has(key));
+  const filtering = !!search.trim() || !!service;
+
+  // A search or service filter opens the groups it matches, so the matches are not hidden in closed groups.
+  useEffect(() => {
+    if (filtering) {
+      setOpenGroups(new Set(visibleGroups));
+    }
+  }, [filtering, visibleGroups]);
+
+  const setGroupOpen = (key: string, open: boolean) =>
+    setOpenGroups((current) => {
+      const next = new Set(current);
+      if (open) {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
+      return next;
+    });
 
   const open = (next: Dialog) => {
     setSaveError(null);
@@ -232,100 +266,132 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
                 Add permission
               </GoabButton>
             </GoabButtonGroup>
+            {visibleGroups.length > 0 && (
+              <GoabButton
+                type="tertiary"
+                size="compact"
+                leadingIcon={allOpen ? 'chevron-up' : 'chevron-down'}
+                onClick={() => setOpenGroups(allOpen ? new Set() : new Set(visibleGroups))}
+                testId="toggle-all-groups"
+              >
+                {allOpen ? 'Collapse all' : 'Expand all'}
+              </GoabButton>
+            )}
           </Toolbar>
 
           {catalogue.permissions.length === 0 && <p>No permissions yet.</p>}
 
           {sections.map(({ service: sectionService, groups }) => (
-            <ServiceSection key={sectionService} data-testid={`permission-service-${sectionService}`}>
-              <h3>{sectionService}</h3>
-              {groups.map(({ group, permissions }) => (
-                <GroupSection key={group.id}>
-                  <GroupHeading>
-                    <h4>{group.name}</h4>
-                    <GoabIconButton
-                      icon="create"
-                      size="small"
-                      title="Edit group"
-                      ariaLabel={`Edit group ${group.name}`}
-                      onClick={() => open({ kind: 'group', group })}
-                      testId={`group-edit-${group.id}`}
-                    />
-                    {canRemoveGroup(catalogue, group.service, group.id) ? (
-                      <GoabIconButton
-                        icon="trash"
-                        size="small"
-                        title="Delete group"
-                        ariaLabel={`Delete group ${group.name}`}
-                        onClick={() => open({ kind: 'delete-group', group })}
-                        testId={`group-delete-${group.id}`}
-                      />
-                    ) : (
-                      <GoabTooltip content={GROUP_IN_USE_MESSAGE}>
+            <GoabContainer
+              key={sectionService}
+              type="interactive"
+              accent="thick"
+              mb="xl"
+              title={<ServiceHeading>{sectionService}</ServiceHeading>}
+              testId={`permission-service-${sectionService}`}
+            >
+              {groups.map(({ group, permissions }) => {
+                const key = groupKey(group.service, group.id);
+                return (
+                  <GoabAccordion
+                    key={group.id}
+                    heading={group.name}
+                    secondaryText={`${permissions.length} ${permissions.length === 1 ? 'permission' : 'permissions'}`}
+                    open={openGroups.has(key)}
+                    onChange={(isOpen) => setGroupOpen(key, isOpen)}
+                    actions={
+                      <Actions>
                         <GoabIconButton
-                          icon="trash"
+                          icon="create"
                           size="small"
-                          disabled={true}
-                          ariaLabel={`Delete group ${group.name}`}
-                          testId={`group-delete-${group.id}`}
+                          title="Edit group"
+                          ariaLabel={`Edit group ${group.name}`}
+                          onClick={() => open({ kind: 'group', group })}
+                          testId={`group-edit-${group.id}`}
                         />
-                      </GoabTooltip>
-                    )}
-                  </GroupHeading>
-                  {group.description && <GroupDescription>{group.description}</GroupDescription>}
-                  <DataTable style={{ tableLayout: 'fixed' }}>
-                    <colgroup>
-                      {COLUMN_WIDTHS.map((width, index) => (
-                        <col key={index} style={{ width }} />
-                      ))}
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th>ID</th>
-                        <th>Name</th>
-                        <th>Description</th>
-                        <th>Endpoints</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {permissions.map((permission) => (
-                        <tr key={permission.id} data-testid={`permission-row-${permission.id}`}>
-                          <td>{permission.id}</td>
-                          <td>{permission.name}</td>
-                          <td>{permission.description}</td>
-                          <td>
-                            {permission.endpoints.map(({ method, path }) => (
-                              <Endpoint key={`${method} ${path}`}>{`${method} ${path}`}</Endpoint>
-                            ))}
-                          </td>
-                          <td>
-                            <Actions>
-                              <GoabIconButton
-                                icon="create"
-                                size="small"
-                                title="Edit"
-                                ariaLabel={`Edit ${permission.id}`}
-                                onClick={() => open({ kind: 'permission', permission })}
-                                testId={`permission-edit-${permission.id}`}
-                              />
-                              <GoabIconButton
-                                icon="trash"
-                                size="small"
-                                title="Delete"
-                                ariaLabel={`Delete ${permission.id}`}
-                                onClick={() => open({ kind: 'delete-permission', id: permission.id })}
-                                testId={`permission-delete-${permission.id}`}
-                              />
-                            </Actions>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </DataTable>
-                </GroupSection>
-              ))}
-            </ServiceSection>
+                        {canRemoveGroup(catalogue, group.service, group.id) ? (
+                          <GoabIconButton
+                            icon="trash"
+                            size="small"
+                            title="Delete group"
+                            ariaLabel={`Delete group ${group.name}`}
+                            onClick={() => open({ kind: 'delete-group', group })}
+                            testId={`group-delete-${group.id}`}
+                          />
+                        ) : (
+                          <GoabTooltip content={GROUP_IN_USE_MESSAGE}>
+                            <GoabIconButton
+                              icon="trash"
+                              size="small"
+                              disabled={true}
+                              ariaLabel={`Delete group ${group.name}`}
+                              testId={`group-delete-${group.id}`}
+                            />
+                          </GoabTooltip>
+                        )}
+                      </Actions>
+                    }
+                    testId={`permission-group-${group.service}-${group.id}`}
+                  >
+                    <GroupBody>
+                      {group.description && <GroupDescription>{group.description}</GroupDescription>}
+                      <DataTable style={{ tableLayout: 'fixed' }}>
+                        <colgroup>
+                          {COLUMN_WIDTHS.map((width, index) => (
+                            <col key={index} style={{ width }} />
+                          ))}
+                        </colgroup>
+                        <thead>
+                          <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Description</th>
+                            <th>Endpoints</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {permissions.map((permission) => (
+                            <tr key={permission.id} data-testid={`permission-row-${permission.id}`}>
+                              <td>{withBreaks(permission.id, /(?<=\.)/)}</td>
+                              <td>{permission.name}</td>
+                              <td>{permission.description}</td>
+                              <td>
+                                {permission.endpoints.map(({ method, path }) => (
+                                  <Endpoint key={`${method} ${path}`}>
+                                    <span>{method}</span> <span>{withBreaks(path, /(?=\/)/)}</span>
+                                  </Endpoint>
+                                ))}
+                              </td>
+                              <td>
+                                <Actions>
+                                  <GoabIconButton
+                                    icon="create"
+                                    size="small"
+                                    title="Edit"
+                                    ariaLabel={`Edit ${permission.id}`}
+                                    onClick={() => open({ kind: 'permission', permission })}
+                                    testId={`permission-edit-${permission.id}`}
+                                  />
+                                  <GoabIconButton
+                                    icon="trash"
+                                    size="small"
+                                    title="Delete"
+                                    ariaLabel={`Delete ${permission.id}`}
+                                    onClick={() => open({ kind: 'delete-permission', id: permission.id })}
+                                    testId={`permission-delete-${permission.id}`}
+                                  />
+                                </Actions>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </DataTable>
+                    </GroupBody>
+                  </GoabAccordion>
+                );
+              })}
+            </GoabContainer>
           ))}
 
           {dialog?.kind === 'permission' && (
@@ -333,7 +399,10 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
               catalogue={catalogue}
               permission={dialog.permission}
               error={saveError}
-              onSave={(permission, originalId) => save(upsertPermission(catalogue, permission, originalId))}
+              onSave={(permission, originalId) => {
+                setGroupOpen(groupKey(permission.service, permission.group), true);
+                save(upsertPermission(catalogue, permission, originalId));
+              }}
               onCancel={close}
               onSignIn={onSignIn}
             />
@@ -378,29 +447,26 @@ const Filters = styled.div`
 `;
 
 const Toolbar = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
   margin-bottom: var(--goa-space-xl);
 `;
 
-const ServiceSection = styled.section`
-  margin-bottom: var(--goa-space-2xl);
-
-  h3 {
-    margin: 0 0 var(--goa-space-m);
+// The doubled class outranks the page's h3 margin and size rules, so the name keeps the header font and the
+// header centers it vertically.
+const ServiceHeading = styled.h3`
+  && {
+    margin: 0;
+    font: inherit;
+    font-size: var(--goa-font-size-5);
+    color: inherit;
   }
 `;
 
-const GroupSection = styled.div`
-  margin-bottom: var(--goa-space-xl);
-`;
-
-const GroupHeading = styled.div`
-  display: flex;
-  gap: var(--goa-space-2xs);
-  align-items: center;
-  margin-bottom: var(--goa-space-xs);
-
-  h4 {
-    margin: 0 var(--goa-space-xs) 0 0;
+const GroupBody = styled.div`
+  td {
+    overflow-wrap: anywhere;
   }
 `;
 
@@ -414,6 +480,11 @@ const Actions = styled.div`
 `;
 
 const Endpoint = styled.code`
-  display: block;
-  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: 6ch 1fr;
+  column-gap: 1ch;
+
+  & + & {
+    margin-top: var(--goa-space-xs);
+  }
 `;
