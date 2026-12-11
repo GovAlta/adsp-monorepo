@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import { RegistrationEditor } from './RegistrationEditor';
-import { RegistrationApi, RegistrationConflictError } from './registrationApi';
+import { RegistrationApi, RegistrationConflictError, RegistrationNotFoundError } from './registrationApi';
 
 // Web component test IDs are rendered as the testid attribute.
 const goaElement = (testId: string) =>
@@ -167,6 +167,31 @@ describe('RegistrationEditor', () => {
     expect(text('registration-selected-count')).toBe('6 of 23 selected');
     click('registration-group-clear-forms');
     expect(text('registration-selected-count')).toBe('1 of 23 selected');
+  });
+
+  it('closes with a notice when the registration to save no longer exists', async () => {
+    const api = createApi();
+    api.update.mockRejectedValueOnce(new RegistrationNotFoundError('Not found.'));
+    const onDone = jest.fn();
+    render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={onDone} />);
+
+    click('registration-save');
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(false, 'This registration no longer exists.'));
+  });
+
+  it('closes with a notice when the registration to reload no longer exists', async () => {
+    const api = createApi();
+    api.update.mockRejectedValueOnce(new RegistrationConflictError('Changed.'));
+    api.list.mockResolvedValueOnce([]);
+    const onDone = jest.fn();
+    render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={onDone} />);
+
+    click('registration-save');
+    await waitFor(() => expect(goaElement('registration-reload')).toBeTruthy());
+    click('registration-reload');
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(false, 'This registration no longer exists.'));
   });
 
   it('tells the admin to reload on a conflict, and reloads the registration', async () => {

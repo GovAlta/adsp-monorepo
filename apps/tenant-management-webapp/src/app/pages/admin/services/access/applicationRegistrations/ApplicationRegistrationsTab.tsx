@@ -9,7 +9,7 @@ import { RegistrationApi, RegistrationNotFoundError } from './registrationApi';
 import { createRegistrationApi } from './registrationHttpApi';
 import { RegistrationsTable } from './RegistrationsTable';
 import { RegistrationEditor } from './RegistrationEditor';
-import { EditTarget } from './types';
+import { EditTarget, REGISTRATION_GONE_MESSAGE } from './types';
 
 interface ViewProps {
   api: RegistrationApi;
@@ -53,7 +53,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm
       setNotice(undefined);
     } catch (err) {
       if (err instanceof RegistrationNotFoundError) {
-        setNotice('This registration no longer exists.');
+        setNotice(REGISTRATION_GONE_MESSAGE);
         await load();
       } else {
         setError((err as Error).message);
@@ -75,8 +75,9 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm
         api={api}
         target={editing}
         catalogue={catalogue}
-        onDone={() => {
+        onDone={(_saved, doneNotice) => {
           setEditing(undefined);
+          setNotice(doneNotice);
           load();
         }}
       />

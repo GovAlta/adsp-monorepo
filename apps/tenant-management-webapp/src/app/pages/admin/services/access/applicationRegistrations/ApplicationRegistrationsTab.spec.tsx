@@ -122,6 +122,9 @@ describe('ApplicationRegistrationsTab', () => {
   it('reloads the list when the registration to delete no longer exists', async () => {
     const api = createApi();
     api.delete.mockRejectedValueOnce(new RegistrationNotFoundError('Not found.'));
+    api.list
+      .mockResolvedValueOnce(views())
+      .mockResolvedValueOnce(views().filter(({ clientId }) => clientId !== 'form-gateway'));
     render(<ApplicationRegistrationsTab api={api} />);
     await waitFor(() => expect(row('form-gateway')).toBeTruthy());
 
@@ -130,6 +133,24 @@ describe('ApplicationRegistrationsTab', () => {
 
     await waitFor(() => expect(screen.getByText('This registration no longer exists.')).toBeTruthy());
     expect(api.list).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByTestId('registration-row-form-gateway')).toBeNull());
+  });
+
+  it('returns to the reloaded list when the registration to save no longer exists', async () => {
+    const api = createApi();
+    api.update.mockRejectedValueOnce(new RegistrationNotFoundError('Not found.'));
+    api.list
+      .mockResolvedValueOnce(views())
+      .mockResolvedValueOnce(views().filter(({ clientId }) => clientId !== 'form-gateway'));
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(row('form-gateway')).toBeTruthy());
+
+    click('registration-edit-form-gateway');
+    click('registration-save');
+
+    await waitFor(() => expect(screen.getByText('This registration no longer exists.')).toBeTruthy());
+    expect(screen.queryByTestId('registration-editor')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('registration-row-form-gateway')).toBeNull());
   });
 
   it('adds a registration by selecting a client, then opens the editor', async () => {

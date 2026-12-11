@@ -19,15 +19,20 @@ import {
   validateRegistration,
 } from '@core-services/permission-catalogue';
 import styled from 'styled-components';
-import { RegistrationApi, RegistrationConflictError, RegistrationValidationError } from './registrationApi';
+import {
+  RegistrationApi,
+  RegistrationConflictError,
+  RegistrationNotFoundError,
+  RegistrationValidationError,
+} from './registrationApi';
 import { removeUnknown, setGroup, togglePermission } from './registrationEdits';
-import { EditTarget, targetClientId } from './types';
+import { EditTarget, REGISTRATION_GONE_MESSAGE, targetClientId } from './types';
 
 interface RegistrationEditorProps {
   api: RegistrationApi;
   target: EditTarget;
   catalogue: TenantCatalogue;
-  onDone: (saved: boolean) => void;
+  onDone: (saved: boolean, notice?: string) => void;
 }
 
 const CONFLICT_MESSAGE = 'Someone else saved this registration. Reload it to see their changes.';
@@ -67,11 +72,13 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
     setConflict(false);
     try {
       const reloaded = (await api.list()).find((view) => view.clientId === clientId);
-      if (reloaded) {
-        setSaved(reloaded);
-        setRoles(reloaded.roles);
-        setEnabled(reloaded.enabled);
+      if (!reloaded) {
+        onDone(false, REGISTRATION_GONE_MESSAGE);
+        return;
       }
+      setSaved(reloaded);
+      setRoles(reloaded.roles);
+      setEnabled(reloaded.enabled);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -93,7 +100,9 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
       }
       onDone(true);
     } catch (err) {
-      if (err instanceof RegistrationConflictError) {
+      if (err instanceof RegistrationNotFoundError) {
+        onDone(false, REGISTRATION_GONE_MESSAGE);
+      } else if (err instanceof RegistrationConflictError) {
         setConflict(true);
       } else if (err instanceof RegistrationValidationError) {
         setServerErrors(err.errors.map(({ message }) => message));
