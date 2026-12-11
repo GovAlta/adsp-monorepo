@@ -41,14 +41,14 @@ Tenant service caches memberships for 5 minutes, except for callers in its `TENA
 
 ## Endpoints
 
-| Path                                 | Description                                                                                                                                              |
-| :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /gateway/open?tenant=<tenant>`  | Open the tenant usage dashboard for a tenant (ID or URN) the user has a grant for, or for all of them without `tenant`. Responds 403 for another tenant. |
-| `GET /gateway/status`                | The signed-in user and their active grants, with the seconds each has left.                                                                              |
-| `GET /gateway/login?returnTo=<path>` | Sign in, then go to the path on the gateway.                                                                                                             |
-| `GET /gateway/logout`                | Sign out of tenant metrics only.                                                                                                                         |
-| `GET /gateway/health`                | Health check.                                                                                                                                            |
-| Any other path                       | Proxied to tenant Grafana for a signed-in user with a grant. Pages redirect to sign in; other requests respond 401, and 403 without a grant.             |
+| Path                                 | Description                                                                                                                                                                                          |
+| :----------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /gateway/open?tenant=<tenant>`  | Open tenant Grafana at `DASHBOARD_PATH` for a tenant (ID or URN) the user has a grant for, or for all of them without `tenant`; a dashboard path gets `var-tenant`. Responds 403 for another tenant. |
+| `GET /gateway/status`                | The signed-in user and their active grants, with the seconds each has left.                                                                                                                          |
+| `GET /gateway/login?returnTo=<path>` | Sign in, then go to the path on the gateway.                                                                                                                                                         |
+| `GET /gateway/logout`                | Sign out of tenant metrics only.                                                                                                                                                                     |
+| `GET /gateway/health`                | Health check.                                                                                                                                                                                        |
+| Any other path                       | Proxied to tenant Grafana for a signed-in user with a grant. Pages redirect to sign in; other requests respond 401, and 403 without a grant.                                                         |
 
 ## Grants for the tenant metrics filter
 
@@ -65,7 +65,7 @@ The tenant metrics filter reads the grants from the gateway's Redis for every Gr
 | `GATEWAY_URL`                                   | Public URL of the gateway. It must match the address in users' browsers: other origins can't send Grafana's queries.                                          |
 | `CORE_IDP_HINT`                                 | Identity provider of the core realm to send users to, such as `goa-ad`, skipping the core realm's sign-in choices. Empty by default, which shows the choices. |
 | `GRAFANA_URL`                                   | Tenant Grafana, reachable only from the gateway.                                                                                                              |
-| `DASHBOARD_PATH`                                | Path of the tenant usage dashboard. Default `/d/tenant-usage/tenant-usage`.                                                                                   |
+| `DASHBOARD_PATH`                                | Where `/gateway/open` lands in tenant Grafana. Default `/dashboards/f/adsp-templates/`, the folder of shared tenant dashboards.                               |
 | `SESSION_SECRET`, `STORE_SECRET`, `SECRET_SALT` | Required, at least 16 characters each; the gateway doesn't start without them. Changing one ends current sessions; users sign in again.                       |
 | `SESSION_IDLE_SECONDS`                          | A session ends after this long without a request. Default 1800.                                                                                               |
 | `RECHECK_SECONDS`                               | Grants are checked again on the first request after this long. Default 300.                                                                                   |
