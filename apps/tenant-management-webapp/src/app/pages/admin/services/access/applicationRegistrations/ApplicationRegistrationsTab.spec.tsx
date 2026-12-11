@@ -174,6 +174,43 @@ describe('ApplicationRegistrationsTab', () => {
     expect(screen.getByTestId('registration-editor').textContent).toContain('case-app');
   });
 
+  it('loads the client list when the tab opens, and opens the dialog without waiting for it', async () => {
+    const api = createApi();
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+    expect(api.getClients).toHaveBeenCalledTimes(1);
+
+    click('registration-add');
+
+    expect(goaElement('registration-add-modal')).toBeTruthy();
+    expect(goaElement('registration-add-client')).toBeTruthy();
+    expect(api.getClients).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the client list again after a delete, so the client can be added again', async () => {
+    const api = createApi();
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(row('form-gateway')).toBeTruthy());
+
+    click('registration-delete-form-gateway');
+    click('registration-delete-confirm');
+
+    await waitFor(() => expect(api.getClients).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the registrations list when the client list cannot load, and shows why in the dialog', async () => {
+    const api = createApi();
+    api.getClients.mockRejectedValueOnce(
+      new Error('Keycloak does not let your account read the clients of this realm.'),
+    );
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+
+    click('registration-add');
+
+    expect(screen.getByText('Keycloak does not let your account read the clients of this realm.')).toBeTruthy();
+  });
+
   it('opens the editor for a registration from its edit button', async () => {
     render(<ApplicationRegistrationsTab api={createApi()} />);
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());

@@ -3,6 +3,7 @@ import {
   GoabButton,
   GoabButtonGroup,
   GoabCallout,
+  GoabCircularProgress,
   GoabDropdown,
   GoabDropdownItem,
   GoabFormItem,
@@ -13,18 +14,21 @@ import type { RegistrableClient } from '@core-services/permission-catalogue';
 import styled from 'styled-components';
 
 interface AddRegistrationModalProps {
-  clients: RegistrableClient[];
+  /** Not set while the list loads. */
+  clients?: RegistrableClient[];
+  error?: string;
   onCancel: () => void;
   onContinue: (client: RegistrableClient) => void;
 }
 
 export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> = ({
   clients,
+  error,
   onCancel,
   onContinue,
 }) => {
   const [clientId, setClientId] = useState<string>('');
-  const selected = clients.find((client) => client.clientId === clientId);
+  const selected = clients?.find((client) => client.clientId === clientId);
 
   return (
     <GoabModal
@@ -53,7 +57,15 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
         Select the Keycloak client of the application. On the next page, you map its roles to permissions. The
         registration is saved when you save that page, and it starts with Proxy off.
       </Intro>
-      {clients.length ? (
+      {error ? (
+        <GoabCallout type="emergency" size="medium" mt="xl" testId="registration-add-error">
+          {error}
+        </GoabCallout>
+      ) : !clients ? (
+        <Loading data-testid="registration-add-loading">
+          <GoabCircularProgress variant="inline" size="small" visible={true} message="Loading clients" />
+        </Loading>
+      ) : clients.length ? (
         <GoabFormItem
           label="Application (Keycloak client)"
           mt="xl"
@@ -84,4 +96,8 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
 
 const Intro = styled.p`
   margin: 0;
+`;
+
+const Loading = styled.div`
+  margin-top: var(--goa-space-xl);
 `;

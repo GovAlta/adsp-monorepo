@@ -24,7 +24,9 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
   const [notice, setNotice] = useState<string>();
   const [editing, setEditing] = useState<EditTarget>();
   const [deleting, setDeleting] = useState<RegistrationView>();
-  const [addClients, setAddClients] = useState<RegistrableClient[]>();
+  const [clients, setClients] = useState<RegistrableClient[]>();
+  const [clientsError, setClientsError] = useState<string>();
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -40,9 +42,20 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
     }
   }, [api]);
 
+  // The client list is read from Keycloak and can be slow, so it loads with the tab, not when the dialog opens.
+  const loadClients = useCallback(async () => {
+    try {
+      setClients(await api.getClients());
+      setClientsError(undefined);
+    } catch (err) {
+      setClientsError((err as Error).message);
+    }
+  }, [api]);
+
   useEffect(() => {
     load();
-  }, [load]);
+    loadClients();
+  }, [load, loadClients]);
 
   const confirmDelete = async () => {
     const target = deleting;
@@ -57,16 +70,10 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
         await load();
       } else {
         setError((err as Error).message);
+        return;
       }
     }
-  };
-
-  const openAdd = async () => {
-    try {
-      setAddClients(await api.getClients());
-    } catch (err) {
-      setError((err as Error).message);
-    }
+    loadClients();
   };
 
   if (editing) {
@@ -79,6 +86,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
           setEditing(undefined);
           setNotice(doneNotice);
           load();
+          loadClients();
         }}
       />
     );
@@ -92,7 +100,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
       </p>
       <Toolbar>
         <GoabButtonGroup alignment="start">
-          <GoabButton type="primary" leadingIcon="add" onClick={openAdd} testId="registration-add">
+          <GoabButton type="primary" leadingIcon="add" onClick={() => setAdding(true)} testId="registration-add">
             Add registration
           </GoabButton>
         </GoabButtonGroup>
@@ -156,12 +164,13 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
           </p>
         </GoabModal>
       )}
-      {addClients && (
+      {adding && (
         <AddRegistrationModal
-          clients={addClients}
-          onCancel={() => setAddClients(undefined)}
+          clients={clients}
+          error={clientsError}
+          onCancel={() => setAdding(false)}
           onContinue={(client) => {
-            setAddClients(undefined);
+            setAdding(false);
             setEditing({ client });
           }}
         />

@@ -30,6 +30,21 @@ describe('AddRegistrationModal', () => {
     expect(onContinue).toHaveBeenCalledWith(clients[1]);
   });
 
+  it('shows that the client list is loading', () => {
+    render(<AddRegistrationModal onCancel={jest.fn()} onContinue={jest.fn()} />);
+
+    expect(goaElement('registration-add-loading')).toBeTruthy();
+    expect(goaElement('registration-add-client')).toBeNull();
+    expect(goaElement('registration-add-continue').getAttribute('disabled')).toBe('true');
+  });
+
+  it('shows why the client list could not load', () => {
+    render(<AddRegistrationModal error="Try again in a few minutes." onCancel={jest.fn()} onContinue={jest.fn()} />);
+
+    expect(screen.getByText('Try again in a few minutes.')).toBeTruthy();
+    expect(goaElement('registration-add-client')).toBeNull();
+  });
+
   it('says that no client can be registered when the list is empty', () => {
     render(<AddRegistrationModal clients={[]} onCancel={jest.fn()} onContinue={jest.fn()} />);
 
