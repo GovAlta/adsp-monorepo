@@ -40,7 +40,7 @@ const RegistrationRow: FunctionComponent<{
 }> = ({ view, onEdit, onDelete }) => {
   const [showDetails, setShowDetails] = useState(false);
   const { clientId, clientName, enabled, roles, clientRoles, issues } = view;
-  const detailRoles = [...new Set([...clientRoles, ...Object.keys(roles)])];
+  const detailRoles = Array.from(new Set([...clientRoles, ...Object.keys(roles)]));
 
   return (
     <>
@@ -66,7 +66,12 @@ const RegistrationRow: FunctionComponent<{
               onClick={() => setShowDetails(!showDetails)}
             />
             <GoAContextMenuIcon type="create" title="Edit" testId={`registration-edit-${clientId}`} onClick={onEdit} />
-            <GoAContextMenuIcon type="trash" title="Delete" testId={`registration-delete-${clientId}`} onClick={onDelete} />
+            <GoAContextMenuIcon
+              type="trash"
+              title="Delete"
+              testId={`registration-delete-${clientId}`}
+              onClick={onDelete}
+            />
           </GoAContextMenu>
         </td>
       </tr>

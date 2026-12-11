@@ -1,11 +1,5 @@
 import React, { FunctionComponent, useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  GoabButton,
-  GoabButtonGroup,
-  GoabCallout,
-  GoabCircularProgress,
-  GoabModal,
-} from '@abgov/react-components';
+import { GoabButton, GoabButtonGroup, GoabCallout, GoabCircularProgress, GoabModal } from '@abgov/react-components';
 import type { RegistrableClient, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import { useDispatch, useSelector } from 'react-redux';
 import type { AppDispatch, RootState } from '@store/index';
@@ -14,21 +8,13 @@ import { AddRegistrationModal } from './AddRegistrationModal';
 import { RegistrationApi, RegistrationNotFoundError } from './registrationApi';
 import { createRegistrationApi } from './registrationHttpApi';
 import { RegistrationsTable } from './RegistrationsTable';
-import { EditTarget, targetClientId } from './types';
+import { RegistrationEditor } from './RegistrationEditor';
+import { EditTarget } from './types';
 
 interface ViewProps {
   api: RegistrationApi;
   realm?: string;
 }
-
-const EditorPlaceholder: FunctionComponent<{ target: EditTarget; onDone: () => void }> = ({ target, onDone }) => (
-  <div data-testid="registration-editor">
-    <h2>{targetClientId(target)}</h2>
-    <GoabButton type="tertiary" onClick={onDone}>
-      Back to application registrations
-    </GoabButton>
-  </div>
-);
 
 const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm }) => {
   const [registrations, setRegistrations] = useState<RegistrationView[]>([]);
@@ -85,8 +71,10 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm
 
   if (editing) {
     return (
-      <EditorPlaceholder
+      <RegistrationEditor
+        api={api}
         target={editing}
+        catalogue={catalogue}
         onDone={() => {
           setEditing(undefined);
           load();

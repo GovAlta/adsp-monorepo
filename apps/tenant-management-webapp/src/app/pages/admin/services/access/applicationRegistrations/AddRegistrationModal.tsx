@@ -66,7 +66,10 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
           ))}
         </GoabDropdown>
       </GoabFormItem>
-      <p>Next, map the client's roles to permissions. Nothing is saved until you save on that page. A new registration starts with Proxy Off.</p>
+      <p>
+        Next, map the client's roles to permissions. Nothing is saved until you save on that page. A new registration
+        starts with Proxy Off.
+      </p>
     </GoabModal>
   );
 };
