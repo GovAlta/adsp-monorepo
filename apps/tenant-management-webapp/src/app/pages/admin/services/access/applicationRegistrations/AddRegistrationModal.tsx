@@ -69,7 +69,7 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
         <GoabFormItem
           label="Application (Keycloak client)"
           mt="xl"
-          helpText="Bearer-only clients, Keycloak's built-in clients, clients that ADSP creates and clients that already have a registration are not listed."
+          helpText="The list shows only clients that have Standard flow or Implicit flow on and Service accounts roles off in Keycloak. It does not show Keycloak's built-in clients, clients that ADSP creates or clients that have a registration."
         >
           <GoabDropdown
             name="client"
@@ -87,7 +87,8 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
         </GoabFormItem>
       ) : (
         <GoabCallout type="information" size="medium" mt="xl" testId="registration-add-none">
-          No client in this realm can be registered. Create the client and its roles in Keycloak first.
+          No client in this realm can be registered. In Keycloak, create a client with Standard flow on and Service
+          accounts roles off. Then create its client roles.
         </GoabCallout>
       )}
     </GoabModal>

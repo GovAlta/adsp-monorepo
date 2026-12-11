@@ -17,6 +17,16 @@ describe('AddRegistrationModal', () => {
     expect(goaElement('registration-add-client').getAttribute('filterable')).toBe('true');
   });
 
+  it('tells the admin which Keycloak settings put a client in the list', () => {
+    render(<AddRegistrationModal clients={clients} onCancel={jest.fn()} onContinue={jest.fn()} />);
+
+    expect(document.querySelector('goa-form-item').getAttribute('helptext')).toBe(
+      'The list shows only clients that have Standard flow or Implicit flow on and Service accounts roles off in ' +
+        "Keycloak. It does not show Keycloak's built-in clients, clients that ADSP creates or clients that have a " +
+        'registration.',
+    );
+  });
+
   it('continues with the selected client', () => {
     const onContinue = jest.fn();
     render(<AddRegistrationModal clients={clients} onCancel={jest.fn()} onContinue={onContinue} />);
@@ -49,7 +59,10 @@ describe('AddRegistrationModal', () => {
     render(<AddRegistrationModal clients={[]} onCancel={jest.fn()} onContinue={jest.fn()} />);
 
     expect(
-      screen.getByText('No client in this realm can be registered. Create the client and its roles in Keycloak first.'),
+      screen.getByText(
+        'No client in this realm can be registered. In Keycloak, create a client with Standard flow on and ' +
+          'Service accounts roles off. Then create its client roles.',
+      ),
     ).toBeTruthy();
     expect(goaElement('registration-add-client')).toBeNull();
     expect(goaElement('registration-add-continue').getAttribute('disabled')).toBe('true');
