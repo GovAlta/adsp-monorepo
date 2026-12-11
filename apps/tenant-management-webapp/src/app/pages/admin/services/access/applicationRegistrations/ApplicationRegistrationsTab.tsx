@@ -125,6 +125,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
         <>
           <RegistrationsTable
             registrations={registrations}
+            catalogue={catalogue}
             onEdit={(view) => setEditing({ view })}
             onDelete={(view) => setDeleting(view)}
           />

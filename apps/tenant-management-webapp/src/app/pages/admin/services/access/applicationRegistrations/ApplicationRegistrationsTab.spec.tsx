@@ -16,6 +16,8 @@ const click = (testId: string) => {
   }
 };
 const row = (clientId: string) => screen.getByTestId(`registration-row-${clientId}`);
+const permissionIds = (el: Element) => Array.from(el.querySelectorAll('li strong')).map((id) => id.textContent);
+const codes = (el: Element) => Array.from(el.querySelectorAll('code')).map((code) => code.textContent);
 
 const noIssues = { clientMissing: false, unknownRoles: [], unknownPermissions: [] };
 const views = (): RegistrationView[] => [
@@ -93,16 +95,39 @@ describe('ApplicationRegistrationsTab', () => {
     expect(screen.getByTestId(`registration-status-${clientId}`).textContent).toBe(status);
   });
 
-  it('opens a details row that lists each client role with its permissions', async () => {
-    render(<ApplicationRegistrationsTab api={createApi()} />);
+  it('opens a details row that lists each client role with its permissions and their endpoints', async () => {
+    const api = createApi();
+    api.getCatalogue.mockResolvedValue({
+      groups: [],
+      permissions: [
+        {
+          id: 'formSubmission.read',
+          name: 'View form submissions',
+          description: 'Retrieve existing form submissions.',
+          service: 'urn:ads:platform:form-service',
+          group: 'submissions',
+          endpoints: [{ method: 'GET', path: '/form/v1/submissions' }],
+        },
+      ],
+    });
+    render(<ApplicationRegistrationsTab api={api} />);
+    await waitFor(() => expect(api.getCatalogue).toHaveBeenCalled());
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
     expect(screen.queryByTestId('registration-details-row-form-admin-app')).toBeNull();
 
     click('registration-details-form-admin-app');
 
-    const details = screen.getByTestId('registration-details-row-form-admin-app');
-    expect(details.textContent).toContain('form-reviewer');
-    expect(details.textContent).toContain('formSubmission.read, formSubmission.setDisposition, x.gone');
+    const reviewer = screen.getByTestId('registration-details-form-admin-app-form-reviewer');
+    expect(permissionIds(reviewer)).toEqual(['formSubmission.read', 'formSubmission.setDisposition', 'x.gone']);
+    expect(codes(screen.getByTestId('registration-details-form-admin-app-form-reviewer-formSubmission.read'))).toEqual([
+      'GET /form/v1/submissions',
+    ]);
+    expect(
+      screen
+        .getByTestId('registration-details-form-admin-app-form-reviewer-x.gone')
+        .querySelector('goa-badge')
+        .getAttribute('content'),
+    ).toBe('Not in catalogue');
     expect(screen.getByTestId('registration-details-form-admin-app-form-auditor').textContent).toContain('Not mapped');
   });
 

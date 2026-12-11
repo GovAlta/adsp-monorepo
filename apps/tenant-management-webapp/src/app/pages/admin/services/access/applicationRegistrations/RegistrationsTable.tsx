@@ -1,11 +1,13 @@
 import React, { FunctionComponent, useState } from 'react';
-import type { RegistrationIssues, RegistrationView } from '@core-services/permission-catalogue';
+import type { RegistrationIssues, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import DataTable from '@components/DataTable';
 import { GoAContextMenu, GoAContextMenuIcon } from '@components/ContextMenu';
 import styled from 'styled-components';
+import { PermissionList } from './PermissionList';
 
 interface RegistrationsTableProps {
   registrations: RegistrationView[];
+  catalogue: TenantCatalogue;
   onEdit: (view: RegistrationView) => void;
   onDelete: (view: RegistrationView) => void;
 }
@@ -37,9 +39,10 @@ export const permissionCount = ({ roles }: RegistrationView): number => new Set(
 
 const RegistrationRow: FunctionComponent<{
   view: RegistrationView;
+  catalogue: TenantCatalogue;
   onEdit: () => void;
   onDelete: () => void;
-}> = ({ view, onEdit, onDelete }) => {
+}> = ({ view, catalogue, onEdit, onDelete }) => {
   const [showDetails, setShowDetails] = useState(false);
   const { clientId, clientName, enabled, roles, clientRoles, issues } = view;
   const detailRoles = Array.from(new Set([...clientRoles, ...Object.keys(roles)]));
@@ -80,8 +83,16 @@ const RegistrationRow: FunctionComponent<{
               {detailRoles.map((role) => (
                 <div key={role} data-testid={`registration-details-${clientId}-${role}`}>
                   <strong>{role}</strong>
-                  {': '}
-                  {roles[role]?.length ? roles[role].join(', ') : 'Not mapped'}
+                  {roles[role]?.length ? (
+                    <PermissionList
+                      permissionIds={roles[role]}
+                      catalogue={catalogue}
+                      unknownPermissions={issues.unknownPermissions}
+                      testIdPrefix={`registration-details-${clientId}-${role}`}
+                    />
+                  ) : (
+                    <Secondary>Not mapped</Secondary>
+                  )}
                 </div>
               ))}
             </Details>
@@ -92,7 +103,12 @@ const RegistrationRow: FunctionComponent<{
   );
 };
 
-export const RegistrationsTable: FunctionComponent<RegistrationsTableProps> = ({ registrations, onEdit, onDelete }) => (
+export const RegistrationsTable: FunctionComponent<RegistrationsTableProps> = ({
+  registrations,
+  catalogue,
+  onEdit,
+  onDelete,
+}) => (
   <DataTable data-testid="registrations-table" style={{ tableLayout: 'fixed' }}>
     <colgroup>
       {COLUMN_WIDTHS.map((width, index) => (
@@ -111,7 +127,13 @@ export const RegistrationsTable: FunctionComponent<RegistrationsTableProps> = ({
     </thead>
     <tbody>
       {registrations.map((view) => (
-        <RegistrationRow key={view.clientId} view={view} onEdit={() => onEdit(view)} onDelete={() => onDelete(view)} />
+        <RegistrationRow
+          key={view.clientId}
+          view={view}
+          catalogue={catalogue}
+          onEdit={() => onEdit(view)}
+          onDelete={() => onDelete(view)}
+        />
       ))}
     </tbody>
   </DataTable>
