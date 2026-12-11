@@ -1,5 +1,5 @@
 import * as express from 'express';
-import { createServer, IncomingHttpHeaders, Server } from 'http';
+import { createServer, IncomingHttpHeaders, request as httpRequest, Server, ServerResponse } from 'http';
 import { AddressInfo } from 'net';
 import * as request from 'supertest';
 import { Logger } from 'winston';
@@ -53,7 +53,7 @@ describe('filter handler', () => {
     readGrants.mockReset().mockResolvedValue(['a1', 'c3']);
   });
 
-  function createApp(props: { token?: string; upstream?: string } = {}) {
+  function createApp(props: { token?: string; upstream?: string; upstreamTimeoutMs?: number } = {}) {
     const app = express();
     app.use(
       createFilterHandler({
@@ -63,12 +63,45 @@ describe('filter handler', () => {
         approved,
         upstreamUrl: props.upstream ?? upstreamUrl,
         token: props.token,
+        upstreamTimeoutMs: props.upstreamTimeoutMs,
       }),
     );
     return app;
   }
 
   const fromGrafana = { 'X-Grafana-User': 'core:abc' };
+
+  // Sends the request target exactly as given, which supertest would normalize first.
+  async function sendRaw(path: string): Promise<number> {
+    const server = createServer(createApp());
+    const port = await listen(server);
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const req = httpRequest({ host: '127.0.0.1', port, path, headers: fromGrafana }, (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode));
+        });
+        req.on('error', reject);
+        req.end();
+      });
+    } finally {
+      server.close();
+    }
+  }
+
+  // Stands in for a prom-label-proxy that answers with onRequest, and reports when the filter's connection closes.
+  async function startUpstream(onRequest: (res: ServerResponse) => void) {
+    let connectionClosed: () => void;
+    const closed = new Promise<void>((resolve) => (connectionClosed = resolve));
+    const server = createServer((_req, res) => onRequest(res));
+    server.on('connection', (socket) => socket.on('close', () => connectionClosed()));
+    const url = `http://127.0.0.1:${await listen(server)}`;
+    const stop = () => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    };
+    return { url, closed, stop };
+  }
 
   it('sends a query for an approved metric on, limited to the granted tenants', async () => {
     await request(createApp())
@@ -219,14 +252,116 @@ describe('filter handler', () => {
       .expect(502);
   });
 
-  it('sends every request to the configured prom-label-proxy, even when its path names another host', async () => {
+  it.each([
+    ['names another host', '//example.invalid/api/v1/query?query=adsp_form_submissions_total'],
+    ['names another host with a backslash', '/\\example.invalid/api/v1/query?query=adsp_form_submissions_total'],
+    ['is an absolute URL', 'http://example.invalid/api/v1/query?query=adsp_form_submissions_total'],
+    ["doesn't parse", '//['],
+    ["doesn't parse after a backslash", '/\\['],
+  ])('answers 400, without passing it on, when the request URL %s', async (_case, path) => {
+    expect(await sendRaw(path)).toBe(400);
+
+    expect(received).toHaveLength(0);
+  });
+
+  it('refuses a GET request with a body, which Prometheus would not read', async () => {
     await request(createApp())
-      .get('//example.invalid/api/v1/query?query=adsp_form_submissions_total')
+      .get('/api/v1/label/__name__/values')
       .set(fromGrafana)
+      .type('form')
+      .send('start=1')
+      .expect(400);
+
+    expect(received).toHaveLength(0);
+  });
+
+  it('checks a form body whatever the case of its content type, and sends the standard one on', async () => {
+    const formUpperCase = { ...fromGrafana, 'Content-Type': 'APPLICATION/X-WWW-FORM-URLENCODED' };
+
+    await request(createApp())
+      .post('/api/v1/query')
+      .set(formUpperCase)
+      .send('query=http_server_request_count_total')
+      .expect(403);
+    await request(createApp())
+      .post('/api/v1/query')
+      .set(formUpperCase)
+      .send('query=adsp_form_submissions_total')
       .expect(200);
 
     expect(received).toHaveLength(1);
-    expect(received[0].url).toBe('/api/v1/query?query=adsp_form_submissions_total');
+    expect(received[0].headers['content-type']).toBe('application/x-www-form-urlencoded');
+    expect(received[0].body).toBe('query=adsp_form_submissions_total');
+  });
+
+  it.each([
+    ['text/plain', 'query=http_server_request_count_total'],
+    ['application/json', '{"query":"http_server_request_count_total"}'],
+  ])('refuses a POST body of type %s with 415', async (type, body) => {
+    await request(createApp())
+      .post('/api/v1/query?query=adsp_form_submissions_total')
+      .set({ ...fromGrafana, 'Content-Type': type })
+      .send(body)
+      .expect(415);
+
+    expect(received).toHaveLength(0);
+  });
+
+  it('answers 504 when prom-label-proxy takes too long, and drops the connection to it', async () => {
+    const slow = await startUpstream(() => undefined);
+    try {
+      await request(createApp({ upstream: slow.url, upstreamTimeoutMs: 50 }))
+        .get('/api/v1/query?query=adsp_form_submissions_total')
+        .set(fromGrafana)
+        .expect(504);
+      await slow.closed;
+    } finally {
+      await slow.stop();
+    }
+  });
+
+  it('stops waiting on prom-label-proxy when the caller goes away', async () => {
+    const slow = await startUpstream(() => undefined);
+    try {
+      await expect(
+        request(createApp({ upstream: slow.url }))
+          .get('/api/v1/query?query=adsp_form_submissions_total')
+          .set(fromGrafana)
+          .timeout(200),
+      ).rejects.toThrow();
+      await slow.closed;
+    } finally {
+      await slow.stop();
+    }
+  });
+
+  it('cuts the response off when prom-label-proxy stops partway', async () => {
+    const cut = await startUpstream((res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.write('{"status":');
+      setTimeout(() => res.destroy(), 10);
+    });
+    try {
+      await expect(
+        request(createApp({ upstream: cut.url }))
+          .get('/api/v1/query?query=adsp_form_submissions_total')
+          .set(fromGrafana),
+      ).rejects.toThrow();
+    } finally {
+      await cut.stop();
+    }
+  });
+
+  it('answers 500 when something unexpected fails, rather than stopping', async () => {
+    readGrants.mockResolvedValueOnce(undefined);
+
+    const res = await request(createApp())
+      .get('/api/v1/query?query=adsp_form_submissions_total')
+      .set(fromGrafana)
+      .expect(500);
+
+    expect(res.body).toEqual({ status: 'error', errorType: 'internal', error: 'The request could not be handled.' });
+    expect(received).toHaveLength(0);
   });
 
   it('refuses label values for a name that is not a Prometheus label name', async () => {

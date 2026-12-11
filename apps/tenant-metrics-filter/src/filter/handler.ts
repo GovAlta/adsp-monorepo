@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'crypto';
 import { Request, RequestHandler, Response } from 'express';
-import { IncomingHttpHeaders, request as httpRequest } from 'http';
+import { IncomingHttpHeaders, OutgoingHttpHeaders, request as httpRequest } from 'http';
 import { request as httpsRequest } from 'https';
+import { pipeline } from 'stream';
 import { Logger } from 'winston';
 import { GrantReader } from './grants';
 import { approvedSelector, checkApprovedMetrics, InvalidQueryError, QueryParser } from './promql';
@@ -9,6 +10,10 @@ import { approvedSelector, checkApprovedMetrics, InvalidQueryError, QueryParser 
 const LOG_CONTEXT = { context: 'TenantMetricsFilter' };
 export const TOKEN_HEADER = 'x-tenant-metrics-token';
 const MAX_BODY_BYTES = 1024 * 1024;
+const FORM_TYPE = 'application/x-www-form-urlencoded';
+// Prometheus's default query timeout, so the filter doesn't give up on a query Prometheus would still answer.
+const UPSTREAM_TIMEOUT_MS = 2 * 60 * 1000;
+const BASE_URL = 'http://filter';
 
 // The Prometheus API endpoints tenant Grafana needs. Others (metadata, exemplars, rules, alerts, ...) aren't available.
 type Endpoint = 'buildinfo' | 'query' | 'series' | 'labels';
@@ -39,6 +44,17 @@ export function routeOf(path: string): Route | undefined {
 
 class RefusedQueryError extends Error {}
 class BodyTooLargeError extends Error {}
+class UpstreamTimeoutError extends Error {}
+
+// The request's path and query, or undefined for a URL that doesn't parse or names a host (//host, /\host, http://host).
+function requestUrl(originalUrl: string): URL | undefined {
+  try {
+    const url = new URL(originalUrl, BASE_URL);
+    return url.origin === BASE_URL ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function sendError(res: Response, status: number, errorType: string, message: string) {
   res.status(status).json({ status: 'error', errorType, error: message });
@@ -63,27 +79,20 @@ async function readBody(req: Request): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-// Tenant scoping and credentials from the caller never reach prom-label-proxy.
-const DROPPED_HEADERS = [
-  'host',
-  'content-length',
-  'transfer-encoding',
-  'x-adsp-tenant',
-  'authorization',
-  'cookie',
-  TOKEN_HEADER,
-];
+// The only caller headers passed on. Tenant scoping, credentials and body headers from the caller never reach
+// prom-label-proxy; the filter sets X-Adsp-Tenant, and the body headers for the form it checked.
+const FORWARDED_HEADERS = ['accept', 'accept-encoding', 'user-agent'];
 
-function upstreamHeaders(headers: IncomingHttpHeaders, tenants: string[], body: Buffer): IncomingHttpHeaders {
-  const result: IncomingHttpHeaders = {};
-  for (const [name, value] of Object.entries(headers)) {
-    if (!DROPPED_HEADERS.includes(name)) {
-      result[name] = value;
+function upstreamHeaders(headers: IncomingHttpHeaders, tenants: string[], form?: Buffer): OutgoingHttpHeaders {
+  const result: OutgoingHttpHeaders = { 'x-adsp-tenant': tenants };
+  for (const name of FORWARDED_HEADERS) {
+    if (headers[name] !== undefined) {
+      result[name] = headers[name];
     }
   }
-  result['x-adsp-tenant'] = tenants;
-  if (body.length > 0) {
-    result['content-length'] = `${body.length}`;
+  if (form) {
+    result['content-type'] = FORM_TYPE;
+    result['content-length'] = form.length;
   }
   return result;
 }
@@ -97,6 +106,8 @@ interface FilterHandlerProps {
   upstreamUrl: string;
   // When set, requests must carry it in X-Tenant-Metrics-Token.
   token?: string;
+  // How long prom-label-proxy may go without sending anything before the request fails.
+  upstreamTimeoutMs?: number;
 }
 
 /**
@@ -111,6 +122,7 @@ export function createFilterHandler({
   approved,
   upstreamUrl,
   token,
+  upstreamTimeoutMs = UPSTREAM_TIMEOUT_MS,
 }: FilterHandlerProps): RequestHandler {
   // Requests go only to prom-label-proxy's configured address; a request adds just a known path and its query.
   const upstreamBase = new URL(upstreamUrl);
@@ -123,8 +135,12 @@ export function createFilterHandler({
     }
   }
 
-  return async (req, res) => {
-    const url = new URL(req.originalUrl, 'http://filter');
+  async function handle(req: Request, res: Response) {
+    const url = requestUrl(req.originalUrl);
+    if (!url) {
+      sendError(res, 400, 'bad_data', 'The request URL must be a path.');
+      return;
+    }
     const route = routeOf(url.pathname);
     const endpoint = route?.endpoint;
     if (token && !sameToken(req.headers[TOKEN_HEADER], token)) {
@@ -166,11 +182,20 @@ export function createFilterHandler({
       return;
     }
 
+    // Prometheus reads a form body on POST only, so any other body would be checked differently from how it's run.
+    const isForm = req.method === 'POST' && !!req.is(FORM_TYPE);
+    if (body.length > 0 && !isForm) {
+      if (req.method === 'POST') {
+        sendError(res, 415, 'bad_data', `The request body must be ${FORM_TYPE}.`);
+      } else {
+        sendError(res, 400, 'bad_data', `A ${req.method} request can't have a body.`);
+      }
+      return;
+    }
+
     // Parameters come from the query string and a form body, as Prometheus reads them.
     const params = url.searchParams;
-    const form = req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')
-      ? new URLSearchParams(body.toString('utf8'))
-      : undefined;
+    const form = isForm ? new URLSearchParams(body.toString('utf8')) : undefined;
     const all = (name: string) => [...params.getAll(name), ...(form?.getAll(name) ?? [])];
 
     try {
@@ -208,7 +233,8 @@ export function createFilterHandler({
       return;
     }
 
-    const forwardBody = form ? Buffer.from(form.toString(), 'utf8') : body;
+    // Only the checked parameters go on: the query string and form are sent as the filter parsed them.
+    const forwardBody = form ? Buffer.from(form.toString(), 'utf8') : undefined;
     const search = params.toString();
     const upstream = sendUpstream(
       {
@@ -218,19 +244,53 @@ export function createFilterHandler({
         path: `${route.path}${search ? `?${search}` : ''}`,
         method: req.method,
         headers: upstreamHeaders(req.headers, tenants, forwardBody),
+        timeout: upstreamTimeoutMs,
       },
       (upstreamRes) => {
         res.writeHead(upstreamRes.statusCode, upstreamRes.headers);
-        upstreamRes.pipe(res);
+        // On an error either side, pipeline destroys both, so the caller sees a cut-off response, not a complete one.
+        pipeline(upstreamRes, res, (err) => {
+          if (err) {
+            logger.warn(`Response from prom-label-proxy for ${url.pathname} ended early: ${err.message}`, LOG_CONTEXT);
+          }
+        });
       },
     );
+    let callerGone = false;
+    res.on('close', () => {
+      if (!res.writableFinished) {
+        // The caller went away first; stop waiting on prom-label-proxy.
+        callerGone = true;
+        upstream.destroy();
+      }
+    });
+    upstream.on('timeout', () => upstream.destroy(new UpstreamTimeoutError('timed out')));
     upstream.on('error', (err) => {
+      if (callerGone) {
+        return;
+      }
       logger.error(`Failed to reach prom-label-proxy for ${url.pathname}: ${err.message}`, LOG_CONTEXT);
-      if (!res.headersSent) {
+      if (res.headersSent) {
+        res.destroy();
+      } else if (err instanceof UpstreamTimeoutError) {
+        sendError(res, 504, 'timeout', 'Metrics took too long to answer.');
+      } else {
         sendError(res, 502, 'unavailable', 'Metrics are not available right now.');
       }
     });
     logger.debug(`Forwarding ${url.pathname} for ${login} limited to ${tenants.length} tenant(s).`, LOG_CONTEXT);
-    upstream.end(forwardBody.length > 0 ? forwardBody : undefined);
+    upstream.end(forwardBody);
+  }
+
+  // Express 4 doesn't catch errors from async handlers; one left unhandled would stop the process.
+  return (req, res) => {
+    handle(req, res).catch((err) => {
+      logger.error(`Failed to handle a ${req.method} request: ${err.message}`, LOG_CONTEXT);
+      if (res.headersSent) {
+        res.destroy();
+      } else {
+        sendError(res, 500, 'internal', 'The request could not be handled.');
+      }
+    });
   };
 }

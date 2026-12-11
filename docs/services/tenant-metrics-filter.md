@@ -14,8 +14,8 @@ For each Prometheus API request from tenant Grafana, the filter:
 
 1. Takes the Grafana user from `X-Grafana-User`, which Grafana sends to its data source. A request without one is refused.
 2. Reads the user's grants from the [tenant metrics gateway](tenant-metrics-gateway.md)'s Redis and ignores expired ones. A user without a grant is refused. Grants are read on every request, so a grant the gateway removes stops working at once.
-3. Checks the metrics. Each query and `match[]` selector is parsed by Prometheus itself (`/api/v1/parse_query`), and every selector must name an approved metric exactly. Selectors without a metric name, or that match names by pattern such as `{__name__=~"adsp_.*"}`, are refused. Label name and value lookups without a selector are limited to the approved metrics.
-4. Passes the request to a `prom-label-proxy` sidecar with one `X-Adsp-Tenant` header per granted tenant, after removing any `X-Adsp-Tenant`, `Authorization` and cookies the caller sent. The sidecar forces `adsp_tenant_id` onto every query, series and label lookup, and refuses a query that names another tenant rather than rewriting it.
+3. Checks the metrics. Each query and `match[]` selector is parsed by Prometheus itself (`/api/v1/parse_query`), and every selector must name approved metrics: exactly, or as a list of names such as `{__name__=~"adsp_file_(uploads_total|downloads_total)"}`, which the tenant dashboards' variables use. Selectors without a metric name, or with any other name pattern such as `{__name__=~"adsp_.*"}`, are refused. Label name and value lookups without a selector are limited to the approved metrics.
+4. Passes the checked parameters to a `prom-label-proxy` sidecar with one `X-Adsp-Tenant` header per granted tenant. Of the caller's headers only `Accept`, `Accept-Encoding` and `User-Agent` go on, so an `X-Adsp-Tenant`, `Authorization` or cookie the caller sent never reaches it. The sidecar forces `adsp_tenant_id` onto every query, series and label lookup, and refuses a query that names another tenant rather than rewriting it.
 
 So a query for a tenant without a grant returns an error or nothing, and choosing "All" in a tenant variable returns only granted tenants.
 
@@ -26,6 +26,8 @@ So a query for a tenant without a grant returns an error or nothing, and choosin
 | `/api/v1/series`                                                 | Yes, with `match[]` selectors of approved metrics |
 | `/api/v1/labels`, `/api/v1/label/<name>/values`                  | Yes, limited to approved metrics                  |
 | Anything else (metadata, exemplars, rules, alerts, targets, ...) | No, 403                                           |
+
+Parameters come from the query string and, on POST, from an `application/x-www-form-urlencoded` body, as Prometheus reads them. A GET with a body gets a 400 and a POST with another kind of body a 415, because Prometheus would read those differently from the filter.
 
 Errors use the Prometheus API format, `{"status":"error","errorType":"forbidden","error":"..."}`.
 
