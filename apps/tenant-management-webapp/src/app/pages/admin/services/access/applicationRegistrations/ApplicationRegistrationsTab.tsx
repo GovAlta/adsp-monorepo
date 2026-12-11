@@ -14,10 +14,9 @@ import { EditTarget, REGISTRATION_GONE_MESSAGE } from './types';
 
 interface ViewProps {
   api: RegistrationApi;
-  realm?: string;
 }
 
-const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm }) => {
+const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => {
   const [registrations, setRegistrations] = useState<RegistrationView[]>([]);
   const [catalogue, setCatalogue] = useState<TenantCatalogue>({ groups: [], permissions: [] });
   const [loading, setLoading] = useState(true);
@@ -160,7 +159,6 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm
       {addClients && (
         <AddRegistrationModal
           clients={addClients}
-          realm={realm}
           onCancel={() => setAddClients(undefined)}
           onContinue={(client) => {
             setAddClients(undefined);
@@ -175,7 +173,6 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, realm
 const ConnectedApplicationRegistrationsTab: FunctionComponent = () => {
   const dispatch = useDispatch<AppDispatch>();
   const baseUrl = useSelector((state: RootState) => state.config.serviceUrls?.applicationRegistrationApiUrl);
-  const realm = useSelector((state: RootState) => state.session.realm);
   const api = useMemo(
     () =>
       createRegistrationApi(
@@ -184,7 +181,7 @@ const ConnectedApplicationRegistrationsTab: FunctionComponent = () => {
       ),
     [baseUrl, dispatch],
   );
-  return <ApplicationRegistrationsView api={api} realm={realm} />;
+  return <ApplicationRegistrationsView api={api} />;
 };
 
 export const ApplicationRegistrationsTab: FunctionComponent<{ api?: RegistrationApi }> = ({ api }) =>

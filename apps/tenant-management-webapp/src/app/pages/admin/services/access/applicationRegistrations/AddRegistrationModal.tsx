@@ -2,6 +2,7 @@ import React, { FunctionComponent, useState } from 'react';
 import {
   GoabButton,
   GoabButtonGroup,
+  GoabCallout,
   GoabDropdown,
   GoabDropdownItem,
   GoabFormItem,
@@ -9,17 +10,16 @@ import {
 } from '@abgov/react-components';
 import type { GoabDropdownOnChangeDetail } from '@abgov/ui-components-common';
 import type { RegistrableClient } from '@core-services/permission-catalogue';
+import styled from 'styled-components';
 
 interface AddRegistrationModalProps {
   clients: RegistrableClient[];
-  realm?: string;
   onCancel: () => void;
   onContinue: (client: RegistrableClient) => void;
 }
 
 export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> = ({
   clients,
-  realm,
   onCancel,
   onContinue,
 }) => {
@@ -49,27 +49,38 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
         </GoabButtonGroup>
       }
     >
-      <GoabFormItem
-        label="Application (Keycloak client)"
-        helpText={`Lists the clients in the ${realm ?? 'tenant'} realm. Built-in Keycloak clients, bearer-only clients, clients that ADSP creates and clients that already have a registration are not listed. To register a new app, create its client in Keycloak first.`}
-      >
-        <GoabDropdown
-          name="client"
-          value={clientId}
-          width="100%"
-          placeholder="Select a client"
-          onChange={(detail: GoabDropdownOnChangeDetail) => setClientId(detail.value as string)}
-          testId="registration-add-client"
+      <Intro>
+        Select the Keycloak client of the application. On the next page, you map its roles to permissions. The
+        registration is saved when you save that page, and it starts with Proxy off.
+      </Intro>
+      {clients.length ? (
+        <GoabFormItem
+          label="Application (Keycloak client)"
+          helpText="Bearer-only clients, Keycloak's built-in clients, clients that ADSP creates and clients that already have a registration are not listed."
         >
-          {clients.map(({ clientId: id, name }) => (
-            <GoabDropdownItem key={id} value={id} label={name ? `${id} (${name})` : id} />
-          ))}
-        </GoabDropdown>
-      </GoabFormItem>
-      <p>
-        Next, map the client's roles to permissions. Nothing is saved until you save on that page. A new registration
-        starts with Proxy Off.
-      </p>
+          <GoabDropdown
+            name="client"
+            value={clientId}
+            width="100%"
+            filterable
+            placeholder="Type to search clients"
+            onChange={(detail: GoabDropdownOnChangeDetail) => setClientId(detail.value as string)}
+            testId="registration-add-client"
+          >
+            {clients.map(({ clientId: id, name }) => (
+              <GoabDropdownItem key={id} value={id} label={name ? `${id} (${name})` : id} />
+            ))}
+          </GoabDropdown>
+        </GoabFormItem>
+      ) : (
+        <GoabCallout type="information" size="medium" testId="registration-add-none">
+          No client in this realm can be registered. Create the client and its roles in Keycloak first.
+        </GoabCallout>
+      )}
     </GoabModal>
   );
 };
+
+const Intro = styled.p`
+  margin: 0 0 var(--goa-space-l);
+`;
