@@ -21,7 +21,7 @@ export async function fetchPerTenant<T>(
     tenants.map(async (tenant): Promise<{ results: T[]; failure?: TenantFailure }> => {
       try {
         const res = await tenantFetch(tenant.id, target, path);
-        if (res.status === 404) return { results: [] };
+        if (res.status === 404 || res.status === 401 || res.status === 403) return { results: [] };
         if (!res.ok) {
           console.warn(`${target} request failed for tenant '${tenant.name}': HTTP ${res.status}`);
           return { results: [], failure: { tenantId: tenant.id, tenantName: tenant.name, status: res.status } };
