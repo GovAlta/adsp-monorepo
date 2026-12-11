@@ -115,7 +115,11 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
           {notice}
         </GoabCallout>
       )}
-      {loading && <GoabCircularProgress visible={true} size="small" />}
+      {loading && (
+        <Loading>
+          <GoabCircularProgress variant="inline" visible={true} size="small" message="Loading registrations" />
+        </Loading>
+      )}
       {!loading && !error && registrations.length === 0 && <p>No registrations yet.</p>}
       {!loading && registrations.length > 0 && (
         <>
@@ -198,6 +202,12 @@ export const ApplicationRegistrationsTab: FunctionComponent<{ api?: Registration
 
 const Toolbar = styled.div`
   margin-bottom: var(--goa-space-xl);
+`;
+
+const Loading = styled.div`
+  display: flex;
+  justify-content: center;
+  padding: var(--goa-space-xl) 0;
 `;
 
 const Note = styled.p`

@@ -99,5 +99,7 @@ const Intro = styled.p`
 `;
 
 const Loading = styled.div`
+  display: flex;
+  justify-content: center;
   margin-top: var(--goa-space-xl);
 `;
