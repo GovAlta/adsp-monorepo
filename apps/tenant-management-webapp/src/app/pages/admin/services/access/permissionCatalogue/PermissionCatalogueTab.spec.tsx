@@ -105,9 +105,63 @@ describe('PermissionCatalogueTab', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
   });
 
+  describe('group sections', () => {
+    const groupSection = (id: string) => goaElement(`permission-group-urn:ads:platform:form-service-${id}`);
+    const openGroups = () =>
+      Array.from(document.querySelectorAll('goa-accordion[open="true"]')).map((element) =>
+        element.getAttribute('heading'),
+      );
+    const toggle = (id: string, open: boolean) =>
+      fireEvent(groupSection(id), new CustomEvent('_change', { detail: { open } }));
+
+    it('shows each group as a collapsed section with its permission count', async () => {
+      renderTab(createApi());
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      const count = formCatalogue().permissions.filter(({ group }) => group === 'submissions').length;
+      expect(groupSection('submissions').tagName).toBe('GOA-ACCORDION');
+      expect(groupSection('submissions').getAttribute('heading')).toBe('Submissions');
+      expect(groupSection('submissions').getAttribute('secondarytext')).toBe(`${count} permissions`);
+      expect(openGroups()).toEqual([]);
+    });
+
+    it('keeps a group open after the admin opens it', async () => {
+      renderTab(createApi());
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      toggle('submissions', true);
+
+      await waitFor(() => expect(openGroups()).toEqual(['Submissions']));
+    });
+
+    it('opens every group with Expand all, then closes them with Collapse all', async () => {
+      renderTab(createApi());
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      click('toggle-all-groups');
+      await waitFor(() => expect(openGroups()).toHaveLength(5));
+      expect(goaElement('toggle-all-groups').textContent).toBe('Collapse all');
+
+      click('toggle-all-groups');
+      await waitFor(() => expect(openGroups()).toEqual([]));
+      expect(goaElement('toggle-all-groups').textContent).toBe('Expand all');
+    });
+
+    it('opens the groups that match a search', async () => {
+      renderTab(createApi());
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      change('permission-search', 'disposition');
+
+      await waitFor(() => expect(openGroups()).toEqual(['Submissions']));
+    });
+  });
+
   it('says so when the catalogue is empty', async () => {
     const api = createApi();
-    api.get.mockResolvedValueOnce(stored({ revision: null, lastUpdated: null, activeRevision: null, catalogue: emptyCatalogue() }));
+    api.get.mockResolvedValueOnce(
+      stored({ revision: null, lastUpdated: null, activeRevision: null, catalogue: emptyCatalogue() }),
+    );
 
     renderTab(api);
 
@@ -172,6 +226,20 @@ describe('PermissionCatalogueTab', () => {
       expect(request.catalogue.permissions[4].name).toBe('Read forms');
       await waitFor(() =>
         expect(show).toHaveBeenCalledWith('Permission catalogue saved.', expect.objectContaining({ type: 'success' })),
+      );
+    });
+
+    it('opens the group of the saved permission, so the admin sees the change', async () => {
+      const api = createApi();
+      api.save.mockResolvedValueOnce({ revision: 5, lastUpdated: '2026-12-10T16:25:00.000Z', changed: true });
+      await openEdit(api, 'form.read');
+
+      change('permission-name', 'Read forms');
+      click('permission-save');
+
+      await waitFor(() => expect(api.save).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(goaElement('permission-group-urn:ads:platform:form-service-forms').getAttribute('open')).toBe('true'),
       );
     });
 
