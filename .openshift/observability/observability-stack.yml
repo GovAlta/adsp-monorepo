@@ -99,10 +99,60 @@ parameters:
     required: true
     value: 10Gi
   - name: PROMETHEUS_RETENTION
-    description: Prometheus TSDB retention period.
+    description: >-
+      Prometheus TSDB retention period. Keep it at 7d or less: the Thanos sidecar uploads every 2h block to
+      object storage, which holds the longer history.
     displayName: Prometheus Retention
     required: true
     value: 7d
+
+  - name: THANOS_NAME
+    description: >-
+      Name of the Thanos ImageStream and ConfigMap, and prefix of the Thanos store gateway, compactor and querier.
+    displayName: Thanos Name
+    required: true
+    value: thanos
+  - name: THANOS_IMAGE
+    description: Source image for Thanos import.
+    displayName: Thanos Image
+    required: true
+    value: quay.io/thanos/thanos:v0.42.5
+  - name: THANOS_SECRET_NAME
+    description: >-
+      Secret with the Azure Blob Storage account (storage-account) and container SAS connection string
+      (connection-string) Thanos uses. Created by .github/workflows/observability.yml, not by this template.
+    displayName: Thanos Secret Name
+    required: true
+    value: thanos-objstore
+  - name: THANOS_CONTAINER
+    description: Azure Blob Storage container that holds the metric blocks.
+    displayName: Thanos Container
+    required: true
+    value: thanos-metrics
+  - name: THANOS_RETENTION_RAW
+    description: Retention of raw samples in object storage. At least 30d.
+    displayName: Thanos Raw Retention
+    required: true
+    value: 30d
+  - name: THANOS_RETENTION_5M
+    description: >-
+      Retention of 5m down-sampled samples. Above 10d, so they are down-sampled to 1h before they expire.
+    displayName: Thanos 5m Retention
+    required: true
+    value: 90d
+  - name: THANOS_RETENTION_1H
+    description: Retention of 1h down-sampled samples.
+    displayName: Thanos 1h Retention
+    required: true
+    value: 395d
+  - name: THANOS_COMPACT_WORK_DIR_SIZE
+    description: >-
+      Size limit of the compactor's emptyDir work directory. It holds the source blocks of one compaction, the
+      largest being 14 days of raw data, and the result. Thanos keeps all state in object storage, so the
+      directory is scratch space and is rebuilt after a restart.
+    displayName: Thanos Compactor Work Directory Size
+    required: true
+    value: 20Gi
 
   - name: GRAFANA_NAME
     description: Grafana resource name.
@@ -248,6 +298,70 @@ parameters:
     description: Memory limit for the Grafana container.
     displayName: Grafana Memory Limit
     value: '512Mi'
+  - name: THANOS_SIDECAR_CPU_REQUEST
+    description: CPU request for the Thanos sidecar container.
+    displayName: Thanos Sidecar CPU Request
+    value: '10m'
+  - name: THANOS_SIDECAR_MEMORY_REQUEST
+    description: Memory request for the Thanos sidecar container.
+    displayName: Thanos Sidecar Memory Request
+    value: '64Mi'
+  - name: THANOS_SIDECAR_CPU_LIMIT
+    description: CPU limit for the Thanos sidecar container.
+    displayName: Thanos Sidecar CPU Limit
+    value: '200m'
+  - name: THANOS_SIDECAR_MEMORY_LIMIT
+    description: Memory limit for the Thanos sidecar container.
+    displayName: Thanos Sidecar Memory Limit
+    value: '512Mi'
+  - name: THANOS_STORE_CPU_REQUEST
+    description: CPU request for the Thanos store gateway container.
+    displayName: Thanos Store CPU Request
+    value: '20m'
+  - name: THANOS_STORE_MEMORY_REQUEST
+    description: Memory request for the Thanos store gateway container.
+    displayName: Thanos Store Memory Request
+    value: '128Mi'
+  - name: THANOS_STORE_CPU_LIMIT
+    description: CPU limit for the Thanos store gateway container.
+    displayName: Thanos Store CPU Limit
+    value: '500m'
+  - name: THANOS_STORE_MEMORY_LIMIT
+    description: Memory limit for the Thanos store gateway container.
+    displayName: Thanos Store Memory Limit
+    value: '1Gi'
+  - name: THANOS_COMPACT_CPU_REQUEST
+    description: CPU request for the Thanos compactor container.
+    displayName: Thanos Compactor CPU Request
+    value: '20m'
+  - name: THANOS_COMPACT_MEMORY_REQUEST
+    description: Memory request for the Thanos compactor container.
+    displayName: Thanos Compactor Memory Request
+    value: '128Mi'
+  - name: THANOS_COMPACT_CPU_LIMIT
+    description: CPU limit for the Thanos compactor container.
+    displayName: Thanos Compactor CPU Limit
+    value: '500m'
+  - name: THANOS_COMPACT_MEMORY_LIMIT
+    description: Memory limit for the Thanos compactor container.
+    displayName: Thanos Compactor Memory Limit
+    value: '2Gi'
+  - name: THANOS_QUERY_CPU_REQUEST
+    description: CPU request for the Thanos querier container.
+    displayName: Thanos Query CPU Request
+    value: '20m'
+  - name: THANOS_QUERY_MEMORY_REQUEST
+    description: Memory request for the Thanos querier container.
+    displayName: Thanos Query Memory Request
+    value: '128Mi'
+  - name: THANOS_QUERY_CPU_LIMIT
+    description: CPU limit for the Thanos querier container.
+    displayName: Thanos Query CPU Limit
+    value: '500m'
+  - name: THANOS_QUERY_MEMORY_LIMIT
+    description: Memory limit for the Thanos querier container.
+    displayName: Thanos Query Memory Limit
+    value: '1Gi'
 objects:
   - apiVersion: v1
     kind: ImageStream
@@ -321,6 +435,25 @@ objects:
           from:
             kind: DockerImage
             name: ${PROMETHEUS_IMAGE}
+          importPolicy:
+            scheduled: ${{IMAGE_IMPORT_SCHEDULED}}
+          referencePolicy:
+            type: Local
+  - apiVersion: v1
+    kind: ImageStream
+    metadata:
+      name: ${THANOS_NAME}
+      namespace: ${INFRA_NAMESPACE}
+      labels:
+        app: ${THANOS_NAME}
+        component: observability
+        apply-infra: 'true'
+    spec:
+      tags:
+        - name: ${IMAGE_TAG}
+          from:
+            kind: DockerImage
+            name: ${THANOS_IMAGE}
           importPolicy:
             scheduled: ${{IMAGE_IMPORT_SCHEDULED}}
           referencePolicy:
@@ -832,6 +965,8 @@ objects:
         global:
           scrape_interval: 30s
           evaluation_interval: 30s
+          external_labels:
+            prometheus_replica: ${NAMESPACE}/${PROMETHEUS_NAME}
 
         rule_files:
           - /etc/prometheus/audit-alerts.yml
@@ -858,6 +993,14 @@ objects:
           - job_name: prometheus
             static_configs:
               - targets: ['127.0.0.1:9090']
+
+          - job_name: thanos
+            static_configs:
+              - targets:
+                  - 127.0.0.1:10902
+                  - ${THANOS_NAME}-store:10902
+                  - ${THANOS_NAME}-compact:10902
+                  - ${THANOS_NAME}-query:10902
 
           # Per-node RabbitMQ metrics. Targets the headless service so all cluster nodes are
           # scraped -- queue depth and memory are per-node, and the balancer service would return
@@ -918,6 +1061,15 @@ objects:
               },
               "fieldPath": "spec.template.spec.containers[0].image",
               "paused": false
+            },
+            {
+              "from": {
+                "kind": "ImageStreamTag",
+                "name": "${THANOS_NAME}:${IMAGE_TAG}",
+                "namespace": "${INFRA_NAMESPACE}"
+              },
+              "fieldPath": "spec.template.spec.containers[1].image",
+              "paused": false
             }
           ]
       labels:
@@ -947,6 +1099,8 @@ objects:
                 - --config.file=/etc/prometheus/prometheus.yml
                 - --storage.tsdb.path=/prometheus
                 - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION}
+                - --storage.tsdb.min-block-duration=2h
+                - --storage.tsdb.max-block-duration=2h
                 - --web.enable-lifecycle
               ports:
                 - containerPort: 9090
@@ -978,10 +1132,65 @@ objects:
                   mountPath: /etc/prometheus
                 - name: storage
                   mountPath: /prometheus
+            - name: thanos-sidecar
+              image: image-registry.openshift-image-registry.svc:5000/${INFRA_NAMESPACE}/${THANOS_NAME}:${IMAGE_TAG}
+              imagePullPolicy: IfNotPresent
+              args:
+                - sidecar
+                - --tsdb.path=/prometheus
+                - --prometheus.url=http://127.0.0.1:9090
+                - --objstore.config-file=/etc/thanos/objstore.yml
+                - --grpc-address=0.0.0.0:10901
+                - --http-address=0.0.0.0:10902
+              env:
+                - name: THANOS_STORAGE_ACCOUNT
+                  valueFrom:
+                    secretKeyRef:
+                      name: ${THANOS_SECRET_NAME}
+                      key: storage-account
+                - name: THANOS_CONNECTION_STRING
+                  valueFrom:
+                    secretKeyRef:
+                      name: ${THANOS_SECRET_NAME}
+                      key: connection-string
+              ports:
+                - containerPort: 10901
+                  name: thanos-grpc
+                  protocol: TCP
+                - containerPort: 10902
+                  name: thanos-http
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /-/ready
+                  port: thanos-http
+                initialDelaySeconds: 10
+                periodSeconds: 10
+              livenessProbe:
+                httpGet:
+                  path: /-/healthy
+                  port: thanos-http
+                initialDelaySeconds: 30
+                periodSeconds: 20
+              resources:
+                requests:
+                  cpu: ${THANOS_SIDECAR_CPU_REQUEST}
+                  memory: ${THANOS_SIDECAR_MEMORY_REQUEST}
+                limits:
+                  cpu: ${THANOS_SIDECAR_CPU_LIMIT}
+                  memory: ${THANOS_SIDECAR_MEMORY_LIMIT}
+              volumeMounts:
+                - name: thanos-config
+                  mountPath: /etc/thanos
+                - name: storage
+                  mountPath: /prometheus
           volumes:
             - name: config
               configMap:
                 name: ${PROMETHEUS_NAME}
+            - name: thanos-config
+              configMap:
+                name: ${THANOS_NAME}
             - name: storage
               persistentVolumeClaim:
                 claimName: ${PROMETHEUS_NAME}-storage
@@ -1014,6 +1223,396 @@ objects:
       ports:
         - name: http
           port: 9090
+          targetPort: http
+          protocol: TCP
+        - name: thanos-grpc
+          port: 10901
+          targetPort: thanos-grpc
+          protocol: TCP
+
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: ${THANOS_NAME}
+      labels:
+        app: ${THANOS_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    data:
+      objstore.yml: |
+        type: AZURE
+        config:
+          storage_account: $(THANOS_STORAGE_ACCOUNT)
+          storage_connection_string: '$(THANOS_CONNECTION_STRING)'
+          container: ${THANOS_CONTAINER}
+          storage_create_container: false
+      endpoints.yml: |
+        endpoints:
+          - address: ${PROMETHEUS_NAME}:10901
+          - address: ${THANOS_NAME}-store:10901
+
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: ${THANOS_NAME}-store
+      annotations:
+        image.openshift.io/triggers: |-
+          [
+            {
+              "from": {
+                "kind": "ImageStreamTag",
+                "name": "${THANOS_NAME}:${IMAGE_TAG}",
+                "namespace": "${INFRA_NAMESPACE}"
+              },
+              "fieldPath": "spec.template.spec.containers[0].image",
+              "paused": false
+            }
+          ]
+      labels:
+        app: ${THANOS_NAME}-store
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      replicas: 1
+      strategy:
+        type: Recreate
+      selector:
+        matchLabels:
+          app: ${THANOS_NAME}-store
+      template:
+        metadata:
+          labels:
+            app: ${THANOS_NAME}-store
+            component: observability
+            environment: ${ENVIRONMENT_NAME}
+        spec:
+          terminationGracePeriodSeconds: 30
+          containers:
+            - name: thanos-store
+              image: image-registry.openshift-image-registry.svc:5000/${INFRA_NAMESPACE}/${THANOS_NAME}:${IMAGE_TAG}
+              imagePullPolicy: IfNotPresent
+              args:
+                - store
+                - --data-dir=/var/thanos/store
+                - --objstore.config-file=/etc/thanos/objstore.yml
+                - --grpc-address=0.0.0.0:10901
+                - --http-address=0.0.0.0:10902
+                - --index-cache-size=128MB
+                - --chunk-pool-size=512MB
+              env:
+                - name: THANOS_STORAGE_ACCOUNT
+                  valueFrom:
+                    secretKeyRef:
+                      name: ${THANOS_SECRET_NAME}
+                      key: storage-account
+                - name: THANOS_CONNECTION_STRING
+                  valueFrom:
+                    secretKeyRef:
+                      name: ${THANOS_SECRET_NAME}
+                      key: connection-string
+              ports:
+                - containerPort: 10901
+                  name: grpc
+                  protocol: TCP
+                - containerPort: 10902
+                  name: http
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /-/ready
+                  port: http
+                initialDelaySeconds: 10
+                periodSeconds: 10
+              livenessProbe:
+                httpGet:
+                  path: /-/healthy
+                  port: http
+                initialDelaySeconds: 30
+                periodSeconds: 20
+              resources:
+                requests:
+                  cpu: ${THANOS_STORE_CPU_REQUEST}
+                  memory: ${THANOS_STORE_MEMORY_REQUEST}
+                limits:
+                  cpu: ${THANOS_STORE_CPU_LIMIT}
+                  memory: ${THANOS_STORE_MEMORY_LIMIT}
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/thanos
+                - name: data
+                  mountPath: /var/thanos/store
+          volumes:
+            - name: config
+              configMap:
+                name: ${THANOS_NAME}
+            - name: data
+              emptyDir:
+                sizeLimit: 2Gi
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      name: ${THANOS_NAME}-store
+      labels:
+        app: ${THANOS_NAME}-store
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      maxUnavailable: 1
+      selector:
+        matchLabels:
+          app: ${THANOS_NAME}-store
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: ${THANOS_NAME}-store
+      labels:
+        app: ${THANOS_NAME}-store
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      selector:
+        app: ${THANOS_NAME}-store
+      ports:
+        - name: grpc
+          port: 10901
+          targetPort: grpc
+          protocol: TCP
+        - name: http
+          port: 10902
+          targetPort: http
+          protocol: TCP
+
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: ${THANOS_NAME}-compact
+      annotations:
+        image.openshift.io/triggers: |-
+          [
+            {
+              "from": {
+                "kind": "ImageStreamTag",
+                "name": "${THANOS_NAME}:${IMAGE_TAG}",
+                "namespace": "${INFRA_NAMESPACE}"
+              },
+              "fieldPath": "spec.template.spec.containers[0].image",
+              "paused": false
+            }
+          ]
+      labels:
+        app: ${THANOS_NAME}-compact
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      replicas: 1
+      strategy:
+        type: Recreate
+      selector:
+        matchLabels:
+          app: ${THANOS_NAME}-compact
+      template:
+        metadata:
+          labels:
+            app: ${THANOS_NAME}-compact
+            component: observability
+            environment: ${ENVIRONMENT_NAME}
+        spec:
+          terminationGracePeriodSeconds: 30
+          containers:
+            - name: thanos-compact
+              image: image-registry.openshift-image-registry.svc:5000/${INFRA_NAMESPACE}/${THANOS_NAME}:${IMAGE_TAG}
+              imagePullPolicy: IfNotPresent
+              args:
+                - compact
+                - --wait
+                - --wait-interval=5m
+                - --data-dir=/var/thanos/compact
+                - --objstore.config-file=/etc/thanos/objstore.yml
+                - --http-address=0.0.0.0:10902
+                - --retention.resolution-raw=${THANOS_RETENTION_RAW}
+                - --retention.resolution-5m=${THANOS_RETENTION_5M}
+                - --retention.resolution-1h=${THANOS_RETENTION_1H}
+                - --compact.concurrency=1
+                - --downsample.concurrency=1
+              env:
+                - name: THANOS_STORAGE_ACCOUNT
+                  valueFrom:
+                    secretKeyRef:
+                      name: ${THANOS_SECRET_NAME}
+                      key: storage-account
+                - name: THANOS_CONNECTION_STRING
+                  valueFrom:
+                    secretKeyRef:
+                      name: ${THANOS_SECRET_NAME}
+                      key: connection-string
+              ports:
+                - containerPort: 10902
+                  name: http
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /-/ready
+                  port: http
+                initialDelaySeconds: 10
+                periodSeconds: 10
+              livenessProbe:
+                httpGet:
+                  path: /-/healthy
+                  port: http
+                initialDelaySeconds: 30
+                periodSeconds: 20
+              resources:
+                requests:
+                  cpu: ${THANOS_COMPACT_CPU_REQUEST}
+                  memory: ${THANOS_COMPACT_MEMORY_REQUEST}
+                limits:
+                  cpu: ${THANOS_COMPACT_CPU_LIMIT}
+                  memory: ${THANOS_COMPACT_MEMORY_LIMIT}
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/thanos
+                - name: work
+                  mountPath: /var/thanos/compact
+          volumes:
+            - name: config
+              configMap:
+                name: ${THANOS_NAME}
+            - name: work
+              emptyDir:
+                sizeLimit: ${THANOS_COMPACT_WORK_DIR_SIZE}
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      name: ${THANOS_NAME}-compact
+      labels:
+        app: ${THANOS_NAME}-compact
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      maxUnavailable: 1
+      selector:
+        matchLabels:
+          app: ${THANOS_NAME}-compact
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: ${THANOS_NAME}-compact
+      labels:
+        app: ${THANOS_NAME}-compact
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      selector:
+        app: ${THANOS_NAME}-compact
+      ports:
+        - name: http
+          port: 10902
+          targetPort: http
+          protocol: TCP
+
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: ${THANOS_NAME}-query
+      annotations:
+        image.openshift.io/triggers: |-
+          [
+            {
+              "from": {
+                "kind": "ImageStreamTag",
+                "name": "${THANOS_NAME}:${IMAGE_TAG}",
+                "namespace": "${INFRA_NAMESPACE}"
+              },
+              "fieldPath": "spec.template.spec.containers[0].image",
+              "paused": false
+            }
+          ]
+      labels:
+        app: ${THANOS_NAME}-query
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      replicas: 1
+      strategy:
+        type: RollingUpdate
+      selector:
+        matchLabels:
+          app: ${THANOS_NAME}-query
+      template:
+        metadata:
+          labels:
+            app: ${THANOS_NAME}-query
+            component: observability
+            environment: ${ENVIRONMENT_NAME}
+        spec:
+          terminationGracePeriodSeconds: 30
+          containers:
+            - name: thanos-query
+              image: image-registry.openshift-image-registry.svc:5000/${INFRA_NAMESPACE}/${THANOS_NAME}:${IMAGE_TAG}
+              imagePullPolicy: IfNotPresent
+              args:
+                - query
+                - --grpc-address=0.0.0.0:10901
+                - --http-address=0.0.0.0:10902
+                - --endpoint.sd-config-file=/etc/thanos/endpoints.yml
+                - --query.replica-label=prometheus_replica
+              ports:
+                - containerPort: 10902
+                  name: http
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /-/ready
+                  port: http
+                initialDelaySeconds: 10
+                periodSeconds: 10
+              livenessProbe:
+                httpGet:
+                  path: /-/healthy
+                  port: http
+                initialDelaySeconds: 30
+                periodSeconds: 20
+              resources:
+                requests:
+                  cpu: ${THANOS_QUERY_CPU_REQUEST}
+                  memory: ${THANOS_QUERY_MEMORY_REQUEST}
+                limits:
+                  cpu: ${THANOS_QUERY_CPU_LIMIT}
+                  memory: ${THANOS_QUERY_MEMORY_LIMIT}
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/thanos
+          volumes:
+            - name: config
+              configMap:
+                name: ${THANOS_NAME}
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      name: ${THANOS_NAME}-query
+      labels:
+        app: ${THANOS_NAME}-query
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      maxUnavailable: 1
+      selector:
+        matchLabels:
+          app: ${THANOS_NAME}-query
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: ${THANOS_NAME}-query
+      labels:
+        app: ${THANOS_NAME}-query
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      selector:
+        app: ${THANOS_NAME}-query
+      ports:
+        - name: http
+          port: 10902
           targetPort: http
           protocol: TCP
 
@@ -1090,7 +1689,7 @@ objects:
             uid: prometheus
             type: prometheus
             access: proxy
-            url: http://${PROMETHEUS_NAME}:9090
+            url: http://${THANOS_NAME}-query:10902
             isDefault: false
             editable: false
       # OpenShift cluster monitoring, for pod, container and deployment metrics. The SDK metrics
@@ -1456,25 +2055,86 @@ objects:
         - from:
             - podSelector:
                 matchLabels:
-                  app: ${GRAFANA_NAME}
-            - podSelector:
-                matchLabels:
                   app: tenant-metrics-filter
           ports:
             - port: 9090
               protocol: TCP
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${THANOS_NAME}-query
+          ports:
+            - port: 10901
+              protocol: TCP
   - apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
-      name: prometheus-long-term-ingress
+      name: ${THANOS_NAME}-query-ingress
       labels:
-        app: prometheus-long-term
+        app: ${THANOS_NAME}-query
         component: observability
         environment: ${ENVIRONMENT_NAME}
     spec:
       podSelector:
         matchLabels:
-          app: prometheus-long-term
+          app: ${THANOS_NAME}-query
+      policyTypes:
+        - Ingress
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${GRAFANA_NAME}
+            - podSelector:
+                matchLabels:
+                  app: tenant-metrics-filter
+            - podSelector:
+                matchLabels:
+                  app: ${PROMETHEUS_NAME}
+          ports:
+            - port: 10902
+              protocol: TCP
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: ${THANOS_NAME}-store-ingress
+      labels:
+        app: ${THANOS_NAME}-store
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      podSelector:
+        matchLabels:
+          app: ${THANOS_NAME}-store
+      policyTypes:
+        - Ingress
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${THANOS_NAME}-query
+          ports:
+            - port: 10901
+              protocol: TCP
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: ${PROMETHEUS_NAME}
+          ports:
+            - port: 10902
+              protocol: TCP
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: ${THANOS_NAME}-compact-ingress
+      labels:
+        app: ${THANOS_NAME}-compact
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      podSelector:
+        matchLabels:
+          app: ${THANOS_NAME}-compact
       policyTypes:
         - Ingress
       ingress:
@@ -1482,12 +2142,6 @@ objects:
             - podSelector:
                 matchLabels:
                   app: ${PROMETHEUS_NAME}
-            - podSelector:
-                matchLabels:
-                  app: ${GRAFANA_NAME}
-            - podSelector:
-                matchLabels:
-                  app: tenant-metrics-filter
           ports:
-            - port: 9090
+            - port: 10902
               protocol: TCP

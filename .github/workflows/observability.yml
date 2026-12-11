@@ -1,7 +1,7 @@
 name: Observability stack
 
-# Deploys .openshift/observability/observability-stack.yml (Tempo, OpenTelemetry Collector, Prometheus
-# and Grafana) and .openshift/observability/dashboards/ and tenant-dashboards/ to adsp-<env>. Pushes to
+# Deploys .openshift/observability/observability-stack.yml (Tempo, OpenTelemetry Collector, Prometheus,
+# Thanos and Grafana) and .openshift/observability/dashboards/ and tenant-dashboards/ to adsp-<env>. Pushes to
 # main deploy dev, then uat after Staging-gate approval. Prod is deployed only by a manual run on main,
 # following promote.yml. See .openshift/observability/README.md.
 
@@ -163,6 +163,23 @@ jobs:
           openshift_token: ${{ secrets.ARO_TOKEN }}
           namespace: adsp-${{ github.job }}
           insecure_skip_tls_verify: true
+      - name: Check Thanos object storage connection string
+        if: needs.validate.outputs.stack == 'true'
+        env:
+          THANOS_BLOB_CONNECTION_STRING: ${{ secrets.THANOS_BLOB_CONNECTION_STRING }}
+        run: |
+          set -euo pipefail
+          connection=${THANOS_BLOB_CONNECTION_STRING//[$'\r\n\t ']/}
+          pattern='^BlobEndpoint=https://[a-z0-9]{3,24}\.blob\.core\.windows\.net/?;SharedAccessSignature=([^;]+)$'
+          [[ "$connection" =~ $pattern ]] || {
+            echo "::error::Environment secret THANOS_BLOB_CONNECTION_STRING is missing or is not BlobEndpoint=https://<account>.blob.core.windows.net/;SharedAccessSignature=<SAS>"
+            exit 1
+          }
+          sas="&${BASH_REMATCH[1]}&"
+          [[ "$sas" == *"&sr=c&"* && "$sas" == *"&si="* && "$sas" == *"&sig="* ]] || {
+            echo "::error::THANOS_BLOB_CONNECTION_STRING must hold a container SAS (sr=c) tied to a stored access policy (si=)"
+            exit 1
+          }
       - name: Dry-run dashboards
         if: needs.validate.outputs.dashboards == 'true'
         env:
@@ -229,10 +246,12 @@ jobs:
             images=$(jq -c --arg key "$name:$tag" --arg image "$image" '.[$key] = $image' <<< "$images")
           done
           # Set the resolved image so applying rolls each Deployment once, instead of once to the tag
-          # and again when the image trigger resolves it.
+          # and again when the image trigger resolves it. Prometheus has a second trigger for its Thanos sidecar.
           jq --argjson images "$images" '.items |= map(if .kind == "Deployment" then
-              (.metadata.annotations["image.openshift.io/triggers"] | fromjson | .[0].from.name) as $tag
-              | .spec.template.spec.containers[0].image = ($images[$tag] // error("No image imported for \($tag)"))
+              reduce (.metadata.annotations["image.openshift.io/triggers"] | fromjson | .[]) as $trigger (.;
+                ($trigger.fieldPath | capture("containers\\[(?<index>[0-9]+)\\]").index | tonumber) as $index
+                | .spec.template.spec.containers[$index].image =
+                  ($images[$trigger.from.name] // error("No image imported for \($trigger.from.name)")))
             else . end)' "$RUNNER_TEMP/objects.json" > "$RUNNER_TEMP/pinned.json"
       # Before the stack is applied: Grafana reads its optional dashboard volumes when its pod starts,
       # so a dashboard ConfigMap created after the rollout stays empty in the new pod.
@@ -248,6 +267,7 @@ jobs:
         if: needs.validate.outputs.stack == 'true'
         env:
           TARGET: ${{ github.job }}
+          THANOS_BLOB_CONNECTION_STRING: ${{ secrets.THANOS_BLOB_CONNECTION_STRING }}
         run: |
           set -euo pipefail
           namespace="adsp-$TARGET"
@@ -257,11 +277,15 @@ jobs:
             oc get deployment "$1" -n "$namespace" --ignore-not-found -o jsonpath='{.metadata.generation}'
           }
           config() {
-            local name
-            for name in $(jq -r --arg name "$1" '.items[] | select(.kind == "Deployment" and .metadata.name == $name)
-              | .spec.template.spec | [.volumes[]?.configMap.name, .containers[].env[]?.valueFrom.configMapKeyRef.name]
-              | map(select(.)) | unique | .[]' "$objects"); do
-              echo "$name=$(oc get configmap "$name" -n "$namespace" --ignore-not-found -o jsonpath='{.metadata.resourceVersion}')"
+            local spec name
+            spec=$(jq -c --arg name "$1" '.items[] | select(.kind == "Deployment" and .metadata.name == $name)
+              | .spec.template.spec' "$objects")
+            for name in $(jq -r '[.volumes[]?.configMap.name, .containers[].env[]?.valueFrom.configMapKeyRef.name]
+              | map(select(.)) | unique | .[]' <<< "$spec"); do
+              echo "configmap/$name=$(oc get configmap "$name" -n "$namespace" --ignore-not-found -o jsonpath='{.metadata.resourceVersion}')"
+            done
+            for name in $(jq -r '[.containers[].env[]?.valueFrom.secretKeyRef.name] | map(select(.)) | unique | .[]' <<< "$spec"); do
+              echo "secret/$name=$(oc get secret "$name" -n "$namespace" --ignore-not-found -o jsonpath='{.metadata.resourceVersion}')"
             done
           }
           declare -A generations configs
@@ -270,10 +294,26 @@ jobs:
             configs[$deployment]=$(config "$deployment")
           done
 
-          oc apply -n "$namespace" --validate=strict -f "$objects"
+          export THANOS_SECRET THANOS_STORAGE_ACCOUNT THANOS_CONNECTION_STRING NAMESPACE="$namespace"
+          THANOS_SECRET=$(jq -er 'first(.items[] | select(.kind == "Deployment") | .spec.template.spec.containers[].env[]?
+            | select(.name == "THANOS_CONNECTION_STRING") | .valueFrom.secretKeyRef.name)' "$objects")
+          THANOS_CONNECTION_STRING=${THANOS_BLOB_CONNECTION_STRING//[$'\r\n\t ']/}
+          THANOS_STORAGE_ACCOUNT=$(sed -E 's|^BlobEndpoint=https://([a-z0-9]+)\..*|\1|' <<< "$THANOS_CONNECTION_STRING")
+          jq -n '{
+            apiVersion: "v1", kind: "Secret", type: "Opaque",
+            metadata: {name: env.THANOS_SECRET, namespace: env.NAMESPACE, labels: {app: "thanos", component: "observability"}},
+            data: {
+              "storage-account": (env.THANOS_STORAGE_ACCOUNT | @base64),
+              "connection-string": (env.THANOS_CONNECTION_STRING | @base64)
+            }
+          }' | oc apply --server-side --force-conflicts --field-manager=adsp-observability -f - > /dev/null
+          echo "Secret $THANOS_SECRET updated in $namespace"
 
-          # The components read their ConfigMaps only at startup (the collector does not hot-reload), so
-          # restart any Deployment whose config changed but whose pods were not already replaced.
+          oc apply -n "$namespace" --validate=strict -f "$objects"
+          oc delete networkpolicy prometheus-long-term-ingress -n "$namespace" --ignore-not-found
+
+          # The components read their ConfigMaps and Secrets only at startup (the collector does not hot-reload),
+          # so restart any Deployment whose config changed but whose pods were not already replaced.
           for deployment in $deployments; do
             if [[ "$(generation "$deployment")" == "${generations[$deployment]}" &&
                   "$(config "$deployment")" != "${configs[$deployment]}" ]]; then
@@ -288,16 +328,18 @@ jobs:
         run: |
           set -euo pipefail
           namespace="adsp-$TARGET"
+          digests() { sed 's/.*@//'; }
           for deployment in $(jq -r '.items[] | select(.kind == "Deployment") | .metadata.name' "$RUNNER_TEMP/pinned.json"); do
             oc rollout status "deployment/$deployment" -n "$namespace" --timeout=10m
             expected=$(jq -r --arg name "$deployment" '.items[]
-              | select(.kind == "Deployment" and .metadata.name == $name) | .spec.template.spec.containers[0].image' "$RUNNER_TEMP/pinned.json")
-            actual=$(oc get deployment "$deployment" -n "$namespace" -o jsonpath='{.spec.template.spec.containers[0].image}')
-            [[ "${actual##*@}" == "${expected##*@}" ]] || {
-              echo "::error::$deployment runs $actual, expected $expected"
+              | select(.kind == "Deployment" and .metadata.name == $name) | .spec.template.spec.containers[].image' "$RUNNER_TEMP/pinned.json")
+            actual=$(oc get deployment "$deployment" -n "$namespace" \
+              -o jsonpath='{range .spec.template.spec.containers[*]}{.image}{"\n"}{end}')
+            [[ "$(digests <<< "$actual")" == "$(digests <<< "$expected")" ]] || {
+              echo "::error::$deployment runs $(tr '\n' ' ' <<< "$actual"), expected $(tr '\n' ' ' <<< "$expected")"
               exit 1
             }
-            echo "$deployment runs $actual"
+            echo "$deployment runs $(tr '\n' ' ' <<< "$actual")"
           done
 
   uat-approval:
