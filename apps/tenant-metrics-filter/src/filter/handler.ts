@@ -12,12 +12,29 @@ const MAX_BODY_BYTES = 1024 * 1024;
 
 // The Prometheus API endpoints tenant Grafana needs. Others (metadata, exemplars, rules, alerts, ...) aren't available.
 type Endpoint = 'buildinfo' | 'query' | 'series' | 'labels';
-export function endpointOf(path: string): Endpoint | undefined {
-  if (path === '/api/v1/status/buildinfo') return 'buildinfo';
-  if (path === '/api/v1/query' || path === '/api/v1/query_range') return 'query';
-  if (path === '/api/v1/series') return 'series';
-  if (path === '/api/v1/labels' || /^\/api\/v1\/label\/[^/]+\/values$/.test(path)) return 'labels';
-  return undefined;
+const ENDPOINTS: ReadonlyArray<readonly [string, Endpoint]> = [
+  ['/api/v1/status/buildinfo', 'buildinfo'],
+  ['/api/v1/query', 'query'],
+  ['/api/v1/query_range', 'query'],
+  ['/api/v1/series', 'series'],
+  ['/api/v1/labels', 'labels'],
+];
+// A Prometheus label name, as in /api/v1/label/<name>/values.
+const LABEL_VALUES_PATH = /^\/api\/v1\/label\/([a-zA-Z_][a-zA-Z0-9_]*)\/values$/;
+
+interface Route {
+  endpoint: Endpoint;
+  // The path sent to prom-label-proxy: made from the known paths and a valid label name, not taken from the request.
+  path: string;
+}
+
+export function routeOf(path: string): Route | undefined {
+  const known = ENDPOINTS.find(([knownPath]) => knownPath === path);
+  if (known) {
+    return { endpoint: known[1], path: known[0] };
+  }
+  const labelValues = LABEL_VALUES_PATH.exec(path);
+  return labelValues ? { endpoint: 'labels', path: `/api/v1/label/${labelValues[1]}/values` } : undefined;
 }
 
 class RefusedQueryError extends Error {}
@@ -95,6 +112,10 @@ export function createFilterHandler({
   upstreamUrl,
   token,
 }: FilterHandlerProps): RequestHandler {
+  // Requests go only to prom-label-proxy's configured address; a request adds just a known path and its query.
+  const upstreamBase = new URL(upstreamUrl);
+  const sendUpstream = upstreamBase.protocol === 'https:' ? httpsRequest : httpRequest;
+
   async function checkQuery(query: string) {
     const reason = checkApprovedMetrics(await parse(query), approved);
     if (reason) {
@@ -104,13 +125,14 @@ export function createFilterHandler({
 
   return async (req, res) => {
     const url = new URL(req.originalUrl, 'http://filter');
-    const endpoint = endpointOf(url.pathname);
+    const route = routeOf(url.pathname);
+    const endpoint = route?.endpoint;
     if (token && !sameToken(req.headers[TOKEN_HEADER], token)) {
       logger.warn(`Refused ${url.pathname}: missing or wrong token.`, LOG_CONTEXT);
       sendError(res, 403, 'forbidden', 'Not allowed.');
       return;
     }
-    if (!endpoint || (req.method !== 'GET' && req.method !== 'POST')) {
+    if (!route || (req.method !== 'GET' && req.method !== 'POST')) {
       sendError(res, 403, 'forbidden', `${req.method} ${url.pathname} isn't available to tenant metrics.`);
       return;
     }
@@ -188,10 +210,15 @@ export function createFilterHandler({
 
     const forwardBody = form ? Buffer.from(form.toString(), 'utf8') : body;
     const search = params.toString();
-    const target = new URL(`${url.pathname}${search ? `?${search}` : ''}`, upstreamUrl);
-    const upstream = (target.protocol === 'https:' ? httpsRequest : httpRequest)(
-      target,
-      { method: req.method, headers: upstreamHeaders(req.headers, tenants, forwardBody) },
+    const upstream = sendUpstream(
+      {
+        protocol: upstreamBase.protocol,
+        hostname: upstreamBase.hostname,
+        port: upstreamBase.port,
+        path: `${route.path}${search ? `?${search}` : ''}`,
+        method: req.method,
+        headers: upstreamHeaders(req.headers, tenants, forwardBody),
+      },
       (upstreamRes) => {
         res.writeHead(upstreamRes.statusCode, upstreamRes.headers);
         upstreamRes.pipe(res);

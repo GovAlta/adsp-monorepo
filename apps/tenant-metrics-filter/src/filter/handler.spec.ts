@@ -3,7 +3,7 @@ import { createServer, IncomingHttpHeaders, Server } from 'http';
 import { AddressInfo } from 'net';
 import * as request from 'supertest';
 import { Logger } from 'winston';
-import { createFilterHandler, endpointOf, TOKEN_HEADER } from './handler';
+import { createFilterHandler, routeOf, TOKEN_HEADER } from './handler';
 import { InvalidQueryError, PromqlNode } from './promql';
 
 const listen = (server: Server) =>
@@ -219,12 +219,36 @@ describe('filter handler', () => {
       .expect(502);
   });
 
-  it('knows the endpoints tenant Grafana uses', () => {
+  it('sends every request to the configured prom-label-proxy, even when its path names another host', async () => {
+    await request(createApp())
+      .get('//example.invalid/api/v1/query?query=adsp_form_submissions_total')
+      .set(fromGrafana)
+      .expect(200);
+
+    expect(received).toHaveLength(1);
+    expect(received[0].url).toBe('/api/v1/query?query=adsp_form_submissions_total');
+  });
+
+  it('refuses label values for a name that is not a Prometheus label name', async () => {
+    await request(createApp()).get('/api/v1/label/a%2Fb/values').set(fromGrafana).expect(403);
+    await request(createApp()).get('/api/v1/label/a.b/values').set(fromGrafana).expect(403);
+
+    expect(received).toHaveLength(0);
+  });
+
+  it('knows the endpoints tenant Grafana uses, and the path to send on', () => {
     expect(
       ['/api/v1/query', '/api/v1/query_range', '/api/v1/series', '/api/v1/labels', '/api/v1/label/job/values'].map(
-        endpointOf,
+        routeOf,
       ),
-    ).toEqual(['query', 'query', 'series', 'labels', 'labels']);
-    expect(endpointOf('/api/v1/label/job/values/extra')).toBeUndefined();
+    ).toEqual([
+      { endpoint: 'query', path: '/api/v1/query' },
+      { endpoint: 'query', path: '/api/v1/query_range' },
+      { endpoint: 'series', path: '/api/v1/series' },
+      { endpoint: 'labels', path: '/api/v1/labels' },
+      { endpoint: 'labels', path: '/api/v1/label/job/values' },
+    ]);
+    expect(routeOf('/api/v1/label/job/values/extra')).toBeUndefined();
+    expect(routeOf('/api/v1/metadata')).toBeUndefined();
   });
 });
