@@ -33,7 +33,13 @@ Errors use the Prometheus API format, `{"status":"error","errorType":"forbidden"
 
 ## Approved metrics
 
-By default tenants may query the tenant usage metrics that services record (see each service's usage metrics), in their Prometheus form: `adsp_event_*`, `adsp_file_*`, `adsp_form_*`, `adsp_notification_*` and `adsp_pdf_*` counters, gauges and histogram series. Platform metrics, such as HTTP request, benchmark, cache and job metrics, aren't approved even though many carry `adsp_tenant_id`. Set `APPROVED_METRICS` to replace the list.
+By default tenants may query, in their Prometheus form:
+
+- the tenant usage metrics that services record (see each service's usage metrics): `adsp_event_*`, `adsp_file_*`, `adsp_form_*`, `adsp_notification_*`, `adsp_pdf_*` and `adsp_feedback_*` counters, gauges and histogram series;
+- the SDK's HTTP request metrics (`http_server_request_count_total`, `http_server_request_errors_total` and the `http_server_request_duration_milliseconds` histogram), so tenants can see how their own calls to platform APIs are doing;
+- `adsp_tenant_info`, the tenant names, so dashboards show names instead of IDs.
+
+Other platform metrics, such as benchmark, cache and job metrics, aren't approved even though many carry `adsp_tenant_id`. Set `APPROVED_METRICS` to replace the list.
 
 ## Configuration
 
