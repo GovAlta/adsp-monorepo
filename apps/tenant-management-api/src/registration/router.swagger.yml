@@ -158,7 +158,7 @@ paths:
       tags:
         - Application registration
       description: >
-        Retrieves the active revision of the permission catalogue, without the endpoints of each permission. Requires a
+        Retrieves the active revision of the permission catalogue, with the endpoints of each permission. Requires a
         tenant user with the urn:ads:platform:tenant-service:tenant-admin role. When no revision is active, the lists
         are empty.
       x-adsp-roles:
@@ -200,6 +200,18 @@ paths:
                           type: string
                         group:
                           type: string
+                        endpoints:
+                          type: array
+                          description: The service endpoints that the permission allows.
+                          items:
+                            type: object
+                            properties:
+                              method:
+                                type: string
+                                enum: [GET, POST, PUT, PATCH, DELETE]
+                              path:
+                                type: string
+                                description: The path of the endpoint in the service, for example /file/v1/files/:fileId.
               example:
                 groups:
                   - id: files
@@ -211,6 +223,9 @@ paths:
                     description: Download files from the File Service.
                     service: urn:ads:platform:file-service
                     group: files
+                    endpoints:
+                      - method: GET
+                        path: /file/v1/files/:fileId/download
         401:
           $ref: '#/components/responses/RegistrationUnauthorized'
         403:
