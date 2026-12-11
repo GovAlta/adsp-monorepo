@@ -331,7 +331,7 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
   const [allTypeFailures, setAllTypeFailures] = useState<TenantFailure[]>([]);
   const [loadingAllTypeRows, setLoadingAllTypeRows] = useState(true);
   const tenantsApi = useApi<{ tenants?: MemberTenant[]; membershipsAvailable?: boolean }>('/api/tenants?pageSize=1000');
-  const { states } = useTenantConnections();
+  const { states, ready } = useTenantConnections();
   const membershipsAvailable = tenantsApi.data?.membershipsAvailable !== false;
   const canSeeAllTypes = isPlatformUser(session);
   const allTenants = useMemo(() => tenantsApi.data?.tenants ?? [], [tenantsApi.data]);
@@ -342,7 +342,7 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
   );
 
   useEffect(() => {
-    if (tenantsApi.loading || activeTab !== 1) return;
+    if (tenantsApi.loading || !ready || activeTab !== 1) return;
     const connected = memberTenants.filter((tenant) => states[tenant.id] === 'connected');
     if (connected.length === 0) {
       setSubscriptions([]);
@@ -361,10 +361,10 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
     return () => {
       active = false;
     };
-  }, [memberTenants, states, tenantsApi.loading, activeTab]);
+  }, [memberTenants, states, ready, tenantsApi.loading, activeTab]);
 
   useEffect(() => {
-    if (tenantsApi.loading || activeTab !== 2) return;
+    if (tenantsApi.loading || !ready || activeTab !== 2) return;
     const connected = memberTenants.filter((tenant) => states[tenant.id] === 'connected');
     if (connected.length === 0) {
       setTypeRows([]);
@@ -383,10 +383,10 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
     return () => {
       active = false;
     };
-  }, [memberTenants, states, tenantsApi.loading, activeTab]);
+  }, [memberTenants, states, ready, tenantsApi.loading, activeTab]);
 
   useEffect(() => {
-    if (tenantsApi.loading || !canSeeAllTypes || activeTab !== 3) {
+    if (tenantsApi.loading || !ready || !canSeeAllTypes || activeTab !== 3) {
       setLoadingAllTypeRows(false);
       return;
     }
@@ -407,7 +407,7 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
     return () => {
       active = false;
     };
-  }, [allTenants, canSeeAllTypes, tenantsApi.loading, activeTab]);
+  }, [allTenants, canSeeAllTypes, ready, tenantsApi.loading, activeTab]);
 
   const pageLoading = tenantsApi.loading;
 
@@ -481,7 +481,7 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
             onChange={(detail: GoabTabsOnChangeDetail) => setActiveTab(detail.tab)}
           >
             <GoabTab heading="My Subscriptions">
-              <LoadState loading={loadingSubscriptions}>
+              <LoadState loading={loadingSubscriptions || !ready}>
                 {failures.length > 0 && (
                   <GoabCallout type="important">
                     Couldn't load subscriptions for {failures.length} tenant{failures.length === 1 ? '' : 's'}.
@@ -541,7 +541,7 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
               </LoadState>
             </GoabTab>
             <GoabTab heading="All Subscriptions">
-              <LoadState loading={loadingTypeRows}>
+              <LoadState loading={loadingTypeRows || !ready}>
                 {typeFailures.length > 0 && (
                   <GoabCallout type="important">
                     Couldn't load subscription types for {typeFailures.length} tenant
@@ -595,7 +595,7 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
             </GoabTab>
             {canSeeAllTypes && (
               <GoabTab heading="All Notification Types">
-                <LoadState loading={loadingAllTypeRows}>
+                <LoadState loading={loadingAllTypeRows || !ready}>
                   {allTypeFailures.length > 0 && (
                     <GoabCallout type="important">
                       Couldn't load notification types for {allTypeFailures.length} tenant

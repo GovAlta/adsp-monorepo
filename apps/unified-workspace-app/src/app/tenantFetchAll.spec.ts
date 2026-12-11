@@ -44,6 +44,28 @@ describe('fetchPerTenant', () => {
     expect(failures).toEqual([]);
   });
 
+  test('treats a 401 as no results, not a failure', async () => {
+    jest
+      .mocked(tenantFetch)
+      .mockResolvedValue({ ok: false, status: 401, json: async () => ({}) } as unknown as Response);
+
+    const { results, failures } = await fetchPerTenant(tenants, 'notification-service', '/path', async () => [1]);
+
+    expect(results).toEqual([]);
+    expect(failures).toEqual([]);
+  });
+
+  test('treats a 403 as no results, not a failure', async () => {
+    jest
+      .mocked(tenantFetch)
+      .mockResolvedValue({ ok: false, status: 403, json: async () => ({}) } as unknown as Response);
+
+    const { results, failures } = await fetchPerTenant(tenants, 'notification-service', '/path', async () => [1]);
+
+    expect(results).toEqual([]);
+    expect(failures).toEqual([]);
+  });
+
   test('treats any other non-OK status as a failure for that tenant', async () => {
     jest
       .mocked(tenantFetch)
