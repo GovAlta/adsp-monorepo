@@ -175,7 +175,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Change in stored size since the start of the selected time range.",
+      "description": "Change in stored size since the start of the selected time range. Where stored size was not recorded at the start (before the metric existed), it counts from zero.",
       "fieldConfig": {
         "defaults": {
           "color": {
