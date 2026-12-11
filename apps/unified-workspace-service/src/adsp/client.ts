@@ -45,3 +45,19 @@ export async function adspGet<T>(url: string, token?: string): Promise<T> {
   }
   return res.json() as Promise<T>;
 }
+
+export async function adspPatch<T>(url: string, body: unknown, token?: string): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const res = await fetch(url, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`ADSP API ${url} returned HTTP ${res.status}: ${text.substring(0, 200)}`);
+  }
+  return res.json() as Promise<T>;
+}

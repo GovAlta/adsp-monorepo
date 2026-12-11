@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   GoabButton,
+  GoabButtonGroup,
   GoabCallout,
   GoabContainer,
   GoabDropdown,
   GoabDropdownItem,
   GoabFormItem,
   GoabInput,
+  GoabModal,
   GoabSkeleton,
   GoabText,
   GoabTextArea,
@@ -43,6 +45,8 @@ const PRIORITY_CONTAINER: Record<Priority, GoabContainerType> = {
 };
 
 const EMPTY_FORM = { title: '', body: '', priority: 'info' as Priority };
+const TITLE_MAX_LENGTH = 200;
+const BODY_MAX_LENGTH = 5000;
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -55,6 +59,7 @@ export function Announcements({ session }: AnnouncementsProps) {
   const [creating, setCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const isOperator = isPlatformUser(session);
 
@@ -86,7 +91,15 @@ export function Announcements({ session }: AnnouncementsProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: form.title, body: form.body, priority: form.priority }),
       });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) {
+        const body = await r.json().catch(() => null);
+        if (body?.detail?.includes('HTTP 403')) {
+          throw new Error(
+            "Your account doesn't have write access to Announcements configuration yet. Ask the platform team to grant the configuration-admin role on configuration-service.",
+          );
+        }
+        throw new Error(body?.error ?? `HTTP ${r.status}`);
+      }
       setForm(EMPTY_FORM);
       setCreating(false);
       fetchAll();
@@ -97,12 +110,16 @@ export function Announcements({ session }: AnnouncementsProps) {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
+  const handleDelete = async () => {
+    if (!pendingDeleteId) return;
+    await apiFetch(`/api/announcements/${pendingDeleteId}`, { method: 'DELETE' });
+    setPendingDeleteId(null);
     fetchAll();
   };
 
-  const canPost = form.title.trim() !== '' && form.body.trim() !== '' && !submitting;
+  const titleTooLong = form.title.length > TITLE_MAX_LENGTH;
+  const bodyTooLong = form.body.length > BODY_MAX_LENGTH;
+  const canPost = form.title.trim() !== '' && form.body.trim() !== '' && !titleTooLong && !bodyTooLong && !submitting;
 
   return (
     <div className="page">
@@ -131,7 +148,11 @@ export function Announcements({ session }: AnnouncementsProps) {
       {creating && (
         <GoabContainer type="non-interactive" title="New Announcement">
           <div className="form-stack">
-            <GoabFormItem label="Title" requirement="required">
+            <GoabFormItem
+              label="Title"
+              requirement="required"
+              error={titleTooLong ? `Title must be ${TITLE_MAX_LENGTH} characters or fewer.` : undefined}
+            >
               <GoabInput
                 name="announcement-title"
                 value={form.title}
@@ -151,7 +172,11 @@ export function Announcements({ session }: AnnouncementsProps) {
                 <GoabDropdownItem value="critical" label="Critical" />
               </GoabDropdown>
             </GoabFormItem>
-            <GoabFormItem label="Message" requirement="required">
+            <GoabFormItem
+              label="Message"
+              requirement="required"
+              error={bodyTooLong ? `Message must be ${BODY_MAX_LENGTH} characters or fewer.` : undefined}
+            >
               <GoabTextArea
                 name="announcement-body"
                 value={form.body}
@@ -160,6 +185,8 @@ export function Announcements({ session }: AnnouncementsProps) {
                 rows={5}
                 width="100%"
                 maxWidth="100%"
+                countBy="character"
+                maxCount={BODY_MAX_LENGTH}
               />
             </GoabFormItem>
             <div>
@@ -204,14 +231,14 @@ export function Announcements({ session }: AnnouncementsProps) {
                   variant="destructive"
                   size="compact"
                   leadingIcon="trash"
-                  onClick={() => handleDelete(item.id)}
+                  onClick={() => setPendingDeleteId(item.id)}
                 >
                   Delete
                 </GoabButton>
               )}
             </div>
             <div className="announcement__body">
-              <GoabText tag="div" size="body-m" mt="none" mb="none">
+              <GoabText tag="div" size="body-m" maxWidth="none" mt="none" mb="none">
                 {item.body}
               </GoabText>
             </div>
@@ -220,6 +247,27 @@ export function Announcements({ session }: AnnouncementsProps) {
             </GoabText>
           </GoabContainer>
         ))}
+
+      {pendingDeleteId && (
+        <GoabModal
+          open
+          heading="Are you sure you want to delete this announcement?"
+          calloutVariant="emergency"
+          onClose={() => setPendingDeleteId(null)}
+        >
+          <GoabText tag="p" mt="none" mb="none">
+            This action cannot be undone. The announcement will be permanently removed.
+          </GoabText>
+          <GoabButtonGroup alignment="end" gap="compact" mt="s">
+            <GoabButton type="secondary" size="compact" onClick={() => setPendingDeleteId(null)}>
+              Cancel
+            </GoabButton>
+            <GoabButton type="primary" variant="destructive" size="compact" onClick={handleDelete}>
+              Delete
+            </GoabButton>
+          </GoabButtonGroup>
+        </GoabModal>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLinks } from '../links';
 import type { SessionResponse } from '../types';
 import { Overview } from './Overview';
@@ -179,6 +179,35 @@ describe('Overview', () => {
     expect(container.querySelector('goa-notification[type="emergency"]')).toBeTruthy();
   });
 
+  test('shows the latest critical announcement title in the banner', async () => {
+    await renderOverview(baseSession, {
+      announcements: [{ ...announcements[0], priority: 'critical' }],
+    });
+
+    expect(screen.getByText(': Scheduled Maintenance')).toBeTruthy();
+  });
+
+  test('groups multiple critical announcements into a single notification', async () => {
+    const { container } = await renderOverview(baseSession, {
+      announcements: [
+        { ...announcements[0], id: 'c1', priority: 'critical' },
+        { ...announcements[1], id: 'c2', priority: 'critical' },
+      ],
+    });
+
+    expect(container.querySelectorAll('goa-notification[type="emergency"]')).toHaveLength(1);
+    expect(screen.getByText('2 critical announcements')).toBeTruthy();
+  });
+
+  test('shows the critical banner even when the announcement was already acknowledged', async () => {
+    localStorage.setItem('uw.announcements.acknowledged', JSON.stringify(['c1']));
+    const { container } = await renderOverview(baseSession, {
+      announcements: [{ ...announcements[0], id: 'c1', priority: 'critical' }],
+    });
+
+    expect(container.querySelector('goa-notification[type="emergency"]')).toBeTruthy();
+  });
+
   test('does not show warning announcements as notifications', async () => {
     const { container } = await renderOverview(baseSession, { announcements: [announcements[0]] });
 
@@ -195,6 +224,18 @@ describe('Overview', () => {
     await renderOverview(baseSession);
 
     expect(screen.getByText('Welcome to ADSP')).toBeTruthy();
+  });
+
+  test('shows the total announcement count next to Platform Updates', async () => {
+    const { container } = await renderOverview(baseSession);
+
+    expect(within(container.querySelector('.overview__secondary') as HTMLElement).getByText('(2)')).toBeTruthy();
+  });
+
+  test('hides the count next to Platform Updates when there are no announcements', async () => {
+    const { container } = await renderOverview(baseSession, { announcements: [] });
+
+    expect(within(container.querySelector('.overview__secondary') as HTMLElement).queryByText(/^\(\d+\)$/)).toBeNull();
   });
 
   test('shows recent activity events', async () => {

@@ -34,7 +34,6 @@ interface WorkspaceLayoutProps {
   sections: WorkspaceSection[];
   activeHash: string;
   onNavigate: (hash: string) => void;
-  unreadAnnouncements?: number;
   children: ReactNode;
 }
 
@@ -44,18 +43,7 @@ function platformRoleLabel(session: SessionResponse): string | null {
   return null;
 }
 
-function unreadLabel(count: number): string {
-  return count > 9 ? '9+' : String(count);
-}
-
-export function WorkspaceLayout({
-  session,
-  sections,
-  activeHash,
-  onNavigate,
-  unreadAnnouncements = 0,
-  children,
-}: WorkspaceLayoutProps) {
+export function WorkspaceLayout({ session, sections, activeHash, onNavigate, children }: WorkspaceLayoutProps) {
   const [navOpen, setNavOpen] = useState(false);
   const { environment, groups: linkGroups } = useLinks();
   const roleLabel = platformRoleLabel(session);
@@ -107,22 +95,6 @@ export function WorkspaceLayout({
           secondaryText="Alberta Digital Service Platform"
         >
           <div slot="utilities" className="workspace__utilities">
-            <span className="workspace__alert">
-              <GoabButton
-                type="tertiary"
-                size="compact"
-                leadingIcon="megaphone"
-                onClick={() => onNavigate('announcements')}
-              >
-                Announcements
-                {unreadAnnouncements > 0 && <span className="sr-only">, {unreadAnnouncements} unread</span>}
-              </GoabButton>
-              {unreadAnnouncements > 0 && (
-                <span className="workspace__alert-badge" aria-hidden="true">
-                  <GoabBadge type="emergency" emphasis="strong" content={unreadLabel(unreadAnnouncements)} />
-                </span>
-              )}
-            </span>
             <div className="workspace__user" title={displayName}>
               <span className="workspace__avatar" aria-hidden="true">
                 {displayName.charAt(0).toUpperCase()}
@@ -173,14 +145,6 @@ export function WorkspaceLayout({
                         />
                       </span>
                       {section.label}
-                      {section.hash === 'announcements' && unreadAnnouncements > 0 && (
-                        <>
-                          <span className="sr-only">, {unreadAnnouncements} unread</span>
-                          <span className="workspace__nav-badge" aria-hidden="true">
-                            <GoabBadge type="emergency" emphasis="strong" content={unreadLabel(unreadAnnouncements)} />
-                          </span>
-                        </>
-                      )}
                     </a>
                   ))}
                 </Fragment>

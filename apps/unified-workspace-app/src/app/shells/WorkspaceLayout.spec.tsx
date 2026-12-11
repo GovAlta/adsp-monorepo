@@ -344,66 +344,6 @@ describe('WorkspaceLayout', () => {
     expect(container.querySelector('goa-side-menu > a[href="#audit"]')?.textContent).toBe('Audit Log');
   });
 
-  test('goes to announcements from the header shortcut', () => {
-    const { container, onNavigate } = renderLayout();
-
-    fireEvent(container.querySelector('.workspace__alert goa-button') as HTMLElement, new CustomEvent('_click'));
-
-    expect(onNavigate).toHaveBeenCalledWith('announcements');
-  });
-
-  test('labels the announcements shortcut with text', () => {
-    const { container } = renderLayout();
-
-    expect(container.querySelector('.workspace__alert goa-button')?.textContent).toBe('Announcements');
-  });
-
-  test('shows no unread badge when there are no unread announcements', () => {
-    const { container } = renderLayout();
-
-    expect(container.querySelector('.workspace__alert-badge')).toBeNull();
-  });
-
-  test('shows the unread announcement count on the header shortcut', () => {
-    const { container } = renderLayout({ unreadAnnouncements: 3 });
-
-    expect(container.querySelector('.workspace__alert-badge goa-badge')?.getAttribute('content')).toBe('3');
-  });
-
-  test('caps the unread announcement count at 9+', () => {
-    const { container } = renderLayout({ unreadAnnouncements: 12 });
-
-    expect(container.querySelector('.workspace__alert-badge goa-badge')?.getAttribute('content')).toBe('9+');
-  });
-
-  test('announces the unread count to screen readers on the header shortcut', () => {
-    const { container } = renderLayout({ unreadAnnouncements: 2 });
-
-    expect(container.querySelector('.workspace__alert .sr-only')?.textContent).toBe(', 2 unread');
-  });
-
-  test('shows the unread count beside the announcements menu item', () => {
-    const { container } = renderLayout({ unreadAnnouncements: 2 });
-
-    expect(container.querySelector('goa-side-menu > a[href="#announcements"] goa-badge')?.getAttribute('content')).toBe(
-      '2',
-    );
-  });
-
-  test('announces the unread count to screen readers in the menu', () => {
-    const { container } = renderLayout({ unreadAnnouncements: 2 });
-
-    expect(container.querySelector('goa-side-menu > a[href="#announcements"] .sr-only')?.textContent).toBe(
-      ', 2 unread',
-    );
-  });
-
-  test('shows no unread count beside the announcements menu item when there are none', () => {
-    const { container } = renderLayout();
-
-    expect(container.querySelector('goa-side-menu > a[href="#announcements"] goa-badge')).toBeNull();
-  });
-
   test('ends the Token Handler session when the header Sign out is selected', () => {
     sessionStorage.setItem('adsp-tenant-sign-in', '{}');
     const { container } = renderLayout();
