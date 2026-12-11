@@ -1,8 +1,9 @@
 import { adspId } from '@abgov/adsp-service-sdk';
 import { createErrorHandler } from '@core-services/core-common';
 import {
+  ADSP_ADMIN_ROLE,
   ApplicationRegistration,
-  ApplicationRegistrations,
+  CORE_REGISTERING_TENANT,
   emptyCatalogue,
   TENANT_ADMIN_ROLE,
 } from '@core-services/permission-catalogue';
@@ -27,6 +28,16 @@ describe('application registration router', () => {
     roles: [TENANT_ADMIN_ROLE],
     token: { bearer: 'admin-token' },
   };
+  const coreAdmin = {
+    id: 'c-1',
+    name: 'Core Admin',
+    isCore: true,
+    roles: [ADSP_ADMIN_ROLE],
+    token: { bearer: 'core-token' },
+  };
+  const acme = tenantId.toString();
+  const beta = 'urn:ads:platform:tenant-service:v2:/tenants/beta';
+  const core = CORE_REGISTERING_TENANT;
 
   const realmClients: (Pick<RealmClient, 'id' | 'clientId'> & Partial<RealmClient> & { roles: string[] })[] = [
     {
@@ -45,15 +56,32 @@ describe('application registration router', () => {
     { id: 'k8', clientId: 'intake-worker', serviceAccountsEnabled: true, roles: ['worker'] },
   ];
 
+  const registrationOf = (
+    clientId: string,
+    overrides: Partial<ApplicationRegistration> = {},
+  ): ApplicationRegistration => ({
+    registeringTenantId: acme,
+    tenantScope: { type: 'selected', tenantIds: [acme] },
+    clientId,
+    enabled: false,
+    roles: {},
+    ...overrides,
+  });
   const formAdminApp = (): ApplicationRegistration => ({
+    registeringTenantId: acme,
+    tenantScope: { type: 'selected', tenantIds: [acme] },
     clientId: 'form-admin-app',
     enabled: true,
     roles: { 'form-reviewer': ['formDefinition.read'] },
     lastChange: { userId: 'u-0', userName: 'Earlier Admin', at: earlier },
   });
 
-  let registrations: ApplicationRegistrations;
-  const store: jest.Mocked<RegistrationStore> = { getAll: jest.fn(), save: jest.fn(), delete: jest.fn() };
+  // An in-memory registry with the store's semantics: change applies to one registering tenant's client.
+  let registry: ApplicationRegistration[];
+  const isOf = (registeringTenantId: string, clientId: string) => (registration: ApplicationRegistration) =>
+    registration.registeringTenantId === registeringTenantId && registration.clientId === clientId;
+  const stored = (registeringTenantId: string, clientId: string) => registry.find(isOf(registeringTenantId, clientId));
+  const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn() };
   const keycloak: jest.Mocked<RegistrationKeycloak> = { listClients: jest.fn(), listClientRoles: jest.fn() };
   const createKeycloak = jest.fn(() => keycloak);
   const getActiveCatalogue = jest.fn();
@@ -87,8 +115,16 @@ describe('application registration router', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     createKeycloak.mockImplementation(() => keycloak);
-    registrations = { 'form-admin-app': formAdminApp() };
-    store.getAll.mockImplementation(async () => registrations);
+    registry = [formAdminApp()];
+    store.list.mockImplementation(async (registeringTenantId) =>
+      registry.filter((registration) => registration.registeringTenantId === registeringTenantId),
+    );
+    store.change.mockImplementation(async (registeringTenantId, clientId, apply) => {
+      const matches = isOf(registeringTenantId, clientId);
+      const changed = apply(registry.find(matches));
+      registry = [...registry.filter((registration) => !matches(registration)), ...(changed ? [changed] : [])];
+      return changed;
+    });
     keycloak.listClients.mockResolvedValue(
       realmClients.map(({ roles: _roles, ...client }) => ({
         bearerOnly: false,
@@ -104,10 +140,10 @@ describe('application registration router', () => {
   });
 
   describe('access', () => {
-    it('refuses a core user', async () => {
-      const res = await api({ ...admin, isCore: true }).get(`${REGISTRATION_API_PATH}/registrations`);
+    it('refuses a core user without the adsp-admin role', async () => {
+      const res = await api({ ...coreAdmin, roles: [TENANT_ADMIN_ROLE] }).get(`${REGISTRATION_API_PATH}/registrations`);
       expect(res.status).toBe(403);
-      expect(store.getAll).not.toHaveBeenCalled();
+      expect(store.list).not.toHaveBeenCalled();
     });
 
     it('refuses a tenant user without the tenant-admin role', async () => {
@@ -115,13 +151,37 @@ describe('application registration router', () => {
         `${REGISTRATION_API_PATH}/registrations`,
       );
       expect(res.status).toBe(403);
-      expect(store.getAll).not.toHaveBeenCalled();
+      expect(store.list).not.toHaveBeenCalled();
+    });
+
+    it('refuses a tenant user who has adsp-admin but not the tenant-admin role', async () => {
+      const res = await api({ ...admin, roles: [ADSP_ADMIN_ROLE] }).get(`${REGISTRATION_API_PATH}/registrations`);
+      expect(res.status).toBe(403);
+      expect(store.list).not.toHaveBeenCalled();
     });
 
     it('uses only the tenant and realm of the request, with the admin token', async () => {
       await api().get(`${REGISTRATION_API_PATH}/registrations`).expect(200);
-      expect(store.getAll).toHaveBeenCalledWith(tenantId);
+      expect(store.list).toHaveBeenCalledWith(acme);
       expect(createKeycloak).toHaveBeenCalledWith('acme', 'admin-token');
+    });
+
+    it('lists only the core registrations for a core adsp-admin, with the core realm', async () => {
+      registry = [formAdminApp(), registrationOf('urn:ads:platform:tenant-admin-app', { registeringTenantId: core })];
+      const res = await api(coreAdmin).get(`${REGISTRATION_API_PATH}/registrations`).expect(200);
+
+      expect(res.body.registrations.map(({ clientId }) => clientId)).toEqual(['urn:ads:platform:tenant-admin-app']);
+      expect(createKeycloak).toHaveBeenCalledWith('core', 'core-token');
+    });
+
+    it('keeps a tenant registration and a core registration of the same client ID apart', async () => {
+      registry = [formAdminApp(), { ...formAdminApp(), registeringTenantId: core, tenantScope: { type: 'all' } }];
+
+      const tenantList = await api().get(`${REGISTRATION_API_PATH}/registrations`).expect(200);
+      const coreList = await api(coreAdmin).get(`${REGISTRATION_API_PATH}/registrations`).expect(200);
+
+      expect(tenantList.body.registrations.map(({ registeringTenantId }) => registeringTenantId)).toEqual([acme]);
+      expect(coreList.body.registrations.map(({ registeringTenantId }) => registeringTenantId)).toEqual([core]);
     });
 
     it('responds 403 when Keycloak refuses the admin token', async () => {
@@ -162,22 +222,28 @@ describe('application registration router', () => {
         ],
       });
     });
+
+    it('returns the platform app clients of the core realm to a core adsp-admin', async () => {
+      const res = await api(coreAdmin).get(`${REGISTRATION_API_PATH}/clients`).expect(200);
+      expect(res.body.clients.map(({ clientId }) => clientId)).toContain('urn:ads:platform:tenant-admin-app');
+    });
   });
 
   describe('GET /registrations', () => {
     it('returns views sorted by client ID, with client name, client roles and issues', async () => {
-      registrations = {
-        'form-admin-app': {
+      registry = [
+        registrationOf('intake-portal', { roles: { applicant: ['formDefinition.read'] } }),
+        {
           ...formAdminApp(),
           roles: { 'form-reviewer': ['formDefinition.read', 'x.gone'], old: ['formDefinition.read'] },
         },
-        'intake-portal': { clientId: 'intake-portal', enabled: false, roles: { applicant: ['formDefinition.read'] } },
-      };
+        registrationOf('team/app', { registeringTenantId: beta }),
+      ];
       const res = await api().get(`${REGISTRATION_API_PATH}/registrations`).expect(200);
 
       expect(res.body.registrations.map(({ clientId }) => clientId)).toEqual(['form-admin-app', 'intake-portal']);
       expect(res.body.registrations[0]).toEqual({
-        ...registrations['form-admin-app'],
+        ...registry[1],
         clientName: 'Form Admin App',
         clientRoles: ['form-reviewer', 'form-supervisor', 'form-auditor'],
         issues: { clientMissing: false, unknownRoles: ['old'], unknownPermissions: ['x.gone'] },
@@ -190,7 +256,7 @@ describe('application registration router', () => {
     });
 
     it('returns a registration whose client was deleted, with clientMissing', async () => {
-      registrations = { 'old-app': { clientId: 'old-app', enabled: true, roles: { user: ['formDefinition.read'] } } };
+      registry = [registrationOf('old-app', { enabled: true, roles: { user: ['formDefinition.read'] } })];
       const res = await api().get(`${REGISTRATION_API_PATH}/registrations`).expect(200);
 
       expect(res.body.registrations[0]).toMatchObject({
@@ -203,7 +269,7 @@ describe('application registration router', () => {
 
   describe('GET /registrations/:clientId', () => {
     it.each(['urn:ads:acme:intake-app', 'team/app'])('finds the registration of %s from its encoded ID', async (id) => {
-      registrations = { [id]: { clientId: id, enabled: false, roles: {} } };
+      registry = [registrationOf(id)];
       const res = await api()
         .get(`${REGISTRATION_API_PATH}/registrations/${encodeURIComponent(id)}`)
         .expect(200);
@@ -217,6 +283,11 @@ describe('application registration router', () => {
     it('responds 404 for the name of an inherited object property', async () => {
       await api().get(`${REGISTRATION_API_PATH}/registrations/constructor`).expect(404);
     });
+
+    it('responds 404 for a registration of another tenant', async () => {
+      registry = [registrationOf('intake-portal', { registeringTenantId: beta })];
+      await api().get(`${REGISTRATION_API_PATH}/registrations/intake-portal`).expect(404);
+    });
   });
 
   describe('POST /registrations', () => {
@@ -229,12 +300,14 @@ describe('application registration router', () => {
       }).expect(201);
 
       const saved = {
+        registeringTenantId: acme,
+        tenantScope: { type: 'selected', tenantIds: [acme] },
         clientId: 'intake-portal',
         enabled: false,
         roles: { applicant: ['formDefinition.read'] },
         lastChange: { userId: 'u-1', userName: 'Jane Admin', at: now.toISOString() },
       };
-      expect(store.save).toHaveBeenCalledWith(tenantId, saved);
+      expect(stored(acme, 'intake-portal')).toEqual(saved);
       expect(res.body).toMatchObject({ ...saved, clientName: 'Intake Portal', clientRoles: ['applicant'] });
       expect(recordedActions()).toEqual(['application-registration.created']);
       expect(auditService.record.mock.calls[0][1]).toMatchObject({
@@ -246,27 +319,89 @@ describe('application registration router', () => {
 
     it('responds 409 when the client already has a registration', async () => {
       await create({ clientId: 'form-admin-app', roles: {} }).expect(409);
-      expect(store.save).not.toHaveBeenCalled();
+      expect(registry).toEqual([formAdminApp()]);
+    });
+
+    it("uses the tenant admin's own tenant as the scope, whatever scope the request names", async () => {
+      await create({ clientId: 'intake-portal', roles: {}, tenantScope: { type: 'all' } }).expect(201);
+      expect(stored(acme, 'intake-portal').tenantScope).toEqual({ type: 'selected', tenantIds: [acme] });
+    });
+
+    it('stores a core registration that applies in no tenant when the core admin names no scope', async () => {
+      const res = await api(coreAdmin)
+        .post(`${REGISTRATION_API_PATH}/registrations`)
+        .send({ clientId: 'urn:ads:platform:tenant-admin-app', roles: {} })
+        .expect(201);
+
+      expect(stored(core, 'urn:ads:platform:tenant-admin-app').tenantScope).toEqual({
+        type: 'selected',
+        tenantIds: [],
+      });
+      expect(res.body.registeringTenantId).toBe(core);
+    });
+
+    it('logs a core registration change with its scope, and sends no audit event, which needs a tenant', async () => {
+      await api(coreAdmin)
+        .post(`${REGISTRATION_API_PATH}/registrations`)
+        .send({ clientId: 'urn:ads:platform:tenant-admin-app', roles: {}, tenantScope: { type: 'all' } })
+        .expect(201);
+
+      expect(auditService.record).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.stringMatching(/urn:ads:platform:tenant-admin-app.*Core Admin.*Scope: all tenants/),
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      {},
+      { type: 'selected' },
+      { type: 'all', tenantIds: [acme] },
+      { type: 'selected', tenantIds: [acme], note: 'x' },
+      { type: 'selected', tenantIds: [acme, acme] },
+      { type: 'selected', tenantIds: [''] },
+      { type: 'some' },
+      'all',
+    ])('responds 400 when the tenant scope is %j, and stores nothing', async (tenantScope) => {
+      await api(coreAdmin)
+        .post(`${REGISTRATION_API_PATH}/registrations`)
+        .send({ clientId: 'urn:ads:platform:tenant-admin-app', roles: {}, tenantScope })
+        .expect(400);
+      expect(stored(core, 'urn:ads:platform:tenant-admin-app')).toBeUndefined();
+    });
+
+    it('stores the scope that a core admin names', async () => {
+      await api(coreAdmin)
+        .post(`${REGISTRATION_API_PATH}/registrations`)
+        .send({ clientId: 'urn:ads:platform:tenant-admin-app', roles: {}, tenantScope: { type: 'all' } })
+        .expect(201);
+      expect(stored(core, 'urn:ads:platform:tenant-admin-app').tenantScope).toEqual({ type: 'all' });
+    });
+
+    it('stores a tenant registration of a client that core already registered', async () => {
+      registry = [{ ...formAdminApp(), registeringTenantId: core }];
+      await create({ clientId: 'form-admin-app', roles: {} }).expect(201);
+      expect(registry.map(({ registeringTenantId }) => registeringTenantId)).toEqual([core, acme]);
     });
 
     it.each(['intake-api', 'intake-worker', 'urn:ads:platform:tenant-admin-app', 'ghost-app'])(
       'responds 400 for the client %s that cannot be registered',
       async (clientId) => {
         await create({ clientId, roles: {} }).expect(400);
-        expect(store.save).not.toHaveBeenCalled();
+        expect(stored(acme, clientId)).toBeUndefined();
       },
     );
 
     it('responds 400 with errors for a role that the client does not have', async () => {
       const res = await create({ clientId: 'intake-portal', roles: { ghost: ['formDefinition.read'] } }).expect(400);
       expect(res.body.errors).toEqual([{ path: 'roles.ghost', message: "Role 'ghost' is not a role of the client." }]);
-      expect(store.save).not.toHaveBeenCalled();
+      expect(registry).toEqual([formAdminApp()]);
     });
 
     it('responds 400 for any permission when no catalogue revision is active', async () => {
       getActiveCatalogue.mockResolvedValue(emptyCatalogue());
       await create({ clientId: 'intake-portal', roles: { applicant: ['formDefinition.read'] } }).expect(400);
-      expect(store.save).not.toHaveBeenCalled();
+      expect(registry).toEqual([formAdminApp()]);
     });
 
     it('responds 400 when the client ID is missing', async () => {
@@ -277,7 +412,7 @@ describe('application registration router', () => {
       'responds 400 when roles is %j',
       async (roles) => {
         await create({ clientId: 'intake-portal', roles }).expect(400);
-        expect(store.save).not.toHaveBeenCalled();
+        expect(registry).toEqual([formAdminApp()]);
       },
     );
 
@@ -285,7 +420,11 @@ describe('application registration router', () => {
       await create({ clientId: 'intake-portal', roles: { applicant: ['formDefinition.read'] } }).expect(201);
       expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
         before: null,
-        after: { enabled: false, roles: { applicant: ['formDefinition.read'] } },
+        after: {
+          enabled: false,
+          roles: { applicant: ['formDefinition.read'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
       });
     });
   });
@@ -303,7 +442,9 @@ describe('application registration router', () => {
         expectedLastChangeAt: earlier,
       }).expect(200);
 
-      expect(store.save).toHaveBeenCalledWith(tenantId, {
+      expect(stored(acme, 'form-admin-app')).toEqual({
+        registeringTenantId: acme,
+        tenantScope: { type: 'selected', tenantIds: [acme] },
         clientId: 'form-admin-app',
         enabled: true,
         roles: { 'form-reviewer': ['formDefinition.read', 'formDefinition.create'] },
@@ -312,8 +453,16 @@ describe('application registration router', () => {
       expect(res.body.lastChange.at).toBe(now.toISOString());
       expect(recordedActions()).toEqual(['application-registration.updated']);
       expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
-        before: { enabled: true, roles: { 'form-reviewer': ['formDefinition.read'] } },
-        after: { enabled: true, roles: { 'form-reviewer': ['formDefinition.read', 'formDefinition.create'] } },
+        before: {
+          enabled: true,
+          roles: { 'form-reviewer': ['formDefinition.read'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
+        after: {
+          enabled: true,
+          roles: { 'form-reviewer': ['formDefinition.read', 'formDefinition.create'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
       });
     });
 
@@ -323,7 +472,7 @@ describe('application registration router', () => {
     });
 
     it('records enabled when the registration is turned on', async () => {
-      registrations['form-admin-app'].enabled = false;
+      registry[0].enabled = false;
       await update({ enabled: true, roles: formAdminApp().roles, expectedLastChangeAt: earlier }).expect(200);
       expect(recordedActions()).toEqual(['application-registration.updated', 'application-registration.enabled']);
     });
@@ -332,13 +481,44 @@ describe('application registration router', () => {
       await update({ enabled: false, roles: {}, expectedLastChangeAt: null }, 'intake-portal').expect(404);
     });
 
+    it('responds 404 for a registration of another tenant, and leaves it unchanged', async () => {
+      const other = registrationOf('intake-portal', { registeringTenantId: beta });
+      registry = [other];
+      await update({ enabled: false, roles: {}, expectedLastChangeAt: null }, 'intake-portal').expect(404);
+      expect(registry).toEqual([other]);
+    });
+
+    it("keeps the stored scope when a tenant admin's update names another scope", async () => {
+      await update({
+        enabled: true,
+        roles: formAdminApp().roles,
+        expectedLastChangeAt: earlier,
+        tenantScope: { type: 'all' },
+      }).expect(200);
+      expect(stored(acme, 'form-admin-app').tenantScope).toEqual({ type: 'selected', tenantIds: [acme] });
+    });
+
+    it('stores the new scope of a core registration', async () => {
+      registry = [{ ...formAdminApp(), registeringTenantId: core, tenantScope: { type: 'selected', tenantIds: [] } }];
+      await api(coreAdmin)
+        .put(`${REGISTRATION_API_PATH}/registrations/form-admin-app`)
+        .send({
+          enabled: true,
+          roles: formAdminApp().roles,
+          expectedLastChangeAt: earlier,
+          tenantScope: { type: 'selected', tenantIds: [acme, beta] },
+        })
+        .expect(200);
+      expect(stored(core, 'form-admin-app').tenantScope).toEqual({ type: 'selected', tenantIds: [acme, beta] });
+    });
+
     it('responds 409 when the registration changed after it was read', async () => {
       await update({
         enabled: true,
         roles: formAdminApp().roles,
         expectedLastChangeAt: '2026-12-01T00:00:00.000Z',
       }).expect(409);
-      expect(store.save).not.toHaveBeenCalled();
+      expect(registry).toEqual([formAdminApp()]);
     });
 
     it('responds 409 when the client expected a never-saved registration', async () => {
@@ -353,15 +533,13 @@ describe('application registration router', () => {
     });
 
     it('responds 400 when the client was deleted from the realm', async () => {
-      registrations = {
-        'old-app': { clientId: 'old-app', enabled: false, roles: {}, lastChange: formAdminApp().lastChange },
-      };
+      registry = [registrationOf('old-app', { lastChange: formAdminApp().lastChange })];
       await update({ enabled: false, roles: {}, expectedLastChangeAt: earlier }, 'old-app').expect(400);
     });
 
     it('responds 400 when a role value is not a list', async () => {
       await update({ enabled: false, roles: { 'form-reviewer': {} }, expectedLastChangeAt: earlier }).expect(400);
-      expect(store.save).not.toHaveBeenCalled();
+      expect(registry).toEqual([formAdminApp()]);
     });
 
     it('responds 400 when expectedLastChangeAt is missing', async () => {
@@ -372,26 +550,37 @@ describe('application registration router', () => {
   describe('DELETE /registrations/:clientId', () => {
     it('deletes the registration and records the change', async () => {
       await api().delete(`${REGISTRATION_API_PATH}/registrations/form-admin-app`).expect(204);
-      expect(store.delete).toHaveBeenCalledWith(tenantId, 'form-admin-app');
+      expect(stored(acme, 'form-admin-app')).toBeUndefined();
       expect(recordedActions()).toEqual(['application-registration.deleted']);
       expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/form-admin-app.*Jane Admin/), expect.anything());
     });
 
     it('responds 404 when there is no registration', async () => {
       await api().delete(`${REGISTRATION_API_PATH}/registrations/intake-portal`).expect(404);
-      expect(store.delete).not.toHaveBeenCalled();
+      expect(registry).toEqual([formAdminApp()]);
     });
 
     it('responds 404 for the name of an inherited object property, and records nothing', async () => {
       await api().delete(`${REGISTRATION_API_PATH}/registrations/constructor`).expect(404);
-      expect(store.delete).not.toHaveBeenCalled();
+      expect(registry).toEqual([formAdminApp()]);
       expect(auditService.record).not.toHaveBeenCalled();
+    });
+
+    it('responds 404 for a registration of another tenant, and leaves it in place', async () => {
+      const other = registrationOf('intake-portal', { registeringTenantId: beta });
+      registry = [other];
+      await api().delete(`${REGISTRATION_API_PATH}/registrations/intake-portal`).expect(404);
+      expect(registry).toEqual([other]);
     });
 
     it('records the deleted mappings in the change set', async () => {
       await api().delete(`${REGISTRATION_API_PATH}/registrations/form-admin-app`).expect(204);
       expect(auditService.record.mock.calls[0][1].changeSet).toEqual({
-        before: { enabled: true, roles: { 'form-reviewer': ['formDefinition.read'] } },
+        before: {
+          enabled: true,
+          roles: { 'form-reviewer': ['formDefinition.read'] },
+          tenantScope: { type: 'selected', tenantIds: [acme] },
+        },
         after: null,
       });
     });

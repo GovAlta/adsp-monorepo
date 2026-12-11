@@ -66,7 +66,7 @@ export const RegistrationAuditActions: AuditAction[] = [
 
 export function toRegistrationAuditDetails(
   user: User,
-  { tenantId, clientId }: { tenantId: AdspId; clientId: string },
+  { tenantId, clientId }: { tenantId?: AdspId; clientId: string },
   { changeSet }: { changeSet?: AuditChangeSet } = {},
 ): AuditRecordDetails {
   return {
