@@ -130,6 +130,14 @@ describe('RegistrationEditor', () => {
     expect(goaElement('registration-permission-form.create')).toBeTruthy();
   });
 
+  it('groups the permission checkboxes of each catalogue group under the group name', () => {
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+
+    const group = screen.getByRole('group', { name: 'Forms permissions' });
+
+    expect(group.querySelector('[testid="registration-permission-form.read"]')).toBeTruthy();
+  });
+
   it('shows the method and path of each endpoint under its permission', () => {
     render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
     const checkbox = goaElement('registration-permission-form.read');

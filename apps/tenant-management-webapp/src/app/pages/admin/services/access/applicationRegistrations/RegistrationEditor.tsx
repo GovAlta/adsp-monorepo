@@ -316,33 +316,35 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
                     </GoabButtonGroup>
                     {/* Not GoabCheckboxList: under React 18 its value array arrives as a string, which unchecks every box. */}
                     <GoabFormItem label={`${group.name} permissions`}>
-                      {groupPermissions.map((permission) => (
-                        <GoabCheckbox
-                          key={permission.id}
-                          name={permission.id}
-                          value={permission.id}
-                          checked={selectedInGroup.includes(permission.id)}
-                          text={permission.id}
-                          description={
-                            <>
-                              {`${permission.name}. ${permission.description}`}
-                              {permission.endpoints?.length > 0 && (
-                                <EndpointLines>
-                                  {permission.endpoints.map((endpoint) => (
-                                    <li key={endpointText(endpoint)}>
-                                      <code>{endpointText(endpoint)}</code>
-                                    </li>
-                                  ))}
-                                </EndpointLines>
-                              )}
-                            </>
-                          }
-                          onChange={(detail: GoabCheckboxOnChangeDetail) =>
-                            setRoles(setGroup(roles, selectedRole, [permission.id], detail.checked))
-                          }
-                          testId={`registration-permission-${permission.id}`}
-                        />
-                      ))}
+                      <PermissionChecks role="group" aria-label={`${group.name} permissions`}>
+                        {groupPermissions.map((permission) => (
+                          <GoabCheckbox
+                            key={permission.id}
+                            name={permission.id}
+                            value={permission.id}
+                            checked={selectedInGroup.includes(permission.id)}
+                            text={permission.id}
+                            description={
+                              <>
+                                {`${permission.name}. ${permission.description}`}
+                                {permission.endpoints?.length > 0 && (
+                                  <EndpointLines>
+                                    {permission.endpoints.map((endpoint) => (
+                                      <li key={endpointText(endpoint)}>
+                                        <code>{endpointText(endpoint)}</code>
+                                      </li>
+                                    ))}
+                                  </EndpointLines>
+                                )}
+                              </>
+                            }
+                            onChange={(detail: GoabCheckboxOnChangeDetail) =>
+                              setRoles(setGroup(roles, selectedRole, [permission.id], detail.checked))
+                            }
+                            testId={`registration-permission-${permission.id}`}
+                          />
+                        ))}
+                      </PermissionChecks>
                     </GoabFormItem>
                   </GoabAccordion>
                 );
@@ -457,6 +459,12 @@ const SummaryHeader = styled.div`
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
+  gap: var(--goa-space-m);
+`;
+
+const PermissionChecks = styled.div`
+  display: flex;
+  flex-direction: column;
   gap: var(--goa-space-m);
 `;
 
