@@ -16,8 +16,6 @@ import type { GoabCheckboxOnChangeDetail, GoabDropdownOnChangeDetail } from '@ab
 import {
   findRegistrationIssues,
   normalizeRoles,
-  Permission,
-  PermissionEndpoint,
   RegistrationRoles,
   RegistrationView,
   TenantCatalogue,
@@ -30,6 +28,7 @@ import {
   RegistrationNotFoundError,
   RegistrationValidationError,
 } from './registrationApi';
+import { endpointText, PermissionList } from './PermissionList';
 import { removeUnknown, setGroup } from './registrationEdits';
 import { EditTarget, REGISTRATION_GONE_MESSAGE, targetClientId } from './types';
 
@@ -42,7 +41,6 @@ interface RegistrationEditorProps {
 
 const CONFLICT_MESSAGE = 'Someone else saved this registration. Reload it to see their changes.';
 const serviceLabel = (service: string) => service.split(':').pop();
-const endpointText = ({ method, path }: PermissionEndpoint) => `${method} ${path}`;
 const permissionsText = (count: number) => (count ? `${count} permission${count === 1 ? '' : 's'}` : 'not mapped');
 
 export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({ api, target, catalogue, onDone }) => {
@@ -64,10 +62,6 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
   const [saving, setSaving] = useState(false);
 
   const permissionIds = useMemo(() => catalogue.permissions.map(({ id }) => id), [catalogue]);
-  const permissionById = useMemo(
-    () => new Map<string, Permission>(catalogue.permissions.map((permission) => [permission.id, permission])),
-    [catalogue],
-  );
   const current = { clientId, enabled, roles };
   const issues = findRegistrationIssues(current, { clientRoles: clientMissing ? null : clientRoles, permissionIds });
   const errors = validateRegistration(current, { clientRoles, permissionIds });
@@ -256,25 +250,12 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
                   </Secondary>
                 </SummaryHeader>
                 {rolePermissions.length > 0 && (
-                  <SummaryList>
-                    {rolePermissions.map((id) => (
-                      <li key={id} data-testid={`registration-summary-${id}`}>
-                        <strong>{id}</strong>
-                        {issues.unknownPermissions.includes(id) ? (
-                          <GoabBadge type="important" content="Not in catalogue" icon={false} />
-                        ) : (
-                          <SummaryEndpoints>
-                            {(permissionById.get(id)?.endpoints ?? []).map((endpoint, index) => (
-                              <React.Fragment key={endpointText(endpoint)}>
-                                {index > 0 && ', '}
-                                <code>{endpointText(endpoint)}</code>
-                              </React.Fragment>
-                            ))}
-                          </SummaryEndpoints>
-                        )}
-                      </li>
-                    ))}
-                  </SummaryList>
+                  <PermissionList
+                    permissionIds={rolePermissions}
+                    catalogue={catalogue}
+                    unknownPermissions={issues.unknownPermissions}
+                    testIdPrefix="registration-summary"
+                  />
                 )}
               </Summary>
 
@@ -475,25 +456,5 @@ const EndpointLines = styled.ul`
   margin: var(--goa-space-xs) 0 0;
   padding: 0;
   list-style: none;
-  overflow-wrap: anywhere;
-`;
-
-const SummaryList = styled.ul`
-  display: flex;
-  flex-direction: column;
-  gap: var(--goa-space-xs);
-  margin: var(--goa-space-s) 0 0;
-  padding: 0;
-  list-style: none;
-
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: var(--goa-space-s);
-  }
-`;
-
-const SummaryEndpoints = styled.span`
   overflow-wrap: anywhere;
 `;
