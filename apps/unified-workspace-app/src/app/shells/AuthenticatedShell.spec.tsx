@@ -8,7 +8,6 @@ import { AuthenticatedShell } from './AuthenticatedShell';
 jest.mock('../links', () => ({
   useLinks: () => ({ environment: 'adsp-dev', tenantAdminUrl: null, groups: [] }),
 }));
-jest.mock('./useUnreadAnnouncements', () => ({ useUnreadAnnouncements: () => 0 }));
 jest.mock('../components/TenantConnectionsNotice', () => ({ TenantConnectionsNotice: () => null }));
 jest.mock('../useApi', () => ({
   useApi: jest.fn(() => ({ data: undefined, loading: true, error: null, reload: jest.fn() })),
