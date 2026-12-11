@@ -140,7 +140,7 @@ Registrations are tenant configuration (`platform:application-registrations`), o
 
 | Method and path                                                     | Description                                                            |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `GET /api/application-registration/v1/catalogue`                    | Retrieve the active catalogue, without endpoints.                      |
+| `GET /api/application-registration/v1/catalogue`                    | Retrieve the active catalogue.                                         |
 | `GET /api/application-registration/v1/clients`                      | Retrieve the clients that can be registered, with their client roles. |
 | `GET /api/application-registration/v1/registrations`                | Retrieve the registrations of the tenant.                              |
 | `GET /api/application-registration/v1/registrations/{clientId}`     | Retrieve one registration.                                             |

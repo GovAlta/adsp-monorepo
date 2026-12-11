@@ -132,7 +132,7 @@ describe('application registration router', () => {
   });
 
   describe('GET /catalogue', () => {
-    it('returns the active catalogue without endpoints and lastChange', async () => {
+    it('returns the active catalogue with the endpoints of each permission, without lastChange', async () => {
       getActiveCatalogue.mockResolvedValue({
         ...formCatalogue(),
         lastChange: { userId: 'a', userName: 'ADSP Admin', at: earlier },
@@ -141,13 +141,7 @@ describe('application registration router', () => {
 
       expect(res.body.groups).toEqual(formCatalogue().groups);
       expect(res.body.lastChange).toBeUndefined();
-      expect(res.body.permissions[0]).toEqual({
-        id: 'formDefinition.read',
-        name: 'View form definitions',
-        description: 'Retrieve existing form definitions.',
-        service: 'urn:ads:platform:form-service',
-        group: 'formDefinitions',
-      });
+      expect(res.body.permissions).toEqual(formCatalogue().permissions);
     });
 
     it('returns empty lists when no catalogue revision is active', async () => {

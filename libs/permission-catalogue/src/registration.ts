@@ -44,11 +44,9 @@ export interface UpdateRegistrationRequest {
   expectedLastChangeAt: string | null;
 }
 
-export type CataloguePermissionSummary = Omit<Permission, 'endpoints'>;
-
 export interface TenantCatalogue {
   groups: PermissionGroup[];
-  permissions: CataloguePermissionSummary[];
+  permissions: Permission[];
 }
 
 export const applicationRegistrationsSchema: Record<string, unknown> = {
