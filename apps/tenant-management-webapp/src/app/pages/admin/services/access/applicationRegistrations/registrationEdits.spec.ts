@@ -1,19 +1,25 @@
-import { removeUnknown, setGroup, togglePermission } from './registrationEdits';
+import { removeUnknown, setGroup, setGroupSelection } from './registrationEdits';
 
-describe('togglePermission', () => {
-  it('adds a permission to a role', () => {
-    expect(togglePermission({ r: ['a.read'] }, 'r', 'b.read')).toEqual({ r: ['a.read', 'b.read'] });
-  });
+describe('setGroupSelection', () => {
+  const groupIds = ['form.read', 'form.create', 'form.save'];
 
-  it('removes a permission that the role has', () => {
-    expect(togglePermission({ r: ['a.read', 'b.read'], s: ['a.read'] }, 'r', 'a.read')).toEqual({
-      r: ['b.read'],
-      s: ['a.read'],
+  it('adds newly selected permissions of the group after the existing ones', () => {
+    expect(
+      setGroupSelection({ r: ['form.read', 'file.download'] }, 'r', groupIds, ['form.read', 'form.create']),
+    ).toEqual({
+      r: ['form.read', 'file.download', 'form.create'],
     });
   });
 
-  it('adds the first permission of a role that has none', () => {
-    expect(togglePermission({}, 'r', 'a.read')).toEqual({ r: ['a.read'] });
+  it('removes the permissions of the group that are no longer selected, and keeps other groups', () => {
+    expect(setGroupSelection({ r: ['form.read', 'file.download'], s: ['form.read'] }, 'r', groupIds, [])).toEqual({
+      r: ['file.download'],
+      s: ['form.read'],
+    });
+  });
+
+  it('starts the list of a role that has none', () => {
+    expect(setGroupSelection({}, 'r', groupIds, ['form.save'])).toEqual({ r: ['form.save'] });
   });
 });
 

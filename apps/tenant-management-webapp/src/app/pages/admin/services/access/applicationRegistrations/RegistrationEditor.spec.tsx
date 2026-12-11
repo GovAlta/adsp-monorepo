@@ -18,6 +18,19 @@ const click = (testId: string) => {
 };
 const check = (testId: string, checked: boolean) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, checked, value: '' } }));
+const selectInGroup = (groupId: string, value: string[]) =>
+  fireEvent(
+    goaElement(`registration-group-list-${groupId}`),
+    new CustomEvent('_change', { detail: { name: groupId, value } }),
+  );
+const choose = (testId: string, value: string) =>
+  fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
+const optionLabels = (testId: string) =>
+  Array.from(goaElement(testId).querySelectorAll('goa-dropdown-item')).map((item) => item.getAttribute('label'));
+const summaryBadges = () =>
+  Array.from(screen.getByTestId('registration-summary').querySelectorAll('goa-badge')).map((badge) =>
+    badge.getAttribute('content'),
+  );
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 
 const fileService = 'urn:ads:platform:file-service';
@@ -57,11 +70,48 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
 });
 
 describe('RegistrationEditor', () => {
-  it('lists the client roles with their permission counts', () => {
+  it('lists the client roles with their permission counts in the role dropdown', () => {
     render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
 
-    expect(text('registration-role-form-reviewer')).toContain('3 permissions');
-    expect(text('registration-role-form-auditor')).toContain('Not mapped');
+    expect(optionLabels('registration-role')).toEqual(['form-reviewer (3 permissions)', 'form-auditor (not mapped)']);
+  });
+
+  it('shows the permissions of the role chosen in the role dropdown', () => {
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+
+    choose('registration-role', 'form-auditor');
+
+    expect(text('registration-selected-count')).toBe('0 of 23 selected');
+    expect(summaryBadges()).toEqual([]);
+  });
+
+  it('says what to do when the client has no roles', () => {
+    render(
+      <RegistrationEditor
+        api={createApi()}
+        target={{ client: { clientId: 'case-app', roles: [] } }}
+        catalogue={catalogue}
+        onDone={jest.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText('This client has no roles yet. Create its roles in Keycloak, then open this page again.'),
+    ).toBeTruthy();
+    expect(goaElement('registration-role')).toBeNull();
+  });
+
+  it('says what to do when the client is no longer in the realm', () => {
+    const missing = view({ clientRoles: [], issues: { ...noIssues, clientMissing: true } });
+    render(
+      <RegistrationEditor api={createApi()} target={{ view: missing }} catalogue={catalogue} onDone={jest.fn()} />,
+    );
+
+    expect(
+      screen.getByText(
+        'This client is no longer in the realm. Its registration grants nothing. Delete it from the list.',
+      ),
+    ).toBeTruthy();
   });
 
   it('shows the permissions of the selected role for one service, grouped, with the selected count', () => {
@@ -70,8 +120,8 @@ describe('RegistrationEditor', () => {
     expect(text('registration-selected-count')).toBe('2 of 23 selected');
     expect(goaElement('registration-group-forms')).toBeTruthy();
     expect(goaElement('registration-group-files')).toBeNull();
-    expect(goaElement('registration-permission-form.read').getAttribute('checked')).toBe('true');
-    expect(goaElement('registration-permission-form.create').hasAttribute('checked')).toBe(false);
+    expect(goaElement('registration-group-list-forms')).toBeTruthy();
+    expect(goaElement('registration-permission-form.create')).toBeTruthy();
   });
 
   it('lists the role permissions of all services in the summary, and marks unknown ones', () => {
@@ -83,10 +133,7 @@ describe('RegistrationEditor', () => {
       <RegistrationEditor api={createApi()} target={{ view: withUnknown }} catalogue={catalogue} onDone={jest.fn()} />,
     );
 
-    const summary = text('registration-summary');
-    expect(summary).toContain('form.read');
-    expect(summary).toContain('file.download');
-    expect(summary).toContain('x.gone · not in catalogue');
+    expect(summaryBadges()).toEqual(['form.read', 'file.download', 'x.gone (not in catalogue)']);
   });
 
   it('removes unknown roles and permissions from the warning, which then closes', () => {
@@ -102,7 +149,7 @@ describe('RegistrationEditor', () => {
     click('registration-remove-unknown');
 
     expect(goaElement('registration-unknown')).toBeNull();
-    expect(text('registration-summary')).not.toContain('x.gone');
+    expect(summaryBadges()).toEqual(['form.read']);
   });
 
   it('disables save and shows the errors while the mappings are not valid', () => {
@@ -134,7 +181,7 @@ describe('RegistrationEditor', () => {
     expect(goaElement('registration-enabled').getAttribute('disabled')).toBe('true');
     expect(goaElement('registration-enabled').hasAttribute('checked')).toBe(false);
 
-    check('registration-permission-form.read', true);
+    selectInGroup('forms', ['form.read']);
     click('registration-save');
 
     await waitFor(() =>
@@ -147,7 +194,7 @@ describe('RegistrationEditor', () => {
     const api = createApi();
     render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
 
-    check('registration-permission-form.create', true);
+    selectInGroup('forms', ['form.read', 'form.create']);
     check('registration-enabled', false);
     click('registration-save');
 

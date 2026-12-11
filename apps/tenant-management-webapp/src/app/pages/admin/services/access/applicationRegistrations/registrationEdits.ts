@@ -1,11 +1,13 @@
 import type { RegistrationIssues, RegistrationRoles } from '@core-services/permission-catalogue';
 
-export function togglePermission(roles: RegistrationRoles, role: string, permissionId: string): RegistrationRoles {
-  const current = roles[role] ?? [];
-  return {
-    ...roles,
-    [role]: current.includes(permissionId) ? current.filter((id) => id !== permissionId) : [...current, permissionId],
-  };
+export function setGroupSelection(
+  roles: RegistrationRoles,
+  role: string,
+  groupIds: string[],
+  selected: string[],
+): RegistrationRoles {
+  const kept = (roles[role] ?? []).filter((id) => !groupIds.includes(id) || selected.includes(id));
+  return { ...roles, [role]: [...kept, ...selected.filter((id) => !kept.includes(id))] };
 }
 
 export function setGroup(
