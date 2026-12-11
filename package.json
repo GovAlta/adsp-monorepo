@@ -8,6 +8,7 @@
     "start:tenant-management-webapp": "nx run tenant-management-webapp:serve",
     "start:form-management-app": "nx run form-management-app:serve",
     "start:status-app": "nx serve status-app --port 4250",
+    "auw:local": "node tools/auw-local/auw-local.mjs",
     "start:tenant-management-api": "nx run tenant-management-api:serve",
     "start:status-service": "nx run status-service:serve",
     "start:event-service": "nx run event-service:serve",

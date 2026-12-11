@@ -1,5 +1,5 @@
 import { AdspId } from '@abgov/adsp-service-sdk';
-import { InvalidOperationError, ValidationService } from '@core-services/core-common';
+import { ConflictError, InvalidOperationError, ValidationService } from '@core-services/core-common';
 import { Logger } from 'winston';
 import {
   ConfigurationEntityCriteria,
@@ -11,6 +11,8 @@ import { MongoConfigurationRepository } from './repository';
 
 jest.mock('mongoose', () => {
   const mModel = {
+    create: jest.fn(),
+    collection: { insertOne: jest.fn() },
     find: jest.fn(),
     findOne: jest.fn(),
     findOneAndUpdate: jest.fn(),
@@ -45,6 +47,8 @@ describe('MongoConfigurationRepository', () => {
 
   let repository: MongoConfigurationRepository;
   let revisionModelMock: {
+    collection: { insertOne: jest.Mock };
+    create: jest.Mock;
     aggregate: jest.Mock;
     find: jest.Mock;
     deleteMany: jest.Mock;
@@ -60,6 +64,8 @@ describe('MongoConfigurationRepository', () => {
     revisionModelMock = (
       repository as unknown as {
         revisionModel: {
+          collection: { insertOne: jest.Mock };
+          create: jest.Mock;
           aggregate: jest.Mock;
           find: jest.Mock;
           deleteMany: jest.Mock;
@@ -547,6 +553,103 @@ describe('MongoConfigurationRepository', () => {
         expect.any(Object),
         expect.objectContaining({ upsert: true, new: true, lean: true }),
       );
+    });
+  });
+
+  describe('createRevision', () => {
+    const entity = { namespace: 'platform', name: 'permission-catalogue' } as unknown as ConfigurationEntity<unknown>;
+    const created = new Date('2026-12-10T16:20:00.000Z');
+    const revision = {
+      revision: 2,
+      created,
+      lastUpdated: created,
+      configuration: { groups: [] },
+    } as unknown as ConfigurationRevision<unknown>;
+
+    beforeEach(() => {
+      revisionModelMock.collection.insertOne.mockReset();
+    });
+
+    it('inserts a new revision document with an _id made from its key', async () => {
+      revisionModelMock.collection.insertOne.mockResolvedValueOnce({ acknowledged: true });
+
+      const result = await repository.createRevision(entity, revision);
+
+      expect(revisionModelMock.collection.insertOne).toHaveBeenCalledWith({
+        _id: 'platform:permission-catalogue:2',
+        namespace: 'platform',
+        name: 'permission-catalogue',
+        revision: 2,
+        created,
+        lastUpdated: created,
+        configuration: { groups: [] },
+      });
+      expect(revisionModelMock.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(result).toEqual({ revision: 2, created, lastUpdated: created, configuration: { groups: [] } });
+    });
+
+    it('includes the tenant in the document and its _id for a tenant entity', async () => {
+      const tenantId = AdspId.parse('urn:ads:platform:tenant-service:v2:/tenants/test');
+      revisionModelMock.collection.insertOne.mockResolvedValueOnce({ acknowledged: true });
+
+      await repository.createRevision({ ...entity, tenantId } as unknown as ConfigurationEntity<unknown>, revision);
+
+      expect(revisionModelMock.collection.insertOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: `platform:permission-catalogue:2:${tenantId}`,
+          tenant: tenantId.toString(),
+        }),
+      );
+    });
+
+    it('stores an empty configuration as {}', async () => {
+      revisionModelMock.collection.insertOne.mockResolvedValueOnce({ acknowledged: true });
+
+      await repository.createRevision(entity, { ...revision, configuration: {} });
+
+      expect(revisionModelMock.collection.insertOne.mock.calls[0][0].configuration).toEqual({});
+    });
+
+    it('gives ConflictError when a document with the same _id exists', async () => {
+      revisionModelMock.collection.insertOne.mockRejectedValueOnce({ code: 11000 });
+
+      await expect(repository.createRevision(entity, revision)).rejects.toBeInstanceOf(ConflictError);
+    });
+
+    it('rethrows other errors', async () => {
+      const error = new Error('down');
+      revisionModelMock.collection.insertOne.mockRejectedValueOnce(error);
+
+      await expect(repository.createRevision(entity, revision)).rejects.toBe(error);
+    });
+  });
+
+  describe('setActiveRevisionForward', () => {
+    const entity = { namespace: 'platform', name: 'permission-catalogue' } as unknown as ConfigurationEntity<unknown>;
+
+    it('moves the active revision forward with $max and returns the revision active afterwards', async () => {
+      revisionModelMock.findOne
+        .mockReturnValueOnce({ exec: jest.fn().mockResolvedValue({ revision: 5 }) })
+        .mockReturnValueOnce({ exec: jest.fn().mockResolvedValue({ revision: 6, configuration: {} }) });
+      activeRevisionModelMock.findOneAndUpdate.mockReturnValueOnce({
+        exec: jest.fn().mockResolvedValue({ active: 6 }),
+      });
+
+      const result = await repository.setActiveRevisionForward(entity, 5);
+
+      expect(activeRevisionModelMock.findOneAndUpdate).toHaveBeenCalledWith(
+        { namespace: 'platform', name: 'permission-catalogue', tenant: { $exists: false } },
+        { $max: { active: 5 } },
+        { upsert: true, new: true, lean: true },
+      );
+      expect(result.revision).toBe(6);
+    });
+
+    it('rejects a revision that does not exist', async () => {
+      revisionModelMock.findOne.mockReturnValueOnce({ exec: jest.fn().mockResolvedValue(null) });
+
+      await expect(repository.setActiveRevisionForward(entity, 5)).rejects.toThrow(InvalidOperationError);
+      expect(activeRevisionModelMock.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 

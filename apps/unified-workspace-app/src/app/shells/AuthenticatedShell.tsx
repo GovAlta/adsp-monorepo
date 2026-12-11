@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { TenantConnectionsNotice } from '../components/TenantConnectionsNotice';
+import { CriticalAnnouncementGate } from '../components/CriticalAnnouncementGate';
 import { TenantConnectionsGate, TenantConnectionsProvider } from '../TenantConnectionsContext';
 import type { SessionResponse } from '../types';
 import { useApi } from '../useApi';
@@ -11,7 +12,6 @@ import { Feedback } from '../views/Feedback';
 import { FormAdmin } from '../views/FormAdmin';
 import { MyTenants } from '../views/MyTenants';
 import { NotFound } from '../views/NotFound';
-import { NotificationsView } from '../views/NotificationsView';
 import { Overview } from '../views/Overview';
 import { PlatformAdmin } from '../views/PlatformAdmin';
 import { Reports } from '../views/Reports';
@@ -19,7 +19,6 @@ import { Services } from '../views/Services';
 import { Subscriptions } from '../views/Subscriptions';
 import { visibleSections } from './sections';
 import { useHashNavigation } from './useHashNavigation';
-import { useUnreadAnnouncements } from './useUnreadAnnouncements';
 import { WorkspaceLayout } from './WorkspaceLayout';
 
 interface AuthenticatedShellProps {
@@ -32,8 +31,7 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
   services: () => <Catalogue />,
   adoption: (session) => <Services session={session} />,
   announcements: (session) => <Announcements session={session} />,
-  subscriptions: () => <Subscriptions />,
-  notifications: (session) => <NotificationsView session={session} />,
+  subscriptions: (session) => <Subscriptions session={session} />,
   forms: (session) => <FormAdmin session={session} />,
   events: () => <EventLogs />,
   audit: (session) => <AuditLog session={session} />,
@@ -44,7 +42,6 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
 
 export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
   const [activeHash, navigate] = useHashNavigation();
-  const unreadAnnouncements = useUnreadAnnouncements(activeHash);
   const tenantsApi = useApi<{ tenants?: Array<{ id: string; roles: string[] | null }> }>('/api/tenants?pageSize=1000');
   const memberTenantIds = tenantsApi.loading
     ? undefined
@@ -59,13 +56,8 @@ export function AuthenticatedShell({ session }: AuthenticatedShellProps) {
   return (
     <TenantConnectionsProvider memberTenantIds={memberTenantIds} cookieCheckUrl={session.cookieCheckUrl}>
       <TenantConnectionsGate>
-        <WorkspaceLayout
-          session={session}
-          sections={sections}
-          activeHash={activeHash}
-          onNavigate={navigate}
-          unreadAnnouncements={unreadAnnouncements}
-        >
+        <CriticalAnnouncementGate />
+        <WorkspaceLayout session={session} sections={sections} activeHash={activeHash} onNavigate={navigate}>
           <TenantConnectionsNotice />
           {view ? view(session) : <NotFound />}
         </WorkspaceLayout>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SessionResponse } from '../types';
 import { Announcements } from './Announcements';
 
@@ -108,13 +108,27 @@ describe('Announcements', () => {
   });
 
   test('deletes an announcement and reloads the list', async () => {
-    const { fetchMock } = await renderAnnouncements(adminSession);
+    const { container, fetchMock } = await renderAnnouncements(adminSession);
 
+    fireEvent(screen.getByText('Delete'), new CustomEvent('_click'));
+    const modal = container.querySelector('goa-modal') as HTMLElement;
     await act(async () => {
-      fireEvent(screen.getByText('Delete'), new CustomEvent('_click'));
+      fireEvent(within(modal).getByText('Delete'), new CustomEvent('_click'));
     });
 
     expect(fetchMock).toHaveBeenCalledWith('/api/announcements/ann-maintenance', { method: 'DELETE' });
+  });
+
+  test('does not delete when the confirmation is cancelled', async () => {
+    const { container, fetchMock } = await renderAnnouncements(adminSession);
+
+    fireEvent(screen.getByText('Delete'), new CustomEvent('_click'));
+    const modal = container.querySelector('goa-modal') as HTMLElement;
+    await act(async () => {
+      fireEvent(within(modal).getByText('Cancel'), new CustomEvent('_click'));
+    });
+
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/announcements/ann-maintenance', { method: 'DELETE' });
   });
 
   test('opens the new announcement form', async () => {

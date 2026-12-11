@@ -1,4 +1,5 @@
-import { adspId, User } from '@abgov/adsp-service-sdk';
+import { adspId, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import { ConflictError, InvalidOperationError } from '@core-services/core-common';
 import type { Logger } from 'winston';
 import { ConfigurationServiceRoles } from '../roles';
 import { ConfigurationDefinition } from '../types';
@@ -22,6 +23,8 @@ describe('ConfigurationEntity', () => {
     getActiveRevision: jest.fn(),
     clearActiveRevision: jest.fn(),
     setActiveRevision: jest.fn(),
+    setActiveRevisionForward: jest.fn(),
+    createRevision: jest.fn(),
   };
   const validationMock = {
     setSchema: jest.fn(),
@@ -36,6 +39,8 @@ describe('ConfigurationEntity', () => {
 
   beforeEach(() => {
     repositoryMock.saveRevision.mockClear();
+    repositoryMock.createRevision.mockReset();
+    repositoryMock.setActiveRevisionForward.mockReset();
     repositoryMock.delete.mockClear();
     repositoryMock.getActiveRevision.mockClear();
     repositoryMock.setActiveRevision.mockClear();
@@ -567,7 +572,7 @@ describe('ConfigurationEntity', () => {
     it('can create first revision', async () => {
       const entity = new ConfigurationEntity(namespace, name, loggerMock, repositoryMock, validationMock);
 
-      repositoryMock.saveRevision.mockImplementationOnce((_entity, rev) => rev);
+      repositoryMock.createRevision.mockImplementationOnce((_entity, rev) => rev);
 
       const updated = await entity.createRevision({
         isCore: true,
@@ -583,7 +588,7 @@ describe('ConfigurationEntity', () => {
         configuration: { value: 'value' } as unknown,
       });
 
-      repositoryMock.saveRevision.mockImplementationOnce((_entity, rev) => rev);
+      repositoryMock.createRevision.mockImplementationOnce((_entity, rev) => rev);
 
       const updated = await entity.createRevision({
         isCore: true,
@@ -602,6 +607,111 @@ describe('ConfigurationEntity', () => {
       await expect(entity.createRevision({ id: 'test', name: 'test' } as User)).rejects.toThrow(
         /User \(ID: test\) not permitted to modify configuration./
       );
+    });
+    describe('with options', () => {
+      const admin = { isCore: true, roles: [ConfigurationServiceRoles.ConfigurationAdmin] } as User;
+      const lastUpdated = new Date('2026-12-10T16:20:00.123Z');
+      const withLatest = () =>
+        new ConfigurationEntity(namespace, name, loggerMock, repositoryMock, validationMock, {
+          revision: 4,
+          created: lastUpdated,
+          lastUpdated,
+          configuration: { value: 'old' } as unknown,
+        });
+
+      beforeEach(() => {
+        repositoryMock.createRevision.mockImplementation((_entity, rev) => Promise.resolve(rev));
+      });
+
+      it('creates revision 0 when expectedRevision is null and no revision exists', async () => {
+        const entity = new ConfigurationEntity(namespace, name, loggerMock, repositoryMock, validationMock);
+
+        const updated = await entity.createRevision(admin, { expectedRevision: null, configuration: { value: 'new' } });
+
+        expect(updated.latest.revision).toBe(0);
+        expect(updated.latest.configuration).toEqual({ value: 'new' });
+      });
+
+      it('throws ConflictError when expectedRevision is null and a revision exists', async () => {
+        await expect(withLatest().createRevision(admin, { expectedRevision: null })).rejects.toBeInstanceOf(
+          ConflictError,
+        );
+        expect(repositoryMock.createRevision).not.toHaveBeenCalled();
+      });
+
+      it('throws ConflictError when expectedRevision is not the latest revision', async () => {
+        await expect(withLatest().createRevision(admin, { expectedRevision: 3 })).rejects.toBeInstanceOf(
+          ConflictError,
+        );
+        expect(repositoryMock.createRevision).not.toHaveBeenCalled();
+      });
+
+      it('throws ConflictError when expectedLastUpdated is not the latest lastUpdated', async () => {
+        await expect(
+          withLatest().createRevision(admin, {
+            expectedRevision: 4,
+            expectedLastUpdated: '2026-12-10T16:20:05.000Z',
+          }),
+        ).rejects.toBeInstanceOf(ConflictError);
+        expect(repositoryMock.createRevision).not.toHaveBeenCalled();
+      });
+
+      it('creates the next revision when expectedRevision and expectedLastUpdated match', async () => {
+        const updated = await withLatest().createRevision(admin, {
+          expectedRevision: 4,
+          expectedLastUpdated: lastUpdated.toISOString(),
+        });
+
+        expect(updated.latest.revision).toBe(5);
+        expect(updated.latest.configuration).toEqual({ value: 'old' });
+      });
+
+      it('stores the given configuration in the new revision', async () => {
+        const updated = await withLatest().createRevision(admin, { expectedRevision: 4, configuration: { value: 'new' } });
+
+        expect(validationMock.validate).toHaveBeenCalledWith(
+          `configuration '${namespace}:${name}'`,
+          `${namespace}:${name}`,
+          { value: 'new' },
+        );
+        expect(updated.latest.configuration).toEqual({ value: 'new' });
+      });
+
+      it('does not create a revision when the configuration fails the schema', async () => {
+        validationMock.validate.mockImplementationOnce(() => {
+          throw new InvalidOperationError('not valid');
+        });
+
+        await expect(withLatest().createRevision(admin, { configuration: { value: 1 } })).rejects.toBeInstanceOf(
+          InvalidOperationError,
+        );
+        expect(repositoryMock.createRevision).not.toHaveBeenCalled();
+      });
+
+      it('sets the new revision active when setActive is true', async () => {
+        repositoryMock.setActiveRevisionForward.mockResolvedValueOnce({ revision: 5, configuration: {} });
+        const entity = withLatest();
+
+        await entity.createRevision(admin, { expectedRevision: 4, setActive: true });
+
+        expect(repositoryMock.setActiveRevisionForward).toHaveBeenCalledWith(entity, 5);
+        expect(await entity.getActiveRevision()).toEqual({ revision: 5, configuration: {} });
+        expect(repositoryMock.getActiveRevision).not.toHaveBeenCalled();
+      });
+
+      it('does not change the active revision without setActive', async () => {
+        await withLatest().createRevision(admin, { expectedRevision: 4 });
+
+        expect(repositoryMock.setActiveRevisionForward).not.toHaveBeenCalled();
+      });
+
+      it('requires the configuration-admin role', async () => {
+        const service = { isCore: true, roles: [ConfigurationServiceRoles.ConfiguredService] } as User;
+
+        await expect(
+          withLatest().createRevision(service, { expectedRevision: 4, configuration: {} }),
+        ).rejects.toBeInstanceOf(UnauthorizedUserError);
+      });
     });
   });
 
@@ -657,6 +767,21 @@ describe('ConfigurationEntity', () => {
   });
 
   describe('setActiveRevision', () => {
+    it('moves the active revision forward only when forwardOnly is true', async () => {
+      const entity = new ConfigurationEntity(namespace, name, loggerMock, repositoryMock, validationMock, {
+        revision: 2,
+        configuration: {} as unknown,
+      });
+      repositoryMock.setActiveRevisionForward.mockResolvedValueOnce({ revision: 2, configuration: {} });
+
+      await entity.setActiveRevision({ isCore: true, roles: [ConfigurationServiceRoles.ConfigurationAdmin] } as User, 2, {
+        forwardOnly: true,
+      });
+
+      expect(repositoryMock.setActiveRevisionForward).toHaveBeenCalledWith(entity, 2);
+      expect(repositoryMock.setActiveRevision).not.toHaveBeenCalled();
+    });
+
     it('sets active revision', async () => {
       const entity = new ConfigurationEntity(namespace, name, loggerMock, repositoryMock, validationMock, {
         revision: 1,

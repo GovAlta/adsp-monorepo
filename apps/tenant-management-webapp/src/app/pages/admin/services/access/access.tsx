@@ -10,11 +10,20 @@ import { TokenHandlerTab } from './tokenHandler/TokenHandlerTab';
 import { ClientSecretsTab } from './clientSecrets/ClientSecretsTab';
 import { useSelector } from 'react-redux';
 import { RootState } from '@store/index';
+import { hasAdspAdmin } from '@lib/coreSession';
+import { useCoreSession } from './permissionCatalogue/useCoreSession';
+import { PermissionCatalogueTab } from './permissionCatalogue/PermissionCatalogueTab';
+import { ApplicationRegistrationsTab } from './applicationRegistrations/ApplicationRegistrationsTab';
 
 export default function (): JSX.Element {
   // eslint-disable-next-line
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const accessServiceAIEnabled = useSelector((state: RootState) => state.config.featureFlags?.AccessServiceAI === true);
+  const { session } = useCoreSession();
+  const isTenantAdmin = useSelector(
+    (state: RootState) =>
+      state.session.resourceAccess?.['urn:ads:platform:tenant-service']?.roles?.includes('tenant-admin') === true,
+  );
 
   return (
     <Page>
@@ -40,6 +49,18 @@ export default function (): JSX.Element {
           <Tab label="Client secrets" data-testid="access-client-secrets-tab">
             <ClientSecretsTab />
           </Tab>
+
+          {isTenantAdmin && (
+            <Tab label="Application registrations" testId="application-registrations">
+              <ApplicationRegistrationsTab />
+            </Tab>
+          )}
+
+          {hasAdspAdmin(session) && (
+            <Tab label="Permission Catalogue" testId="permission-catalogue">
+              <PermissionCatalogueTab />
+            </Tab>
+          )}
 
           {accessServiceAIEnabled && (
             <Tab label="AI agent" testId="access-ai-agent">

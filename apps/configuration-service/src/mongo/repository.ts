@@ -1,5 +1,12 @@
 import { AdspId } from '@abgov/adsp-service-sdk';
-import { decodeAfter, encodeNext, InvalidOperationError, Results, ValidationService } from '@core-services/core-common';
+import {
+  ConflictError,
+  decodeAfter,
+  encodeNext,
+  InvalidOperationError,
+  Results,
+  ValidationService,
+} from '@core-services/core-common';
 import { model, Model, PipelineStage } from 'mongoose';
 import { Logger } from 'winston';
 import {
@@ -13,6 +20,8 @@ import {
 import { renamePrefixProperties } from './prefix';
 import { activeRevisionSchema, revisionSchema } from './schema';
 import { ActiveRevisionDoc, ConfigurationRevisionDoc, RevisionAggregateDoc } from './types';
+
+const DUPLICATE_KEY_ERROR = 11000;
 
 interface FindAggregateResult<C> {
   results: RevisionAggregateDoc<C>[];
@@ -339,7 +348,52 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
     return deletedCount > 0;
   }
 
+  async createRevision<C>(
+    entity: ConfigurationEntity<C>,
+    revision: ConfigurationRevision<C>,
+  ): Promise<ConfigurationRevision<C>> {
+    const tenant = entity.tenantId?.toString();
+    // Azure Cosmos DB cannot add a unique index to a collection that has documents, but _id is always unique. An _id
+    // made from the revision's key makes a second insert of the same revision fail with a duplicate key error.
+    const doc: Record<string, unknown> = {
+      _id: `${entity.namespace}:${entity.name}:${revision.revision}${tenant ? `:${tenant}` : ''}`,
+      namespace: entity.namespace,
+      name: entity.name,
+      revision: revision.revision,
+      created: revision.created,
+      lastUpdated: revision.lastUpdated,
+      configuration: renamePrefixProperties(revision.configuration, '$', this.META_PREFIX),
+    };
+    if (tenant) {
+      doc.tenant = tenant;
+    }
+
+    try {
+      await this.revisionModel.collection.insertOne(doc);
+      return this.fromDoc<C>(doc as unknown as ConfigurationRevisionDoc);
+    } catch (err) {
+      if (err?.code === DUPLICATE_KEY_ERROR) {
+        throw new ConflictError(
+          `Revision ${revision.revision} of configuration ${entity.namespace}:${entity.name} already exists.`,
+        );
+      }
+      throw err;
+    }
+  }
+
   async setActiveRevision<C>(entity: ConfigurationEntity<C>, active: number): Promise<ConfigurationRevision<C>> {
+    return this.updateActiveRevision(entity, active, { active });
+  }
+
+  async setActiveRevisionForward<C>(entity: ConfigurationEntity<C>, active: number): Promise<ConfigurationRevision<C>> {
+    return this.updateActiveRevision(entity, active, { $max: { active } });
+  }
+
+  private async updateActiveRevision<C>(
+    entity: ConfigurationEntity<C>,
+    active: number,
+    update: Record<string, unknown>,
+  ): Promise<ConfigurationRevision<C>> {
     if (typeof active !== 'number' || active < 0) {
       throw new InvalidOperationError('Active revision value must be greater than or equal to 0.');
     }
@@ -359,7 +413,6 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
 
     let doc: ConfigurationRevisionDoc;
 
-    const update: Record<string, unknown> = { active };
     const updated = await this.activeRevisionModel
       .findOneAndUpdate(query, update, { upsert: true, new: true, lean: true })
       .exec();

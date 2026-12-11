@@ -25,13 +25,33 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | user.created | info | user | A user is created. |
 | user.updated | info | user | A user is updated. |
 | user.deleted | critical | user | A user is deleted. |
-| user.role-assigned | warning | user | Client roles are assigned to a user. |
-| user.role-removed | warning | user | Client roles are removed from a user. |
+| user.role-assigned | warning | user | Client or realm roles are assigned to a user. |
+| user.role-removed | warning | user | Client or realm roles are removed from a user. |
 | service-account.created | warning | service-account | A client is created. |
 | service-account.credential-rotated | critical | service-account | The secret of a client is regenerated. |
 | service-account.deleted | critical | service-account | A client is deleted. |
 | realm.configuration-changed | critical | realm | The realm settings, including its event settings, are updated. |
-| user.login-failed | warning | user, when known | A login attempt fails (`LOGIN_ERROR`). Recorded with `failure` status. |
+| user.login-failed | warning | user, when known | A login attempt fails (`LOGIN_ERROR`, `IDENTITY_PROVIDER_LOGIN_ERROR`, `IDENTITY_PROVIDER_RESPONSE_ERROR`). Recorded with `failure` status; brokered failures add the `identityProvider` alias. |
+| user.group-added | warning | user | A user is added to a group. |
+| user.group-removed | warning | user | A user is removed from a group. |
+| group.created | info | group | A group is created. |
+| group.updated | warning | group | A group is updated. |
+| group.deleted | warning | group | A group is deleted. |
+| role.created | info | role | A realm or client role is created. |
+| role.updated | warning | role | A realm or client role is updated. |
+| role.deleted | warning | role | A realm or client role is deleted. |
+| service-account.updated | warning | service-account | The settings of a client are updated. |
+| identity-provider.created | warning | identity-provider | An identity provider is added. |
+| identity-provider.updated | critical | identity-provider | An identity provider is updated. |
+| identity-provider.deleted | critical | identity-provider | An identity provider is removed. |
+| authentication.configuration-changed | warning | realm | An authentication flow, execution or authenticator configuration is changed. |
+| client-scope.changed | warning | client-scope | A client scope or one of its protocol mappers is created, updated or deleted; the operation is in `metadata.operationType`. |
+| user.login | info | user | A user signs in (`LOGIN`, including brokered logins). |
+| user.logout | info | user | A user signs out (`LOGOUT`). |
+| user.impersonated | warning | user | An administrator impersonates a user (`IMPERSONATE`). The impersonator is recorded by username as the actor name, with actor ID `unknown`, because Keycloak does not record its ID. |
+| user.password-changed | warning | user | A user updates or resets their own password (`UPDATE_PASSWORD`, `RESET_PASSWORD`). |
+| user.password-reset | warning | user | An administrator resets the password of a user. |
+| service-account.login-failed | warning | none | A client fails to authenticate (`CLIENT_LOGIN_ERROR`). Recorded with `failure` status. |
 
 Every client is recorded as a `service-account` resource, since a deleted client cannot be told apart from other clients. Resources are identified by their Keycloak ID: users are named by username and created clients by client ID when available. Realm resources use the realm ID of the event.
 
@@ -46,9 +66,9 @@ Records never include the Keycloak representation itself, regenerated client sec
 
 ### Limits and exclusions
 
-Login failures are limited to 60 records per tenant per minute (event service `ACCESS_AUDIT_LOGIN_FAILURES_PER_MINUTE`). Further failures in that minute are dropped, and event service logs a warning with the number dropped. Other actions are not limited.
+Login failures (user and client) are limited to 60 records per tenant per minute (event service `ACCESS_AUDIT_LOGIN_FAILURES_PER_MINUTE`). Further failures in that minute are dropped, and event service logs a warning with the number dropped. Other actions are not limited.
 
-Successful logins, token issuance, logouts, client updates, realm role mappings, group membership, password resets and federated identity links are not recorded.
+Successful client (service-account) logins, token issuance, group and identity provider mappers, assignment of scopes to clients and federated identity links are not recorded. Audit records of user events are written only when the matching Keycloak event types (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `IMPERSONATE`, `UPDATE_PASSWORD`, `RESET_PASSWORD`, `CLIENT_LOGIN_ERROR`, `IDENTITY_PROVIDER_LOGIN_ERROR`, `IDENTITY_PROVIDER_RESPONSE_ERROR`) are enabled in the realm. Keycloak does not store the `IDENTITY_PROVIDER_*` error types by default, so the `adsp-event-listener` must also forward them.
 
 Recording is controlled by the event service `ACCESS_AUDIT_ENABLED` environment variable. When it is unset, recording follows `AUDIT_ENABLED` and is on by default. Set `ACCESS_AUDIT_ENABLED=false` (or `0`) to turn recording off, or `true` to force it on even when `AUDIT_ENABLED=false`. When recording is off, access events are still consumed and acknowledged, so the queue does not back up, but no audit records are written. The action catalog is still registered, so turning recording back on needs only a restart. See [turn audit recording off](audit-service.md#turn-audit-recording-off).
 
@@ -81,6 +101,62 @@ The steps of settping up a tenant admin are described as follows:
 - Add the `tenant-admin` role in the `urn:ads:platform:tenant-service` client to the team member.
 
 From keycloak point view, the tenant root admin who created the tenant is identical to other admins. However, the login URL to the tenant admin web application between the tenant root admin and other admins are different. Unlike the tenant root admin, the rest of the admins can only access to tenant admin web application through the tenant specific login URL. The login URL can be found in the right column of Dashbord page in the tenant admin webapp.
+
+### Permission catalogue
+
+The permission catalogue lists the permissions that registered applications can grant to their roles. Each permission is a business capability, for example `file.upload`, and allows one or more service endpoints. An endpoint belongs to no more than one permission. The ADSP Proxy uses the catalogue to authorize requests from registered applications.
+
+The catalogue is platform configuration (`platform:permission-catalogue`) that the Access service owns. ADSP admins edit it on the **Permission Catalogue** tab of the Access service page in the tenant admin web application. Only a user in the core realm with the `adsp-admin` realm role can see the tab and save changes. A role of the same name in a tenant realm gives no access.
+
+Each save makes a new configuration revision and makes it the active revision. If another admin saved a change after you loaded the catalogue, the save fails, and you must reload the catalogue first.
+
+The tenant service hosts the API of the catalogue:
+
+| Method and path                                   | Description                                                      |
+| ------------------------------------------------- | ---------------------------------------------------------------- |
+| `GET /api/permission-catalogue/v1/catalogue`      | Retrieve the latest revision of the catalogue.                   |
+| `PUT /api/permission-catalogue/v1/catalogue`      | Save the catalogue as a new active revision.                     |
+
+### Application registration
+
+An application registration lets the ADSP Proxy authorize the users of an application by their application roles. They then do not need the service roles of the services that the application calls. A registration is for one Keycloak client in the tenant's realm. It maps each client role of that client to permissions from the active catalogue. The proxy identifies the application by the `azp` claim of the token, and reads the user's roles of that client. Realm roles and roles of other clients cannot be mapped.
+
+Tenant admins manage registrations on the **Application registrations** tab of the Access service page in the tenant admin web application. The user needs the `tenant-admin` role in the `urn:ads:platform:tenant-service` client. Core users cannot manage registrations. A user can see and change only the registrations of their own tenant.
+
+Rules:
+
+- Create the client and its roles in Keycloak first. Only roles that exist on the client can be mapped.
+- Only clients that sign users in with the standard flow or the implicit flow can be registered. These clients cannot be registered:
+  - Clients that have a service account.
+  - Bearer-only clients.
+  - Clients that do not use OpenID Connect.
+  - Keycloak's built-in clients.
+  - The clients that ADSP creates in every realm.
+- A new registration is off. While it is off, the proxy treats the application as unregistered, and its users keep their current authorization. Turn it on when the users have their application roles.
+- A registration can be on only when at least one role has a permission.
+- If another admin saved the registration after you opened it, the save fails, and you must reload the registration first.
+
+Registrations are tenant configuration (`platform:application-registrations`), one key for each client ID. The tenant service hosts the API:
+
+| Method and path                                                     | Description                                                            |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/application-registration/v1/catalogue`                    | Retrieve the active catalogue.                                         |
+| `GET /api/application-registration/v1/clients`                      | Retrieve the clients that can be registered, with their client roles. |
+| `GET /api/application-registration/v1/registrations`                | Retrieve the registrations of the tenant.                              |
+| `GET /api/application-registration/v1/registrations/{clientId}`     | Retrieve one registration.                                             |
+| `POST /api/application-registration/v1/registrations`               | Create a registration. It is off when created.                         |
+| `PUT /api/application-registration/v1/registrations/{clientId}`     | Replace the role mappings and the on/off state of a registration.      |
+| `DELETE /api/application-registration/v1/registrations/{clientId}`  | Delete a registration.                                                 |
+
+Each change is recorded in the `tenant-service` namespace of the [audit service](audit-service.md), with the admin who made it. All actions are version 1, in the `administrative` category and the `compliance` retention class.
+
+| action                              | severity | recorded when                                                     |
+| :---------------------------------- | :------- | :---------------------------------------------------------------- |
+| application-registration.created    | info     | A registration is created.                                        |
+| application-registration.updated    | info     | The mappings or the on/off state change. The change set is kept.  |
+| application-registration.enabled    | info     | A registration is turned on.                                      |
+| application-registration.disabled   | warning  | A registration is turned off.                                     |
+| application-registration.deleted    | warning  | A registration is deleted.                                        |
 
 ## Code examples
 

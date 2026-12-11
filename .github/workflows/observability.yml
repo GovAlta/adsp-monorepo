@@ -1,22 +1,30 @@
 name: Observability stack
 
 # Deploys .openshift/observability/observability-stack.yml (Tempo, OpenTelemetry Collector, Prometheus
-# and Grafana) to adsp-<env>. Pushes to main deploy dev, then uat after Staging-gate approval. Prod is
-# deployed only by a manual run on main, following promote.yml. See .openshift/observability/README.md.
+# and Grafana) and .openshift/observability/dashboards/ and tenant-dashboards/ to adsp-<env>. Pushes to
+# main deploy dev, then uat after Staging-gate approval. Prod is deployed only by a manual run on main,
+# following promote.yml. See .openshift/observability/README.md.
 
 on:
   pull_request:
     paths:
       - '.openshift/observability/observability-stack.yml'
       - '.openshift/observability/render-stack.sh'
+      - '.openshift/observability/dashboards/**'
+      - '.openshift/observability/tenant-dashboards/**'
       - '.openshift/environments/*/observability-stack.env'
+      - 'tools/observability/apply-dashboards.sh'
+      - 'tools/observability/*.test.mjs'
       - '.github/workflows/observability.yml'
   push:
     branches: [main]
     paths:
       - '.openshift/observability/observability-stack.yml'
       - '.openshift/observability/render-stack.sh'
+      - '.openshift/observability/dashboards/**'
+      - '.openshift/observability/tenant-dashboards/**'
       - '.openshift/environments/*/observability-stack.env'
+      - 'tools/observability/apply-dashboards.sh'
       - '.github/workflows/observability.yml'
   workflow_dispatch:
     inputs:
@@ -25,6 +33,12 @@ on:
         type: choice
         required: true
         options: [dev, uat, prod]
+      component:
+        description: Component to deploy
+        type: choice
+        required: false
+        default: all
+        options: [all, stack, dashboards]
 
 permissions:
   contents: read
@@ -37,6 +51,8 @@ jobs:
       dev: ${{ steps.select.outputs.dev }}
       uat: ${{ steps.select.outputs.uat }}
       prod: ${{ steps.select.outputs.prod }}
+      stack: ${{ steps.select.outputs.stack }}
+      dashboards: ${{ steps.select.outputs.dashboards }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -56,19 +72,38 @@ jobs:
             jq -e --arg image "$image" 'any(.[]; .target == $image)' .openshift/mirror/images.json > /dev/null ||
               { echo "::error::$image is not listed in .openshift/mirror/images.json"; exit 1; }
           done
+      - name: Validate dashboards
+        run: |
+          set -euo pipefail
+          node --test tools/observability/*.test.mjs
+          tools/observability/apply-dashboards.sh --validate
+          tools/observability/apply-dashboards.sh --validate .openshift/observability/tenant-dashboards
+          duplicates=$(ls .openshift/observability/dashboards .openshift/observability/tenant-dashboards | grep '\.json$' | sort | uniq -d)
+          if [[ -n "$duplicates" ]]; then
+            echo "::error::Dashboard uid used in both dashboards/ and tenant-dashboards/: $duplicates"
+            exit 1
+          fi
       - name: Select environments
         id: select
         env:
           BEFORE: ${{ github.event.before }}
           TARGET: ${{ inputs.environment }}
+          COMPONENT: ${{ inputs.component }}
         run: |
           set -euo pipefail
           dev=false; uat=false; prod=false
+          stack=false; dashboards=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::Deploy only from main"; exit 1; }
             case "$TARGET" in
               dev|uat|prod) declare "$TARGET=true" ;;
               *) echo "::error::Invalid environment"; exit 1 ;;
+            esac
+            case "${COMPONENT:-all}" in
+              all) stack=true; dashboards=true ;;
+              stack) stack=true ;;
+              dashboards) dashboards=true ;;
+              *) echo "::error::Invalid component"; exit 1 ;;
             esac
           elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
             if [[ "$BEFORE" =~ ^0+$ ]]; then
@@ -78,23 +113,28 @@ jobs:
             fi
             shared='^(\.openshift/observability/(observability-stack\.yml|render-stack\.sh)|\.github/workflows/observability\.yml)$'
             if grep -Eq "$shared" <<< "$changed"; then
-              dev=true; uat=true; prod=true
+              stack=true; dev=true; uat=true; prod=true
             fi
             for target in dev uat prod; do
               if grep -qx ".openshift/environments/$target/observability-stack.env" <<< "$changed"; then
+                stack=true
                 declare "$target=true"
               fi
             done
+            if grep -Eq '^(\.openshift/observability/(tenant-)?dashboards/|tools/observability/apply-dashboards\.sh$|\.github/workflows/observability\.yml$)' <<< "$changed"; then
+              dashboards=true; dev=true; uat=true; prod=true
+            fi
             if [[ "$prod" == true ]]; then
               echo "::notice::Prod is affected; deploy it with a manual run of this workflow on main."
               prod=false
             fi
           fi
-          printf 'dev=%s\nuat=%s\nprod=%s\n' "$dev" "$uat" "$prod" >> "$GITHUB_OUTPUT"
+          printf 'dev=%s\nuat=%s\nprod=%s\nstack=%s\ndashboards=%s\n' "$dev" "$uat" "$prod" "$stack" "$dashboards" >> "$GITHUB_OUTPUT"
 
   # Copies Grafana and Tempo to ghcr.io/govalta/mirror before they are imported. Only checks on pull requests.
   mirror:
     needs: validate
+    if: github.event_name == 'pull_request' || needs.validate.outputs.stack == 'true'
     uses: ./.github/workflows/mirror-images.yml
     permissions:
       contents: read
@@ -102,7 +142,9 @@ jobs:
 
   dev:
     needs: [validate, mirror]
-    if: needs.validate.outputs.dev == 'true'
+    if: >-
+      !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.dev == 'true' &&
+      (needs.mirror.result == 'success' || needs.mirror.result == 'skipped')
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     environment:
@@ -121,7 +163,26 @@ jobs:
           openshift_token: ${{ secrets.ARO_TOKEN }}
           namespace: adsp-${{ github.job }}
           insecure_skip_tls_verify: true
+      - name: Dry-run dashboards
+        if: needs.validate.outputs.dashboards == 'true'
+        env:
+          TARGET: ${{ github.job }}
+        run: |
+          set -euo pipefail
+          .openshift/observability/render-stack.sh "$TARGET" > "$RUNNER_TEMP/dashboards-stack.json"
+          configmap() {
+            jq -er --arg volume "$1" '
+              first(.items[] | select(.kind == "Deployment") | .spec.template.spec.volumes[]?
+                | select(.name == $volume) | .configMap.name)' "$RUNNER_TEMP/dashboards-stack.json"
+          }
+          cm=$(configmap dashboards)
+          tenant_cm=$(configmap tenant-dashboards)
+          echo "DASHBOARDS_CM=$cm" >> "$GITHUB_ENV"
+          echo "TENANT_DASHBOARDS_CM=$tenant_cm" >> "$GITHUB_ENV"
+          tools/observability/apply-dashboards.sh --dry-run "adsp-$TARGET" "$cm"
+          tools/observability/apply-dashboards.sh --dry-run "adsp-$TARGET" "$tenant_cm" .openshift/observability/tenant-dashboards
       - name: Render and dry-run
+        if: needs.validate.outputs.stack == 'true'
         env:
           TARGET: ${{ github.job }}
         run: |
@@ -136,6 +197,7 @@ jobs:
           oc apply -n "adsp-$TARGET" --dry-run=server --validate=strict -f "$RUNNER_TEMP/objects.json" > /dev/null
       # Each environment has its own tag (IMAGE_TAG=<env>), so importing for dev does not roll uat or prod.
       - name: Import images
+        if: needs.validate.outputs.stack == 'true'
         env:
           TARGET: ${{ github.job }}
         run: |
@@ -172,7 +234,18 @@ jobs:
               (.metadata.annotations["image.openshift.io/triggers"] | fromjson | .[0].from.name) as $tag
               | .spec.template.spec.containers[0].image = ($images[$tag] // error("No image imported for \($tag)"))
             else . end)' "$RUNNER_TEMP/objects.json" > "$RUNNER_TEMP/pinned.json"
+      # Before the stack is applied: Grafana reads its optional dashboard volumes when its pod starts,
+      # so a dashboard ConfigMap created after the rollout stays empty in the new pod.
+      - name: Apply dashboards
+        if: needs.validate.outputs.dashboards == 'true'
+        env:
+          TARGET: ${{ github.job }}
+        run: |
+          set -euo pipefail
+          tools/observability/apply-dashboards.sh "adsp-$TARGET" "$DASHBOARDS_CM"
+          tools/observability/apply-dashboards.sh "adsp-$TARGET" "$TENANT_DASHBOARDS_CM" .openshift/observability/tenant-dashboards
       - name: Apply
+        if: needs.validate.outputs.stack == 'true'
         env:
           TARGET: ${{ github.job }}
         run: |
@@ -209,6 +282,7 @@ jobs:
             fi
           done
       - name: Wait for rollout
+        if: needs.validate.outputs.stack == 'true'
         env:
           TARGET: ${{ github.job }}
         run: |
@@ -230,7 +304,8 @@ jobs:
     needs: [validate, mirror, dev]
     if: >-
       !cancelled() && needs.validate.result == 'success' && needs.validate.outputs.uat == 'true' &&
-      needs.mirror.result == 'success' && (needs.dev.result == 'success' || needs.dev.result == 'skipped')
+      (needs.mirror.result == 'success' || needs.mirror.result == 'skipped') &&
+      (needs.dev.result == 'success' || needs.dev.result == 'skipped')
     runs-on: ubuntu-22.04
     environment:
       name: Staging-gate
@@ -251,7 +326,10 @@ jobs:
 
   prod:
     needs: [validate, mirror]
-    if: github.event_name == 'workflow_dispatch' && needs.validate.outputs.prod == 'true'
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      needs.validate.result == 'success' && needs.validate.outputs.prod == 'true' &&
+      (needs.mirror.result == 'success' || needs.mirror.result == 'skipped')
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     environment:

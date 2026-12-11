@@ -1341,8 +1341,8 @@ describe('createTenantV2Router', () => {
         });
       });
 
-      it('keeps the limit at one tenant when none is configured', async () => {
-        const { res, next } = await create(coreUser, undefined, 1);
+      it('uses the environment limit of three tenants when none is configured', async () => {
+        const { res, next } = await create(coreUser, undefined, 3);
 
         expect(res.send).not.toHaveBeenCalled();
         expect(next).toHaveBeenCalledWith(expect.any(TenantCreationLimitError));

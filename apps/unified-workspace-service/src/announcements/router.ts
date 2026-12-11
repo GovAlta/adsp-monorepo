@@ -1,5 +1,8 @@
 import * as express from 'express';
 import { requirePlatformRole } from '../access';
+import { adspGet, adspPatch } from '../adsp/client';
+import { serviceUrl } from '../adsp/directory';
+import { logger } from '../logger';
 
 interface Announcement {
   id: string;
@@ -10,25 +13,78 @@ interface Announcement {
   author: string;
 }
 
-const store: Announcement[] = [
-  {
-    id: 'ann-maintenance-2026',
-    title: 'ADSP Unified Workspace – Scheduled Maintenance',
-    body: 'As part of introducing ADSP Unified Workspace and continuing to improve the ADSP experience, we will be completing scheduled maintenance during the following window:\n\nMaintenance window: [Date], [Start Time] – [End Time] MT\n\nDuring this window, some ADSP services may be temporarily unavailable or experience intermittent disruption. Teams should avoid planning critical deployments or changes during the maintenance period.\n\nNo action is required from most users. We will provide an update once maintenance is complete and services are operating normally.\n\nThank you for your patience as we continue improving the ADSP platform.',
-    priority: 'warning',
-    createdAt: new Date().toISOString(),
-    author: 'Platform Team',
-  },
-];
+interface AnnouncementsConfiguration {
+  items?: Announcement[];
+}
 
-export function createAnnouncementsRouter() {
+const NAMESPACE = 'unified-workspace-service';
+const NAME = 'announcements';
+const DEFINITION_KEY = `${NAMESPACE}:${NAME}`;
+const TITLE_MAX_LENGTH = 200;
+const BODY_MAX_LENGTH = 5000;
+
+let anonymousReadEnsured = false;
+
+async function ensureAnonymousRead(token?: string): Promise<void> {
+  if (anonymousReadEnsured) return;
+  try {
+    await adspPatch(
+      `${serviceUrl('configuration-service:v2')}/configuration/platform/configuration-service`,
+      {
+        operation: 'UPDATE',
+        update: {
+          [DEFINITION_KEY]: { anonymousRead: true, description: 'Platform announcements.', configurationSchema: {} },
+        },
+      },
+      token,
+    );
+    anonymousReadEnsured = true;
+  } catch (err) {
+    logger.warn(`Failed to register announcements for anonymous read: ${(err as Error).message}`);
+    return;
+  }
+}
+
+async function readAnnouncements(): Promise<Announcement[]> {
+  try {
+    const configuration = await adspGet<AnnouncementsConfiguration>(
+      `${serviceUrl('configuration-service:v2')}/configuration/${NAMESPACE}/${NAME}/latest?core`,
+    );
+    return configuration?.items ?? [];
+  } catch (err) {
+    logger.warn(`Failed to fetch announcements: ${(err as Error).message}`);
+    return [];
+  }
+}
+
+async function writeAnnouncements(items: Announcement[], token?: string): Promise<void> {
+  await ensureAnonymousRead(token);
+  await adspPatch(
+    `${serviceUrl('configuration-service:v2')}/configuration/${NAMESPACE}/${NAME}`,
+    { operation: 'REPLACE', configuration: { items } },
+    token,
+  );
+}
+
+export function createAnnouncementsRouter(): express.Router {
   const router = express.Router();
 
-  router.get('/', (_req, res) => {
-    res.json({ announcements: store, total: store.length });
+  function lengthError(title: string, body: string): string | null {
+    if (title.length > TITLE_MAX_LENGTH) return `title must be ${TITLE_MAX_LENGTH} characters or fewer`;
+    if (body.length > BODY_MAX_LENGTH) return `body must be ${BODY_MAX_LENGTH} characters or fewer`;
+    return null;
+  }
+
+  router.get('/', async (_req, res) => {
+    try {
+      const items = await readAnnouncements();
+      res.json({ announcements: items, total: items.length });
+    } catch (err) {
+      res.status(502).json({ error: 'Failed to fetch announcements', detail: (err as Error).message });
+    }
   });
 
-  router.post('/', requirePlatformRole, (req, res) => {
+  router.post('/', requirePlatformRole, async (req, res) => {
     const {
       title,
       body,
@@ -42,6 +98,11 @@ export function createAnnouncementsRouter() {
       res.status(400).json({ error: 'title and body are required' });
       return;
     }
+    const titleOrBodyError = lengthError(title, body);
+    if (titleOrBodyError) {
+      res.status(400).json({ error: titleOrBodyError });
+      return;
+    }
     const item: Announcement = {
       id: `ann-${Date.now()}`,
       title,
@@ -50,16 +111,17 @@ export function createAnnouncementsRouter() {
       createdAt: new Date().toISOString(),
       author: req.user?.name ?? req.user?.email ?? 'Platform Admin',
     };
-    store.unshift(item);
-    res.status(201).json(item);
+    try {
+      const items = await readAnnouncements();
+      items.unshift(item);
+      await writeAnnouncements(items, req.user?.token);
+      res.status(201).json(item);
+    } catch (err) {
+      res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
+    }
   });
 
-  router.put('/:id', requirePlatformRole, (req, res) => {
-    const idx = store.findIndex((a) => a.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Not found' });
-      return;
-    }
+  router.put('/:id', requirePlatformRole, async (req, res) => {
     const { title, body, priority } = req.body as {
       title?: string;
       body?: string;
@@ -69,24 +131,40 @@ export function createAnnouncementsRouter() {
       res.status(400).json({ error: 'title and body are required' });
       return;
     }
-    store[idx] = {
-      ...store[idx],
-      title,
-      body,
-      priority: priority ?? store[idx].priority,
-    };
-    res.json(store[idx]);
-    return;
-  });
-
-  router.delete('/:id', requirePlatformRole, (req, res) => {
-    const idx = store.findIndex((a) => a.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Not found' });
+    const titleOrBodyError = lengthError(title, body);
+    if (titleOrBodyError) {
+      res.status(400).json({ error: titleOrBodyError });
       return;
     }
-    store.splice(idx, 1);
-    res.status(204).send();
+    try {
+      const items = await readAnnouncements();
+      const idx = items.findIndex((a) => a.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      items[idx] = { ...items[idx], title, body, priority: priority ?? items[idx].priority };
+      await writeAnnouncements(items, req.user?.token);
+      res.json(items[idx]);
+    } catch (err) {
+      res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
+    }
+  });
+
+  router.delete('/:id', requirePlatformRole, async (req, res) => {
+    try {
+      const items = await readAnnouncements();
+      const idx = items.findIndex((a) => a.id === req.params.id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      items.splice(idx, 1);
+      await writeAnnouncements(items, req.user?.token);
+      res.status(204).send();
+    } catch (err) {
+      res.status(502).json({ error: 'Failed to delete announcement', detail: (err as Error).message });
+    }
   });
 
   return router;

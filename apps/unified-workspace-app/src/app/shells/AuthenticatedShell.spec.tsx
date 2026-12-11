@@ -8,7 +8,6 @@ import { AuthenticatedShell } from './AuthenticatedShell';
 jest.mock('../links', () => ({
   useLinks: () => ({ environment: 'adsp-dev', tenantAdminUrl: null, groups: [] }),
 }));
-jest.mock('./useUnreadAnnouncements', () => ({ useUnreadAnnouncements: () => 0 }));
 jest.mock('../components/TenantConnectionsNotice', () => ({ TenantConnectionsNotice: () => null }));
 jest.mock('../useApi', () => ({
   useApi: jest.fn(() => ({ data: undefined, loading: true, error: null, reload: jest.fn() })),
@@ -27,7 +26,6 @@ jest.mock('../views/Services', () => mockView('Services'));
 jest.mock('../views/Catalogue', () => mockView('Catalogue'));
 jest.mock('../views/Announcements', () => mockView('Announcements'));
 jest.mock('../views/Subscriptions', () => mockView('Subscriptions'));
-jest.mock('../views/NotificationsView', () => mockView('NotificationsView'));
 jest.mock('../views/FormAdmin', () => mockView('FormAdmin'));
 jest.mock('../views/EventLogs', () => mockView('EventLogs'));
 jest.mock('../views/AuditLog', () => mockView('AuditLog'));

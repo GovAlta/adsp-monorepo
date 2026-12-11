@@ -1,5 +1,17 @@
 import { RotationKeycloakClient } from '@core-services/client-secret-rotation';
 import type KcAdminClient from '@keycloak/keycloak-admin-client';
+import axios from 'axios';
+import type { Logger } from 'winston';
+import type {
+  BrokerClientRepresentation,
+  CoreClientSecretRotationClient,
+  IdentityProviderRepresentation,
+} from './keycloak.types';
+export type {
+  BrokerClientRepresentation,
+  CoreClientSecretRotationClient,
+  IdentityProviderRepresentation,
+} from './keycloak.types';
 
 // The admin client package is ESM only; see ../keycloak/index.ts.
 const dynamicImport = async (packageName: string) => new Function(`return import('${packageName}')`)();
@@ -36,5 +48,158 @@ export async function createRotationServiceAccountFactory(
     const client = new Client({ baseUrl: `${keycloakRootUrl}/auth`, realmName: 'master' });
     await client.auth({ grantType: 'client_credentials', clientId, clientSecret, scopes: [`${scopePrefix}${realm}`] });
     return new RotationKeycloakClient(client);
+  };
+}
+
+export async function createCoreClientSecretRotationFactory(
+  keycloakRootUrl: string,
+  clientId: string,
+  clientSecret: string,
+  logger: Logger,
+): Promise<(realm: string) => Promise<CoreClientSecretRotationClient>> {
+  const logContext = { context: 'CoreClientSecretRotationScope' };
+  const masterRealm = 'master';
+  const coreRealmClient = 'core-realm';
+  const scopePrefix = 'broker-rotation-';
+  const coreRealmRoleNames = ['view-clients', 'query-clients', 'manage-clients'];
+  const tenantRealmRoleNames = ['view-identity-providers', 'manage-identity-providers'];
+
+  const findClient = async (client: KcAdminClient, lookupClientId: string) => {
+    const [entry] = await client.clients.find({ realm: masterRealm, clientId: lookupClientId });
+    return entry ?? null;
+  };
+
+  const addScopeMappings = async (
+    client: KcAdminClient,
+    scopeId: string,
+    realmClientId: string,
+    roleNames: string[],
+  ): Promise<void> => {
+    const realmClient = await findClient(client, realmClientId);
+    if (!realmClient?.id) {
+      throw new Error(`Client '${realmClientId}' not found in master realm.`);
+    }
+
+    const roles = (
+      await Promise.all(
+        roleNames.map((roleName) => client.clients.findRole({ realm: masterRealm, id: realmClient.id, roleName })),
+      )
+    ).filter((role): role is { id: string; name: string } => !!role?.id && !!role?.name);
+
+    // A partial mapping would leave the scope permanently incomplete, so fail instead.
+    if (roles.length !== roleNames.length) {
+      throw new Error(`Roles of '${realmClientId}' not found in master realm: expected ${roleNames.join(', ')}.`);
+    }
+
+    await client.clientScopes.addClientScopeMappings(
+      { realm: masterRealm, id: scopeId, client: realmClient.id },
+      roles.map(({ id, name }) => ({ id, name })),
+    );
+  };
+
+  // Creates the realm's scope once. An existing scope is used as is: its mappings are not added again.
+  const ensureBrokerRotationScope = async (
+    client: KcAdminClient,
+    rotationClientId: string,
+    realm: string,
+  ): Promise<string> => {
+    const name = `${scopePrefix}${realm}`;
+    const existing = await client.clientScopes.findOneByName({ realm: masterRealm, name });
+    if (existing?.id) {
+      logger.debug(`Scope '${name}' already exists; using it as is.`, logContext);
+      return name;
+    }
+
+    const rotationClient = await findClient(client, rotationClientId);
+    if (!rotationClient?.id) {
+      throw new Error(`Rotation client '${rotationClientId}' not found in master realm.`);
+    }
+
+    logger.info(`Scope '${name}' is missing; creating it.`, logContext);
+    await client.clientScopes.create({
+      realm: masterRealm,
+      name,
+      protocol: 'openid-connect',
+      attributes: { 'include.in.token.scope': 'false', 'display.on.consent.screen': 'false' },
+    });
+
+    try {
+      const scope = await client.clientScopes.findOneByName({ realm: masterRealm, name });
+      if (!scope?.id) {
+        throw new Error(`Failed to load broker rotation scope '${name}' after creation.`);
+      }
+
+      await addScopeMappings(client, scope.id, coreRealmClient, coreRealmRoleNames);
+      await addScopeMappings(client, scope.id, `${realm}-realm`, tenantRealmRoleNames);
+      await client.clients.addOptionalClientScope({
+        realm: masterRealm,
+        id: rotationClient.id,
+        clientScopeId: scope.id,
+      });
+      logger.info(
+        `Created scope '${name}' with its role mappings and attached it to '${rotationClientId}'.`,
+        logContext,
+      );
+    } catch (err) {
+      // Remove the half-built scope; otherwise the next run would find it and treat it as complete.
+      logger.warn(`Creating scope '${name}' failed; removing the incomplete scope: ${err}`, logContext);
+      await client.clientScopes.delByName({ realm: masterRealm, name }).catch((deleteErr) => {
+        logger.error(`Unable to remove incomplete scope '${name}': ${deleteErr}`, logContext);
+      });
+      throw err;
+    }
+
+    return name;
+  };
+
+  const Client: typeof KcAdminClient = (await dynamicImport('@keycloak/keycloak-admin-client')).default;
+  return async (realm) => {
+    const client = new Client({ baseUrl: `${keycloakRootUrl}/auth`, realmName: masterRealm });
+
+    // Sign in without scope first so we can create the per-realm optional scope when missing.
+    await client.auth({ grantType: 'client_credentials', clientId, clientSecret });
+    const scopeName = await ensureBrokerRotationScope(client, clientId, realm);
+    // Re-auth with the per-realm scope so the token is limited to that realm's mapped roles.
+    await client.auth({ grantType: 'client_credentials', clientId, clientSecret, scopes: [scopeName] });
+
+    const adminUrl = `${keycloakRootUrl}/auth/admin`;
+    const headers = () => ({ Authorization: `Bearer ${client.accessToken}` });
+
+    return {
+      async findBrokerClient(clientName) {
+        const { data } = await axios.get<BrokerClientRepresentation[]>(`${adminUrl}/realms/core/clients`, {
+          headers: headers(),
+          params: { clientId: clientName },
+        });
+        return data.find((entry) => entry.clientId === clientName) ?? null;
+      },
+      async getCoreIdentityProvider() {
+        const { data } = await axios.get<IdentityProviderRepresentation>(
+          `${adminUrl}/realms/${realm}/identity-provider/instances/core`,
+          { headers: headers() },
+        );
+        return data ?? null;
+      },
+      async rotateBrokerSecret(clientUuid) {
+        await axios.post(`${adminUrl}/realms/core/clients/${clientUuid}/client-secret`, null, { headers: headers() });
+      },
+      async getBrokerSecret(clientUuid) {
+        const { data } = await axios.get<{ value?: string }>(
+          `${adminUrl}/realms/core/clients/${clientUuid}/client-secret`,
+          {
+            headers: headers(),
+          },
+        );
+        return data?.value ?? null;
+      },
+      async updateCoreIdentityProvider(idp) {
+        await axios.put(`${adminUrl}/realms/${realm}/identity-provider/instances/core`, idp, { headers: headers() });
+      },
+      async invalidateRotatedBrokerSecret(clientUuid) {
+        await axios.delete(`${adminUrl}/realms/core/clients/${clientUuid}/client-secret/rotated`, {
+          headers: headers(),
+        });
+      },
+    };
   };
 }

@@ -33,6 +33,8 @@ export function createMembershipReader(
   async function findClientRoles(client: KcAdminClient, realm: string, userId: string, clientId: string) {
     const [target] = await client.clients.find({ realm, clientId });
     if (!target) {
+      // Also what a reader without view-clients gets: Keycloak leaves out the clients the caller may not view.
+      logger.debug(`Client '${clientId}' not found in realm '${realm}'; no effective roles added.`, LOG_CONTEXT);
       return [];
     }
     const roles = await client.users.listCompositeClientRoleMappings({ realm, id: userId, clientUniqueId: target.id });

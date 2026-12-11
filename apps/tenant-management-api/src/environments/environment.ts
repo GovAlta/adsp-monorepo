@@ -59,7 +59,7 @@ export const environment = envalid.cleanEnv(
     DIRECTORY_URL: envalid.str({ default: 'https://directory-service.adsp-dev.gov.ab.ca' }),
     TENANT_RETENTION_DAYS: envalid.num({ default: 30 }),
     // Tenants a user without tenant-service-admin may administer before self-service creation is refused; 0 turns it off.
-    TENANT_CREATION_LIMIT_PER_USER: wholeNumber({ default: 1 }),
+    TENANT_CREATION_LIMIT_PER_USER: wholeNumber({ default: 3 }),
     // Link to the rotation runbook shown in notifications; set to an empty value to omit it from emails.
     CLIENT_SECRET_ROTATION_RUNBOOK_URL: envalid.str({
       default:
@@ -79,11 +79,12 @@ export const environment = envalid.cleanEnv(
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_ID: envalid.str({ default: 'tenant-client-secret-rotation-notifier' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX: envalid.str({ default: 'rotation-notice-' }),
+    BROKER_SECRET_ROTATION_JOB_ENABLED: envalid.bool({ default: false }),
     // Small master client (manage-clients and view-clients on master-realm) that only creates the per-realm scopes of
     // a new realm: the rotation notice scope and the membership reader scope.
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
-    // Master client with full scope off that reads tenant memberships through per-realm view-users and query-clients
+    // Master client with full scope off that reads tenant memberships through per-realm view-users and view-clients
     // scopes. Without a secret, GET /api/tenant/v2/memberships isn't served.
     TENANT_MEMBERSHIP_READER_CLIENT_ID: envalid.str({ default: 'tenant-membership-reader' }),
     TENANT_MEMBERSHIP_READER_CLIENT_SECRET: envalid.str({ default: '' }),

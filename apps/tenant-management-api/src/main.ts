@@ -42,12 +42,21 @@ import {
   ACCESS_PAGE_PATH,
   applyRotationMiddleware,
   ClientSecretRotationRoles,
+  CORE_CLIENT_SECRET_ROTATION_CRON,
+  scheduleCoreClientSecretRotationJob,
+  createCoreClientSecretRotationFactory,
   createRotationKeycloakFactory,
   createRealmSettingsStore,
   createRotationServiceAccountFactory,
   RotationAuditActions,
   scheduleClientSecretNotifyJob,
 } from './rotation';
+import { applyCatalogueBodyParser, applyCatalogueMiddleware, registerCatalogueDefinition } from './catalogue';
+import {
+  applyRegistrationMiddleware,
+  createRegistrationKeycloakFactory,
+  RegistrationAuditActions,
+} from './registration';
 import { createShutdownHandler } from './shutdown';
 
 // Shared by tenant creation and shutdown, so shutdown can wait for realms still being provisioned.
@@ -59,6 +68,7 @@ async function initializeApp() {
   const app = express();
   app.use(compression());
   app.use(helmet());
+  applyCatalogueBodyParser(app);
   app.use(express.json());
   app.use(cors());
 
@@ -104,7 +114,7 @@ async function initializeApp() {
         ...ClientSecretRotationEvents,
       ],
       notifications: [ClientSecretRotationNotificationType],
-      auditActions: [...TenantAuditActions, ...RotationAuditActions],
+      auditActions: [...TenantAuditActions, ...RotationAuditActions, ...RegistrationAuditActions],
       roles: [
         // Note: Tenant Admin role is a special composite role.
         {
@@ -220,6 +230,23 @@ async function initializeApp() {
     links: rotationLinks,
   });
 
+  try {
+    await registerCatalogueDefinition(directory, tokenProvider);
+  } catch (err) {
+    logger.warn(`Failed to register the permission catalogue and application registration definitions: ${err}`, {
+      context: 'tenant-management-api',
+    });
+  }
+  applyCatalogueMiddleware(app, { logger, directory, tokenProvider });
+  applyRegistrationMiddleware(app, {
+    logger,
+    directory,
+    tokenProvider,
+    auditService,
+    tenantHandler,
+    createKeycloak: await createRegistrationKeycloakFactory(environment.KEYCLOAK_ROOT_URL),
+  });
+
   if (environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED) {
     scheduleClientSecretNotifyJob({
       logger,
@@ -235,6 +262,20 @@ async function initializeApp() {
       getConfiguration: async () => resolveConfiguration(undefined),
       links: rotationLinks,
       cron: environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_SCHEDULE,
+    });
+  }
+
+  if (environment.BROKER_SECRET_ROTATION_JOB_ENABLED) {
+    scheduleCoreClientSecretRotationJob({
+      logger,
+      tenantRepository: repositories.tenantRepository,
+      createKeycloak: await createCoreClientSecretRotationFactory(
+        environment.KEYCLOAK_ROOT_URL,
+        environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID,
+        environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_SECRET,
+        logger,
+      ),
+      cron: CORE_CLIENT_SECRET_ROTATION_CRON,
     });
   }
 

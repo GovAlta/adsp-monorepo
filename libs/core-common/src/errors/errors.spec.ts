@@ -3,6 +3,7 @@ import {
   UnauthorizedError,
   NotFoundError,
   InvalidOperationError,
+  ConflictError,
 } from '.';
 import * as HttpStatusCodes from 'http-status-codes';
 
@@ -18,5 +19,12 @@ describe('errors', () => {
     expect(unauthorizedError.extra.statusCode).toEqual(HttpStatusCodes.UNAUTHORIZED);
     expect(invalidOperationError.extra.statusCode).toEqual(HttpStatusCodes.BAD_REQUEST);
     expect(notFoundError.extra.statusCode).toEqual(HttpStatusCodes.NOT_FOUND);
+  });
+
+  it('ConflictError has status 409 and keeps its message', () => {
+    const error = new ConflictError('Revision 4 is not the latest revision.');
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error.extra.statusCode).toBe(HttpStatusCodes.CONFLICT);
+    expect(error.message).toBe('Revision 4 is not the latest revision.');
   });
 });

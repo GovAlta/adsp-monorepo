@@ -24,8 +24,8 @@ describe('environment', () => {
   }
 
   describe('TENANT_CREATION_LIMIT_PER_USER', () => {
-    it('defaults to one tenant per user', () => {
-      expect(load(undefined).TENANT_CREATION_LIMIT_PER_USER).toBe(1);
+    it('defaults to three tenants per user', () => {
+      expect(load(undefined).TENANT_CREATION_LIMIT_PER_USER).toBe(3);
     });
 
     it.each([

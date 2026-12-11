@@ -27,7 +27,10 @@ export const revisionSchema = new Schema({
     type: SchemaTypes.Mixed,
     required: true,
   },
-});
+},
+  // An empty configuration must be stored as {}, as the update path stores it.
+  { minimize: false },
+);
 revisionSchema.index({ namespace: 1, name: 1, tenant: 1, revision: 1 });
 
 export const activeRevisionSchema = new Schema({

@@ -20,8 +20,27 @@ token for that tenant.
 
 ## Local development
 
+Needs Node, Docker or Podman, and `oc login` to `adsp-dev`. From the repo root:
+
 ```bash
-npx nx serve unified-workspace-app
+npm run auw:local
+```
+
+It starts a local Token Handler (with its own Redis container), the AUW service and this app, all using `adsp-dev`'s
+Keycloak and platform services. Open http://localhost:4200 when it says it's ready, and sign in with your GoA account;
+you see your dev tenants. Ctrl+C stops everything; `npm run auw:local -- --stop` also stops the Redis container.
+
+- The app's dev server proxies `/token-handler/v1/multi-tenant` to the local Token Handler, and `/api` through its core
+  target to the local AUW service, the same routes `api.conf` sets up in the cluster (`proxy.conf.json`).
+- Everyone signs in to the dev core realm with one shared local development client, whose ID and secret are in the
+  `token-handler-local-dev` secret; each run loads it into your local Token Handler. If it's missing, a platform admin
+  sets it up and stores it with `npm run auw:local -- --set-core-client`.
+- The first run registers your local Token Handler's client in each dev tenant; later runs only register what's
+  missing, such as new tenants. Registrations are kept in the Redis container's volume.
+- Run Token Handler against `adsp-dev` only this way: it sets `PUBLISH_PLATFORM_CLIENTS=false`, so your local
+  `unified-workspace` client isn't published to dev's shared configuration.
+
+```bash
 npx nx test unified-workspace-app
 npx nx lint unified-workspace-app
 ```

@@ -7,7 +7,6 @@ import {
   GoabNotification,
   GoabText,
 } from '@abgov/react-components';
-import type { GoabNotificationType } from '@abgov/ui-components-common';
 import { isPlatformUser } from '../access';
 import { EmptyState } from '../components/EmptyState';
 import { LevelBadge } from '../components/LevelBadge';
@@ -56,12 +55,6 @@ interface Announcement {
 const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
 const TENANT_PREVIEW_COUNT = 6;
 const ANNOUNCEMENT_PREVIEW_COUNT = 3;
-
-const NOTIFICATION_TYPE: Record<Priority, GoabNotificationType> = {
-  info: 'information',
-  warning: 'important',
-  critical: 'emergency',
-};
 
 function metric(api: ApiState<unknown>, value: number): { value: string | number; loading: boolean } {
   return { value: api.error ? '–' : value, loading: api.loading };
@@ -113,15 +106,25 @@ export function Overview({ session }: OverviewProps) {
   const myTenants = tenants.filter((t) => t.roles);
   const events = eventsApi.data?.events ?? [];
   const announcements = announcementsApi.data?.announcements ?? [];
-  const alerts = announcements.filter((a) => a.priority === 'critical').slice(0, 2);
+  const criticalAnnouncements = announcements.filter((a) => a.priority === 'critical');
+  const criticalCount = criticalAnnouncements.length;
+  const latestCritical = criticalAnnouncements[0];
 
   return (
     <div className="page">
-      {alerts.map((alert) => (
-        <GoabNotification key={alert.id} type={NOTIFICATION_TYPE[alert.priority]} compact maxContentWidth="100%">
-          <strong>{alert.title}</strong> · {formatRelativeTime(alert.createdAt)} · <a href="#announcements">View all</a>
+      {criticalCount > 0 && (
+        <GoabNotification type="emergency" compact maxContentWidth="100%">
+          <span className="critical-banner">
+            <strong className="critical-banner__count">
+              {criticalCount} critical announcement{criticalCount !== 1 ? 's' : ''}
+            </strong>
+            {latestCritical && <span className="critical-banner__title">: {latestCritical.title}</span>}
+            <a className="critical-banner__link" href="#announcements">
+              View all
+            </a>
+          </span>
         </GoabNotification>
-      ))}
+      )}
 
       <div className="overview__hero">
         <div>
@@ -274,7 +277,12 @@ export function Overview({ session }: OverviewProps) {
 
         <aside className="overview__secondary">
           <section>
-            <SectionHeader title="Platform Updates" href="#announcements" linkLabel="View all" />
+            <SectionHeader
+              title="Platform Updates"
+              count={announcements.length > 0 ? `(${announcements.length})` : undefined}
+              href="#announcements"
+              linkLabel="View all"
+            />
             <LoadState
               loading={announcementsApi.loading}
               error={announcementsApi.error}

@@ -1,11 +1,20 @@
 import { adspId, AdspId, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
 import axios from 'axios';
+import { ConflictError } from '../errors';
 
 const configurationApiId = adspId`urn:ads:platform:configuration-service:v2`;
 
 export interface ConfigurationRevision<C> {
   revision: number;
+  lastUpdated?: string;
   configuration: C;
+}
+
+export interface CreateCoreRevisionRequest<C> {
+  configuration: C;
+  expectedRevision: number | null;
+  expectedLastUpdated: string | null;
+  setActive: boolean;
 }
 
 /**
@@ -86,6 +95,51 @@ export class ConfigurationClient<C extends object = Record<string, unknown>> {
       params: this.getTenantParams(tenantId),
     });
     return !!data?.deleted;
+  }
+
+  public async getCoreDocument(): Promise<ConfigurationDocument<C>> {
+    const { url, headers } = await this.getRequestContext();
+    const { data } = await axios.get<ConfigurationDocument<C>>(url, { headers, params: { core: '' } });
+    return { latest: data?.latest, active: data?.active };
+  }
+
+  public async updateCoreEntries(update: Partial<C>): Promise<C> {
+    const { url, headers } = await this.getRequestContext();
+    const { data } = await axios.patch<{ latest?: ConfigurationRevision<C> }>(
+      url,
+      { operation: 'UPDATE', update },
+      { headers, params: {} },
+    );
+    return data?.latest?.configuration || ({} as C);
+  }
+
+  public async createCoreRevision({
+    expectedLastUpdated,
+    ...request
+  }: CreateCoreRevisionRequest<C>): Promise<ConfigurationRevision<C>> {
+    const { url, headers } = await this.getRequestContext();
+    try {
+      const { data } = await axios.post<{ latest?: ConfigurationRevision<C> }>(
+        url,
+        {
+          operation: 'CREATE-REVISION',
+          ...request,
+          ...(expectedLastUpdated !== null ? { expectedLastUpdated } : {}),
+        },
+        { headers, params: {} },
+      );
+      return data?.latest;
+    } catch (err) {
+      if (err?.response?.status === 409) {
+        throw new ConflictError(err.response.data?.errorMessage || 'Configuration changed after it was read.');
+      }
+      throw err;
+    }
+  }
+
+  public async setCoreActiveRevision(revision: number): Promise<void> {
+    const { url, headers } = await this.getRequestContext();
+    await axios.post(url, { operation: 'SET-ACTIVE-REVISION', revision, forwardOnly: true }, { headers, params: {} });
   }
 
   private async getConfiguration(params: Record<string, string>): Promise<C> {

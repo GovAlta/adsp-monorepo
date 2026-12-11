@@ -9,6 +9,7 @@ jest.mock('./adsp/client', () => ({
   ...jest.requireActual('./adsp/client'),
   getServiceToken: jest.fn().mockResolvedValue('service-token'),
   adspGet: jest.fn(),
+  adspPatch: jest.fn(),
 }));
 
 const signedInAs =
@@ -30,6 +31,11 @@ beforeAll(async () => {
     { service: 'tenant-service', url: 'https://tenant.example', urn: 'urn:ads:platform:tenant-service' },
     { service: 'tenant-app', url: 'https://tmw.example', urn: 'urn:ads:platform:tenant-app' },
     { service: 'access-service', url: 'https://access.example', urn: 'urn:ads:platform:access-service' },
+    {
+      service: 'configuration-service:v2',
+      url: 'https://configuration.example',
+      urn: 'urn:ads:platform:configuration-service:v2',
+    },
   ]);
   await loadDirectory('https://directory.example');
 });
@@ -40,7 +46,6 @@ const platformRoutes = [
   '/api/metrics/platform',
   '/api/audit',
   '/api/feedback',
-  '/api/notifications/history',
   '/api/forms',
   '/api/events',
   '/api/services/adoption',
@@ -68,7 +73,6 @@ describe('workspace API access', () => {
     ['post', '/api/announcements'],
     ['put', '/api/announcements/ann-1'],
     ['delete', '/api/announcements/ann-1'],
-    ['post', '/api/notifications/send'],
   ] as const)('rejects %s %s for a user without a platform role', async (method, path) => {
     const res = await request(createApp(signedInAs('none')))
       [method](path)
@@ -83,6 +87,22 @@ describe('workspace API access', () => {
       .send({ title: 'Maintenance', body: 'Tonight' });
 
     expect(res.status).toBe(201);
+  });
+
+  it('rejects a title over 200 characters', async () => {
+    const res = await request(createApp(signedInAs('operator')))
+      .post('/api/announcements')
+      .send({ title: 'a'.repeat(201), body: 'b' });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a body over 5000 characters', async () => {
+    const res = await request(createApp(signedInAs('operator')))
+      .post('/api/announcements')
+      .send({ title: 't', body: 'b'.repeat(5001) });
+
+    expect(res.status).toBe(400);
   });
 
   it('keeps the health check public', async () => {

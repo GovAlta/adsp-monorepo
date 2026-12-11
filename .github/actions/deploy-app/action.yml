@@ -35,6 +35,14 @@ runs:
           PARAM_FILE_ARGS=(--param-file "$PARAM_FILE")
         fi
         oc process -f .openshift/managed/${{ inputs.app }}.yml "${PARAM_FILE_ARGS[@]}" -p INFRA_NAMESPACE=adsp-build -p NAMESPACE=adsp-${{ inputs.to }} -p DEPLOY_TAG=${{ inputs.to }} > ${{ inputs.app }}.${{ inputs.to }}.json
+        # An app not released to this environment yet has no objects labelled for it, and oc apply would fail with
+        # "no objects passed to apply". The deploy step then finds no Deployment and does nothing.
+        # The runners' jq 1.6 refuses keywords such as label as variable names.
+        COUNT=$(jq --arg name "apply-${{ inputs.to }}" '[.items[] | select(.metadata.labels[$name] == "true" and .metadata.labels.component != "database")] | length' ${{ inputs.app }}.${{ inputs.to }}.json)
+        if [ "$COUNT" = "0" ]; then
+          echo "Nothing in .openshift/managed/${{ inputs.app }}.yml is labelled apply-${{ inputs.to }}; skipping."
+          exit 0
+        fi
         oc apply -f ${{ inputs.app }}.${{ inputs.to }}.json -l apply-${{ inputs.to }}=true,component!=database
     - name: Deploy ${{ inputs.to }}
       shell: bash
