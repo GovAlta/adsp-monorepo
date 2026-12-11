@@ -79,6 +79,19 @@ describe('fetchConfig sharepoint url and feature flags', () => {
     expect((await runConfig()).serviceUrls.permissionCatalogueApiUrl).toBe('https://tenant-service.example');
   });
 
+  it('uses the tenant service directory entry for the application registration API', async () => {
+    delete process.env.NX_PUBLIC_APPLICATION_REGISTRATION_API_URL;
+    mockDirectory(entries);
+    expect((await runConfig()).serviceUrls.applicationRegistrationApiUrl).toBe('https://tenant-service.example');
+  });
+
+  it('uses NX_PUBLIC_APPLICATION_REGISTRATION_API_URL when set', async () => {
+    process.env.NX_PUBLIC_APPLICATION_REGISTRATION_API_URL = 'http://localhost:3333';
+    mockDirectory(entries);
+    expect((await runConfig()).serviceUrls.applicationRegistrationApiUrl).toBe('http://localhost:3333');
+    delete process.env.NX_PUBLIC_APPLICATION_REGISTRATION_API_URL;
+  });
+
   it('uses NX_PUBLIC_PERMISSION_CATALOGUE_API_URL when set', async () => {
     process.env.NX_PUBLIC_PERMISSION_CATALOGUE_API_URL = 'http://localhost:3333';
     mockDirectory(entries);
