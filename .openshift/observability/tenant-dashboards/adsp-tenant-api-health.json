@@ -363,7 +363,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))))",
+          "expr": "histogram_quantile(0.95, sum by (le) (max without (instance) (increase(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])))) >= 0",
           "instant": true,
           "legendFormat": "Latency (p95)",
           "range": false,
@@ -688,7 +688,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le, service_name) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval]))))",
+          "expr": "histogram_quantile(0.95, sum by (le, service_name) (max without (instance) (increase(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])))) >= 0",
           "instant": false,
           "legendFormat": "{{service_name}}",
           "range": true,
@@ -713,6 +713,7 @@
           "custom": {
             "axisPlacement": "auto",
             "axisSoftMin": 0,
+            "axisSoftMax": 0.05,
             "barAlignment": 0,
             "drawStyle": "line",
             "fillOpacity": 10,
@@ -919,7 +920,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sort_desc(topk(10, histogram_quantile(0.95, sum by (le, service_name, http_request_method, http_route) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))))))",
+          "expr": "sort_desc(topk(10, histogram_quantile(0.95, sum by (le, service_name, http_request_method, http_route) (max without (instance) (increase(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])))) >= 0))",
           "instant": true,
           "legendFormat": "{{service_name}} {{http_request_method}} {{http_route}}",
           "range": false,
@@ -1250,7 +1251,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le, adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))))",
+          "expr": "histogram_quantile(0.95, sum by (le, adsp_tenant_id) (max without (instance) (increase(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])))) >= 0",
           "format": "table",
           "instant": true,
           "legendFormat": "__auto",
@@ -1343,7 +1344,7 @@
               "showLineNumbers": false,
               "showMiniMap": false
             },
-            "content": "### About these metrics\n\nEvery platform service built on the ADSP service SDK records these OpenTelemetry metrics for each request, with the tenant of the caller's token as `adsp_tenant_id`.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `http_server_request_count_total` | Counter | Requests, by `service_name`, `http_request_method`, `http_route` (the route template, never IDs) and `http_response_status_code`. |\n| `http_server_request_errors_total` | Counter | Requests that ended in a 5xx response. |\n| `http_server_request_duration_milliseconds` | Histogram | Request time in milliseconds. p95 is estimated from the histogram buckets. |\n\n- **4xx** responses are usually about the request itself (validation, permissions, a missing resource), so the fix is often on the calling application.\n- **5xx** responses are platform errors. If they persist, contact the ADSP team with the service, route and time.\n- Requests without a tenant (for example, before sign-in) are not included.",
+            "content": "### About these metrics\n\nEvery platform service built on the ADSP service SDK records these OpenTelemetry metrics for each request, with the tenant of the caller's token as `adsp_tenant_id`.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `http_server_request_count_total` | Counter | Requests, by `service_name`, `http_request_method`, `http_route` (the route template, never IDs) and `http_response_status_code`. |\n| `http_server_request_errors_total` | Counter | Requests that ended in a 5xx response. |\n| `http_server_request_duration_milliseconds` | Histogram | Request time in milliseconds. p95 is estimated from the histogram buckets with `increase()`; counts are exact counter deltas, as in the service dashboards. |\n\n- **4xx** responses are usually about the request itself (validation, permissions, a missing resource), so the fix is often on the calling application.\n- **5xx** responses are platform errors. If they persist, contact the ADSP team with the service, route and time.\n- Requests without a tenant (for example, before sign-in) are not included.",
             "mode": "markdown"
           },
           "title": "Metric definitions",
@@ -1442,7 +1443,7 @@
     ]
   },
   "time": {
-    "from": "now-7d",
+    "from": "now-24h",
     "to": "now"
   },
   "timepicker": {},
