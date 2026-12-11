@@ -73,6 +73,23 @@ Rejected feedback (for example an unknown site, or anonymous feedback to a site 
 
 Audit failures are logged and do not fail the operation; pending events are delivered before the service shuts down. The service account of feedback service needs the `audit-writer` role of `urn:ads:platform:audit-service`. Set `FEEDBACK_AUDIT_ENABLED` to `false` to turn recording off; when unset it follows the SDK `AUDIT_ENABLED` variable (on by default), and `true` forces it on. The action catalog is registered on startup either way.
 
+## Usage metrics
+
+When OpenTelemetry metrics export is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`), feedback service records this tenant usage metric with the `feedback-service` meter. The counter is named `adsp.feedback.submissions`, and Prometheus exports it as `adsp_feedback_submissions_total`.
+
+| metric                          | type    | labels                                                | recorded when                                                                                          |
+| :------------------------------ | :------ | :---------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| adsp_feedback_submissions_total | counter | `adsp_tenant_id`, `rating`, `site`, `technical_issue` | Feedback is written to the [value service](value-service.md) by the processing job, once per feedback. |
+
+- `adsp_tenant_id` is the bare tenant ID (the last segment of the tenant URN).
+- `rating` is the rating of the feedback: `terrible`, `bad`, `neutral`, `good` or `delightful`.
+- `site` is the site URL of the feedback context. Feedback is only accepted for configured sites, so the values are the sites in the tenant's configuration.
+- `technical_issue` is `true` when the feedback includes a technical issue, otherwise `false`.
+
+Feedback is counted after it is written to the value service, not when it is received, so the count can lag submissions by the time feedback spends in the queue. Feedback rejected by the API, and feedback that fails anonymization or fails to be written, is not counted; an attempt that fails and is retried is counted once, when the write succeeds.
+
+The counter is per instance; sum it across instances. Labels never include the view, user IDs, the correlation ID, or the comment or technical issue text.
+
 ## Code examples
 
 ### Configure a site

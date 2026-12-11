@@ -41,10 +41,15 @@ describe('job', () => {
   };
   const auditService = auditServiceMock as unknown as AuditService;
 
+  const metricsMock = {
+    recordSubmission: jest.fn(),
+  };
+
   beforeEach(() => {
     piiServiceMock.anonymize.mockReset();
     valueServiceMock.writeValue.mockReset();
     auditServiceMock.record.mockReset();
+    metricsMock.recordSubmission.mockReset();
   });
 
   describe('createFeedbackJobs', () => {
@@ -57,6 +62,32 @@ describe('job', () => {
         queueService: queueServiceMock as unknown as WorkQueueService<FeedbackWorkItem>,
       });
       expect(queueServiceMock.getItems).toHaveBeenCalled();
+    });
+
+    it('can create jobs that record metrics', async () => {
+      let handleItem: (value: { item: FeedbackWorkItem; retryOnError: boolean; done: () => void }) => void;
+      queueServiceMock.getItems.mockReturnValueOnce({ subscribe: jest.fn((handler) => (handleItem = handler)) });
+      createFeedbackJobs({
+        logger: loggerMock,
+        piiService: piiServiceMock,
+        valueService: valueServiceMock,
+        auditService,
+        queueService: queueServiceMock as unknown as WorkQueueService<FeedbackWorkItem>,
+        metrics: metricsMock,
+      });
+      valueServiceMock.writeValue.mockResolvedValueOnce(null);
+
+      const feedback = { context: { site: 'http://test.org', view: '/' }, rating: 'good' };
+      const done = jest.fn();
+      handleItem({
+        item: { tenantId: tenantId.toString(), timestamp: new Date().toISOString(), digest: '123', feedback },
+        retryOnError: true,
+        done,
+      });
+      await new Promise(setImmediate);
+
+      expect(done).toHaveBeenCalledWith();
+      expect(metricsMock.recordSubmission).toHaveBeenCalledWith(expect.any(AdspId), feedback);
     });
   });
 
@@ -309,6 +340,73 @@ describe('job', () => {
 
         expect(done).toHaveBeenCalledWith(expect.any(Error));
         expect(auditServiceMock.record).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('metrics', () => {
+      const item = (feedback: Partial<FeedbackWorkItem['feedback']> = {}) => ({
+        tenantId: tenantId.toString(),
+        timestamp: new Date().toISOString(),
+        digest: '123',
+        feedback: {
+          context: { site: 'http://test.org', view: '/apply' },
+          rating: 'delightful',
+          ...feedback,
+        },
+      });
+
+      it('records written feedback once', async () => {
+        const job = createAnonymizeJob(loggerMock, piiServiceMock, valueServiceMock, auditService, metricsMock);
+        piiServiceMock.anonymize.mockResolvedValue('anonymized');
+        valueServiceMock.writeValue.mockResolvedValueOnce(null);
+
+        const done = jest.fn();
+        const workItem = item({ comment: 'My name is Jane Doe.', technicalIssue: 'It is slow.' });
+        await job(workItem, true, done);
+
+        expect(done).toHaveBeenCalledWith();
+        expect(metricsMock.recordSubmission).toHaveBeenCalledTimes(1);
+        expect(metricsMock.recordSubmission).toHaveBeenCalledWith(
+          expect.objectContaining({ resource: tenantId.resource }),
+          workItem.feedback,
+        );
+        expect(metricsMock.recordSubmission.mock.invocationCallOrder[0]).toBeGreaterThan(
+          valueServiceMock.writeValue.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('does not record feedback when storing the value fails', async () => {
+        const job = createAnonymizeJob(loggerMock, piiServiceMock, valueServiceMock, auditService, metricsMock);
+        valueServiceMock.writeValue.mockRejectedValueOnce(new Error('oh noes!'));
+
+        const done = jest.fn();
+        await job(item(), false, done);
+
+        expect(done).toHaveBeenCalledWith(expect.any(Error));
+        expect(metricsMock.recordSubmission).not.toHaveBeenCalled();
+      });
+
+      it('does not record feedback when anonymization fails', async () => {
+        const job = createAnonymizeJob(loggerMock, piiServiceMock, valueServiceMock, auditService, metricsMock);
+        piiServiceMock.anonymize.mockRejectedValueOnce(new Error('Request failed with status code 503'));
+
+        const done = jest.fn();
+        await job(item({ comment: 'My name is Jane Doe.' }), true, done);
+
+        expect(done).toHaveBeenCalledWith(expect.any(Error));
+        expect(valueServiceMock.writeValue).not.toHaveBeenCalled();
+        expect(metricsMock.recordSubmission).not.toHaveBeenCalled();
+      });
+
+      it('does not record feedback with an invalid tenant ID', async () => {
+        const job = createAnonymizeJob(loggerMock, piiServiceMock, valueServiceMock, auditService, metricsMock);
+
+        const done = jest.fn();
+        await job({ ...item(), tenantId: 'not-a-tenant' }, false, done);
+
+        expect(done).toHaveBeenCalledWith(expect.any(Error));
+        expect(valueServiceMock.writeValue).not.toHaveBeenCalled();
+        expect(metricsMock.recordSubmission).not.toHaveBeenCalled();
       });
     });
   });
