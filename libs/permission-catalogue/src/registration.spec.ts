@@ -1,0 +1,136 @@
+import { AjvValidationService } from '@core-services/core-common';
+import type { Logger } from 'winston';
+import {
+  applicationRegistrationsSchema,
+  findRegistrationIssues,
+  normalizeRoles,
+  validateRegistration,
+} from './registration';
+
+const context = {
+  clientRoles: ['reviewer', 'supervisor'],
+  permissionIds: ['form.read', 'formSubmission.read', 'file.download'],
+};
+
+describe('normalizeRoles', () => {
+  it('removes roles with no permissions and duplicate IDs', () => {
+    expect(normalizeRoles({ a: ['x.read', 'x.read'], b: [] })).toEqual({ a: ['x.read'] });
+  });
+});
+
+describe('validateRegistration', () => {
+  it('accepts known roles and permissions', () => {
+    expect(
+      validateRegistration({ enabled: true, roles: { reviewer: ['form.read', 'file.download'] } }, context),
+    ).toEqual([]);
+  });
+
+  it('rejects a role that the client does not have', () => {
+    expect(validateRegistration({ enabled: false, roles: { ghost: ['form.read'] } }, context)).toEqual([
+      { path: 'roles.ghost', message: "Role 'ghost' is not a role of the client." },
+    ]);
+  });
+
+  it('rejects a permission that is not in the catalogue', () => {
+    expect(validateRegistration({ enabled: false, roles: { reviewer: ['form.read', 'x.gone'] } }, context)).toEqual([
+      { path: 'roles.reviewer[1]', message: "Permission 'x.gone' is not in the permission catalogue." },
+    ]);
+  });
+
+  it('rejects enabled with no mapped permission', () => {
+    expect(validateRegistration({ enabled: true, roles: { reviewer: [] } }, context)).toEqual([
+      { path: 'enabled', message: 'A registration can be turned on only when at least one role has a permission.' },
+    ]);
+  });
+
+  it('accepts disabled with no mapped permission', () => {
+    expect(validateRegistration({ enabled: false, roles: {} }, context)).toEqual([]);
+  });
+
+  it('checks permission positions after duplicates are removed', () => {
+    expect(
+      validateRegistration({ enabled: false, roles: { reviewer: ['form.read', 'form.read', 'x.gone'] } }, context),
+    ).toEqual([{ path: 'roles.reviewer[1]', message: "Permission 'x.gone' is not in the permission catalogue." }]);
+  });
+});
+
+describe('findRegistrationIssues', () => {
+  const registration = {
+    clientId: 'form-admin-app',
+    enabled: true,
+    roles: { reviewer: ['form.read', 'x.gone'], ghost: ['x.gone', 'a.old'] },
+  };
+
+  it('reports a missing client without unknown roles', () => {
+    expect(findRegistrationIssues(registration, { clientRoles: null, permissionIds: context.permissionIds })).toEqual({
+      clientMissing: true,
+      unknownRoles: [],
+      unknownPermissions: ['a.old', 'x.gone'],
+    });
+  });
+
+  it('reports unknown roles and permissions sorted and without duplicates', () => {
+    expect(findRegistrationIssues(registration, context)).toEqual({
+      clientMissing: false,
+      unknownRoles: ['ghost'],
+      unknownPermissions: ['a.old', 'x.gone'],
+    });
+  });
+
+  it('reports no issues for a valid registration', () => {
+    expect(
+      findRegistrationIssues({ clientId: 'form-admin-app', enabled: false, roles: { reviewer: ['form.read'] } }, context),
+    ).toEqual({ clientMissing: false, unknownRoles: [], unknownPermissions: [] });
+  });
+});
+
+describe('applicationRegistrationsSchema', () => {
+  const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
+  const service = new AjvValidationService(logger);
+  service.setSchema('platform:application-registrations', applicationRegistrationsSchema);
+  const validate = (value: unknown) => () =>
+    service.validate('registrations', 'platform:application-registrations', value);
+  const valid = () => ({
+    'form-admin-app': {
+      clientId: 'form-admin-app',
+      enabled: true,
+      roles: {
+        'form-reviewer': ['form.read', 'formSubmission.read'],
+        'form-supervisor': ['formDefinition.read'],
+      },
+      lastChange: { userId: 'u-1', userName: 'Jane Admin', at: '2026-12-10T22:00:00.000Z' },
+    },
+  });
+
+  it('accepts the design example', () => {
+    expect(validate(valid())).not.toThrow();
+  });
+
+  it('accepts an empty document', () => {
+    expect(validate({})).not.toThrow();
+  });
+
+  it('rejects a registration without enabled', () => {
+    const document = valid();
+    delete document['form-admin-app'].enabled;
+    expect(validate(document)).toThrow();
+  });
+
+  it('rejects an empty permission list', () => {
+    const document = valid();
+    document['form-admin-app'].roles['form-reviewer'] = [];
+    expect(validate(document)).toThrow();
+  });
+
+  it('rejects a duplicate permission ID', () => {
+    const document = valid();
+    document['form-admin-app'].roles['form-reviewer'] = ['form.read', 'form.read'];
+    expect(validate(document)).toThrow();
+  });
+
+  it('rejects an extra property', () => {
+    const document = valid();
+    document['form-admin-app']['note'] = 'x';
+    expect(validate(document)).toThrow();
+  });
+});
