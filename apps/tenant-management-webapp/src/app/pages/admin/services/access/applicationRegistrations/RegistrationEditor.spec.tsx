@@ -27,6 +27,7 @@ const summaryBadges = () =>
     badge.getAttribute('content'),
   );
 const text = (testId: string) => screen.getByTestId(testId).textContent;
+const codes = (el: Element) => Array.from(el.querySelectorAll('code')).map((code) => code.textContent);
 
 const fileService = 'urn:ads:platform:file-service';
 const catalogue: TenantCatalogue = {
@@ -39,6 +40,7 @@ const catalogue: TenantCatalogue = {
       description: 'Download files.',
       service: fileService,
       group: 'files',
+      endpoints: [{ method: 'GET', path: '/file/v1/files/:fileId/download' }],
     },
   ],
 };
@@ -128,6 +130,37 @@ describe('RegistrationEditor', () => {
     expect(goaElement('registration-group-forms')).toBeTruthy();
     expect(goaElement('registration-group-files')).toBeNull();
     expect(goaElement('registration-permission-form.create')).toBeTruthy();
+  });
+
+  it('shows the method and path of each endpoint under its permission', () => {
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+    const checkbox = goaElement('registration-permission-form.read');
+
+    expect(checkbox.querySelector('[slot="description"]').textContent).toContain(
+      'View forms. Retrieve existing forms and their associated data.',
+    );
+    expect(codes(checkbox)).toEqual([
+      'GET /form/v1/forms',
+      'GET /form/v1/forms/:formId',
+      'GET /form/v1/forms/:formId/data',
+    ]);
+  });
+
+  it('shows a permission without endpoint lines when the catalogue has none for it', () => {
+    const withoutEndpoints = {
+      ...catalogue,
+      permissions: catalogue.permissions.map((permission) => ({ ...permission, endpoints: undefined })),
+    } as unknown as TenantCatalogue;
+    render(
+      <RegistrationEditor
+        api={createApi()}
+        target={{ view: view() }}
+        catalogue={withoutEndpoints}
+        onDone={jest.fn()}
+      />,
+    );
+
+    expect(codes(goaElement('registration-permission-form.read'))).toEqual([]);
   });
 
   it('lists the role permissions of all services in the summary, and marks unknown ones', () => {

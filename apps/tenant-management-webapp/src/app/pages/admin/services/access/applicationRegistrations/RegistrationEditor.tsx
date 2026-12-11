@@ -16,6 +16,7 @@ import type { GoabCheckboxOnChangeDetail, GoabDropdownOnChangeDetail } from '@ab
 import {
   findRegistrationIssues,
   normalizeRoles,
+  PermissionEndpoint,
   RegistrationRoles,
   RegistrationView,
   TenantCatalogue,
@@ -40,6 +41,7 @@ interface RegistrationEditorProps {
 
 const CONFLICT_MESSAGE = 'Someone else saved this registration. Reload it to see their changes.';
 const serviceLabel = (service: string) => service.split(':').pop();
+const endpointText = ({ method, path }: PermissionEndpoint) => `${method} ${path}`;
 const permissionsText = (count: number) => (count ? `${count} permission${count === 1 ? '' : 's'}` : 'not mapped');
 
 export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({ api, target, catalogue, onDone }) => {
@@ -306,7 +308,20 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
                           value={permission.id}
                           checked={selectedInGroup.includes(permission.id)}
                           text={permission.id}
-                          description={`${permission.name}. ${permission.description}`}
+                          description={
+                            <>
+                              {`${permission.name}. ${permission.description}`}
+                              {permission.endpoints?.length > 0 && (
+                                <EndpointLines>
+                                  {permission.endpoints.map((endpoint) => (
+                                    <li key={endpointText(endpoint)}>
+                                      <code>{endpointText(endpoint)}</code>
+                                    </li>
+                                  ))}
+                                </EndpointLines>
+                              )}
+                            </>
+                          }
                           onChange={(detail: GoabCheckboxOnChangeDetail) =>
                             setRoles(setGroup(roles, selectedRole, [permission.id], detail.checked))
                           }
@@ -428,6 +443,16 @@ const SummaryHeader = styled.div`
   align-items: baseline;
   justify-content: space-between;
   gap: var(--goa-space-m);
+`;
+
+const EndpointLines = styled.ul`
+  display: flex;
+  flex-direction: column;
+  gap: var(--goa-space-2xs);
+  margin: var(--goa-space-xs) 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 `;
 
 const Badges = styled.div`
