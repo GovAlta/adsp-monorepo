@@ -30,7 +30,10 @@ Run one stack per environment, owned by the platform team.
 - Grafana with a pre-provisioned Tempo datasource and route
 - A Cluster Prometheus datasource for OpenShift cluster monitoring, scoped to the namespace; see
   [Cluster metrics](#cluster-metrics)
-- NetworkPolicies that limit who can reach the collector and Prometheus; see [Network access](#network-access)
+- Tenant Grafana, a second Grafana for tenant users, reached only through the tenant metrics gateway; see
+  [Tenant Grafana](#tenant-grafana)
+- NetworkPolicies that limit who can reach the collector, Prometheus and tenant Grafana; see
+  [Network access](#network-access)
 
 Application services should target the collector service, not Tempo directly.
 
@@ -73,9 +76,9 @@ Each deploy job runs the steps for the affected components:
    image set to the imported digest so it rolls once.
 6. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
    components, the collector included, read their config only at startup.
-7. Waits for the four Deployments to roll out and checks that they run the imported images.
+7. Waits for every Deployment to roll out and checks that they run the imported images.
 
-It does not back up Grafana's database.
+It does not back up Grafana's database or tenant Grafana's.
 
 The deploy account has `edit` in `adsp-<env>`, which cannot read or write RoleBindings, so the job skips
 RoleBinding `grafana-metrics-view` (see [Cluster metrics](#cluster-metrics)). It exists in dev, uat and
@@ -104,10 +107,16 @@ ENV=dev
 | `GRAFANA_ROOT_URL` | `https://grafana-adsp-dev.apps.aro-01.int.gov.ab.ca` | `https://grafana-adsp-uat.apps.aro-01.int.gov.ab.ca` | `https://grafana-adsp-prod.apps.aro-01.int.gov.ab.ca` |
 | `GRAFANA_OAUTH_*_URL` (core realm) | `access.adsp-dev.gov.ab.ca` | `access-uat.alberta.ca` | `access.alberta.ca` |
 | `GRAFANA_DISABLE_LOGIN_FORM` | `true` | `false` | `false` |
+| `TENANT_GRAFANA_ROOT_URL` | `https://tenant-metrics-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca` | `https://tenant-metrics-gateway-adsp-uat.apps.aro-01.int.gov.ab.ca` | `https://tenant-metrics-gateway-adsp-prod.apps.aro-01.int.gov.ab.ca` |
+| `TENANT_GRAFANA_REPLICAS` | `1` | `1` | `0` |
 | CPU requests and limits | reduced | reduced | template defaults |
 
 `GRAFANA_ROOT_URL` is the host OpenShift generates for the `grafana` route. If it is unset, OAuth login
 redirects to `localhost`; `render-stack.sh` refuses to render OAuth without https URLs.
+
+`TENANT_GRAFANA_ROOT_URL` is the host OpenShift generates for the `tenant-metrics-gateway` route, which
+users reach tenant Grafana through. It has no default, so rendering fails without it. Prod runs no
+tenant Grafana pod until the gateway is deployed there (CS-6057).
 
 Grafana credentials and OAuth client credentials are sourced from an existing secret
 (`GRAFANA_SECRET_NAME`). The stack template does not generate this secret.
@@ -130,15 +139,15 @@ Source images and registries (the `*_IMAGE` template parameters):
 | Tempo | `ghcr.io/govalta/mirror/tempo:2.10.10` (mirror of `docker.io/grafana/tempo:2.10.10`) |
 | OpenTelemetry Collector | `ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.166.0` |
 | Prometheus | `quay.io/prometheus/prometheus:v3.16.0` |
-| Grafana | `ghcr.io/govalta/mirror/grafana:12.4.16` (mirror of `docker.io/grafana/grafana:12.4.16`) |
+| Grafana | `ghcr.io/govalta/mirror/grafana:12.4.16` (mirror of `docker.io/grafana/grafana:12.4.16`); tenant Grafana runs the same image |
 
 Grafana Labs publishes Tempo and Grafana images only on Docker Hub, so they are copied to
 `ghcr.io/govalta/mirror` with their digests unchanged and imported from there. To change their version,
 update `.openshift/mirror/images.json` and the `*_IMAGE` parameter in the same pull request; the workflow
 mirrors the image before importing it and fails validation if the image is not listed. See
-`../mirror/README.md`. Upgrading Grafana migrates its database on the `grafana-storage` volume and cannot
-be rolled back by changing the image tag; back up `/var/lib/grafana/grafana.db` first if its data
-matters.
+`../mirror/README.md`. Upgrading Grafana migrates its database on the `grafana-storage` volume, and tenant
+Grafana's on `tenant-grafana-storage`, and cannot be rolled back by changing the image tag; back up
+`/var/lib/grafana/grafana.db` first if its data matters.
 
 The `latest` tags that the stacks used before the workflow are left in place; nothing tracks them once
 every environment has been deployed by the workflow.
@@ -204,9 +213,9 @@ Grafana reaches Tempo internally at:
 
 ## Network access
 
-Three ingress NetworkPolicies limit who can reach the collector and the two Prometheus instances. Each
-selects only its own pods; nothing else in the namespace is affected, and pods in other namespaces are
-refused.
+Four ingress NetworkPolicies limit who can reach the collector, the two Prometheus instances and tenant
+Grafana. Each selects only its own pods; nothing else in the namespace is affected, and pods in other
+namespaces are refused.
 
 | Policy | Pods | Allowed from (same namespace) | Ports |
 |---|---|---|---|
@@ -215,6 +224,7 @@ refused.
 | | | `app=prometheus` (scrape) | 8889, 8888 |
 | `prometheus-ingress` | `app=prometheus` | `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
 | `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write); `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
+| `tenant-grafana-ingress` | `app=tenant-grafana` | `app=tenant-metrics-gateway` and `component=api` | 3000 |
 
 - ADSP services, gateways and jobs already label their pods `component: api` or `component: job`, so no
   service needs a redeploy. Databases, RabbitMQ and `component: app` frontends do not, and cannot send
@@ -249,6 +259,50 @@ oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://prometheus:9090/api/v1/que
 ```
 
 Then check in Grafana that Tempo and Prometheus still show every service.
+
+## Tenant Grafana
+
+`tenant-grafana` (CS-6053) is a second Grafana, where tenant users view their tenants' usage. It is
+separate from the platform Grafana: other users, its own database on `tenant-grafana-storage`, and one
+data source.
+
+`browser -> tenant-metrics-gateway (Route) -> tenant-grafana -> tenant-metrics-filter -> prometheus`
+
+- **Sign-in.** It has no Route. The tenant metrics gateway signs users in, checks which tenants they may
+  view, removes any identity headers the browser sent, and passes each request on with the auth proxy
+  headers `X-WEBAUTH-USER` (the user), `X-WEBAUTH-NAME` and `X-WEBAUTH-ROLE` (`Viewer`). Grafana signs in,
+  or signs up, whoever `X-WEBAUTH-USER` names. The login form, basic auth, anonymous access and login
+  tokens are off, and no initial admin user is created, so there is no password to sign in with. Because
+  Grafana trusts those headers, `tenant-grafana-ingress` lets only the gateway's pods reach it.
+- **Users.** Everyone joins organization 1 as a Viewer, and nobody can create an organization.
+- **Off:** snapshots, public dashboards and alerting (D14), Grafana's own `/metrics` endpoint (it needs no
+  sign-in, and the gateway would pass it on), and calls to grafana.com and gravatar.com.
+- **Data source.** One provisioned, read-only Prometheus data source, `Tenant metrics` (uid
+  `tenant-metrics`), pointing at the tenant metrics filter (`TENANT_GRAFANA_DATASOURCE_URL`). Grafana sends
+  the user in `X-Grafana-User`, and the filter limits every query to that user's granted tenants. If the
+  filter's optional Secret `tenant-metrics-filter` has a `GRAFANA_TOKEN`, Grafana sends it in
+  `X-Tenant-Metrics-Token` and the filter requires it. Both read it at startup, so restart both after
+  changing it.
+- **Administration.** With no admin user, changes go through the auth proxy as well: a caller that
+  `tenant-grafana-ingress` lets in sends `X-WEBAUTH-ROLE: Admin` for an organization Admin. Teams and
+  folders per tenant (CS-6055) are made that way. Anyone who can `oc port-forward` or `oc exec` in the
+  namespace can do the same; they can already read its Secrets.
+- **Dashboards.** None yet. Shared tenant dashboards come with CS-6054; the tenant usage dashboards in
+  `tenant-dashboards/` are in the platform Grafana for now.
+- **Environments.** Dev and uat run it. Prod has `TENANT_GRAFANA_REPLICAS=0` until the gateway is
+  deployed there.
+
+To check a running tenant Grafana from your machine (`oc port-forward` is not limited by the
+NetworkPolicy; the last request signs up a user named `check:viewer`):
+
+```sh
+oc port-forward -n adsp-dev deployment/tenant-grafana 3300:3000 &
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3300/api/user                 # 401: no anonymous access
+curl -s -o /dev/null -w '%{http_code}\n' -u admin:admin http://localhost:3300/api/user   # 401: no basic auth
+curl -s -o /dev/null -w '%{http_code}\n' -H 'X-WEBAUTH-USER: check:viewer' -H 'X-WEBAUTH-ROLE: Viewer' \
+  -H 'Content-Type: application/json' -d '{"name":"x","type":"prometheus","access":"proxy","url":"http://x"}' \
+  http://localhost:3300/api/datasources                                                 # 403: a Viewer cannot add one
+```
 
 ## Cluster metrics
 

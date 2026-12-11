@@ -184,6 +184,36 @@ parameters:
     displayName: Grafana Storage Size
     required: true
     value: 1Gi
+  - name: TENANT_GRAFANA_NAME
+    description: >-
+      Tenant Grafana resource name. The tenant metrics gateway (GRAFANA_URL) and the tenant metrics filter's
+      network policy expect tenant-grafana.
+    displayName: Tenant Grafana Name
+    required: true
+    value: tenant-grafana
+  - name: TENANT_GRAFANA_ROOT_URL
+    description: >-
+      Public root URL of tenant Grafana: the tenant metrics gateway's route, the only way in. No default, so
+      each environment names its own gateway.
+    displayName: Tenant Grafana Root URL
+    required: true
+  - name: TENANT_GRAFANA_REPLICAS
+    description: >-
+      Tenant Grafana replicas, 1 or 0 (its database is on a ReadWriteOnce volume). 0 where the tenant
+      metrics gateway is not deployed.
+    displayName: Tenant Grafana Replicas
+    required: true
+    value: '1'
+  - name: TENANT_GRAFANA_DATASOURCE_URL
+    description: The tenant metrics filter, tenant Grafana's only data source.
+    displayName: Tenant Grafana Data Source URL
+    required: true
+    value: http://tenant-metrics-filter:3354
+  - name: TENANT_GRAFANA_STORAGE_SIZE
+    description: Requested storage size for tenant Grafana data (users, teams, folders and dashboards).
+    displayName: Tenant Grafana Storage Size
+    required: true
+    value: 1Gi
   - name: TEMPO_CPU_REQUEST
     description: CPU request for the Tempo container.
     displayName: Tempo CPU Request
@@ -1396,6 +1426,244 @@ objects:
         termination: edge
         insecureEdgeTerminationPolicy: Redirect
 
+  # Tenant Grafana (CS-6053): where tenant users view their tenants' usage, separate from the platform
+  # Grafana above. It has no Route; the tenant metrics gateway is the only way in. Grafana signs in whoever
+  # its auth proxy headers name, so its NetworkPolicy (below) is what stops anything else from reaching it.
+  # Its one data source is the tenant metrics filter, which limits every query to the user's granted
+  # tenants. See the README's Tenant Grafana section.
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: ${TENANT_GRAFANA_NAME}-datasources
+      labels:
+        app: ${TENANT_GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    data:
+      # $TENANT_METRICS_FILTER_TOKEN is Grafana environment variable interpolation, set on the container
+      # from the filter's optional Secret, not a template parameter.
+      tenant-metrics.yaml: |
+        apiVersion: 1
+        datasources:
+          - name: Tenant metrics
+            uid: tenant-metrics
+            type: prometheus
+            access: proxy
+            url: ${TENANT_GRAFANA_DATASOURCE_URL}
+            isDefault: true
+            editable: false
+            jsonData:
+              httpMethod: POST
+              prometheusType: Prometheus
+              prometheusVersion: 3.16.0
+              timeInterval: 30s
+              manageAlerts: false
+              httpHeaderName1: X-Tenant-Metrics-Token
+            secureJsonData:
+              httpHeaderValue1: $TENANT_METRICS_FILTER_TOKEN
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: ${TENANT_GRAFANA_NAME}-storage
+      labels:
+        app: ${TENANT_GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      accessModes:
+        - ReadWriteOnce
+      storageClassName: ${GRAFANA_STORAGE_CLASS_NAME}
+      resources:
+        requests:
+          storage: ${TENANT_GRAFANA_STORAGE_SIZE}
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: ${TENANT_GRAFANA_NAME}
+      annotations:
+        # The platform Grafana's image: both run the same Grafana version.
+        image.openshift.io/triggers: |-
+          [
+            {
+              "from": {
+                "kind": "ImageStreamTag",
+                "name": "${GRAFANA_NAME}:${IMAGE_TAG}",
+                "namespace": "${INFRA_NAMESPACE}"
+              },
+              "fieldPath": "spec.template.spec.containers[0].image",
+              "paused": false
+            }
+          ]
+      labels:
+        app: ${TENANT_GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      replicas: ${{TENANT_GRAFANA_REPLICAS}}
+      strategy:
+        type: Recreate
+      selector:
+        matchLabels:
+          app: ${TENANT_GRAFANA_NAME}
+      template:
+        metadata:
+          labels:
+            app: ${TENANT_GRAFANA_NAME}
+            component: observability
+            environment: ${ENVIRONMENT_NAME}
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: grafana
+              image: image-registry.openshift-image-registry.svc:5000/${INFRA_NAMESPACE}/${GRAFANA_NAME}:${IMAGE_TAG}
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: GF_PATHS_PROVISIONING
+                  value: /etc/grafana/provisioning
+                - name: GF_SERVER_ROOT_URL
+                  value: ${TENANT_GRAFANA_ROOT_URL}
+                # Sign-in only through the gateway's auth proxy headers, which name the user and set the
+                # Viewer role. No login form, basic auth, anonymous access or login token, and no initial
+                # admin user, so there is no password to sign in with.
+                - name: GF_AUTH_PROXY_ENABLED
+                  value: 'true'
+                - name: GF_AUTH_PROXY_HEADER_NAME
+                  value: X-WEBAUTH-USER
+                - name: GF_AUTH_PROXY_HEADER_PROPERTY
+                  value: username
+                - name: GF_AUTH_PROXY_AUTO_SIGN_UP
+                  value: 'true'
+                - name: GF_AUTH_PROXY_HEADERS
+                  value: Name:X-WEBAUTH-NAME Role:X-WEBAUTH-ROLE
+                - name: GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN
+                  value: 'false'
+                - name: GF_AUTH_DISABLE_LOGIN_FORM
+                  value: 'true'
+                - name: GF_AUTH_BASIC_ENABLED
+                  value: 'false'
+                - name: GF_AUTH_ANONYMOUS_ENABLED
+                  value: 'false'
+                - name: GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION
+                  value: 'true'
+                # One organization, which users join as Viewers; nobody can create another.
+                - name: GF_USERS_ALLOW_SIGN_UP
+                  value: 'false'
+                - name: GF_USERS_ALLOW_ORG_CREATE
+                  value: 'false'
+                - name: GF_USERS_AUTO_ASSIGN_ORG
+                  value: 'true'
+                - name: GF_USERS_AUTO_ASSIGN_ORG_ID
+                  value: '1'
+                - name: GF_USERS_AUTO_ASSIGN_ORG_ROLE
+                  value: Viewer
+                # Nothing that shares data outside the user's grants or acts on it later (D14).
+                - name: GF_SNAPSHOTS_ENABLED
+                  value: 'false'
+                - name: GF_PUBLIC_DASHBOARDS_ENABLED
+                  value: 'false'
+                - name: GF_UNIFIED_ALERTING_ENABLED
+                  value: 'false'
+                # Grafana's own /metrics needs no sign-in, and the gateway passes it on, so any signed-in user would see
+                # instance-wide counts such as users and teams. Nothing scrapes tenant Grafana.
+                - name: GF_METRICS_ENABLED
+                  value: 'false'
+                # The filter reads the user from X-Grafana-User.
+                - name: GF_DATAPROXY_SEND_USER_HEADER
+                  value: 'true'
+                # No calls out to grafana.com or gravatar.com.
+                - name: GF_ANALYTICS_REPORTING_ENABLED
+                  value: 'false'
+                - name: GF_ANALYTICS_CHECK_FOR_UPDATES
+                  value: 'false'
+                - name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES
+                  value: 'false'
+                - name: GF_NEWS_NEWS_FEED_ENABLED
+                  value: 'false'
+                - name: GF_PLUGINS_PREINSTALL_DISABLED
+                  value: 'true'
+                - name: GF_SECURITY_DISABLE_GRAVATAR
+                  value: 'true'
+                # The filter's optional shared token (its GRAFANA_TOKEN), sent in X-Tenant-Metrics-Token.
+                - name: TENANT_METRICS_FILTER_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: tenant-metrics-filter
+                      key: GRAFANA_TOKEN
+                      optional: true
+              ports:
+                - containerPort: 3000
+                  name: http
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /api/health
+                  port: http
+                initialDelaySeconds: 10
+                periodSeconds: 10
+              livenessProbe:
+                httpGet:
+                  path: /api/health
+                  port: http
+                initialDelaySeconds: 30
+                periodSeconds: 20
+              resources:
+                requests:
+                  cpu: ${GRAFANA_CPU_REQUEST}
+                  memory: ${GRAFANA_MEMORY_REQUEST}
+                limits:
+                  cpu: ${GRAFANA_CPU_LIMIT}
+                  memory: ${GRAFANA_MEMORY_LIMIT}
+              volumeMounts:
+                - name: datasources
+                  mountPath: /etc/grafana/provisioning/datasources
+                - name: storage
+                  mountPath: /var/lib/grafana
+          volumes:
+            - name: datasources
+              configMap:
+                name: ${TENANT_GRAFANA_NAME}-datasources
+            - name: storage
+              persistentVolumeClaim:
+                claimName: ${TENANT_GRAFANA_NAME}-storage
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      name: ${TENANT_GRAFANA_NAME}
+      labels:
+        app: ${TENANT_GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      # Single replica, as for the platform Grafana.
+      maxUnavailable: 1
+      selector:
+        matchLabels:
+          app: ${TENANT_GRAFANA_NAME}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: ${TENANT_GRAFANA_NAME}
+      labels:
+        app: ${TENANT_GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      selector:
+        app: ${TENANT_GRAFANA_NAME}
+      ports:
+        - name: http
+          port: 3000
+          targetPort: http
+          protocol: TCP
+
   - apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -1490,4 +1758,29 @@ objects:
                   app: tenant-metrics-filter
           ports:
             - port: 9090
+              protocol: TCP
+  # Grafana trusts X-WEBAUTH-USER and X-WEBAUTH-ROLE from whatever reaches it, so only the tenant metrics
+  # gateway, which sets them for the signed-in user, may.
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: ${TENANT_GRAFANA_NAME}-ingress
+      labels:
+        app: ${TENANT_GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    spec:
+      podSelector:
+        matchLabels:
+          app: ${TENANT_GRAFANA_NAME}
+      policyTypes:
+        - Ingress
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: tenant-metrics-gateway
+                  component: api
+          ports:
+            - port: 3000
               protocol: TCP
