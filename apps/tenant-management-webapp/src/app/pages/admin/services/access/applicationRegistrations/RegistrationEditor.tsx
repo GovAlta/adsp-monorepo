@@ -1,10 +1,12 @@
 import React, { FunctionComponent, useMemo, useState } from 'react';
 import {
   GoabAccordion,
+  GoabBadge,
   GoabButton,
   GoabButtonGroup,
   GoabCallout,
   GoabCheckbox,
+  GoabContainer,
   GoabDropdown,
   GoabDropdownItem,
   GoabFormItem,
@@ -114,187 +116,238 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
     }
   };
 
+  const clientName = saved?.clientName ?? ('client' in target ? target.client.name : undefined);
+
   return (
     <section data-testid="registration-editor">
       <GoabButton
         type="tertiary"
+        size="compact"
         leadingIcon="arrow-back"
         onClick={() => onDone(false)}
         testId="registration-editor-back"
       >
-        Application registrations
+        Back to application registrations
       </GoabButton>
-      <h2>{clientId}</h2>
-      <Secondary>
-        {saved?.clientName ?? ('client' in target ? target.client.name : undefined) ?? 'No name in Keycloak'}
-      </Secondary>
+
+      <PageHeader>
+        <div>
+          <h2>{clientId}</h2>
+          {clientName && <Secondary>{clientName}</Secondary>}
+        </div>
+        <GoabBadge
+          type={enabled ? 'success' : 'archived'}
+          content={enabled ? 'Proxy on' : 'Proxy off'}
+          icon={false}
+          testId="registration-state"
+        />
+      </PageHeader>
 
       {hasUnknown && (
-        <GoabCallout
-          type="important"
-          heading="Not in the catalogue or on the client"
-          mb="l"
-          testId="registration-unknown"
-        >
-          {[...issues.unknownPermissions, ...issues.unknownRoles].join(', ')} cannot grant anything. The ADSP Proxy
-          grants nothing for them. Remove them before you save.
-          <GoabButtonGroup alignment="start" mt="s">
-            <GoabButton
-              type="secondary"
-              size="compact"
-              onClick={() => setRoles(removeUnknown(roles, issues))}
-              testId="registration-remove-unknown"
-            >
-              Remove
-            </GoabButton>
-          </GoabButtonGroup>
-        </GoabCallout>
+        <CalloutSpacing>
+          <GoabCallout
+            type="important"
+            size="medium"
+            heading="Not in the catalogue or on the client"
+            testId="registration-unknown"
+          >
+            {[...issues.unknownPermissions, ...issues.unknownRoles].join(', ')} cannot grant anything. The ADSP Proxy
+            grants nothing for them. Remove them before you save.
+            <GoabButtonGroup alignment="start" mt="s">
+              <GoabButton
+                type="secondary"
+                size="compact"
+                onClick={() => setRoles(removeUnknown(roles, issues))}
+                testId="registration-remove-unknown"
+              >
+                Remove
+              </GoabButton>
+            </GoabButtonGroup>
+          </GoabCallout>
+        </CalloutSpacing>
       )}
 
-      <GoabFormItem
-        label="Proxy"
-        mb="xl"
-        helpText={
-          saved
-            ? 'When Off, the ADSP Proxy treats this app as unregistered, and its users keep their current authorization. You can turn it on only when at least one role has a permission.'
-            : 'A new registration starts Off. You can turn it on after the first save.'
-        }
-      >
-        <GoabCheckbox
-          name="enabled"
-          text="Use these permissions for this app's requests"
-          checked={enabled}
-          disabled={!saved}
-          onChange={(detail: GoabCheckboxOnChangeDetail) => setEnabled(detail.checked)}
-          testId="registration-enabled"
-        />
-      </GoabFormItem>
-
-      <Columns>
-        <section aria-labelledby="registration-roles-title">
-          <h3 id="registration-roles-title">Application roles</h3>
-          <Secondary>
-            Roles of the {clientId} client in Keycloak. To add a role, create it on the client in Keycloak.
-          </Secondary>
-          <RoleList>
-            {clientRoles.map((role) => (
-              <RoleButton
-                key={role}
-                type="button"
-                aria-pressed={role === selectedRole}
-                onClick={() => setSelectedRole(role)}
-                data-testid={`registration-role-${role}`}
-              >
-                <strong>{role}</strong>
-                <span>{permissionsText((roles[role] ?? []).length)}</span>
-              </RoleButton>
-            ))}
-          </RoleList>
+      <GoabContainer type="non-interactive" accent="filled" padding="relaxed">
+        <section aria-labelledby="registration-proxy-title">
+          <CardHeader>
+            <h3 id="registration-proxy-title">Proxy</h3>
+          </CardHeader>
+          <GoabCheckbox
+            name="enabled"
+            text="Use these permissions for this app's requests"
+            description={
+              saved
+                ? 'When off, the ADSP Proxy treats this app as unregistered, and its users keep their current authorization. You can turn it on only when at least one role has a permission.'
+                : 'A new registration starts off. You can turn it on after the first save.'
+            }
+            checked={enabled}
+            disabled={!saved}
+            onChange={(detail: GoabCheckboxOnChangeDetail) => setEnabled(detail.checked)}
+            testId="registration-enabled"
+          />
         </section>
+      </GoabContainer>
 
-        {selectedRole && (
-          <section aria-labelledby="registration-permissions-title">
-            <h3 id="registration-permissions-title">Permissions for {selectedRole}</h3>
-            <Summary data-testid="registration-summary">
-              <strong>Selected in all services ({rolePermissions.length})</strong>
-              <div>
-                {rolePermissions.map((id) => (
-                  <Chip key={id}>{issues.unknownPermissions.includes(id) ? `${id} · not in catalogue` : id}</Chip>
+      <ContainerGap>
+        <GoabContainer type="non-interactive" accent="filled" padding="relaxed">
+          <CardHeader>
+            <h3>Role permissions</h3>
+          </CardHeader>
+          <Columns>
+            <section aria-labelledby="registration-roles-title">
+              <h4 id="registration-roles-title">Application roles</h4>
+              <Secondary>
+                Roles of the {clientId} client in Keycloak. To add a role, create it on the client in Keycloak.
+              </Secondary>
+              <RoleList>
+                {clientRoles.map((role) => (
+                  <RoleButton
+                    key={role}
+                    type="button"
+                    aria-pressed={role === selectedRole}
+                    onClick={() => setSelectedRole(role)}
+                    data-testid={`registration-role-${role}`}
+                  >
+                    <strong>{role}</strong>
+                    <span>{permissionsText((roles[role] ?? []).length)}</span>
+                  </RoleButton>
                 ))}
-              </div>
-            </Summary>
+              </RoleList>
+            </section>
 
-            <GoabFormItem label="Service" mb="s">
-              <GoabDropdown
-                name="service"
-                value={service}
-                onChange={(detail: GoabDropdownOnChangeDetail) => setService(detail.value as string)}
-                testId="registration-service"
-              >
-                {services.map((id) => (
-                  <GoabDropdownItem key={id} value={id} label={serviceLabel(id)} />
-                ))}
-              </GoabDropdown>
-            </GoabFormItem>
-            <Secondary data-testid="registration-selected-count">
-              {selectedInService} of {servicePermissions.length} selected
-            </Secondary>
+            {selectedRole && (
+              <section aria-labelledby="registration-permissions-title">
+                <h4 id="registration-permissions-title">Permissions for {selectedRole}</h4>
+                <Summary data-testid="registration-summary">
+                  <strong>Selected in all services ({rolePermissions.length})</strong>
+                  {rolePermissions.length > 0 && (
+                    <Chips>
+                      {rolePermissions.map((id) => (
+                        <Chip key={id}>{issues.unknownPermissions.includes(id) ? `${id} · not in catalogue` : id}</Chip>
+                      ))}
+                    </Chips>
+                  )}
+                </Summary>
 
-            {serviceGroups.map((group) => {
-              const groupIds = servicePermissions.filter((p) => p.group === group.id).map(({ id }) => id);
-              const selectedInGroup = groupIds.filter((id) => rolePermissions.includes(id)).length;
-              return (
-                <GoabAccordion
-                  key={group.id}
-                  heading={group.name}
-                  mb="s"
-                  headingContent={<span>{`${selectedInGroup} / ${groupIds.length}`}</span>}
-                  testId={`registration-group-${group.id}`}
-                >
-                  <GoabButtonGroup alignment="end" mb="s">
-                    <GoabButton
-                      type="tertiary"
-                      size="compact"
-                      onClick={() => setRoles(setGroup(roles, selectedRole, groupIds, true))}
-                      testId={`registration-group-select-${group.id}`}
+                <ServiceRow>
+                  <GoabFormItem label="Service">
+                    <GoabDropdown
+                      name="service"
+                      value={service}
+                      onChange={(detail: GoabDropdownOnChangeDetail) => setService(detail.value as string)}
+                      testId="registration-service"
                     >
-                      Select all
-                    </GoabButton>
-                    <GoabButton
-                      type="tertiary"
-                      size="compact"
-                      onClick={() => setRoles(setGroup(roles, selectedRole, groupIds, false))}
-                      testId={`registration-group-clear-${group.id}`}
+                      {services.map((id) => (
+                        <GoabDropdownItem key={id} value={id} label={serviceLabel(id)} />
+                      ))}
+                    </GoabDropdown>
+                  </GoabFormItem>
+                  <Secondary data-testid="registration-selected-count">
+                    {selectedInService} of {servicePermissions.length} selected
+                  </Secondary>
+                </ServiceRow>
+
+                {serviceGroups.map((group) => {
+                  const groupIds = servicePermissions.filter((p) => p.group === group.id).map(({ id }) => id);
+                  const selectedInGroup = groupIds.filter((id) => rolePermissions.includes(id)).length;
+                  return (
+                    <GoabAccordion
+                      key={group.id}
+                      heading={group.name}
+                      mb="s"
+                      headingContent={
+                        <GoabBadge
+                          type="information"
+                          content={`${selectedInGroup} / ${groupIds.length}`}
+                          icon={false}
+                        />
+                      }
+                      testId={`registration-group-${group.id}`}
                     >
-                      Clear
-                    </GoabButton>
-                  </GoabButtonGroup>
-                  {servicePermissions
-                    .filter((permission) => permission.group === group.id)
-                    .map((permission) => (
-                      <GoabCheckbox
-                        key={permission.id}
-                        name={permission.id}
-                        text={permission.id}
-                        description={`${permission.name}. ${permission.description}`}
-                        checked={rolePermissions.includes(permission.id)}
-                        onChange={() => setRoles(togglePermission(roles, selectedRole, permission.id))}
-                        testId={`registration-permission-${permission.id}`}
-                      />
-                    ))}
-                </GoabAccordion>
-              );
-            })}
-          </section>
-        )}
-      </Columns>
+                      <GoabButtonGroup alignment="end" mb="s">
+                        <GoabButton
+                          type="tertiary"
+                          size="compact"
+                          onClick={() => setRoles(setGroup(roles, selectedRole, groupIds, true))}
+                          testId={`registration-group-select-${group.id}`}
+                        >
+                          Select all
+                        </GoabButton>
+                        <GoabButton
+                          type="tertiary"
+                          size="compact"
+                          onClick={() => setRoles(setGroup(roles, selectedRole, groupIds, false))}
+                          testId={`registration-group-clear-${group.id}`}
+                        >
+                          Clear
+                        </GoabButton>
+                      </GoabButtonGroup>
+                      <Permissions>
+                        {servicePermissions
+                          .filter((permission) => permission.group === group.id)
+                          .map((permission) => (
+                            <GoabCheckbox
+                              key={permission.id}
+                              name={permission.id}
+                              text={permission.id}
+                              description={`${permission.name}. ${permission.description}`}
+                              checked={rolePermissions.includes(permission.id)}
+                              onChange={() => setRoles(togglePermission(roles, selectedRole, permission.id))}
+                              testId={`registration-permission-${permission.id}`}
+                            />
+                          ))}
+                      </Permissions>
+                    </GoabAccordion>
+                  );
+                })}
+              </section>
+            )}
+          </Columns>
+        </GoabContainer>
+      </ContainerGap>
 
       {(errors.length > 0 || serverErrors.length > 0) && (
-        <GoabCallout type="emergency" heading="The registration is not valid" mt="l" testId="registration-errors">
-          <ul>
-            {[...errors.map(({ message }) => message), ...serverErrors].map((message) => (
-              <li key={message}>{message}</li>
-            ))}
-          </ul>
-        </GoabCallout>
+        <CalloutSpacing>
+          <GoabCallout
+            type="emergency"
+            size="medium"
+            heading="The registration is not valid"
+            testId="registration-errors"
+          >
+            <ul>
+              {[...errors.map(({ message }) => message), ...serverErrors].map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          </GoabCallout>
+        </CalloutSpacing>
       )}
       {conflict && (
-        <GoabCallout type="important" heading="This registration changed" mt="l" testId="registration-conflict">
-          {CONFLICT_MESSAGE}
-          <GoabButtonGroup alignment="start" mt="s">
-            <GoabButton type="secondary" size="compact" onClick={reload} testId="registration-reload">
-              Reload
-            </GoabButton>
-          </GoabButtonGroup>
-        </GoabCallout>
+        <CalloutSpacing>
+          <GoabCallout
+            type="important"
+            size="medium"
+            heading="This registration changed"
+            testId="registration-conflict"
+          >
+            {CONFLICT_MESSAGE}
+            <GoabButtonGroup alignment="start" mt="s">
+              <GoabButton type="secondary" size="compact" onClick={reload} testId="registration-reload">
+                Reload
+              </GoabButton>
+            </GoabButtonGroup>
+          </GoabCallout>
+        </CalloutSpacing>
       )}
       {error && (
-        <GoabCallout type="emergency" heading="Application registration" mt="l" testId="registration-error">
-          {error}
-        </GoabCallout>
+        <CalloutSpacing>
+          <GoabCallout type="emergency" size="medium" heading="Application registration" testId="registration-error">
+            {error}
+          </GoabCallout>
+        </CalloutSpacing>
       )}
 
-      <GoabButtonGroup alignment="end" mt="xl">
+      <GoabButtonGroup alignment="end" mt="l">
         <GoabButton type="secondary" onClick={() => onDone(false)} testId="registration-cancel">
           Cancel
         </GoabButton>
@@ -306,20 +359,52 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
   );
 };
 
+const PageHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--goa-space-m);
+  margin: var(--goa-space-m) 0 var(--goa-space-l);
+
+  h2 {
+    margin: 0;
+  }
+`;
+
+const CardHeader = styled.div`
+  margin-bottom: var(--goa-space-l);
+
+  h3 {
+    margin: 0;
+  }
+`;
+
+const ContainerGap = styled.div`
+  margin-top: var(--goa-space-l);
+`;
+
+const CalloutSpacing = styled.div`
+  margin: var(--goa-space-m) 0;
+`;
+
 const Secondary = styled.div`
   color: var(--goa-color-text-secondary);
-  margin-bottom: var(--goa-space-l);
 `;
 
 const Columns = styled.div`
-  margin-bottom: var(--goa-space-xl);
   display: flex;
   flex-wrap: wrap;
-  gap: var(--goa-space-xl);
-  & > section:first-child {
-    flex: 1 1 280px;
-    max-width: 360px;
+  gap: var(--goa-space-2xl);
+
+  h4 {
+    margin: 0 0 var(--goa-space-xs);
   }
+
+  & > section:first-child {
+    flex: 1 1 240px;
+    max-width: 320px;
+  }
+
   & > section:last-child {
     flex: 999 1 480px;
     min-width: 0;
@@ -330,12 +415,14 @@ const RoleList = styled.div`
   display: flex;
   flex-direction: column;
   gap: var(--goa-space-s);
+  margin-top: var(--goa-space-m);
 `;
 
 const RoleButton = styled.button`
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: var(--goa-space-3xs);
   padding: var(--goa-space-s) var(--goa-space-m);
   border: 1px solid var(--goa-color-greyscale-400);
   border-radius: var(--goa-border-radius-m);
@@ -343,6 +430,11 @@ const RoleButton = styled.button`
   font: inherit;
   text-align: left;
   cursor: pointer;
+
+  span {
+    color: var(--goa-color-text-secondary);
+  }
+
   &[aria-pressed='true'] {
     border: 2px solid var(--goa-color-interactive-default);
     background: var(--goa-color-info-background);
@@ -353,13 +445,34 @@ const Summary = styled.div`
   padding: var(--goa-space-m);
   border: 1px solid var(--goa-color-greyscale-200);
   border-radius: var(--goa-border-radius-m);
-  margin-bottom: var(--goa-space-m);
+  background: var(--goa-color-greyscale-white);
+  margin: var(--goa-space-m) 0 var(--goa-space-l);
+`;
+
+const Chips = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--goa-space-xs);
+  margin-top: var(--goa-space-s);
 `;
 
 const Chip = styled.span`
-  display: inline-block;
-  margin: var(--goa-space-2xs) var(--goa-space-xs) 0 0;
   padding: 0 var(--goa-space-xs);
   border-radius: var(--goa-border-radius-m);
   background: var(--goa-color-greyscale-100);
+`;
+
+const ServiceRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--goa-space-m);
+  margin-bottom: var(--goa-space-m);
+`;
+
+const Permissions = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: var(--goa-space-m);
 `;
