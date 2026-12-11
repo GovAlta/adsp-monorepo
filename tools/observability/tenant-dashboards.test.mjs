@@ -13,9 +13,9 @@ const approvedFile = resolve(scriptDir, '../../apps/tenant-metrics-filter/src/fi
 const dashboards = readdirSync(tenantDashboardsDir)
   .filter((name) => name.endsWith('.json'))
   .map((name) => ({ name, dashboard: JSON.parse(readFileSync(join(tenantDashboardsDir, name), 'utf8')) }));
-const approved = new Set(
-  [...readFileSync(approvedFile, 'utf8').matchAll(/'(adsp_[a-z0-9_]+)'/g)].map(([, name]) => name),
-);
+// The names in the filter's DEFAULT_APPROVED_METRICS list.
+const approvedList = /DEFAULT_APPROVED_METRICS = \[([^\]]*)\]/.exec(readFileSync(approvedFile, 'utf8'))?.[1] ?? '';
+const approved = new Set([...approvedList.matchAll(/'([a-zA-Z_:][a-zA-Z0-9_:]*)'/g)].map(([, name]) => name));
 
 // Every query in a dashboard: panel targets (nested rows too) and query variables.
 function queriesOf(dashboard) {
@@ -89,6 +89,21 @@ for (const { name, dashboard } of dashboards) {
     assert.equal(tenant.includeAll, true);
     // Without it, "All" with no options sends adsp_tenant_id=~"", which prom-label-proxy refuses.
     assert.equal(tenant.allValue, '.+');
+  });
+
+  test(`${name}: the tenant variable shows tenant names, and the ID for a tenant without one`, () => {
+    const tenant = dashboard.templating?.list?.find((variable) => variable.name === 'tenant');
+    assert.match(tenant.query, /group_left \(adsp_tenant_name\)/);
+    assert.match(tenant.query, / or on \(adsp_tenant_id\) /);
+    // Grafana applies the regex to each query_result line, with named groups for the value and the text shown.
+    const [, pattern] = /^\/(.*)\/$/.exec(tenant.regex);
+    const regex = new RegExp(pattern);
+    const named = regex.exec(
+      '{adsp_tenant_id="61b246f3b81f800011c1478e", adsp_tenant_name="Platform"} 3 1765400000000',
+    );
+    assert.deepEqual({ ...named.groups }, { value: '61b246f3b81f800011c1478e', text: 'Platform' });
+    const unnamed = regex.exec('{adsp_tenant_id="61e9adcc9423490012a9ae46"} 1 1765400000000');
+    assert.deepEqual({ ...unnamed.groups }, { value: '61e9adcc9423490012a9ae46', text: undefined });
   });
 
   test(`${name}: queries use the datasource variable, so the dashboard works in both Grafanas`, () => {

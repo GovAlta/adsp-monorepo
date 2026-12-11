@@ -316,7 +316,8 @@ data source.
   namespace can do the same; they can already read its Secrets.
 - **Dashboards.** The tenant usage dashboards from `tenant-dashboards/` are the shared templates, read-only
   in the `ADSP Templates` folder (CS-6054); see [Dashboards](#dashboards). The gateway's `/gateway/open`
-  lands in that folder. Tenants' own copies need a folder per tenant (CS-6055).
+  lands on the Tenant Usage Overview with the tenant selected. Tenants' own copies need a folder per
+  tenant (CS-6055).
 - **Environments.** Dev and uat run it. Prod has `TENANT_GRAFANA_REPLICAS=0` until the gateway is
   deployed there.
 
@@ -737,11 +738,25 @@ service's page in `docs/services/`), not on the SDK HTTP metrics.
 | `adsp-event-service-tenant-usage.json` | How many events does a tenant send, by class and type, and how many submissions fail? |
 | `adsp-notification-service-tenant-usage.json` | How many notifications does a tenant request and send, by channel and type, how many sends fail, and how long does sending take? |
 | `adsp-pdf-service-tenant-usage.json` | How many PDFs does a tenant generate, by template, how many fail, and how long does generation take? |
+| `adsp-tenant-usage-overview.json` | What did a tenant use across the services, and does anything need attention? The gateway lands here. |
+| `adsp-tenant-failures.json` | What failed that the tenant can act on: notifications not delivered, failed uploads, PDFs and event submissions, and API server errors, and where? |
+| `adsp-tenant-api-health.json` | How are a tenant's calls to platform APIs doing: requests, 4xx and 5xx responses and latency, by service and route? |
+| `adsp-form-service-tenant-completion.json` | How many forms do applicants finish: created against submitted, drafts deleted, open and inactive drafts, by form definition? |
+| `adsp-file-service-tenant-storage.json` | How much does a tenant store, how fast does it grow, and how much in 90 days at that rate? |
+| `adsp-feedback-service-tenant-ratings.json` | How do users rate a tenant's sites: feedback, average rating, satisfied and dissatisfied shares, technical issues? |
 
-Every dashboard has the same rows: **Summary** (stat panels for the selected time range), **Trends**
-(one time series per metric, per interval of at least 1 hour), **Breakdown** (top 10 by type or
-template), **Tenants** (a table of the summary values per tenant) and a collapsed **About these
-metrics** with the metric definitions.
+The service dashboards have the same rows: **Summary** (stat panels for the selected time range),
+**Trends** (one time series per metric, per interval of at least 1 hour), **Breakdown** (top 10 by type
+or template), **Tenants** (a table of the summary values per tenant) and a collapsed **About these
+metrics** with the metric definitions. The cross-service dashboards (overview, failures, API health)
+follow the same layout with their own breakdowns. The **Tenant usage dashboards** menu at the top of
+each opens the others with the same tenants and time range, and the overview's numbers link to the
+service dashboards.
+
+Tenants are shown by name: the `tenant` variable and the **Tenants** tables join `adsp_tenant_info`, which
+the tenant service publishes (one series per tenant with `adsp_tenant_name`), and fall back to the
+tenant ID for a tenant without one. `topk by (adsp_tenant_id) (1, ...)` keeps one name per tenant
+while a rename is in flight.
 
 They are written so the same file works in platform Grafana and in tenant Grafana:
 

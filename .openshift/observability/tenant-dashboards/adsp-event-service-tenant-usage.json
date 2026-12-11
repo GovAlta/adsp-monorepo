@@ -6,7 +6,20 @@
   "editable": true,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "tenant-usage"
+      ],
+      "targetBlank": false,
+      "title": "Tenant usage dashboards",
+      "type": "dashboards"
+    }
+  ],
   "panels": [
     {
       "collapsed": false,
@@ -973,6 +986,19 @@
           "legendFormat": "__auto",
           "range": false,
           "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) and on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "F"
         }
       ],
       "title": "Usage by tenant",
@@ -985,17 +1011,20 @@
           "id": "organize",
           "options": {
             "excludeByName": {
-              "Time": true
+              "Time": true,
+              "Value #F": true
             },
             "indexByName": {
-              "adsp_tenant_id": 0,
-              "Value #A": 1,
-              "Value #B": 2,
-              "Value #C": 3,
-              "Value #D": 4,
-              "Value #E": 5
+              "adsp_tenant_name": 0,
+              "adsp_tenant_id": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6
             },
             "renameByName": {
+              "adsp_tenant_name": "Tenant",
               "adsp_tenant_id": "Tenant ID",
               "Value #A": "Events issued",
               "Value #B": "Application events",
@@ -1098,17 +1127,17 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])))",
-        "description": "Tenant ID (adsp_tenant_id). Lists only tenants with event-service usage data visible through the selected data source.",
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])))",
+        "description": "Tenant (adsp_tenant_id), by name when the tenant service publishes it. Lists only tenants with event-service usage data visible through the selected data source.",
         "hide": 0,
         "includeAll": true,
         "label": "Tenant",
         "multi": true,
         "name": "tenant",
         "options": [],
-        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])))",
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_event_(events_issued_total|submissions_failed_total)\", service_name=\"event-service\"}[$__range])))",
         "refresh": 2,
-        "regex": "/adsp_tenant_id=\"([^\"]+)\"/",
+        "regex": "/adsp_tenant_id=\"(?<value>[^\"]+)\"[^}]*?(?:adsp_tenant_name=\"(?<text>[^\"]*)\")?\\}/",
         "sort": 1,
         "type": "query"
       },

@@ -1,0 +1,1452 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Requests a tenant made to platform APIs: volume, 4xx and 5xx responses and latency, by service and route, from the SDK's HTTP metrics.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "tenant-usage"
+      ],
+      "targetBlank": false,
+      "title": "Tenant usage dashboards",
+      "type": "dashboards"
+    }
+  ],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Requests to platform APIs in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Requests",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Requests",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Requests refused because of the request: validation, permissions, not found. Usually fixed on the caller side.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Client errors (4xx)",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Client errors (4xx)",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Requests that failed on the platform side.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Server errors (5xx)",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Server errors (5xx)",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Server errors as a share of requests.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(sum (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])))) / (sum (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) > 0)",
+          "instant": true,
+          "legendFormat": "Server error rate",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Server error rate",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "95% of requests finished within this time.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "purple",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))))",
+          "instant": true,
+          "legendFormat": "Latency (p95)",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Latency (p95)",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Platform services the tenant called in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "count (sum by (service_name) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) > 0) or vector(0)",
+          "instant": true,
+          "legendFormat": "Services used",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Services used",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 8,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Requests per interval, by service.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{service_name}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Requests per interval",
+      "type": "timeseries",
+      "id": 9
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Responses of 400 and above per interval, by status code.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (http_response_status_code) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"[45]..\"}[$__interval])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"[45]..\"}[5m] offset $__interval)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"[45]..\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"[45]..\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{http_response_status_code}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Errors per interval",
+      "type": "timeseries",
+      "id": 10
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "95th percentile request time per interval, by service.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, service_name) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval]))))",
+          "instant": false,
+          "legendFormat": "{{service_name}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Latency (p95) per interval",
+      "type": "timeseries",
+      "id": 11
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Server errors as a share of requests per interval, by service.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 2,
+          "min": 0,
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval]))) / (sum by (service_name) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__interval]))) > 0)",
+          "instant": false,
+          "legendFormat": "{{service_name}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Server error rate per interval",
+      "type": "timeseries",
+      "id": 12
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      },
+      "id": 13,
+      "panels": [],
+      "title": "Routes",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Routes with the most requests.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (service_name, http_request_method, http_route) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{service_name}} {{http_request_method}} {{http_route}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Busiest routes",
+      "type": "bargauge",
+      "id": 14
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Routes with the highest 95th percentile request time.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, histogram_quantile(0.95, sum by (le, service_name, http_request_method, http_route) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))))))",
+          "instant": true,
+          "legendFormat": "{{service_name}} {{http_request_method}} {{http_route}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Slowest routes (p95)",
+      "type": "bargauge",
+      "id": 15
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Routes with the most 4xx responses, by status code.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 36
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (service_name, http_request_method, http_route, http_response_status_code) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{http_response_status_code}} {{service_name}} {{http_request_method}} {{http_route}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Routes with client errors (4xx)",
+      "type": "bargauge",
+      "id": 16
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Routes with the most 5xx responses.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 36
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (service_name, http_request_method, http_route) (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{service_name}} {{http_request_method}} {{http_route}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Routes with server errors (5xx)",
+      "type": "bargauge",
+      "id": 17
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 46
+      },
+      "id": 18,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Counts in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requests"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Server error rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Latency (p95)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Requests"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\", http_response_status_code=~\"4..\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) / (sum by (adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))) > 0)",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le, adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_duration_milliseconds_bucket{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) and on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\", service_name=~\"${service:pipe}\"}[$__range]))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "F"
+        }
+      ],
+      "title": "Requests by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #F": true
+            },
+            "indexByName": {
+              "adsp_tenant_name": 0,
+              "adsp_tenant_id": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6
+            },
+            "renameByName": {
+              "adsp_tenant_name": "Tenant",
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "Requests",
+              "Value #B": "Client errors (4xx)",
+              "Value #C": "Server errors (5xx)",
+              "Value #D": "Server error rate",
+              "Value #E": "Latency (p95)"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Requests"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 19
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 57
+      },
+      "id": 20,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 58
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\nEvery platform service built on the ADSP service SDK records these OpenTelemetry metrics for each request, with the tenant of the caller's token as `adsp_tenant_id`.\n\n| Metric | Type | Meaning |\n| :-- | :-- | :-- |\n| `http_server_request_count_total` | Counter | Requests, by `service_name`, `http_request_method`, `http_route` (the route template, never IDs) and `http_response_status_code`. |\n| `http_server_request_errors_total` | Counter | Requests that ended in a 5xx response. |\n| `http_server_request_duration_milliseconds` | Histogram | Request time in milliseconds. p95 is estimated from the histogram buckets. |\n\n- **4xx** responses are usually about the request itself (validation, permissions, a missing resource), so the fix is often on the calling application.\n- **5xx** responses are platform errors. If they persist, contact the ADSP team with the service, route and time.\n- Requests without a tenant (for example, before sign-in) are not included.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 21
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "api",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, this is the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "allValue": ".+",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time(http_server_request_count_total[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time(http_server_request_count_total[$__range])))",
+        "description": "Tenant (adsp_tenant_id), by name when the tenant service publishes it. Lists tenants with requests visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time(http_server_request_count_total[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time(http_server_request_count_total[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"(?<value>[^\"]+)\"[^}]*?(?:adsp_tenant_name=\"(?<text>[^\"]*)\")?\\}/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (service_name) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "description": "Platform service that handled the requests.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Service",
+        "multi": true,
+        "name": "service",
+        "options": [],
+        "query": "query_result(count by (service_name) (last_over_time(http_server_request_count_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/service_name=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Tenant API Health",
+  "uid": "adsp-tenant-api-health"
+}
