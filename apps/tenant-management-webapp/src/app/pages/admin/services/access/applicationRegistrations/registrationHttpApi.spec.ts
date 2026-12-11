@@ -105,10 +105,56 @@ describe('createRegistrationApi', () => {
     expect(error.errors).toEqual(errors);
   });
 
-  it('throws a plain error with the server message for other failures', async () => {
-    axiosMock.request.mockRejectedValueOnce(httpError(403, { errorMessage: 'Not permitted.' }));
+  it('tells the user to sign in again for 401', async () => {
+    axiosMock.request.mockRejectedValueOnce(httpError(401, 'Unauthorized'));
 
-    await expect(api.list()).rejects.toThrow('Not permitted.');
+    await expect(api.list()).rejects.toThrow(
+      'The registration service did not accept your sign-in. Sign out, sign in again, and reload this page. If the problem continues, contact the ADSP team.',
+    );
+  });
+
+  it('tells the user which role to ask for when the API refuses them', async () => {
+    axiosMock.request.mockRejectedValueOnce(
+      httpError(403, { errorMessage: 'User (ID: u) not permitted to manage application registrations.' }),
+    );
+
+    await expect(api.list()).rejects.toThrow(
+      'You need the tenant-admin role of the urn:ads:platform:tenant-service client. Ask an admin of your tenant to give you this role in Keycloak. Then sign out and sign in again.',
+    );
+  });
+
+  it('tells the user which Keycloak role to ask for when Keycloak refuses them', async () => {
+    axiosMock.request.mockRejectedValueOnce(
+      httpError(403, { errorMessage: 'User (ID: u) not permitted to read the clients of the realm.' }),
+    );
+
+    await expect(api.getClients()).rejects.toThrow(
+      'Keycloak does not let your account read the clients of this realm. Ask an admin of your tenant to give you the view-clients role of the realm-management client in Keycloak. Then sign out and sign in again.',
+    );
+  });
+
+  it.each([
+    ['list', () => api.list()],
+    ['getCatalogue', () => api.getCatalogue()],
+    ['getClients', () => api.getClients()],
+  ])('says the service is not available when %s gets 404', async (_name, call) => {
+    axiosMock.request.mockRejectedValueOnce(httpError(404, '<pre>Cannot GET</pre>'));
+
+    await expect(call()).rejects.toThrow(
+      'The application registration service is not available in this environment. Contact the ADSP team.',
+    );
+  });
+
+  it.each([
+    ['a server error', httpError(500, { errorMessage: 'Internal error.' })],
+    ['no response', { request: {}, message: 'Network Error' }],
+  ])('tells the user to try again for %s', async (_name, err) => {
+    axiosMock.request.mockRejectedValueOnce(err);
+    axiosMock.isAxiosError.mockReturnValueOnce(true);
+
+    await expect(api.list()).rejects.toThrow(
+      'The application registration service did not respond. Try again in a few minutes. If the problem continues, contact the ADSP team.',
+    );
   });
 
   it('refuses to call when the service URL is not known', async () => {
