@@ -171,11 +171,7 @@ export function createRegistrationRouter({
     '/catalogue',
     handle(async (_req, res) => {
       const { groups, permissions } = await getActiveCatalogue();
-      const catalogue: TenantCatalogue = {
-        groups,
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        permissions: permissions.map(({ endpoints, ...permission }) => permission),
-      };
+      const catalogue: TenantCatalogue = { groups, permissions };
       res.send(catalogue);
     }),
   );
