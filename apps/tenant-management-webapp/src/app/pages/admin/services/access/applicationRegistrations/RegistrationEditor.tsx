@@ -6,18 +6,13 @@ import {
   GoabButtonGroup,
   GoabCallout,
   GoabCheckbox,
-  GoabCheckboxList,
   GoabContainer,
   GoabDropdown,
   GoabDropdownItem,
   GoabFormItem,
   GoabLink,
 } from '@abgov/react-components';
-import type {
-  GoabCheckboxListOnChangeDetail,
-  GoabCheckboxOnChangeDetail,
-  GoabDropdownOnChangeDetail,
-} from '@abgov/ui-components-common';
+import type { GoabCheckboxOnChangeDetail, GoabDropdownOnChangeDetail } from '@abgov/ui-components-common';
 import {
   findRegistrationIssues,
   normalizeRoles,
@@ -33,7 +28,7 @@ import {
   RegistrationNotFoundError,
   RegistrationValidationError,
 } from './registrationApi';
-import { removeUnknown, setGroup, setGroupSelection } from './registrationEdits';
+import { removeUnknown, setGroup } from './registrationEdits';
 import { EditTarget, REGISTRATION_GONE_MESSAGE, targetClientId } from './types';
 
 interface RegistrationEditorProps {
@@ -302,26 +297,22 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
                         Clear
                       </GoabButton>
                     </GoabButtonGroup>
+                    {/* Not GoabCheckboxList: under React 18 its value array arrives as a string, which unchecks every box. */}
                     <GoabFormItem label={`${group.name} permissions`}>
-                      <GoabCheckboxList
-                        name={group.id}
-                        value={selectedInGroup}
-                        onChange={(detail: GoabCheckboxListOnChangeDetail) =>
-                          setRoles(setGroupSelection(roles, selectedRole, groupIds, detail.value))
-                        }
-                        testId={`registration-group-list-${group.id}`}
-                      >
-                        {groupPermissions.map((permission) => (
-                          <GoabCheckbox
-                            key={permission.id}
-                            name={permission.id}
-                            value={permission.id}
-                            text={permission.id}
-                            description={`${permission.name}. ${permission.description}`}
-                            testId={`registration-permission-${permission.id}`}
-                          />
-                        ))}
-                      </GoabCheckboxList>
+                      {groupPermissions.map((permission) => (
+                        <GoabCheckbox
+                          key={permission.id}
+                          name={permission.id}
+                          value={permission.id}
+                          checked={selectedInGroup.includes(permission.id)}
+                          text={permission.id}
+                          description={`${permission.name}. ${permission.description}`}
+                          onChange={(detail: GoabCheckboxOnChangeDetail) =>
+                            setRoles(setGroup(roles, selectedRole, [permission.id], detail.checked))
+                          }
+                          testId={`registration-permission-${permission.id}`}
+                        />
+                      ))}
                     </GoabFormItem>
                   </GoabAccordion>
                 );

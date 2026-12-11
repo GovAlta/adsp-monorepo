@@ -1,27 +1,4 @@
-import { removeUnknown, setGroup, setGroupSelection } from './registrationEdits';
-
-describe('setGroupSelection', () => {
-  const groupIds = ['form.read', 'form.create', 'form.save'];
-
-  it('adds newly selected permissions of the group after the existing ones', () => {
-    expect(
-      setGroupSelection({ r: ['form.read', 'file.download'] }, 'r', groupIds, ['form.read', 'form.create']),
-    ).toEqual({
-      r: ['form.read', 'file.download', 'form.create'],
-    });
-  });
-
-  it('removes the permissions of the group that are no longer selected, and keeps other groups', () => {
-    expect(setGroupSelection({ r: ['form.read', 'file.download'], s: ['form.read'] }, 'r', groupIds, [])).toEqual({
-      r: ['file.download'],
-      s: ['form.read'],
-    });
-  });
-
-  it('starts the list of a role that has none', () => {
-    expect(setGroupSelection({}, 'r', groupIds, ['form.save'])).toEqual({ r: ['form.save'] });
-  });
-});
+import { removeUnknown, setGroup } from './registrationEdits';
 
 describe('setGroup', () => {
   it('selects only the given permissions, without duplicates', () => {
