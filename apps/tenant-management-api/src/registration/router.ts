@@ -95,7 +95,9 @@ const handle =
       await handler(req, res, context);
     } catch (err) {
       next(
-        err instanceof KeycloakAccessError ? new UnauthorizedUserError('read the clients of the realm', context.user) : err,
+        err instanceof KeycloakAccessError
+          ? new UnauthorizedUserError('read the clients of the realm', context.user)
+          : err,
       );
     }
   };
@@ -185,7 +187,11 @@ export function createRegistrationRouter({
         .filter((client) => isRegistrableClient(client) && !registrations[client.clientId])
         .sort((a, b) => a.clientId.localeCompare(b.clientId));
       const result: RegistrableClient[] = await Promise.all(
-        registrable.map(async ({ id, clientId, name }) => ({ clientId, name, roles: await keycloak.listClientRoles(id) })),
+        registrable.map(async ({ id, clientId, name }) => ({
+          clientId,
+          name,
+          roles: await keycloak.listClientRoles(id),
+        })),
       );
       res.send({ clients: result });
     }),

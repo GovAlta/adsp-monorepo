@@ -16,7 +16,14 @@ describe('application registration router documented behaviour', () => {
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
   const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/acme`;
   const tenant = { id: tenantId, name: 'acme', realm: 'acme' };
-  const admin = { id: 'u-1', name: 'Jane Admin', isCore: false, tenantId, roles: [TENANT_ADMIN_ROLE], token: { bearer: 't' } };
+  const admin = {
+    id: 'u-1',
+    name: 'Jane Admin',
+    isCore: false,
+    tenantId,
+    roles: [TENANT_ADMIN_ROLE],
+    token: { bearer: 't' },
+  };
   const at = '2026-12-09T10:00:00.000Z';
   const stored = () => ({
     'form-admin-app': {
@@ -96,8 +103,14 @@ describe('application registration router documented behaviour', () => {
 
   it('POST /registrations', async () => {
     const path = `${REGISTRATION_API_PATH}/registrations`;
-    await api().post(path).send({ clientId: 'intake-portal', roles: { applicant: ['formDefinition.read'] } }).expect(201);
-    await api().post(path).send({ clientId: 'intake-portal', roles: { ghost: ['formDefinition.read'] } }).expect(400);
+    await api()
+      .post(path)
+      .send({ clientId: 'intake-portal', roles: { applicant: ['formDefinition.read'] } })
+      .expect(201);
+    await api()
+      .post(path)
+      .send({ clientId: 'intake-portal', roles: { ghost: ['formDefinition.read'] } })
+      .expect(400);
     await api(outsider).post(path).send({ clientId: 'intake-portal', roles: {} }).expect(403);
     await api().post(path).send({ clientId: 'form-admin-app', roles: {} }).expect(409);
   });

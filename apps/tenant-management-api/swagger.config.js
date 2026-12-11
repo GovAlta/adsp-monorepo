@@ -25,7 +25,8 @@ module.exports = {
     },
     {
       name: 'Application registration',
-      description: 'Applications of a tenant and the permissions that each application role grants, managed by tenant admins.',
+      description:
+        'Applications of a tenant and the permissions that each application role grants, managed by tenant admins.',
     },
   ],
   components: {

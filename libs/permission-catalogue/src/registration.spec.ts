@@ -79,7 +79,10 @@ describe('findRegistrationIssues', () => {
 
   it('reports no issues for a valid registration', () => {
     expect(
-      findRegistrationIssues({ clientId: 'form-admin-app', enabled: false, roles: { reviewer: ['form.read'] } }, context),
+      findRegistrationIssues(
+        { clientId: 'form-admin-app', enabled: false, roles: { reviewer: ['form.read'] } },
+        context,
+      ),
     ).toEqual({ clientMissing: false, unknownRoles: [], unknownPermissions: [] });
   });
 });

@@ -163,7 +163,10 @@ describe('application registration router', () => {
   describe('GET /registrations', () => {
     it('returns views sorted by client ID, with client name, client roles and issues', async () => {
       registrations = {
-        'form-admin-app': { ...formAdminApp(), roles: { 'form-reviewer': ['formDefinition.read', 'x.gone'], old: ['formDefinition.read'] } },
+        'form-admin-app': {
+          ...formAdminApp(),
+          roles: { 'form-reviewer': ['formDefinition.read', 'x.gone'], old: ['formDefinition.read'] },
+        },
         'intake-portal': { clientId: 'intake-portal', enabled: false, roles: { applicant: ['formDefinition.read'] } },
       };
       const res = await api().get(`${REGISTRATION_API_PATH}/registrations`).expect(200);
@@ -175,7 +178,11 @@ describe('application registration router', () => {
         clientRoles: ['form-reviewer', 'form-supervisor', 'form-auditor'],
         issues: { clientMissing: false, unknownRoles: ['old'], unknownPermissions: ['x.gone'] },
       });
-      expect(res.body.registrations[1].issues).toEqual({ clientMissing: false, unknownRoles: [], unknownPermissions: [] });
+      expect(res.body.registrations[1].issues).toEqual({
+        clientMissing: false,
+        unknownRoles: [],
+        unknownPermissions: [],
+      });
     });
 
     it('returns a registration whose client was deleted, with clientMissing', async () => {
@@ -261,7 +268,9 @@ describe('application registration router', () => {
 
   describe('PUT /registrations/:clientId', () => {
     const update = (body: Record<string, unknown>, clientId = 'form-admin-app') =>
-      api().put(`${REGISTRATION_API_PATH}/registrations/${encodeURIComponent(clientId)}`).send(body);
+      api()
+        .put(`${REGISTRATION_API_PATH}/registrations/${encodeURIComponent(clientId)}`)
+        .send(body);
 
     it('replaces the roles, keeps it on, and records the change set', async () => {
       const res = await update({
@@ -300,7 +309,11 @@ describe('application registration router', () => {
     });
 
     it('responds 409 when the registration changed after it was read', async () => {
-      await update({ enabled: true, roles: formAdminApp().roles, expectedLastChangeAt: '2026-12-01T00:00:00.000Z' }).expect(409);
+      await update({
+        enabled: true,
+        roles: formAdminApp().roles,
+        expectedLastChangeAt: '2026-12-01T00:00:00.000Z',
+      }).expect(409);
       expect(store.save).not.toHaveBeenCalled();
     });
 
@@ -316,7 +329,9 @@ describe('application registration router', () => {
     });
 
     it('responds 400 when the client was deleted from the realm', async () => {
-      registrations = { 'old-app': { clientId: 'old-app', enabled: false, roles: {}, lastChange: formAdminApp().lastChange } };
+      registrations = {
+        'old-app': { clientId: 'old-app', enabled: false, roles: {}, lastChange: formAdminApp().lastChange },
+      };
       await update({ enabled: false, roles: {}, expectedLastChangeAt: earlier }, 'old-app').expect(400);
     });
 

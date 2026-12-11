@@ -42,12 +42,12 @@ describe('createRegistrationStore', () => {
 
   it('saves a registration under its client ID key only', async () => {
     let written: string;
-    const update = jest
-      .spyOn(ConfigurationClient.prototype, 'updateEntries')
-      .mockImplementationOnce(async function (this: unknown) {
-        written = documentOf(this);
-        return {};
-      });
+    const update = jest.spyOn(ConfigurationClient.prototype, 'updateEntries').mockImplementationOnce(async function (
+      this: unknown,
+    ) {
+      written = documentOf(this);
+      return {};
+    });
 
     await createRegistrationStore(directory, tokenProvider).save(tenantId, registration);
 
