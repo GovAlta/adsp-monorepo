@@ -70,6 +70,18 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
 });
 
 describe('RegistrationEditor', () => {
+  it('goes back to the list from a GoA back link, not a button', () => {
+    const onDone = jest.fn();
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={onDone} />);
+
+    const back = goaElement('registration-editor-back');
+    expect(back.tagName).toBe('GOA-LINK');
+    expect(back.getAttribute('leadingicon')).toBe('arrow-back');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to application registrations' }));
+
+    expect(onDone).toHaveBeenCalledWith(false);
+  });
+
   it('lists the client roles with their permission counts in the role dropdown', () => {
     render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
 

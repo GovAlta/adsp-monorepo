@@ -11,6 +11,7 @@ import {
   GoabDropdown,
   GoabDropdownItem,
   GoabFormItem,
+  GoabLink,
 } from '@abgov/react-components';
 import type {
   GoabCheckboxListOnChangeDetail,
@@ -125,15 +126,17 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
 
   return (
     <section data-testid="registration-editor">
-      <GoabButton
-        type="tertiary"
-        size="compact"
-        leadingIcon="arrow-back"
-        onClick={() => onDone(false)}
-        testId="registration-editor-back"
-      >
-        Back to application registrations
-      </GoabButton>
+      <GoabLink leadingIcon="arrow-back" testId="registration-editor-back">
+        <a
+          href="#application-registrations"
+          onClick={(event) => {
+            event.preventDefault();
+            onDone(false);
+          }}
+        >
+          Back to application registrations
+        </a>
+      </GoabLink>
 
       <PageHeader>
         <div>
