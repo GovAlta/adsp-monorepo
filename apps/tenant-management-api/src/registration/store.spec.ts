@@ -1,6 +1,5 @@
-import { adspId } from '@abgov/adsp-service-sdk';
-import { ConfigurationClient } from '@core-services/core-common';
-import { emptyCatalogue } from '@core-services/permission-catalogue';
+import { ConfigurationClient, ConflictError } from '@core-services/core-common';
+import { ApplicationRegistration, emptyCatalogue } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import { createActiveCatalogueReader, createRegistrationStore } from './store';
 
@@ -13,54 +12,129 @@ const documentOf = (client: unknown): string => {
 describe('createRegistrationStore', () => {
   const directory = { getServiceUrl: jest.fn(), getResourceUrl: jest.fn() };
   const tokenProvider = { getAccessToken: jest.fn() };
-  const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/acme`;
-  const registration = { clientId: 'urn:ads:acme:intake-app', enabled: false, roles: { reviewer: ['form.read'] } };
+  const acme = 'urn:ads:platform:tenant-service:v2:/tenants/acme';
+  const beta = 'urn:ads:platform:tenant-service:v2:/tenants/beta';
+  const registration = (registeringTenantId: string, overrides: Partial<ApplicationRegistration> = {}) => ({
+    registeringTenantId,
+    tenantScope: { type: 'selected' as const, tenantIds: [registeringTenantId] },
+    clientId: 'intake-app',
+    enabled: false,
+    roles: { reviewer: ['form.read'] },
+    ...overrides,
+  });
+  const documentWith = (revision: number, registrations: ApplicationRegistration[]) => ({
+    latest: { revision, configuration: { registrations } },
+  });
+  const store = () => createRegistrationStore(directory, tokenProvider);
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('reads the tenant document platform:application-registrations', async () => {
+  it('reads the core document platform:application-registry and lists one registering tenant', async () => {
     let read: string;
-    const get = jest
-      .spyOn(ConfigurationClient.prototype, 'getTenantConfiguration')
-      .mockImplementationOnce(async function (this: unknown) {
-        read = documentOf(this);
-        return { [registration.clientId]: registration };
-      });
-
-    const result = await createRegistrationStore(directory, tokenProvider).getAll(tenantId);
-
-    expect(read).toBe('platform:application-registrations');
-    expect(get).toHaveBeenCalledWith(tenantId);
-    expect(result).toEqual({ [registration.clientId]: registration });
-  });
-
-  it('gives an empty map when the tenant has no document', async () => {
-    jest.spyOn(ConfigurationClient.prototype, 'getTenantConfiguration').mockResolvedValueOnce(null);
-
-    await expect(createRegistrationStore(directory, tokenProvider).getAll(tenantId)).resolves.toEqual({});
-  });
-
-  it('saves a registration under its client ID key only', async () => {
-    let written: string;
-    const update = jest.spyOn(ConfigurationClient.prototype, 'updateEntries').mockImplementationOnce(async function (
-      this: unknown,
-    ) {
-      written = documentOf(this);
-      return {};
+    jest.spyOn(ConfigurationClient.prototype, 'getCoreDocument').mockImplementationOnce(async function (this: unknown) {
+      read = documentOf(this);
+      return documentWith(3, [registration(acme), registration(beta)]) as never;
     });
 
-    await createRegistrationStore(directory, tokenProvider).save(tenantId, registration);
+    const result = await store().list(acme);
 
-    expect(written).toBe('platform:application-registrations');
-    expect(update).toHaveBeenCalledWith(tenantId, { 'urn:ads:acme:intake-app': registration });
+    expect(read).toBe('platform:application-registry');
+    expect(result).toEqual([registration(acme)]);
   });
 
-  it('deletes the client ID key', async () => {
-    const remove = jest.spyOn(ConfigurationClient.prototype, 'deleteEntry').mockResolvedValueOnce({});
+  it('lists nothing when the registry has no document', async () => {
+    jest.spyOn(ConfigurationClient.prototype, 'getCoreDocument').mockResolvedValueOnce({});
 
-    await createRegistrationStore(directory, tokenProvider).delete(tenantId, 'urn:ads:acme:intake-app');
+    await expect(store().list(acme)).resolves.toEqual([]);
+  });
 
-    expect(remove).toHaveBeenCalledWith(tenantId, 'urn:ads:acme:intake-app');
+  it('writes revision 0 with expectedRevision null and makes it active when there is no document', async () => {
+    jest.spyOn(ConfigurationClient.prototype, 'getCoreDocument').mockResolvedValueOnce({});
+    const create = jest.spyOn(ConfigurationClient.prototype, 'createCoreRevision').mockResolvedValueOnce(undefined);
+
+    await store().change(acme, 'intake-app', () => registration(acme));
+
+    expect(create).toHaveBeenCalledWith({
+      configuration: { registrations: [registration(acme)] },
+      expectedRevision: null,
+      expectedLastUpdated: null,
+      setActive: true,
+    });
+  });
+
+  it('replaces only the registration of that tenant and client', async () => {
+    jest
+      .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
+      .mockResolvedValueOnce(documentWith(4, [registration(beta), registration(acme)]) as never);
+    const create = jest.spyOn(ConfigurationClient.prototype, 'createCoreRevision').mockResolvedValueOnce(undefined);
+    const changed = registration(acme, { enabled: true });
+
+    const result = await store().change(acme, 'intake-app', () => changed);
+
+    expect(result).toEqual(changed);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ configuration: { registrations: [registration(beta), changed] }, expectedRevision: 4 }),
+    );
+  });
+
+  it('deletes the registration when apply returns null', async () => {
+    jest
+      .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
+      .mockResolvedValueOnce(documentWith(4, [registration(beta), registration(acme)]) as never);
+    const create = jest.spyOn(ConfigurationClient.prototype, 'createCoreRevision').mockResolvedValueOnce(undefined);
+
+    await expect(store().change(acme, 'intake-app', () => null)).resolves.toBeNull();
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ configuration: { registrations: [registration(beta)] } }),
+    );
+  });
+
+  it('reads again and calls apply on the new snapshot after a write conflict', async () => {
+    const newer = registration(acme, { roles: { reviewer: ['form.read', 'form.create'] } });
+    jest
+      .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
+      .mockResolvedValueOnce(documentWith(4, [registration(acme)]) as never)
+      .mockResolvedValueOnce(documentWith(5, [newer]) as never);
+    const create = jest
+      .spyOn(ConfigurationClient.prototype, 'createCoreRevision')
+      .mockRejectedValueOnce(new ConflictError('changed'))
+      .mockResolvedValueOnce(undefined);
+    const apply = jest.fn((current: ApplicationRegistration) => ({ ...current, enabled: true }));
+
+    await store().change(acme, 'intake-app', apply);
+
+    expect(apply).toHaveBeenLastCalledWith(newer);
+    expect(create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ configuration: { registrations: [{ ...newer, enabled: true }] }, expectedRevision: 5 }),
+    );
+  });
+
+  it('fails with a conflict that the error handler maps to 409 after 3 write conflicts', async () => {
+    jest
+      .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
+      .mockResolvedValue(documentWith(4, [registration(acme)]) as never);
+    const create = jest
+      .spyOn(ConfigurationClient.prototype, 'createCoreRevision')
+      .mockRejectedValue(new ConflictError('changed'));
+
+    await expect(store().change(acme, 'intake-app', (current) => current)).rejects.toBeInstanceOf(ConflictError);
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not write when apply throws', async () => {
+    jest
+      .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
+      .mockResolvedValueOnce(documentWith(4, [registration(acme)]) as never);
+    const create = jest.spyOn(ConfigurationClient.prototype, 'createCoreRevision');
+    const stop = new ConflictError('the registration changed after it was read');
+
+    await expect(
+      store().change(acme, 'intake-app', () => {
+        throw stop;
+      }),
+    ).rejects.toBe(stop);
+    expect(create).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,9 @@
 import { ConfigurationClient } from '@core-services/core-common';
-import { applicationRegistrationsSchema, permissionCatalogueSchema } from '@core-services/permission-catalogue';
+import {
+  applicationRegistrationsSchema,
+  applicationRegistrySchema,
+  permissionCatalogueSchema,
+} from '@core-services/permission-catalogue';
 import { registerCatalogueDefinition } from './registration';
 
 describe('registerCatalogueDefinition', () => {
@@ -23,6 +27,11 @@ describe('registerCatalogueDefinition', () => {
         configurationSchema: applicationRegistrationsSchema,
         description:
           'Applications of the tenant that the ADSP Proxy authorizes by application role, and the permissions each role grants.',
+      },
+      'platform:application-registry': {
+        configurationSchema: applicationRegistrySchema,
+        description:
+          'Applications that the ADSP Proxy authorizes by application role, with the tenant that registered each one and the tenants where it applies.',
       },
     });
   });

@@ -1,12 +1,13 @@
 import { adspId } from '@abgov/adsp-service-sdk';
 import { createErrorHandler } from '@core-services/core-common';
 import { assertRolesDocumented, createDocumentedResponseRecorder } from '@core-services/core-common/testing';
-import { TENANT_ADMIN_ROLE } from '@core-services/permission-catalogue';
+import { ApplicationRegistration, TENANT_ADMIN_ROLE } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import * as express from 'express';
 import { join } from 'path';
 import * as request from 'supertest';
 import { createRegistrationRouter, REGISTRATION_API_PATH } from './router';
+import type { RegistrationStore } from './store';
 
 // Verifies the statuses documented in router.swagger.yml by sending requests through the registration router as
 // mounted in the service, with the real error handler.
@@ -25,16 +26,18 @@ describe('application registration router documented behaviour', () => {
     token: { bearer: 't' },
   };
   const at = '2026-12-09T10:00:00.000Z';
-  const stored = () => ({
-    'form-admin-app': {
+  const stored = (): ApplicationRegistration[] => [
+    {
+      registeringTenantId: tenantId.toString(),
+      tenantScope: { type: 'selected', tenantIds: [tenantId.toString()] },
       clientId: 'form-admin-app',
       enabled: false,
       roles: { 'form-reviewer': ['formDefinition.read'] },
       lastChange: { userId: 'u-0', userName: 'Earlier Admin', at },
     },
-  });
+  ];
 
-  const store = { getAll: jest.fn(), save: jest.fn(), delete: jest.fn() };
+  const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn() };
   const keycloak = { listClients: jest.fn(), listClientRoles: jest.fn() };
 
   function createApp(user: unknown = admin) {
@@ -64,7 +67,10 @@ describe('application registration router documented behaviour', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    store.getAll.mockImplementation(async () => stored());
+    store.list.mockImplementation(async () => stored());
+    store.change.mockImplementation(async (_registeringTenantId, clientId, apply) =>
+      apply(stored().find((registration) => registration.clientId === clientId)),
+    );
     keycloak.listClients.mockResolvedValue([
       {
         id: 'k1',
