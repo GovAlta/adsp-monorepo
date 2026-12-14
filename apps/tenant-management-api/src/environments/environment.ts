@@ -80,9 +80,13 @@ export const environment = envalid.cleanEnv(
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX: envalid.str({ default: 'rotation-notice-' }),
     BROKER_SECRET_ROTATION_JOB_ENABLED: envalid.bool({ default: false }),
-    // Small master client (manage-clients and view-clients on master-realm) that only creates the per-realm scopes of
-    // a new realm: the rotation notice scope and the membership reader scope.
-    CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: '' }),
+    // Master client with "Full scope allowed" off that rotates the broker secrets. Its per-realm scopes are created by
+    // the scope admin client below.
+    SECRET_ROTATION_CLIENT_ID: envalid.str({ default: 'client-secret-rotation' }),
+    SECRET_ROTATION_CLIENT_SECRET: envalid.str({ default: '' }),
+    // Small master client (manage-clients and view-clients on master-realm) that only creates per-realm scopes: the
+    // rotation notice and membership reader scopes of a new realm, and the broker secret rotation scope when missing.
+    CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: 'tenant-client-secret-rotation-scope-admin' }),
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
     // Master client with full scope off that reads tenant memberships through per-realm view-users and view-clients
     // scopes. Without a secret, GET /api/tenant/v2/memberships isn't served.
