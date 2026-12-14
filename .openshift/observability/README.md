@@ -810,9 +810,10 @@ UTC to 06:00 UTC the next day. Weeks and months are computed from the days at qu
 hourly sample at 14:20 UTC is 13:00 to 14:00, and a daily sample at any time from 06:00 UTC on the 12th to 06:00
 UTC on the 13th is the Edmonton day of the 11th. Values are therefore constant from one boundary to the next,
 so the 1h down-sampled copy keeps them exactly; read it with `max_over_time`, not `last_over_time`, which
-returns the hour's average. The hourly group runs every 5 minutes and the daily group every 15, each with a
-1-minute `query_offset` so the last scrapes of a period are stored before it is computed. A period's first
-sample therefore arrives up to 6 or 16 minutes after it ends.
+returns the hour's average. Both groups run every 3 minutes with a 1-minute `query_offset`, so the last scrapes
+of a period are stored before it is computed, and the newest sample is never older than Prometheus' 5-minute
+lookback, so a plain instant query or graph has no gaps. A period's first sample arrives up to 4 minutes after
+it ends.
 
 **No activity versus no metric.** A tenant whose series existed in the period has a sample, `0` when nothing
 happened. A tenant without a series in the period (no activity since its pods started) has no sample. Use

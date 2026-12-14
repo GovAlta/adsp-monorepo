@@ -78,7 +78,7 @@ export const PERIODS = [
   {
     suffix: '1h',
     group: 'tenant-usage-hourly',
-    interval: '5m',
+    interval: '3m',
     range: '1h',
     windowOffset: '',
     beforeOffset: '1h',
@@ -87,7 +87,7 @@ export const PERIODS = [
   {
     suffix: '1d',
     group: 'tenant-usage-daily',
-    interval: '15m',
+    interval: '3m',
     range: '1d',
     windowOffset: `-${DAY_START_UTC_HOURS}h`,
     beforeOffset: `${24 - DAY_START_UTC_HOURS}h`,

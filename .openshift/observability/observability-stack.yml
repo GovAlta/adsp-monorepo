@@ -1065,7 +1065,7 @@ objects:
       tenant-usage-rollups.yml: |
         groups:
           - name: tenant-usage-hourly
-            interval: 5m
+            interval: 3m
             query_offset: 1m
             rules:
               - record: tenant:adsp_event_events_issued_total:delta1h
@@ -1426,7 +1426,7 @@ objects:
                     )[1h:1h]
                   )
           - name: tenant-usage-daily
-            interval: 15m
+            interval: 3m
             query_offset: 1m
             rules:
               - record: tenant:adsp_event_events_issued_total:delta1d
