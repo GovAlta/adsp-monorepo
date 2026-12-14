@@ -1,10 +1,12 @@
 import { put, select, call, takeEvery, takeLatest, delay } from 'redux-saga/effects';
+import { HttpStatusCode } from 'axios';
 import { RootState } from '@store/index';
 import { ErrorNotification, SuccessNotification } from '@store/notifications/actions';
 import {
   CheckIsTenantAdminAction,
   CreateTenantAction,
   CreateTenantSuccess,
+  TenantCreationLimitReached,
   FetchTenantAction,
   FetchTenantSuccess,
   UpdateTenantAdminInfo,
@@ -124,7 +126,9 @@ export function* createTenant(action: CreateTenantAction): SagaIterator {
 
     yield put(CreateTenantSuccess(tenant.realm));
   } catch (err) {
-    if (err.message.includes('Invalid value')) {
+    if (err.status === HttpStatusCode.TooManyRequests) {
+      yield put(TenantCreationLimitReached(err.message));
+    } else if (err.message.includes('Invalid value')) {
       yield put(
         ErrorNotification({
           message: 'Value not valid for Tenant name: Names cannot contain special characters (e.g. ! & %).',

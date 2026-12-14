@@ -19,6 +19,7 @@ export interface Tenant {
   realmRolesFailed?: boolean;
   loginSucceeded?: boolean;
   adminInTenants: TenantBasicInfo[];
+  creationLimitMessage?: string;
 }
 
 export const TENANT_INIT: Tenant = {
