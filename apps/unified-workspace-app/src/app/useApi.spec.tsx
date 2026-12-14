@@ -32,11 +32,31 @@ describe('useApi', () => {
   test('falls back to the status when the failure has no message', async () => {
     global.fetch = jest
       .fn()
-      .mockResolvedValue({ ok: false, status: 502, json: async () => Promise.reject(new Error('x')) });
+      .mockResolvedValue({ ok: false, status: 404, json: async () => Promise.reject(new Error('x')) });
 
     const { result } = renderHook(() => useApi('/api/items'));
 
-    await waitFor(() => expect(result.current.error).toBe('HTTP 502'));
+    await waitFor(() => expect(result.current.error).toBe('HTTP 404'));
+  });
+
+  test('says the service is unavailable on a 500 without a message', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue({ ok: false, status: 500, json: async () => Promise.reject(new Error('x')) });
+
+    const { result } = renderHook(() => useApi('/api/items'));
+
+    await waitFor(() => expect(result.current.error).toMatch(/temporarily unavailable/));
+  });
+
+  test('tells the user their session has expired on a 401, even when the body is not JSON', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue({ ok: false, status: 401, json: async () => Promise.reject(new SyntaxError('x')) });
+
+    const { result } = renderHook(() => useApi('/api/items'));
+
+    await waitFor(() => expect(result.current.error).toMatch(/Your session has expired/));
   });
 
   test('reports a network failure', async () => {

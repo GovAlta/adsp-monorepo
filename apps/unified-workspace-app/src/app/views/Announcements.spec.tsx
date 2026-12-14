@@ -177,6 +177,58 @@ describe('Announcements', () => {
 
     await waitFor(() => expect(screen.getByText('Sign-in required.')).toBeTruthy());
   });
+
+  test('tells the user to sign in again when Token Handler answers 401 with plain text', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: () => Promise.reject(new SyntaxError('Unexpected token U, "Unauthorized" is not valid JSON')),
+    });
+    render(<Announcements session={baseSession} />);
+
+    await waitFor(() => expect(screen.getByText(/Your session has expired/)).toBeTruthy());
+    expect(screen.queryByText(/not valid JSON/)).toBeNull();
+  });
+
+  test('says the service is unavailable when loading is answered 500 without a message', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.reject(new SyntaxError('not JSON')),
+    });
+    render(<Announcements session={baseSession} />);
+
+    await waitFor(() => expect(screen.getByText(/temporarily unavailable/)).toBeTruthy());
+    expect(screen.queryByText('HTTP 500')).toBeNull();
+  });
+
+  test('tells the user to sign in again when posting is answered 401', async () => {
+    const fetchMock = jest.fn((url: string, init?: { method?: string }) =>
+      Promise.resolve(
+        init?.method === 'POST'
+          ? { ok: false, status: 401, json: () => Promise.reject(new SyntaxError('not JSON')) }
+          : jsonResponse({ announcements }),
+      ),
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const view = render(<Announcements session={adminSession} />);
+    await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
+    fireEvent(screen.getByText('New Announcement'), new CustomEvent('_click'));
+    fireEvent(
+      view.container.querySelector('goa-input[name="announcement-title"]') as HTMLElement,
+      new CustomEvent('_change', { detail: { name: 'announcement-title', value: 'Title' } }),
+    );
+    fireEvent(
+      view.container.querySelector('goa-textarea[name="announcement-body"]') as HTMLElement,
+      new CustomEvent('_change', { detail: { name: 'announcement-body', value: 'Body' } }),
+    );
+
+    await act(async () => {
+      fireEvent(screen.getByText('Post Announcement'), new CustomEvent('_click'));
+    });
+
+    expect(screen.getByText(/Your session has expired/)).toBeTruthy();
+  });
 });
 
 describe('Announcements broadcast', () => {
