@@ -62,6 +62,7 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
   create: jest.fn().mockResolvedValue(view()),
   update: jest.fn().mockResolvedValue(view()),
   delete: jest.fn(),
+  listTenants: jest.fn().mockResolvedValue([]),
 });
 
 describe('RegistrationEditor', () => {

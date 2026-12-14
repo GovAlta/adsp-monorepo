@@ -67,6 +67,7 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
   create: jest.fn(),
   update: jest.fn(),
   delete: jest.fn().mockResolvedValue(undefined),
+  listTenants: jest.fn().mockResolvedValue([]),
 });
 
 describe('ApplicationRegistrationsTab', () => {
