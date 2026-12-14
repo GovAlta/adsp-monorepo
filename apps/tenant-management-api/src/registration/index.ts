@@ -4,12 +4,14 @@ import * as passport from 'passport';
 import type { Logger } from 'winston';
 import type { TenantRepository } from '../tenant/repository/tenant';
 import type { CreateRegistrationKeycloak } from './keycloak';
+import { createRegistryRouter } from './registry';
 import { createRegistrationRouter, REGISTRATION_API_PATH } from './router';
 import { createActiveCatalogueReader, createRegistrationStore } from './store';
 
 export * from './audit';
 export * from './clients';
 export * from './keycloak';
+export * from './registry';
 export * from './router';
 export * from './store';
 
@@ -55,13 +57,15 @@ export function applyRegistrationMiddleware(
     tenantRepository,
   }: RegistrationMiddlewareProps,
 ): Application {
+  const store = createRegistrationStore(directory, tokenProvider);
   app.use(
     REGISTRATION_API_PATH,
     passport.authenticate(['jwt', 'jwt-tenant'], { session: false }),
     tenantHandler,
+    createRegistryRouter({ store }),
     createRegistrationRouter({
       logger,
-      store: createRegistrationStore(directory, tokenProvider),
+      store,
       getActiveCatalogue: createActiveCatalogueReader(directory, tokenProvider),
       tenantExists: createTenantExists(tenantRepository),
       createKeycloak,

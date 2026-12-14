@@ -126,6 +126,10 @@ async function initializeApp() {
           description: 'Service role for backend services for reading tenants.',
         },
         {
+          role: TenantServiceRoles.ApplicationRegistryReader,
+          description: 'Service role for the ADSP Proxy to read all application registrations.',
+        },
+        {
           role: ClientSecretRotationRoles.ClientSecretAdmin,
           description: 'Client secret admin role that grants permission to manage client secret rotation in a realm.',
           // Tenant admins manage the rotation of their own realm.

@@ -71,6 +71,47 @@ describe('applyRegistrationMiddleware', () => {
   });
 });
 
+describe('applyRegistrationMiddleware with a core service account', () => {
+  const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
+  const proxyAccount = {
+    id: 'p-1',
+    name: 'service-account-adsp-proxy',
+    isCore: true,
+    roles: ['urn:ads:platform:tenant-service:application-registry-reader'],
+    token: { bearer: 't' },
+  };
+
+  afterEach(() => jest.restoreAllMocks());
+
+  function createApp() {
+    jest.spyOn(ConfigurationClient.prototype, 'getCoreDocument').mockResolvedValue({});
+    passport.use(new StubStrategy('jwt', proxyAccount as Express.User));
+    passport.use(new StubStrategy('jwt-tenant'));
+    const app = express();
+    app.use(passport.initialize());
+    applyRegistrationMiddleware(app, {
+      logger: logger as never,
+      directory: { getServiceUrl: jest.fn(), getResourceUrl: jest.fn() },
+      tokenProvider: { getAccessToken: jest.fn() },
+      auditService: { record: jest.fn() } as never,
+      tenantHandler: (_req, _res, next) => next(),
+      createKeycloak: () => ({ listClients: jest.fn(), listClientRoles: jest.fn() }),
+      tenantRepository: { find: jest.fn().mockResolvedValue([]) },
+    });
+    app.use(createErrorHandler(logger as never));
+    return app;
+  }
+
+  it('reads the registry', async () => {
+    const res = await request(createApp()).get(`${REGISTRATION_API_PATH}/registry`).expect(200);
+    expect(res.body).toEqual({ revision: null, registrations: [] });
+  });
+
+  it('cannot use the admin routes with the reader role', async () => {
+    await request(createApp()).get(`${REGISTRATION_API_PATH}/registrations`).expect(403);
+  });
+});
+
 describe('createTenantExists', () => {
   const find = jest.fn();
   const tenantExists = createTenantExists({ find });
