@@ -1,0 +1,136 @@
+rule_files:
+  - tenant-usage-rollups.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'adsp_form_submissions_total{job="otel-collector", instance="c1", service_name="form-service", service_instance_id="pod-a", exported_instance="pod-a", service_version="1", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+        values: '5x399 6+1x79 85x4'
+      - series: 'adsp_form_submissions_total{job="otel-collector", instance="c2", service_name="form-service", service_instance_id="pod-a", exported_instance="pod-a", service_version="1", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+        values: '_x480 86+1x419'
+      - series: 'adsp_form_submissions_total{job="otel-collector", instance="c1", service_name="form-service", service_instance_id="pod-b", exported_instance="pod-b", service_version="2", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+        values: '_x905 1+1x3494'
+      - series: 'adsp_form_submissions_total{job="otel-collector", instance="c1", service_name="form-service", service_instance_id="pod-a", exported_instance="pod-a", service_version="1", adsp_tenant_id="t2", applicant="anonymous", definition_id="d1"}'
+        values: '3x899'
+      - series: 'adsp_form_submissions_total{job="otel-collector", instance="c1", service_name="adsp-otel-demo", service_instance_id="demo", exported_instance="demo", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+        values: '0+10x3000'
+      - series: 'adsp_form_drafts_outstanding{job="otel-collector", instance="c1", service_name="form-service", service_instance_id="pod-a", exported_instance="pod-a", adsp_tenant_id="t1", applicant="anonymous", state="active"}'
+        values: '7x619 9x3780'
+      - series: 'adsp_form_drafts_outstanding{job="otel-collector", instance="c2", service_name="form-service", service_instance_id="pod-c", exported_instance="pod-c", adsp_tenant_id="t1", applicant="anonymous", state="active"}'
+        values: '7x619 9x3780'
+      - series: 'adsp_pdf_generation_duration_max_seconds{job="otel-collector", instance="c1", service_name="pdf-service", service_instance_id="pod-p", exported_instance="pod-p", adsp_tenant_id="t1", outcome="success"}'
+        values: '0x499 42 0x499 17 0x3398'
+      - series: 'adsp_notification_processing_duration_seconds_count{job="otel-collector", instance="c1", service_name="notification-service", service_instance_id="pod-n", exported_instance="pod-n", adsp_tenant_id="t1", channel="email"}'
+        values: '0x419 1+1x59 60x3920'
+      - series: 'adsp_notification_processing_duration_seconds_sum{job="otel-collector", instance="c1", service_name="notification-service", service_instance_id="pod-n", exported_instance="pod-n", adsp_tenant_id="t1", channel="email"}'
+        values: '0x419 0.5+0.5x59 30x3920'
+      - series: 'adsp_event_events_issued_total{job="otel-collector", instance="c1", service_name="event-service", service_instance_id="pod-e", exported_instance="pod-e", adsp_tenant_id="t1", event_class="core", event_type="ns:name"}'
+        values: '_x1000 1+1x3399'
+
+    promql_expr_test:
+      - expr: tenant:adsp_form_submissions_total:delta1h
+        eval_time: 8h20m
+        exp_samples:
+          - labels: 'tenant:adsp_form_submissions_total:delta1h{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+            value: 60
+          - labels: 'tenant:adsp_form_submissions_total:delta1h{service_name="form-service", adsp_tenant_id="t2", applicant="anonymous", definition_id="d1"}'
+            value: 0
+      - expr: tenant:adsp_form_submissions_total:delta1h
+        eval_time: 8h56m
+        exp_samples:
+          - labels: 'tenant:adsp_form_submissions_total:delta1h{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+            value: 60
+          - labels: 'tenant:adsp_form_submissions_total:delta1h{service_name="form-service", adsp_tenant_id="t2", applicant="anonymous", definition_id="d1"}'
+            value: 0
+      - expr: tenant:adsp_form_submissions_total:delta1h
+        eval_time: 16h20m
+        exp_samples:
+          - labels: 'tenant:adsp_form_submissions_total:delta1h{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+            value: 56
+      - expr: tenant:adsp_form_submissions_total:delta1d
+        eval_time: 31h16m
+        exp_samples:
+          - labels: 'tenant:adsp_form_submissions_total:delta1d{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+            value: 1396
+          - labels: 'tenant:adsp_form_submissions_total:delta1d{service_name="form-service", adsp_tenant_id="t2", applicant="anonymous", definition_id="d1"}'
+            value: 0
+      - expr: tenant:adsp_form_submissions_total:delta1d
+        eval_time: 53h46m
+        exp_samples:
+          - labels: 'tenant:adsp_form_submissions_total:delta1d{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+            value: 1396
+          - labels: 'tenant:adsp_form_submissions_total:delta1d{service_name="form-service", adsp_tenant_id="t2", applicant="anonymous", definition_id="d1"}'
+            value: 0
+      - expr: tenant:adsp_form_submissions_total:delta1d
+        eval_time: 54h16m
+        exp_samples:
+          - labels: 'tenant:adsp_form_submissions_total:delta1d{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", definition_id="d1"}'
+            value: 1440
+      - expr: sum by (adsp_tenant_id) (sum_over_time(max_over_time(tenant:adsp_form_submissions_total:delta1d[1h])[2d:1d]))
+        eval_time: 72h
+        exp_samples:
+          - labels: '{adsp_tenant_id="t1"}'
+            value: 2836
+          - labels: '{adsp_tenant_id="t2"}'
+            value: 0
+      - expr: tenant:adsp_form_drafts_outstanding:last1h
+        eval_time: 10h20m
+        exp_samples:
+          - labels: 'tenant:adsp_form_drafts_outstanding:last1h{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", state="active"}'
+            value: 7
+      - expr: tenant:adsp_form_drafts_outstanding:last1h
+        eval_time: 11h20m
+        exp_samples:
+          - labels: 'tenant:adsp_form_drafts_outstanding:last1h{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", state="active"}'
+            value: 9
+      - expr: tenant:adsp_form_drafts_outstanding:last1d
+        eval_time: 31h16m
+        exp_samples:
+          - labels: 'tenant:adsp_form_drafts_outstanding:last1d{service_name="form-service", adsp_tenant_id="t1", applicant="anonymous", state="active"}'
+            value: 9
+      - expr: tenant:adsp_pdf_generation_duration_max_seconds:max1h
+        eval_time: 9h20m
+        exp_samples:
+          - labels: 'tenant:adsp_pdf_generation_duration_max_seconds:max1h{service_name="pdf-service", adsp_tenant_id="t1", outcome="success"}'
+            value: 42
+      - expr: tenant:adsp_pdf_generation_duration_max_seconds:max1h
+        eval_time: 17h20m
+        exp_samples:
+          - labels: 'tenant:adsp_pdf_generation_duration_max_seconds:max1h{service_name="pdf-service", adsp_tenant_id="t1", outcome="success"}'
+            value: 17
+      - expr: tenant:adsp_pdf_generation_duration_max_seconds:max1d
+        eval_time: 31h16m
+        exp_samples:
+          - labels: 'tenant:adsp_pdf_generation_duration_max_seconds:max1d{service_name="pdf-service", adsp_tenant_id="t1", outcome="success"}'
+            value: 42
+      - expr: tenant:adsp_notification_processing_duration_seconds_sum:delta1h / tenant:adsp_notification_processing_duration_seconds_count:delta1h
+        eval_time: 8h20m
+        exp_samples:
+          - labels: '{service_name="notification-service", adsp_tenant_id="t1", channel="email"}'
+            value: 0.5
+      - expr: tenant:adsp_notification_processing_duration_seconds_count:delta1h
+        eval_time: 8h20m
+        exp_samples:
+          - labels: 'tenant:adsp_notification_processing_duration_seconds_count:delta1h{service_name="notification-service", adsp_tenant_id="t1", channel="email"}'
+            value: 59
+      - expr: service:adsp_tenant_usage:available1h
+        eval_time: 8h20m
+        exp_samples:
+          - labels: 'service:adsp_tenant_usage:available1h{service_name="form-service"}'
+            value: 1
+          - labels: 'service:adsp_tenant_usage:available1h{service_name="notification-service"}'
+            value: 1
+          - labels: 'service:adsp_tenant_usage:available1h{service_name="pdf-service"}'
+            value: 1
+      - expr: service:adsp_tenant_usage:available1h{service_name="event-service"}
+        eval_time: 17h20m
+        exp_samples:
+          - labels: 'service:adsp_tenant_usage:available1h{service_name="event-service"}'
+            value: 1
+      - expr: service:adsp_tenant_usage:available1d{service_name="event-service"}
+        eval_time: 31h16m
+        exp_samples:
+          - labels: 'service:adsp_tenant_usage:available1d{service_name="event-service"}'
+            value: 1

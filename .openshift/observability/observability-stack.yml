@@ -1000,6 +1000,7 @@ objects:
 
         rule_files:
           - /etc/prometheus/audit-alerts.yml
+          - /etc/prometheus/tenant-usage-rollups.yml
 
         scrape_configs:
           - job_name: otel-collector
@@ -1061,6 +1062,730 @@ objects:
                 annotations:
                   summary: Open failed audit events cannot be counted.
                   description: Check the Audit Service repository integration and database access; missing counts are not zero.
+      tenant-usage-rollups.yml: |
+        groups:
+          - name: tenant-usage-hourly
+            interval: 3m
+            query_offset: 1m
+            rules:
+              - record: tenant:adsp_event_events_issued_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, event_class, event_type) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_event_submissions_failed_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_uploads_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, source) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_upload_bytes_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, source) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_upload_failures_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_downloads_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_download_bytes_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_deletions_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_deletion_bytes_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_stored_files:last1h
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, file_type_id) (last_over_time(adsp_file_stored_files{service_name="file-service"}[5m]))
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_file_stored_bytes:last1h
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, file_type_id) (last_over_time(adsp_file_stored_bytes{service_name="file-service"}[5m]))
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_form_forms_created_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, applicant, definition_id, submitted_on_create) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_form_submissions_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, applicant, definition_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_form_drafts_deleted_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, applicant, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_form_drafts_outstanding:last1h
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, applicant, state) (last_over_time(adsp_form_drafts_outstanding{service_name="form-service"}[5m]))
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_notification_requested_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel, notification_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_notification_sent_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel, notification_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_notification_send_failures_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel, notification_type_id, terminal) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_notification_processing_duration_seconds_sum:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_notification_processing_duration_seconds_count:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_notification_processing_duration_max_seconds:max1h
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, channel) (max_over_time(adsp_notification_processing_duration_max_seconds{service_name="notification-service"}[1h]))
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_pdf_generation_requested_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, template_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_pdf_generation_completed_total:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, template_id, outcome) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_pdf_generation_duration_seconds_sum:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, outcome) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_pdf_generation_duration_seconds_count:delta1h
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, outcome) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[1h]))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[5m] offset 1h)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[1h])) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[1h]))
+                      )
+                    )[1h:1h]
+                  )
+              - record: tenant:adsp_pdf_generation_duration_max_seconds:max1h
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, outcome) (max_over_time(adsp_pdf_generation_duration_max_seconds{service_name="pdf-service"}[1h]))
+                    )[1h:1h]
+                  )
+              - record: service:adsp_tenant_usage:available1h
+                expr: |
+                  last_over_time(
+                    (
+                      clamp_max(count by (service_name) (last_over_time({__name__=~"adsp_event_events_issued_total|adsp_event_submissions_failed_total|adsp_file_uploads_total|adsp_file_upload_bytes_total|adsp_file_upload_failures_total|adsp_file_downloads_total|adsp_file_download_bytes_total|adsp_file_deletions_total|adsp_file_deletion_bytes_total|adsp_file_stored_files|adsp_file_stored_bytes|adsp_form_forms_created_total|adsp_form_submissions_total|adsp_form_drafts_deleted_total|adsp_form_drafts_outstanding|adsp_notification_requested_total|adsp_notification_sent_total|adsp_notification_send_failures_total|adsp_notification_processing_duration_seconds_count|adsp_notification_processing_duration_max_seconds|adsp_pdf_generation_requested_total|adsp_pdf_generation_completed_total|adsp_pdf_generation_duration_seconds_count|adsp_pdf_generation_duration_max_seconds", service_name=~"event-service|file-service|form-service|notification-service|pdf-service"}[1h])), 1)
+                    )[1h:1h]
+                  )
+          - name: tenant-usage-daily
+            interval: 3m
+            query_offset: 1m
+            rules:
+              - record: tenant:adsp_event_events_issued_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, event_class, event_type) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_event_events_issued_total{service_name="event-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_event_submissions_failed_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name="event-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_uploads_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, source) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_uploads_total{service_name="file-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_upload_bytes_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, source) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_upload_bytes_total{service_name="file-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_upload_failures_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name="file-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_downloads_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_downloads_total{service_name="file-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_download_bytes_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_download_bytes_total{service_name="file-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_deletions_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_deletions_total{service_name="file-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_deletion_bytes_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, file_type_id, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_file_deletion_bytes_total{service_name="file-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_stored_files:last1d
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, file_type_id) (last_over_time(adsp_file_stored_files{service_name="file-service"}[5m] offset -6h))
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_file_stored_bytes:last1d
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, file_type_id) (last_over_time(adsp_file_stored_bytes{service_name="file-service"}[5m] offset -6h))
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_form_forms_created_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, applicant, definition_id, submitted_on_create) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_form_forms_created_total{service_name="form-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_form_submissions_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, applicant, definition_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_form_submissions_total{service_name="form-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_form_drafts_deleted_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, applicant, reason) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_form_drafts_deleted_total{service_name="form-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_form_drafts_outstanding:last1d
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, applicant, state) (last_over_time(adsp_form_drafts_outstanding{service_name="form-service"}[5m] offset -6h))
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_notification_requested_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel, notification_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_requested_total{service_name="notification-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_notification_sent_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel, notification_type_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_sent_total{service_name="notification-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_notification_send_failures_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel, notification_type_id, terminal) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name="notification-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_notification_processing_duration_seconds_sum:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_sum{service_name="notification-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_notification_processing_duration_seconds_count:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, channel) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_notification_processing_duration_seconds_count{service_name="notification-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_notification_processing_duration_max_seconds:max1d
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, channel) (max_over_time(adsp_notification_processing_duration_max_seconds{service_name="notification-service"}[1d] offset -6h))
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_pdf_generation_requested_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, template_id) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_requested_total{service_name="pdf-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_pdf_generation_completed_total:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, template_id, outcome) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name="pdf-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_pdf_generation_duration_seconds_sum:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, outcome) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_sum{service_name="pdf-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_pdf_generation_duration_seconds_count:delta1d
+                expr: |
+                  last_over_time(
+                    (
+                      sum by (adsp_tenant_id, service_name, outcome) (
+                        (
+                          (
+                            max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[1d] offset -6h))
+                            - (max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[5m] offset 18h)) or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[1d] offset -6h)) * 0)
+                          ) >= 0
+                        )
+                        or max without (instance) (last_over_time(adsp_pdf_generation_duration_seconds_count{service_name="pdf-service"}[1d] offset -6h))
+                      )
+                    )[1d:1d] offset 6h
+                  )
+              - record: tenant:adsp_pdf_generation_duration_max_seconds:max1d
+                expr: |
+                  last_over_time(
+                    (
+                      max by (adsp_tenant_id, service_name, outcome) (max_over_time(adsp_pdf_generation_duration_max_seconds{service_name="pdf-service"}[1d] offset -6h))
+                    )[1d:1d] offset 6h
+                  )
+              - record: service:adsp_tenant_usage:available1d
+                expr: |
+                  last_over_time(
+                    (
+                      clamp_max(count by (service_name) (last_over_time({__name__=~"adsp_event_events_issued_total|adsp_event_submissions_failed_total|adsp_file_uploads_total|adsp_file_upload_bytes_total|adsp_file_upload_failures_total|adsp_file_downloads_total|adsp_file_download_bytes_total|adsp_file_deletions_total|adsp_file_deletion_bytes_total|adsp_file_stored_files|adsp_file_stored_bytes|adsp_form_forms_created_total|adsp_form_submissions_total|adsp_form_drafts_deleted_total|adsp_form_drafts_outstanding|adsp_notification_requested_total|adsp_notification_sent_total|adsp_notification_send_failures_total|adsp_notification_processing_duration_seconds_count|adsp_notification_processing_duration_max_seconds|adsp_pdf_generation_requested_total|adsp_pdf_generation_completed_total|adsp_pdf_generation_duration_seconds_count|adsp_pdf_generation_duration_max_seconds", service_name=~"event-service|file-service|form-service|notification-service|pdf-service"}[1d] offset -6h)), 1)
+                    )[1d:1d] offset 6h
+                  )
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:

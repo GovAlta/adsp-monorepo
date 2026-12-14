@@ -52,7 +52,7 @@ Application services should target the collector service, not Tempo directly.
 
 | Trigger | Deploys |
 |---|---|
-| Pull request changing the template, `render-stack.sh`, `dashboards/`, `tenant-dashboards/`, `apply-dashboards.sh`, an `observability-stack.env` or the workflow | Nothing. Renders the stack for dev, uat and prod and validates `dashboards/` and `tenant-dashboards/`. |
+| Pull request changing the template, `render-stack.sh`, `dashboards/`, `tenant-dashboards/`, `apply-dashboards.sh`, `tenant-usage-rollups.*`, an `observability-stack.env` or the workflow | Nothing. Renders the stack for dev, uat and prod, tests the [tenant usage rollups](#tenant-usage-rollups) with `promtool`, and validates `dashboards/` and `tenant-dashboards/`. |
 | Push to `main` changing the template or `render-stack.sh` | Stack to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
 | Push to `main` changing `.openshift/environments/<env>/observability-stack.env` | Stack to that environment (dev, or uat after approval). |
 | Push to `main` changing `dashboards/`, `tenant-dashboards/` or `apply-dashboards.sh` | Dashboards to dev, then uat after `Staging-gate` approval. Prod is skipped with a notice. |
@@ -774,4 +774,76 @@ Gauges that every replica reports from a shared database count (`adsp_form_draft
 
 Grafana reads raw data through the Thanos querier, which keeps it for 30 days (see
 [Long-term metrics](#long-term-metrics)). For a longer range the value before the range is no longer stored,
-so a count falls back to each pod's whole counter value in the range and is not reliable.
+so a count falls back to each pod's whole counter value in the range and is not reliable. Use the
+[tenant usage rollups](#tenant-usage-rollups) for longer ranges.
+
+### Tenant usage rollups
+
+Down-sampled data cannot reproduce the exact counts above: on 5m and 1h data `last_over_time` returns a window
+average, and down-sampling keeps every pod series. So Prometheus records hourly and daily aggregates of the
+tenant usage metrics (CS-6037), which are uploaded with the raw data and kept at every resolution. Dashboards
+do not use them yet.
+
+The rules are in the `tenant-usage-rollups.yml` key of the `prometheus` ConfigMap, generated from the metric
+list in `tools/observability/tenant-usage-rollups.mjs`. To add a metric or label, edit that list and run
+`node tools/observability/tenant-usage-rollups.mjs --write`; `node --test tools/observability/*.test.mjs`
+fails when the template and the list differ. `tools/observability/tenant-usage-rollups.test.yml` is a
+`promtool test rules` suite, run by the workflow on pull requests, with known counts for a collector replica
+change, a pod replaced mid-day, a tenant without activity, a service whose metrics appear mid-day, two replicas
+reporting a shared gauge, the `adsp-otel-demo` series that use the same names, and a two-day total.
+
+| Recorded series | From | Value |
+|---|---|---|
+| `tenant:<counter>:delta1h`, `:delta1d` | the counters, and the `_sum` and `_count` of each histogram | Exact per-pod delta over the period, summed over pods: the dashboards' counting above, collector replicas deduplicated with `max without (instance)` first. |
+| `tenant:<gauge>:last1h`, `:last1d` | `adsp_file_stored_files`, `adsp_file_stored_bytes`, `adsp_form_drafts_outstanding` | Value at the end of the period, `max` across replicas and pods. |
+| `tenant:<gauge>:max1h`, `:max1d` | `adsp_notification_processing_duration_max_seconds`, `adsp_pdf_generation_duration_max_seconds` | `max_over_time` over the period. |
+| `service:adsp_tenant_usage:available1h`, `:available1d` | any of the metrics above | `1` per `service_name` when any of its usage series existed in the period. |
+
+Every rollup keeps `adsp_tenant_id`, `service_name` and the labels the dashboards break down by (for example
+`file_type_id` and `source` for uploads), and drops the per-pod labels (`instance`, `service_instance_id`,
+`exported_instance`, `service_version` and the SDK labels).
+
+**Periods.** Hours are UTC hours. Days are Edmonton days, at the fixed UTC-6 offset, so a day runs from 06:00
+UTC to 06:00 UTC the next day. Weeks and months are computed from the days at query time.
+
+**Which period a sample holds.** A sample at time `t` holds the last period that ended at or before `t`: an
+hourly sample at 14:20 UTC is 13:00 to 14:00, and a daily sample at any time from 06:00 UTC on the 12th to 06:00
+UTC on the 13th is the Edmonton day of the 11th. Values are therefore constant from one boundary to the next,
+so the 1h down-sampled copy keeps them exactly; read it with `max_over_time`, not `last_over_time`, which
+returns the hour's average. Both groups run every 3 minutes with a 1-minute `query_offset`, so the last scrapes
+of a period are stored before it is computed, and the newest sample is never older than Prometheus' 5-minute
+lookback, so a plain instant query or graph has no gaps. A period's first sample arrives up to 4 minutes after
+it ends.
+
+**No activity versus no metric.** A tenant whose series existed in the period has a sample, `0` when nothing
+happened. A tenant without a series in the period (no activity since its pods started) has no sample. Use
+`service:adsp_tenant_usage:available*`: where the service is available and the tenant has no sample, the value
+is 0; before the service's first available period, the metrics did not exist.
+
+To read the hour that started at 13:00 UTC, query `max_over_time(<rollup>[1h])` at 15:00 UTC. To read the
+Edmonton day of the 11th, query `max_over_time(<rollup>[1h])` at any hour from 07:00 UTC on the 12th to 06:00
+UTC on the 13th. Over several days, take one sample per day:
+
+```promql
+# Uploads per tenant over the 30 Edmonton days that ended at 06:00 UTC yesterday, evaluated at 00:00 UTC today.
+sum by (adsp_tenant_id) (
+  sum_over_time(max_over_time(tenant:adsp_file_uploads_total:delta1d{service_name="file-service"}[1h])[30d:1d])
+)
+```
+
+At each 00:00 UTC step the inner `max_over_time` picks the day that ended at 06:00 UTC the previous morning.
+Combine days as each kind of rollup requires:
+
+| Rollup | Week or month |
+|---|---|
+| `delta` (counts, bytes, histogram `_sum` and `_count`) | Sum of the days. |
+| `last` (stored files and bytes, open drafts) | The last day's value. |
+| Histogram average | Sum of `_sum` divided by sum of `_count`, never an average of daily averages. |
+| `max` | Maximum of the days. |
+
+Limits, the same as the dashboards': a counter that resets without a new pod (a container restart in the same
+pod) loses the increments before the reset in that period, and a pod series with no sample in the 5 minutes
+before a period starts is counted from 0. Each rollup is computed from the samples' scrape times, so an event
+just before a boundary can fall into the next period. On 2026-12-11 in dev, every rule together took about
+0.5 s per daily evaluation and a few milliseconds per hourly one, and the daily and hourly event counts matched
+the dashboards' query for the same Edmonton day and hour exactly.
