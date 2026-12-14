@@ -82,7 +82,7 @@ describe('application registration router', () => {
   const isOf = (registeringTenantId: string, clientId: string) => (registration: ApplicationRegistration) =>
     registration.registeringTenantId === registeringTenantId && registration.clientId === clientId;
   const stored = (registeringTenantId: string, clientId: string) => registry.find(isOf(registeringTenantId, clientId));
-  const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn() };
+  const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn(), registry: jest.fn() };
   const keycloak: jest.Mocked<RegistrationKeycloak> = { listClients: jest.fn(), listClientRoles: jest.fn() };
   const createKeycloak = jest.fn(() => keycloak);
   const getActiveCatalogue = jest.fn();

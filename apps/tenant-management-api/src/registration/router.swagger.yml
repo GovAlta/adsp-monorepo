@@ -263,6 +263,47 @@ paths:
         403:
           $ref: '#/components/responses/RegistrationForbidden'
 
+  /api/application-registration/v1/registry:
+    get:
+      tags:
+        - Application registration
+      description: >
+        Retrieves every application registration of every tenant, with the revision of the registry they come from.
+        This read-only endpoint is for the ADSP Proxy. Requires a core service account with the
+        urn:ads:platform:tenant-service:application-registry-reader role. The role gives no right to manage
+        registrations. The response has an ETag. Send it in If-None-Match, and an unchanged registry gets 304 with no
+        body.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:application-registry-reader
+        core: true
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision:
+                    type: integer
+                    nullable: true
+                    description: The registry revision. Null when there is no registry yet.
+                  registrations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApplicationRegistration'
+        304:
+          description: The registry did not change since the ETag in If-None-Match.
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          description: The user is not a core account with the application-registry-reader role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationError'
+
   /api/application-registration/v1/clients:
     get:
       tags:
