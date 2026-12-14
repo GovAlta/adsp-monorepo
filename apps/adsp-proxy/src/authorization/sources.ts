@@ -17,6 +17,8 @@ export interface RegistrySource {
 
 export interface CatalogueRead {
   revision: number | null;
+  // An UPDATE or REPLACE in configuration-service changes a revision in place, with the same number.
+  lastUpdated: string | null;
   catalogue: unknown;
 }
 
@@ -63,7 +65,11 @@ export function createCatalogueSource(directory: ServiceDirectory, tokenProvider
   return {
     read: async () => {
       const { active } = await client.getCoreDocument();
-      return { revision: active?.revision ?? null, catalogue: active?.configuration };
+      return {
+        revision: active?.revision ?? null,
+        lastUpdated: active?.lastUpdated ?? null,
+        catalogue: active?.configuration,
+      };
     },
   };
 }

@@ -82,7 +82,11 @@ describe('sources', () => {
     it('reads the active catalogue revision', async () => {
       json(200, {
         latest: { revision: 4, configuration: { groups: [], permissions: [], lastChange: { userId: '4' } } },
-        active: { revision: 3, configuration: { groups: [], permissions: [] } },
+        active: {
+          revision: 3,
+          lastUpdated: '2026-12-14T10:00:00.000Z',
+          configuration: { groups: [], permissions: [] },
+        },
       });
 
       const read = await createCatalogueSource(directory, tokenProvider).read();
@@ -90,7 +94,11 @@ describe('sources', () => {
       const url = new URL(received[0].url, 'http://localhost');
       expect(url.pathname.endsWith('/v2/configuration/platform/permission-catalogue')).toBe(true);
       expect(url.searchParams.has('core')).toBe(true);
-      expect(read).toEqual({ revision: 3, catalogue: { groups: [], permissions: [] } });
+      expect(read).toEqual({
+        revision: 3,
+        lastUpdated: '2026-12-14T10:00:00.000Z',
+        catalogue: { groups: [], permissions: [] },
+      });
     });
 
     it('reports no active catalogue revision as null', async () => {
@@ -98,7 +106,7 @@ describe('sources', () => {
 
       const read = await createCatalogueSource(directory, tokenProvider).read();
 
-      expect(read).toEqual({ revision: null, catalogue: undefined });
+      expect(read).toEqual({ revision: null, lastUpdated: null, catalogue: undefined });
     });
   });
 

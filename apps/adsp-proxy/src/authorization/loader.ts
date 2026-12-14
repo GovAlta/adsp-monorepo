@@ -40,6 +40,7 @@ interface RegistryPart {
 
 interface CataloguePart {
   revision: number | null;
+  lastUpdated: string | null;
   catalogue: PermissionCatalogue;
   confirmedAt: number;
 }
@@ -114,7 +115,7 @@ export function createConfigurationLoader({
   async function refreshCatalogue(): Promise<boolean> {
     try {
       const read = await catalogueSource.read();
-      if (catalogue && read.revision === catalogue.revision) {
+      if (catalogue && read.revision === catalogue.revision && read.lastUpdated === catalogue.lastUpdated) {
         catalogue.confirmedAt = now();
         lastFailure.catalogue = undefined;
         return false;
@@ -129,7 +130,12 @@ export function createConfigurationLoader({
         return false;
       }
 
-      catalogue = { revision: read.revision, catalogue: parsed.value, confirmedAt: now() };
+      catalogue = {
+        revision: read.revision,
+        lastUpdated: read.lastUpdated,
+        catalogue: parsed.value,
+        confirmedAt: now(),
+      };
       lastFailure.catalogue = undefined;
       if (read.revision === null) {
         logger.warn('The permission catalogue has no active revision; the proxy uses an empty catalogue.');

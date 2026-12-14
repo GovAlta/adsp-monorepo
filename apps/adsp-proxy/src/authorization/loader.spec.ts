@@ -20,7 +20,11 @@ const R = (revision: number): RegistryRead => ({
   etag: `W/"${revision}"`,
   body: { revision, registrations: [registration()] },
 });
-const C = (revision: number): CatalogueRead => ({ revision, catalogue: formCatalogue() });
+const C = (revision: number, lastUpdated = '2026-12-14T10:00:00.000Z'): CatalogueRead => ({
+  revision,
+  lastUpdated,
+  catalogue: formCatalogue(),
+});
 const UNCHANGED: RegistryRead = { changed: false };
 
 describe('createConfigurationLoader', () => {
@@ -124,15 +128,25 @@ describe('createConfigurationLoader', () => {
     await loader.refresh();
     const invalid = formCatalogue();
     invalid.permissions[0].endpoints.push({ method: 'GET', path: 'files' });
-    catalogueRead.mockResolvedValueOnce({ revision: 2, catalogue: invalid });
+    catalogueRead.mockResolvedValueOnce({ revision: 2, lastUpdated: '2026-12-14T11:00:00.000Z', catalogue: invalid });
     await loader.refresh();
 
     expect(loader.current().catalogueRevision).toBe(1);
     expect(messages(logger.warn).some((message) => message.includes('catalogue'))).toBe(true);
   });
 
+  it('reloads the catalogue when the active revision changes in place', async () => {
+    await loader.refresh();
+    const changed = formCatalogue();
+    changed.permissions = changed.permissions.slice(1);
+    catalogueRead.mockResolvedValueOnce({ revision: 1, lastUpdated: '2026-12-14T11:00:00.000Z', catalogue: changed });
+    await loader.refresh();
+
+    expect(loader.current().catalogue).toEqual(changed);
+  });
+
   it('loads no active catalogue revision as an empty catalogue', async () => {
-    catalogueRead.mockResolvedValueOnce({ revision: null, catalogue: undefined });
+    catalogueRead.mockResolvedValueOnce({ revision: null, lastUpdated: null, catalogue: undefined });
     await loader.refresh();
 
     expect(loader.isLoaded()).toBe(true);
