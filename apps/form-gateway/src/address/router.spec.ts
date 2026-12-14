@@ -65,7 +65,9 @@ describe('getAddressValidationToken', () => {
     await expect(
       getAddressValidationToken('test-client-id', 'test-client-secret', 'http://mock-token-url', loggerMock)
     ).rejects.toThrow('Failed to obtain access token');
-    expect(loggerMock.error).toHaveBeenCalledWith('Error fetching address validation token:', expect.any(String));
+    expect(loggerMock.error).toHaveBeenCalledWith(
+      'Error fetching address validation token: Failed to obtain access token'
+    );
   });
 });
 
@@ -76,7 +78,7 @@ describe('getValidToken', () => {
   });
   it('should log and throw an error if token retrieval fails', async () => {
     await expect(getValidToken(environment, loggerMock)).rejects.toThrow('Error in token retrieval');
-    expect(loggerMock.error).toHaveBeenCalledWith('Failed to obtain a valid token:', expect.any(String));
+    expect(loggerMock.error).toHaveBeenCalledWith(expect.stringMatching(/^Failed to obtain a valid token: /));
   });
   it('should fetch new token if no valid cache', async () => {
     axiosMock.post.mockResolvedValueOnce({ data: { access_token: 'new-token', expires_in: 3600 } });
@@ -145,5 +147,17 @@ describe('findAddress', () => {
       expect.anything()
     );
     expect(nextFunction).toHaveBeenCalledWith(expect.anything());
+  });
+
+  it('should call next instead of rejecting when the token request fails', async () => {
+    jest.spyOn(Date, 'now').mockReturnValueOnce(Number.MAX_SAFE_INTEGER);
+    axiosMock.post.mockRejectedValueOnce(new Error('Token endpoint unavailable'));
+    const next = jest.fn();
+
+    const handler = findAddress({ environment, logger: loggerMock });
+    await expect(handler(mockRequest as Request, mockResponse as Response, next)).resolves.toBeUndefined();
+
+    expect(next).toHaveBeenCalledWith(expect.any(Error));
+    expect(mockResponse.send).not.toHaveBeenCalled();
   });
 });

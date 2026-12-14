@@ -73,8 +73,9 @@ export function createAuthenticate({
       name: claims.name,
       email: claims.email,
       roles,
+      isCore: true,
+      token: { ...claims, bearer: token } as Express.User['token'],
       platformRole: await getRole(claims.email ?? '', roles).catch(() => 'none' as const),
-      token,
     };
     next();
   };

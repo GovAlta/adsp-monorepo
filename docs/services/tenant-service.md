@@ -14,10 +14,11 @@ Tenant users and applications do not need to interact with tenant service direct
 
 client `urn:ads:platform:tenant-service`
 
-| name             | description                                                                                                                                                                                   |
-| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| tenant-admin     | Administrator role for tenant service. This role grants a user access to tenant administration. It is also a composite role that includes roles for configuration of other platform services. |
-| platform-service | Service role for backend services that read tenants.                                                                                                                                          |
+| name                        | description                                                                                                                                                                                   |
+| :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| tenant-admin                | Administrator role for tenant service. This role grants a user access to tenant administration. It is also a composite role that includes roles for configuration of other platform services. |
+| platform-service            | Service role for backend services that read tenants.                                                                                                                                          |
+| application-registry-reader | Service role for the ADSP Proxy to read all application registrations. It applies only to core service accounts.                                                                              |
 
 Tenant service also checks two core realm roles. They are realm roles of the `core` realm, not client roles, and are not registered by tenant service:
 

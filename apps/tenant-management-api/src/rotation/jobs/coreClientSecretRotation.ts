@@ -8,14 +8,16 @@ import {
   IdentityProviderRepresentation,
 } from '../keycloak';
 
-const LOG_CONTEXT = { context: 'CoreClientSecretRotationJob' };
+const LOG_CONTEXT = { context: 'BrokerSecretRotationJob' };
+// Every message starts with this, so the job's lines can be found by text as well as by context.
+const LOG_PREFIX = 'BROKER-SECRET-ROTATION';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Testing only: until the feature is signed off, rotate just the dev test realm. Replace with real selection logic
 // (or remove) before enabling the job anywhere else.
 export const CORE_CLIENT_SECRET_ROTATION_REALM_ALLOWLIST = ['b6aff762-20f8-4c5d-88d3-c38ae16d1937'];
-// Testing only: every two hours, on the hour. The intended production schedule is daily.
-export const CORE_CLIENT_SECRET_ROTATION_CRON = '0 */2 * * *';
+// Testing only: every five minutes. The intended production schedule is daily.
+export const CORE_CLIENT_SECRET_ROTATION_CRON = '*/5 * * * *';
 // Testing only: a low age so a dev test realm rotates on the next run. The intended production value is 90.
 export const CORE_CLIENT_SECRET_ROTATION_MAX_AGE_DAYS = 1;
 export const CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN = 10;
@@ -110,8 +112,10 @@ async function rotateRealm(
 ): Promise<'rotated' | 'skipped'> {
   const { realm } = tenant;
   const brokerClientId = getBrokerClientId(realm);
-  const info = (message: string) => logger.info(`[${realm}] ${message}`, LOG_CONTEXT);
-  const debug = (message: string) => logger.debug(`[${realm}] ${message}`, LOG_CONTEXT);
+  const label = `${LOG_PREFIX} [${realm}]:`;
+  const info = (message: string) => logger.info(`${label} ${message}`, LOG_CONTEXT);
+  const debug = (message: string) => logger.debug(`${label} ${message}`, LOG_CONTEXT);
+  const warn = (message: string) => logger.warn(`${label} ${message}`, LOG_CONTEXT);
 
   info(`Starting rotation of ${brokerClientId}.`);
   const keycloak = await runStep('sign in to keycloak', () => createKeycloak(realm));
@@ -119,7 +123,7 @@ async function rotateRealm(
 
   const brokerClient = await runStep('find broker client', () => keycloak.findBrokerClient(brokerClientId));
   if (!brokerClient) {
-    logger.warn(`[${realm}] Skipping: broker client ${brokerClientId} was not found in core.`, LOG_CONTEXT);
+    warn(`Skipping: broker client ${brokerClientId} was not found in core.`);
     return 'skipped';
   }
   debug(`Found broker client ${brokerClientId}.`);
@@ -133,13 +137,13 @@ async function rotateRealm(
     if (status === 404) {
       debug('There is no previously rotated secret to invalidate.');
     } else {
-      logger.warn(`[${realm}] Unable to invalidate the previously rotated secret: ${describeError(err)}`, LOG_CONTEXT);
+      warn(`Unable to invalidate the previously rotated secret: ${describeError(err)}`);
     }
   }
 
   const idp = await runStep('read core identity provider', () => keycloak.getCoreIdentityProvider());
   if (!idp) {
-    logger.warn(`[${realm}] Skipping: the core identity provider was not found.`, LOG_CONTEXT);
+    warn('Skipping: the core identity provider was not found.');
     return 'skipped';
   }
   debug('Read the core identity provider.');
@@ -195,7 +199,7 @@ export function createCoreClientSecretRotationJob({
 
   return async (): Promise<void> => {
     if (active) {
-      logger.warn('Previous core client secret rotation run is still in progress; skipping.', LOG_CONTEXT);
+      logger.warn(`${LOG_PREFIX}: previous run is still in progress; skipping.`, LOG_CONTEXT);
       return;
     }
 
@@ -210,7 +214,7 @@ export function createCoreClientSecretRotationJob({
       const counts: ProcessOutcome = { rotated: 0, skipped: 0, failed: 0 };
       const at = now();
       logger.info(
-        `Starting core broker secret rotation: ${eligible.length} of ${tenants.length} active tenant(s) are allowlisted.`,
+        `${LOG_PREFIX}: starting run; ${eligible.length} of ${tenants.length} active tenant(s) are allowlisted.`,
         LOG_CONTEXT,
       );
 
@@ -224,17 +228,20 @@ export function createCoreClientSecretRotationJob({
           }
         } catch (err) {
           counts.failed++;
-          logger.error(`[${tenant.realm}] Failed to rotate broker secret. ${describeError(err)}`, LOG_CONTEXT);
+          logger.error(
+            `${LOG_PREFIX} [${tenant.realm}]: Failed to rotate broker secret. ${describeError(err)}`,
+            LOG_CONTEXT,
+          );
         }
       }
 
       logger.info(
-        `Core broker secret rotation completed: rotated=${counts.rotated}, skipped=${counts.skipped}, failed=${counts.failed}, filtered=${filtered}, processed=${eligible.length}.`,
+        `${LOG_PREFIX}: run completed; rotated=${counts.rotated}, skipped=${counts.skipped}, failed=${counts.failed}, filtered=${filtered}, processed=${eligible.length}.`,
         LOG_CONTEXT,
       );
     } catch (err) {
       // Never let a run reject (for example when the tenant lookup fails); the next scheduled run retries.
-      logger.error(`Core broker secret rotation run failed: ${describeError(err)}`, LOG_CONTEXT);
+      logger.error(`${LOG_PREFIX}: run failed: ${describeError(err)}`, LOG_CONTEXT);
     } finally {
       active = false;
     }
@@ -246,12 +253,12 @@ export function scheduleCoreClientSecretRotationJob(
 ): schedule.Job {
   const job = schedule.scheduleJob(
     { rule: props.cron, tz: 'Etc/UTC' },
-    instrumentJob('core-client-secret-rotation', createCoreClientSecretRotationJob(props), { logger: props.logger }),
+    instrumentJob('broker-secret-rotation', createCoreClientSecretRotationJob(props), { logger: props.logger }),
   );
   if (!job) {
-    throw new Error(`Invalid core client secret rotation schedule: ${props.cron}`);
+    throw new Error(`Invalid broker secret rotation schedule: ${props.cron}`);
   }
 
-  props.logger.info(`Scheduled core client secret rotation job: ${props.cron} (UTC).`, LOG_CONTEXT);
+  props.logger.info(`${LOG_PREFIX}: scheduled job ${props.cron} (UTC).`, LOG_CONTEXT);
   return job;
 }

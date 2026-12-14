@@ -42,6 +42,23 @@ describe('createRegistrationStore', () => {
     expect(result).toEqual([registration(acme)]);
   });
 
+  it('reads the whole registry with its revision', async () => {
+    jest
+      .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
+      .mockResolvedValueOnce(documentWith(7, [registration(acme), registration(beta)]) as never);
+
+    await expect(store().registry()).resolves.toEqual({
+      revision: 7,
+      registrations: [registration(acme), registration(beta)],
+    });
+  });
+
+  it('gives revision null and no registrations when there is no document', async () => {
+    jest.spyOn(ConfigurationClient.prototype, 'getCoreDocument').mockResolvedValueOnce({});
+
+    await expect(store().registry()).resolves.toEqual({ revision: null, registrations: [] });
+  });
+
   it('lists nothing when the registry has no document', async () => {
     jest.spyOn(ConfigurationClient.prototype, 'getCoreDocument').mockResolvedValueOnce({});
 

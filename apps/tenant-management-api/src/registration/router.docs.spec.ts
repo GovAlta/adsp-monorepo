@@ -37,7 +37,7 @@ describe('application registration router documented behaviour', () => {
     },
   ];
 
-  const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn() };
+  const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn(), registry: jest.fn() };
   const keycloak = { listClients: jest.fn(), listClientRoles: jest.fn() };
 
   function createApp(user: unknown = admin) {
