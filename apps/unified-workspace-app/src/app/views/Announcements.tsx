@@ -3,6 +3,7 @@ import {
   GoabButton,
   GoabButtonGroup,
   GoabCallout,
+  GoabCheckbox,
   GoabContainer,
   GoabDropdown,
   GoabDropdownItem,
@@ -15,11 +16,15 @@ import {
 } from '@abgov/react-components';
 import type { GoabContainerType } from '@abgov/ui-components-common';
 import { isPlatformUser } from '../access';
+import { BroadcastStatusPanel } from '../components/BroadcastStatusPanel';
+import { ALL_TENANTS, BroadcastTenantPicker, emailRecipientCount } from '../components/BroadcastTenantPicker';
+import type { BroadcastTenantOption } from '../components/BroadcastTenantPicker';
 import { EmptyState } from '../components/EmptyState';
 import { LevelBadge } from '../components/LevelBadge';
 import { PageHeader } from '../components/PageHeader';
 import { apiFetch } from '../tokenHandler';
 import type { SessionResponse } from '../types';
+import { useApi } from '../useApi';
 
 type Priority = 'info' | 'warning' | 'critical';
 
@@ -30,6 +35,12 @@ interface Announcement {
   priority: Priority;
   createdAt: string;
   author: string;
+  broadcast?: boolean;
+}
+
+interface BroadcastResult {
+  skipped: BroadcastTenantOption[];
+  failed: BroadcastTenantOption[];
 }
 
 interface AnnouncementsProps {
@@ -44,7 +55,14 @@ const PRIORITY_CONTAINER: Record<Priority, GoabContainerType> = {
   critical: 'error',
 };
 
-const EMPTY_FORM = { title: '', body: '', priority: 'info' as Priority };
+const EMPTY_FORM = {
+  title: '',
+  body: '',
+  priority: 'info' as Priority,
+  broadcast: false,
+  tenantIds: [] as string[],
+  confirmedAll: false,
+};
 const TITLE_MAX_LENGTH = 200;
 const BODY_MAX_LENGTH = 5000;
 
@@ -60,8 +78,12 @@ export function Announcements({ session }: AnnouncementsProps) {
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [broadcastResult, setBroadcastResult] = useState<BroadcastResult | null>(null);
 
   const isOperator = isPlatformUser(session);
+  const tenantsApi = useApi<{ tenants?: BroadcastTenantOption[] }>(
+    isOperator && creating && form.broadcast ? '/api/announcements/broadcast-tenants' : null,
+  );
 
   const fetchAll = useCallback(() => {
     setLoading(true);
@@ -85,6 +107,8 @@ export function Announcements({ session }: AnnouncementsProps) {
 
   const handleCreate = async () => {
     setSubmitting(true);
+    setError(null);
+    setBroadcastResult(null);
     try {
       const r = await apiFetch('/api/announcements', {
         method: 'POST',
@@ -100,14 +124,34 @@ export function Announcements({ session }: AnnouncementsProps) {
         }
         throw new Error(body?.error ?? `HTTP ${r.status}`);
       }
+      const created: Announcement = await r.json();
+      const broadcastFailure = form.broadcast ? await broadcast(created.id) : null;
       setForm(EMPTY_FORM);
       setCreating(false);
       fetchAll();
+      if (broadcastFailure) setError(`The announcement was posted, but the broadcast failed. ${broadcastFailure}`);
     } catch (e: unknown) {
       setError((e as Error).message);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const broadcast = async (id: string): Promise<string | null> => {
+    const r = await apiFetch(`/api/announcements/${encodeURIComponent(id)}/broadcast`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantIds: form.tenantIds.includes(ALL_TENANTS) ? ALL_TENANTS : form.tenantIds }),
+    });
+    const body = await r.json().catch(() => null);
+    if (!r.ok) {
+      if (body?.detail?.includes('HTTP 403')) {
+        return "Your account doesn't have permission to send events yet. Ask the platform team to grant the event-sender role on event-service.";
+      }
+      return body?.error ?? `HTTP ${r.status}`;
+    }
+    setBroadcastResult(body);
+    return null;
   };
 
   const handleDelete = async () => {
@@ -119,7 +163,18 @@ export function Announcements({ session }: AnnouncementsProps) {
 
   const titleTooLong = form.title.length > TITLE_MAX_LENGTH;
   const bodyTooLong = form.body.length > BODY_MAX_LENGTH;
-  const canPost = form.title.trim() !== '' && form.body.trim() !== '' && !titleTooLong && !bodyTooLong && !submitting;
+  const emailCount = emailRecipientCount(tenantsApi.data?.tenants ?? [], form.tenantIds);
+  const emailsAll = form.tenantIds.includes(ALL_TENANTS);
+  const canPost =
+    form.title.trim() !== '' &&
+    form.body.trim() !== '' &&
+    !titleTooLong &&
+    !bodyTooLong &&
+    !submitting &&
+    (!form.broadcast || (form.tenantIds.length > 0 && (!emailsAll || form.confirmedAll)));
+  const postLabel = form.broadcast
+    ? `Post and email ${emailCount} tenant admin${emailCount === 1 ? '' : 's'}`
+    : 'Post Announcement';
 
   return (
     <div className="page">
@@ -142,6 +197,18 @@ export function Announcements({ session }: AnnouncementsProps) {
       {error && (
         <GoabCallout type="emergency" heading="Something went wrong">
           {error}
+        </GoabCallout>
+      )}
+
+      {broadcastResult && broadcastResult.skipped.length > 0 && (
+        <GoabCallout type="important" heading="Some tenants were not emailed">
+          No email on file for: {broadcastResult.skipped.map((tenant) => tenant.name).join(', ')}.
+        </GoabCallout>
+      )}
+
+      {broadcastResult && broadcastResult.failed.length > 0 && (
+        <GoabCallout type="emergency" heading="Some broadcasts could not be sent">
+          Not sent to: {broadcastResult.failed.map((tenant) => tenant.name).join(', ')}.
         </GoabCallout>
       )}
 
@@ -189,9 +256,32 @@ export function Announcements({ session }: AnnouncementsProps) {
                 maxCount={BODY_MAX_LENGTH}
               />
             </GoabFormItem>
+            <GoabCheckbox
+              name="announcement-broadcast"
+              text="Broadcast to tenant admins"
+              checked={form.broadcast}
+              onChange={(detail) =>
+                setForm((f) => ({ ...f, broadcast: detail.checked, tenantIds: [], confirmedAll: false }))
+              }
+            />
+            {form.broadcast && (
+              <GoabFormItem
+                label="Send email to"
+                requirement="required"
+                error={tenantsApi.error ? `Couldn't load tenants: ${tenantsApi.error}` : undefined}
+              >
+                <BroadcastTenantPicker
+                  tenants={tenantsApi.data?.tenants ?? []}
+                  selected={form.tenantIds}
+                  onChange={(tenantIds) => setForm((f) => ({ ...f, tenantIds }))}
+                  confirmedAll={form.confirmedAll}
+                  onConfirmAll={(confirmedAll) => setForm((f) => ({ ...f, confirmedAll }))}
+                />
+              </GoabFormItem>
+            )}
             <div>
               <GoabButton type="primary" disabled={!canPost} onClick={handleCreate}>
-                {submitting ? 'Posting…' : 'Post Announcement'}
+                {submitting ? 'Posting…' : postLabel}
               </GoabButton>
             </div>
           </div>
@@ -245,6 +335,7 @@ export function Announcements({ session }: AnnouncementsProps) {
             <GoabText tag="div" size="body-xs" color="secondary" mt="s" mb="none">
               {formatDate(item.createdAt)} · {item.author}
             </GoabText>
+            {isOperator && item.broadcast && <BroadcastStatusPanel announcementId={item.id} />}
           </GoabContainer>
         ))}
 

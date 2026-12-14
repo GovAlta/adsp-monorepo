@@ -11,15 +11,48 @@ which keeps their session and forwards their core realm token with each `/api` r
   anonymous, and an invalid one gets 401.
 - Routes that read data across tenants also need a platform role (`requirePlatformRole` in `src/access.ts`).
 
+## Announcements and broadcasts
+
+Announcements are stored in the `unified-workspace-service:announcements` configuration, which anyone can read.
+A platform admin can also email an announcement to the admins of the tenants they pick, or of all tenants.
+
+| Route                                         | Purpose                                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/announcements/broadcast-tenants`    | Tenants with their admin email, to choose who to email                                                                 |
+| `POST /api/announcements/:id/broadcast`       | Email the announcement to `{ tenantIds: [...] }` or `{ tenantIds: 'all' }`; responds `409` if it was already broadcast |
+| `GET /api/announcements/:id/broadcast-status` | Per tenant: sent, failed, pending or no email on file                                                                  |
+
+All three need a platform role, and every call uses the signed-in admin's own token; there is no service account.
+
+- Each broadcast sends one `unified-workspace-service:announcement-broadcast` event per tenant that has an admin email,
+  with the tenant as the event's tenant and `<announcementId>:<tenantId>` as the correlation ID. Tenants without an admin
+  email get no event.
+- The first broadcast registers the core notification type `platform-broadcast` in `platform:notification-service`: email
+  only, no subscribers, addressed from `payload.recipientEmail`.
+- Delivery status comes from the `notification-sent` and `notification-send-failed` events that notification-service
+  records in the event log.
+- Which tenants were targeted is kept in the `unified-workspace-service:announcement-broadcasts` configuration, which is
+  not publicly readable. Only platform users are told which announcements were broadcast.
+- Notification-service already audits each email sent and each final failure, so there is no separate audit entry.
+
+Each platform admin needs these roles in the core realm, granted separately in each environment. Being a platform admin
+in the workspace doesn't include them.
+
+| Action                              | Client                                   | Role                  |
+| ----------------------------------- | ---------------------------------------- | --------------------- |
+| Post, edit and delete announcements | `urn:ads:platform:configuration-service` | `configuration-admin` |
+| Send a broadcast                    | `urn:ads:platform:event-service`         | `event-sender`        |
+| View delivery status                | `urn:ads:platform:value-service`         | `value-reader`        |
+
 ## Configuration
 
-| Variable | Meaning |
-| --- | --- |
-| `PORT` | Port to listen on |
-| `DIRECTORY_URL` | URL of the directory service |
-| `KEYCLOAK_ISSUER` | Issuer URL of the core realm |
-| `KEYCLOAK_SERVICE_CLIENT_ID`, `KEYCLOAK_SERVICE_CLIENT_SECRET` | The service account used for platform-only views |
-| `PLATFORM_ROLE_CLIENT_ID` | Keycloak client whose roles give a platform role where RoleBindings can't be read |
+| Variable                                                       | Meaning                                                                           |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `PORT`                                                         | Port to listen on                                                                 |
+| `DIRECTORY_URL`                                                | URL of the directory service                                                      |
+| `KEYCLOAK_ISSUER`                                              | Issuer URL of the core realm                                                      |
+| `KEYCLOAK_SERVICE_CLIENT_ID`, `KEYCLOAK_SERVICE_CLIENT_SECRET` | The service account used for platform-only views                                  |
+| `PLATFORM_ROLE_CLIENT_ID`                                      | Keycloak client whose roles give a platform role where RoleBindings can't be read |
 
 The service doesn't start unless `DIRECTORY_URL` and `KEYCLOAK_ISSUER` are URLs and `KEYCLOAK_SERVICE_CLIENT_SECRET` is
 at least 16 characters.

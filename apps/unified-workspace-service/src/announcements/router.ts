@@ -3,6 +3,14 @@ import { requirePlatformRole } from '../access';
 import { adspGet, adspPatch } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 import { logger } from '../logger';
+import {
+  broadcastAnnouncementIds,
+  hasBroadcast,
+  listTenants,
+  readBroadcastStatus,
+  removeBroadcast,
+  sendBroadcast,
+} from './broadcast';
 
 interface Announcement {
   id: string;
@@ -75,12 +83,38 @@ export function createAnnouncementsRouter(): express.Router {
     return null;
   }
 
-  router.get('/', async (_req, res) => {
+  router.get('/', async (req, res) => {
     try {
-      const items = await readAnnouncements();
-      res.json({ announcements: items, total: items.length });
+      const items = (await readAnnouncements()).map(
+        ({ broadcast: _stored, ...item }: Announcement & { broadcast?: unknown }) => item,
+      );
+      const role = req.user?.platformRole;
+      if (role !== 'admin' && role !== 'operator') {
+        res.json({ announcements: items, total: items.length });
+        return;
+      }
+      const broadcast = await broadcastAnnouncementIds(req.user?.token ?? '').catch((err: Error) => {
+        logger.warn(`Failed to read broadcast records: ${err.message}`);
+        return new Set<string>();
+      });
+      res.json({
+        announcements: items.map((item) => ({ ...item, broadcast: broadcast.has(item.id) })),
+        total: items.length,
+      });
     } catch (err) {
       res.status(502).json({ error: 'Failed to fetch announcements', detail: (err as Error).message });
+    }
+  });
+
+  router.get('/broadcast-tenants', requirePlatformRole, async (req, res) => {
+    try {
+      const tenants = await listTenants(req.user?.token ?? '');
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        tenants: tenants.map(({ id, name, adminEmail }) => ({ id, name, adminEmail: adminEmail || null })),
+      });
+    } catch (err) {
+      res.status(502).json({ error: 'Failed to fetch tenants', detail: (err as Error).message });
     }
   });
 
@@ -161,9 +195,72 @@ export function createAnnouncementsRouter(): express.Router {
       }
       items.splice(idx, 1);
       await writeAnnouncements(items, req.user?.token);
-      res.status(204).send();
     } catch (err) {
       res.status(502).json({ error: 'Failed to delete announcement', detail: (err as Error).message });
+      return;
+    }
+    try {
+      await removeBroadcast(req.params.id, req.user?.token ?? '');
+    } catch (err) {
+      logger.warn(`Failed to remove broadcast record for ${req.params.id}: ${(err as Error).message}`);
+    }
+    res.status(204).send();
+  });
+
+  router.post('/:id/broadcast', requirePlatformRole, async (req, res) => {
+    const token = req.user?.token ?? '';
+    const { tenantIds } = req.body as { tenantIds?: string[] | 'all' };
+    if (tenantIds !== 'all' && (!Array.isArray(tenantIds) || tenantIds.length === 0)) {
+      res.status(400).json({ error: "tenantIds must be 'all' or a non-empty list of tenant ids" });
+      return;
+    }
+    try {
+      const announcement = (await readAnnouncements()).find((a) => a.id === req.params.id);
+      if (!announcement) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      if (await hasBroadcast(announcement.id, token)) {
+        res.status(409).json({ error: 'This announcement has already been broadcast' });
+        return;
+      }
+      const allTenants = await listTenants(token);
+      const tenants = tenantIds === 'all' ? allTenants : allTenants.filter((t) => tenantIds?.includes(t.id));
+      if (tenantIds !== 'all' && tenants.length !== new Set(tenantIds).size) {
+        res.status(400).json({ error: 'tenantIds includes an unknown tenant' });
+        return;
+      }
+      const result = await sendBroadcast(
+        announcement,
+        tenants,
+        { name: req.user?.name, email: req.user?.email },
+        token,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(502).json({ error: 'Failed to send broadcast', detail: (err as Error).message });
+    }
+  });
+
+  router.get('/:id/broadcast-status', requirePlatformRole, async (req, res) => {
+    try {
+      const status = await readBroadcastStatus(req.params.id, req.user?.token ?? '');
+      if (!status) {
+        res.status(404).json({ error: 'This announcement has not been broadcast' });
+        return;
+      }
+      res.json(status);
+    } catch (err) {
+      const detail = (err as Error).message;
+      if (detail.includes('/value/v1/') && /HTTP (401|403)/.test(detail)) {
+        res.status(403).json({
+          error:
+            "Your account doesn't have permission to read delivery status yet. Ask the platform team to grant the value-reader role on value-service.",
+          detail,
+        });
+        return;
+      }
+      res.status(502).json({ error: 'Failed to read broadcast status', detail });
     }
   });
 

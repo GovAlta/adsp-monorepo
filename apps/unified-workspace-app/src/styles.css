@@ -250,6 +250,26 @@ button {
   flex-direction: column;
   gap: var(--goa-space-m);
 }
+.tenant-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--goa-space-s);
+}
+.tenant-picker__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--goa-space-xs);
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--goa-space-s);
+  border: 1px solid var(--goa-color-greyscale-200);
+  border-radius: var(--goa-border-radius-m);
+}
+.tenant-picker__selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--goa-space-xs);
+}
 .empty-state {
   display: flex;
   flex-direction: column;
