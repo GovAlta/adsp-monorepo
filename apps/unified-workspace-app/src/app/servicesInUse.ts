@@ -20,20 +20,16 @@ function hasResults(body: unknown): boolean {
   return list ? list.length > 0 : Object.keys(body).length > 0;
 }
 
-type Probe = 'in-use' | 'unused' | 'unchecked';
-
-async function probe(tenantId: string, target: string, path: string): Promise<Probe> {
+async function isInUse(tenantId: string, target: string, path: string): Promise<boolean> {
   try {
     const res = await tenantFetch(tenantId, target, path);
-    if (res.status === 401 || res.status === 403) return 'unchecked';
-    return res.ok && hasResults(await res.json()) ? 'in-use' : 'unused';
+    return res.ok && hasResults(await res.json());
   } catch {
-    return 'unchecked';
+    return false;
   }
 }
 
-export async function getServicesInUse(tenantId: string): Promise<{ inUse: string[]; unchecked: string[] }> {
-  const results = await Promise.all(SERVICE_PROBES.map(({ target, path }) => probe(tenantId, target, path)));
-  const named = (wanted: Probe) => SERVICE_PROBES.filter((_p, i) => results[i] === wanted).map(({ name }) => name);
-  return { inUse: named('in-use'), unchecked: named('unchecked') };
+export async function getServicesInUse(tenantId: string): Promise<string[]> {
+  const inUse = await Promise.all(SERVICE_PROBES.map(({ target, path }) => isInUse(tenantId, target, path)));
+  return SERVICE_PROBES.filter((_probe, i) => inUse[i]).map(({ name }) => name);
 }
