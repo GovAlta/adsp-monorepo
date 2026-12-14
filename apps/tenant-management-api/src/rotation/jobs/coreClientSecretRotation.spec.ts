@@ -217,14 +217,14 @@ describe('core client secret rotation job', () => {
 
       const messages = infoMessages().join('\n');
       [
-        'Starting core broker secret rotation: 1 of 1 active tenant(s)',
-        `[${realm}] Starting rotation of broker-${realm}.`,
+        'BROKER-SECRET-ROTATION: starting run; 1 of 1 active tenant(s)',
+        `BROKER-SECRET-ROTATION [${realm}]: Starting rotation of broker-${realm}.`,
         'Invalidated the previously rotated secret.',
         'Rotating: the secret is',
         'Generated a new broker secret in core.',
         'Wrote the new secret to the core identity provider.',
         'Verified the core identity provider',
-        'rotated=1, skipped=0, failed=0',
+        'BROKER-SECRET-ROTATION: run completed; rotated=1, skipped=0, failed=0',
       ].forEach((expected) => expect(messages).toContain(expected));
     });
 
@@ -248,7 +248,10 @@ describe('core client secret rotation job', () => {
       await createJob()();
 
       expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(`Step '${step}' failed`), expect.anything());
-      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(`[${realm}]`), expect.anything());
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining(`BROKER-SECRET-ROTATION [${realm}]:`),
+        { context: 'BrokerSecretRotationJob' },
+      );
     });
 
     it('names the verify step when the identity provider changed', async () => {
@@ -275,7 +278,7 @@ describe('core client secret rotation job', () => {
 
     expect(createKeycloak).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
-      'Previous core client secret rotation run is still in progress; skipping.',
+      'BROKER-SECRET-ROTATION: previous run is still in progress; skipping.',
       expect.anything(),
     );
   });
@@ -288,6 +291,6 @@ describe('core client secret rotation job', () => {
         createKeycloak,
         cron: 'not a cron',
       }),
-    ).toThrow('Invalid core client secret rotation schedule');
+    ).toThrow('Invalid broker secret rotation schedule');
   });
 });
