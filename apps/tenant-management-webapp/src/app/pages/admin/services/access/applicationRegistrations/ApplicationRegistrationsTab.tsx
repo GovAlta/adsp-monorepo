@@ -29,9 +29,10 @@ interface ViewProps {
   api: RegistrationApi;
   mode: RegistrationApiMode;
   onSignIn?: () => void;
+  onEditingChange?: (editing: boolean) => void;
 }
 
-const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode, onSignIn }) => {
+const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode, onSignIn, onEditingChange }) => {
   const [registrations, setRegistrations] = useState<RegistrationView[]>([]);
   const [catalogue, setCatalogue] = useState<TenantCatalogue>({ groups: [], permissions: [] });
   const [loading, setLoading] = useState(true);
@@ -85,6 +86,10 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
     load();
     loadClients();
   }, [load, loadClients]);
+
+  useEffect(() => {
+    onEditingChange?.(!!editing);
+  }, [editing, onEditingChange]);
 
   const confirmDelete = async () => {
     const target = deleting;
@@ -243,10 +248,12 @@ interface TabProps {
 // An ADSP admin who is also a tenant admin switches between the tenant's registrations and the core ones.
 const RegistrationsTabView: FunctionComponent<TabProps> = ({ tenantApi, coreApi, tenantName, onSignIn }) => {
   const [mode, setMode] = useState<RegistrationApiMode>(tenantApi ? 'tenant' : 'core');
+  // The switch hides while the editor is open: the editor's back link comes first, and edits are not lost by a switch.
+  const [editing, setEditing] = useState(false);
   const api = mode === 'core' ? coreApi : tenantApi;
   return (
     <>
-      {tenantApi && coreApi && (
+      {tenantApi && coreApi && !editing && (
         <GoabFormItem label="Registrations of" mt="m" mb="none">
           <GoabRadioGroup
             name="registration-mode"
@@ -260,7 +267,15 @@ const RegistrationsTabView: FunctionComponent<TabProps> = ({ tenantApi, coreApi,
           </GoabRadioGroup>
         </GoabFormItem>
       )}
-      {api && <ApplicationRegistrationsView key={mode} api={api} mode={mode} onSignIn={onSignIn} />}
+      {api && (
+        <ApplicationRegistrationsView
+          key={mode}
+          api={api}
+          mode={mode}
+          onSignIn={onSignIn}
+          onEditingChange={setEditing}
+        />
+      )}
     </>
   );
 };

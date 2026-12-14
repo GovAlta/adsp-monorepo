@@ -337,16 +337,17 @@ describe('ApplicationRegistrationsTab', () => {
       expect(goaElement('registration-mode')).toBeNull();
     });
 
-    it('closes an open editor when the admin switches the view', async () => {
+    it('hides the switch while the editor is open, so the back link comes first, and shows it again after Back', async () => {
       render(<ApplicationRegistrationsTab tenantApi={createApi()} coreApi={createCoreApi()} tenantName="Acme" />);
       await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+
       click('registration-edit-form-admin-app');
       await waitFor(() => expect(goaElement('registration-save')).toBeTruthy());
+      expect(goaElement('registration-mode')).toBeNull();
 
-      chooseMode('core');
+      fireEvent.click(screen.getByRole('link', { name: 'Back to application registrations' }));
 
-      await waitFor(() => expect(row('urn:ads:platform:form-app')).toBeTruthy());
-      expect(goaElement('registration-save')).toBeNull();
+      await waitFor(() => expect(goaElement('registration-mode')).toBeTruthy());
     });
 
     it('asks the admin to sign in again when the core session expired', async () => {
