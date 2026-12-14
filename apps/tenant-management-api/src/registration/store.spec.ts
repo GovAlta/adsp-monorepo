@@ -77,6 +77,18 @@ describe('createRegistrationStore', () => {
     );
   });
 
+  it('passes every registration of the snapshot to apply', async () => {
+    jest
+      .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
+      .mockResolvedValueOnce(documentWith(4, [registration(beta), registration(acme)]) as never);
+    jest.spyOn(ConfigurationClient.prototype, 'createCoreRevision').mockResolvedValueOnce(undefined);
+    const apply = jest.fn((current: ApplicationRegistration) => current);
+
+    await store().change(acme, 'intake-app', apply);
+
+    expect(apply).toHaveBeenCalledWith(registration(acme), [registration(beta), registration(acme)]);
+  });
+
   it('deletes the registration when apply returns null', async () => {
     jest
       .spyOn(ConfigurationClient.prototype, 'getCoreDocument')
@@ -104,7 +116,7 @@ describe('createRegistrationStore', () => {
 
     await store().change(acme, 'intake-app', apply);
 
-    expect(apply).toHaveBeenLastCalledWith(newer);
+    expect(apply).toHaveBeenLastCalledWith(newer, [newer]);
     expect(create).toHaveBeenLastCalledWith(
       expect.objectContaining({ configuration: { registrations: [{ ...newer, enabled: true }] }, expectedRevision: 5 }),
     );

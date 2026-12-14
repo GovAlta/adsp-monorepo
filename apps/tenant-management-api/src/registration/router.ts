@@ -18,6 +18,7 @@ import {
   ApplicationRegistration,
   CORE_REGISTERING_TENANT,
   CreateRegistrationRequest,
+  findOverlap,
   findRegistrationIssues,
   isTenantScope,
   normalizeRoles,
@@ -54,6 +55,7 @@ export interface RegistrationRouterProps {
   logger: Logger;
   store: RegistrationStore;
   getActiveCatalogue: () => Promise<PermissionCatalogue>;
+  tenantExists: (tenantId: string) => Promise<boolean>;
   createKeycloak: CreateRegistrationKeycloak;
   auditService: Pick<AuditService, 'record'>;
   now?: () => Date;
@@ -126,6 +128,7 @@ export function createRegistrationRouter({
   logger,
   store,
   getActiveCatalogue,
+  tenantExists,
   createKeycloak,
   auditService,
   now = () => new Date(),
@@ -191,6 +194,40 @@ export function createRegistrationRouter({
       throw new InvalidOperationError(`Client '${clientId}' cannot be registered.`);
     }
     return client;
+  };
+
+  // A tenant admin can only name the own tenant. A core admin's scope can name only existing tenants.
+  const assertScopeAllowed = async (context: RegistrationContext, requested: TenantScope | undefined) => {
+    if (!requested) {
+      return;
+    }
+    if (!isCoreContext(context)) {
+      const ownOnly =
+        requested.type === 'selected' &&
+        requested.tenantIds.length === 1 &&
+        requested.tenantIds[0] === context.registeringTenantId;
+      if (!ownOnly) {
+        throw new InvalidOperationError('A tenant registration applies in its own tenant only.');
+      }
+      return;
+    }
+    if (requested.type === 'selected') {
+      const known = await Promise.all(requested.tenantIds.map((tenantId) => tenantExists(tenantId)));
+      const unknown = requested.tenantIds.filter((_tenantId, index) => !known[index]);
+      if (unknown.length) {
+        throw new InvalidOperationError(`The tenant scope names tenants that do not exist: ${unknown.join(', ')}.`);
+      }
+    }
+  };
+
+  const assertNoOverlap = (next: ApplicationRegistration, registrations: ApplicationRegistration[]) => {
+    const overlap = findOverlap(next, registrations);
+    if (overlap) {
+      const where = overlap.tenantId === 'all' ? 'all tenants' : `tenant ${overlap.tenantId}`;
+      throw new ConflictError(
+        `Client '${next.clientId}' has another registration that applies in ${where}. The proxy cannot choose between them.`,
+      );
+    }
   };
 
   // A tenant admin's registration applies in that tenant only. Only a core admin sets the scope.
@@ -286,6 +323,7 @@ export function createRegistrationRouter({
     handle(async (req, res, context) => {
       const { registeringTenantId, user, keycloak } = context;
       const { clientId, roles, tenantScope }: CreateRegistrationRequest = req.body;
+      await assertScopeAllowed(context, tenantScope);
 
       const client = findRegistrableClient(context, await keycloak.listClients(), clientId);
       const [clientRoles, permissionIds] = await Promise.all([keycloak.listClientRoles(client.id), permissionIdsOf()]);
@@ -295,11 +333,11 @@ export function createRegistrationRouter({
         return;
       }
 
-      const registration = await store.change(registeringTenantId, clientId, (current) => {
+      const registration = await store.change(registeringTenantId, clientId, (current, registrations) => {
         if (current) {
           throw new ConflictError(`Client '${clientId}' already has an application registration.`);
         }
-        return {
+        const next: ApplicationRegistration = {
           registeringTenantId,
           tenantScope: scopeOf(context, tenantScope),
           clientId,
@@ -307,6 +345,8 @@ export function createRegistrationRouter({
           roles: normalizeRoles(roles),
           lastChange: { userId: user.id, userName: user.name, at: now().toISOString() },
         };
+        assertNoOverlap(next, registrations);
+        return next;
       });
       record(RegistrationCreatedAuditAction, context, clientId, {
         before: null,
@@ -336,6 +376,7 @@ export function createRegistrationRouter({
       const { registeringTenantId, user, keycloak } = context;
       const { clientId } = req.params;
       const { enabled, roles, expectedLastChangeAt, tenantScope }: UpdateRegistrationRequest = req.body;
+      await assertScopeAllowed(context, tenantScope);
       await findRegistration(context, clientId);
 
       const client = findRegistrableClient(context, await keycloak.listClients(), clientId);
@@ -347,7 +388,7 @@ export function createRegistrationRouter({
       }
 
       let before: ApplicationRegistration;
-      const registration = await store.change(registeringTenantId, clientId, (current) => {
+      const registration = await store.change(registeringTenantId, clientId, (current, registrations) => {
         if (!current) {
           throw notFound(clientId);
         }
@@ -355,13 +396,15 @@ export function createRegistrationRouter({
           throw new ConflictError(`The application registration of client '${clientId}' changed after it was read.`);
         }
         before = current;
-        return {
+        const next: ApplicationRegistration = {
           ...current,
           tenantScope: scopeOf(context, tenantScope, current.tenantScope),
           enabled,
           roles: normalizeRoles(roles),
           lastChange: { userId: user.id, userName: user.name, at: now().toISOString() },
         };
+        assertNoOverlap(next, registrations);
+        return next;
       });
       record(RegistrationUpdatedAuditAction, context, clientId, {
         before: auditedOf(before),

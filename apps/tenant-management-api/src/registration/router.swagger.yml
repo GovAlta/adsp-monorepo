@@ -84,9 +84,10 @@ components:
     TenantScope:
       type: object
       description: >
-        The tenants where the registration applies. A tenant registration applies in its tenant only. A core admin sets
-        the scope of a core registration: all tenants, or the selected tenant IDs. A core registration without a scope
-        applies in no tenant. Any other shape gets a 400 response.
+        The tenants where the registration applies. A tenant registration applies in its tenant only, so a tenant admin
+        can send only the own tenant. A core admin sets the scope of a core registration: all tenants, or the selected
+        tenant IDs. Each tenant ID must be an existing tenant. A core registration without a scope applies in no
+        tenant. Any other scope gets a 400 response.
       properties:
         type:
           type: string
@@ -380,7 +381,9 @@ paths:
         403:
           $ref: '#/components/responses/RegistrationForbidden'
         409:
-          description: The client already has a registration.
+          description: >
+            The client already has a registration. Or another tenant's registration of the client applies in a tenant
+            of the scope, so the proxy cannot choose between them.
           content:
             application/json:
               schema:
@@ -466,7 +469,9 @@ paths:
         404:
           $ref: '#/components/responses/RegistrationNotFound'
         409:
-          description: Someone saved the registration after you read it. Read it again, then save.
+          description: >
+            Someone saved the registration after you read it: read it again, then save. Or another tenant's registration
+            of the client applies in a tenant of the new scope.
           content:
             application/json:
               schema:

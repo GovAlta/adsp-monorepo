@@ -245,6 +245,7 @@ async function initializeApp() {
     auditService,
     tenantHandler,
     createKeycloak: await createRegistrationKeycloakFactory(environment.KEYCLOAK_ROOT_URL),
+    tenantRepository: repositories.tenantRepository,
   });
 
   if (environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED) {

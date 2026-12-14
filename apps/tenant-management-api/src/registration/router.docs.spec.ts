@@ -57,6 +57,7 @@ describe('application registration router documented behaviour', () => {
         getActiveCatalogue: jest.fn().mockResolvedValue(formCatalogue()),
         createKeycloak: () => keycloak,
         auditService: { record: jest.fn() },
+        tenantExists: jest.fn().mockResolvedValue(true),
       }),
     );
     app.use(createErrorHandler(logger as never));
@@ -69,7 +70,10 @@ describe('application registration router documented behaviour', () => {
     jest.resetAllMocks();
     store.list.mockImplementation(async () => stored());
     store.change.mockImplementation(async (_registeringTenantId, clientId, apply) =>
-      apply(stored().find((registration) => registration.clientId === clientId)),
+      apply(
+        stored().find((registration) => registration.clientId === clientId),
+        stored(),
+      ),
     );
     keycloak.listClients.mockResolvedValue([
       {

@@ -125,7 +125,7 @@ Tenant admins manage registrations on the **Application registrations** tab of t
 
 Core admins manage the core registrations of ADSP platform applications, such as the tenant admin web application. The user needs the `adsp-admin` realm role in the core realm. Core admins cannot see or change the registrations of a tenant.
 
-Each registration has a tenant scope: the tenants where it applies. A tenant registration applies in its tenant only. A core admin sets the scope of a core registration: all tenants, or selected tenants. A core registration without a scope applies in no tenant.
+Each registration has a tenant scope: the tenants where it applies. A tenant registration applies in its tenant only. A core admin sets the scope of a core registration: all tenants, or selected tenants. A core registration without a scope applies in no tenant. A tenant admin can name only the own tenant as the scope, and each tenant of a core scope must exist. Two registrations of the same client from different tenants cannot apply in the same tenant, because the proxy cannot choose between them. A save that would cause this fails.
 
 Rules:
 

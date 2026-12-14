@@ -1,7 +1,5 @@
 import type { CatalogueChange, CatalogueError, Permission, PermissionGroup } from './types';
 
-export const APPLICATION_REGISTRATIONS_NAMESPACE = 'platform';
-export const APPLICATION_REGISTRATIONS_NAME = 'application-registrations';
 export const APPLICATION_REGISTRY_NAMESPACE = 'platform';
 export const APPLICATION_REGISTRY_NAME = 'application-registry';
 export const CORE_REGISTERING_TENANT = 'core';
@@ -23,12 +21,6 @@ export interface ApplicationRegistration {
 export interface ApplicationRegistry {
   registrations: ApplicationRegistration[];
 }
-
-// The per-tenant documents that CS-5916 wrote, kept until CS-6111 moves them into the registry.
-export type LegacyApplicationRegistrations = Record<
-  string,
-  Omit<ApplicationRegistration, 'registeringTenantId' | 'tenantScope'>
->;
 
 export interface RegistrationIssues {
   clientMissing: boolean;
@@ -89,16 +81,6 @@ const registrationProperties = {
   },
 };
 
-export const applicationRegistrationsSchema: Record<string, unknown> = {
-  type: 'object',
-  additionalProperties: {
-    type: 'object',
-    required: ['clientId', 'enabled', 'roles'],
-    additionalProperties: false,
-    properties: registrationProperties,
-  },
-};
-
 export const applicationRegistrySchema: Record<string, unknown> = {
   type: 'object',
   required: ['registrations'],
@@ -155,6 +137,40 @@ export function isTenantScope(value: unknown): value is TenantScope {
     tenantIds.every((id) => typeof id === 'string' && id.length > 0) &&
     new Set(tenantIds).size === tenantIds.length
   );
+}
+
+/**
+ * Finds a registration of another registering tenant for the same client whose scope shares a tenant with the
+ * candidate's scope. The proxy cannot choose between two such registrations for a token of that tenant.
+ */
+export function findOverlap(
+  candidate: ApplicationRegistration,
+  registrations: ApplicationRegistration[],
+): { registration: ApplicationRegistration; tenantId: string } | undefined {
+  const tenantsOf = (scope: TenantScope) => (scope.type === 'all' ? null : scope.tenantIds);
+  const sharedTenant = (a: TenantScope, b: TenantScope) => {
+    const [tenantsA, tenantsB] = [tenantsOf(a), tenantsOf(b)];
+    if (!tenantsA && !tenantsB) {
+      return 'all';
+    }
+    if (!tenantsA || !tenantsB) {
+      return (tenantsA ?? tenantsB)[0];
+    }
+    return tenantsA.find((tenantId) => tenantsB.includes(tenantId));
+  };
+
+  for (const registration of registrations) {
+    if (
+      registration.clientId === candidate.clientId &&
+      registration.registeringTenantId !== candidate.registeringTenantId
+    ) {
+      const tenantId = sharedTenant(candidate.tenantScope, registration.tenantScope);
+      if (tenantId) {
+        return { registration, tenantId };
+      }
+    }
+  }
+  return undefined;
 }
 
 export function normalizeRoles(roles: RegistrationRoles): RegistrationRoles {

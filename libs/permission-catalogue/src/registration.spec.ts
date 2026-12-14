@@ -1,10 +1,12 @@
 import { AjvValidationService } from '@core-services/core-common';
 import type { Logger } from 'winston';
 import {
-  applicationRegistrationsSchema,
+  ApplicationRegistration,
   applicationRegistrySchema,
+  findOverlap,
   findRegistrationIssues,
   isTenantScope,
+  TenantScope,
   normalizeRoles,
   validateRegistration,
 } from './registration';
@@ -88,57 +90,6 @@ describe('findRegistrationIssues', () => {
   });
 });
 
-describe('applicationRegistrationsSchema', () => {
-  const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
-  const service = new AjvValidationService(logger);
-  service.setSchema('platform:application-registrations', applicationRegistrationsSchema);
-  const validate = (value: unknown) => () =>
-    service.validate('registrations', 'platform:application-registrations', value);
-  const valid = () => ({
-    'form-admin-app': {
-      clientId: 'form-admin-app',
-      enabled: true,
-      roles: {
-        'form-reviewer': ['form.read', 'formSubmission.read'],
-        'form-supervisor': ['formDefinition.read'],
-      },
-      lastChange: { userId: 'u-1', userName: 'Jane Admin', at: '2026-12-10T22:00:00.000Z' },
-    },
-  });
-
-  it('accepts the design example', () => {
-    expect(validate(valid())).not.toThrow();
-  });
-
-  it('accepts an empty document', () => {
-    expect(validate({})).not.toThrow();
-  });
-
-  it('rejects a registration without enabled', () => {
-    const document = valid();
-    delete document['form-admin-app'].enabled;
-    expect(validate(document)).toThrow();
-  });
-
-  it('rejects an empty permission list', () => {
-    const document = valid();
-    document['form-admin-app'].roles['form-reviewer'] = [];
-    expect(validate(document)).toThrow();
-  });
-
-  it('rejects a duplicate permission ID', () => {
-    const document = valid();
-    document['form-admin-app'].roles['form-reviewer'] = ['form.read', 'form.read'];
-    expect(validate(document)).toThrow();
-  });
-
-  it('rejects an extra property', () => {
-    const document = valid();
-    document['form-admin-app']['note'] = 'x';
-    expect(validate(document)).toThrow();
-  });
-});
-
 describe('applicationRegistrySchema', () => {
   const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
   const service = new AjvValidationService(logger);
@@ -194,5 +145,44 @@ describe('isTenantScope', () => {
     { type: 'selected', tenantIds: [5] },
   ])('rejects %j', (scope) => {
     expect(isTenantScope(scope)).toBe(false);
+  });
+});
+
+describe('findOverlap', () => {
+  const acme = 'urn:ads:platform:tenant-service:v2:/tenants/acme';
+  const beta = 'urn:ads:platform:tenant-service:v2:/tenants/beta';
+  const of = (
+    registeringTenantId: string,
+    tenantScope: TenantScope,
+    clientId = 'intake-app',
+  ): ApplicationRegistration => ({
+    registeringTenantId,
+    tenantScope,
+    clientId,
+    enabled: false,
+    roles: {},
+  });
+  const inAcme = of(acme, { type: 'selected', tenantIds: [acme] });
+
+  it('finds a core registration of the same client that applies in all tenants', () => {
+    const core = of('core', { type: 'all' });
+    expect(findOverlap(inAcme, [core])).toEqual({ registration: core, tenantId: acme });
+  });
+
+  it('finds a tenant registration in a core scope that names that tenant', () => {
+    const core = of('core', { type: 'selected', tenantIds: [beta, acme] });
+    expect(findOverlap(core, [inAcme])).toEqual({ registration: inAcme, tenantId: acme });
+  });
+
+  it('finds nothing for another client, the same registering tenant, an empty scope or other tenants', () => {
+    expect(findOverlap(inAcme, [of('core', { type: 'all' }, 'other-app')])).toBeUndefined();
+    expect(findOverlap(inAcme, [of(acme, { type: 'selected', tenantIds: [acme] })])).toBeUndefined();
+    expect(findOverlap(of('core', { type: 'selected', tenantIds: [] }), [inAcme])).toBeUndefined();
+    expect(findOverlap(inAcme, [of('core', { type: 'selected', tenantIds: [beta] })])).toBeUndefined();
+  });
+
+  it('gives all as the shared tenant when both registrations apply in all tenants', () => {
+    const core = of('core', { type: 'all' });
+    expect(findOverlap(of(acme, { type: 'all' }), [core])).toEqual({ registration: core, tenantId: 'all' });
   });
 });
