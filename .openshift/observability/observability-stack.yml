@@ -2785,6 +2785,33 @@ objects:
               httpHeaderName1: X-Tenant-Metrics-Token
             secureJsonData:
               httpHeaderValue1: $TENANT_METRICS_FILTER_TOKEN
+  # The shared tenant dashboard templates (CS-6054): the same ${GRAFANA_NAME}-tenant-dashboards ConfigMap the
+  # platform Grafana shows, built from .openshift/observability/tenant-dashboards/ by apply-dashboards.sh, so
+  # there is one copy and a merged change reaches both. Read-only here: nobody can save over a template, and
+  # a tenant who wants to change one saves a copy into their own folder (CS-6055).
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: ${TENANT_GRAFANA_NAME}-dashboard-provider
+      labels:
+        app: ${TENANT_GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+    data:
+      dashboards.yaml: |
+        apiVersion: 1
+        providers:
+          - name: adsp-templates
+            orgId: 1
+            folder: ADSP Templates
+            folderUid: adsp-templates
+            type: file
+            allowUiUpdates: false
+            disableDeletion: true
+            updateIntervalSeconds: 60
+            options:
+              path: /etc/grafana/tenant-dashboards
+              foldersFromFilesStructure: false
   - apiVersion: v1
     kind: PersistentVolumeClaim
     metadata:
@@ -2948,12 +2975,25 @@ objects:
               volumeMounts:
                 - name: datasources
                   mountPath: /etc/grafana/provisioning/datasources
+                - name: dashboard-provider
+                  mountPath: /etc/grafana/provisioning/dashboards
+                - name: tenant-dashboards
+                  mountPath: /etc/grafana/tenant-dashboards
                 - name: storage
                   mountPath: /var/lib/grafana
           volumes:
             - name: datasources
               configMap:
                 name: ${TENANT_GRAFANA_NAME}-datasources
+            - name: dashboard-provider
+              configMap:
+                name: ${TENANT_GRAFANA_NAME}-dashboard-provider
+            - name: tenant-dashboards
+              configMap:
+                # The platform Grafana's ConfigMap (see the provider above). Optional, as there: Grafana starts
+                # before the workflow first creates it.
+                name: ${GRAFANA_NAME}-tenant-dashboards
+                optional: true
             - name: storage
               persistentVolumeClaim:
                 claimName: ${TENANT_GRAFANA_NAME}-storage

@@ -11,6 +11,7 @@ import {
   toFeedbackAuditDetails,
   toFeedbackAuditEventId,
 } from './audit';
+import { FeedbackMetrics, noopFeedbackMetrics } from './metrics';
 import { Feedback } from './types';
 import { PiiService } from './pii';
 import { ValueService } from './value';
@@ -29,6 +30,7 @@ export function createAnonymizeJob(
   piiService: PiiService,
   valueService: ValueService,
   auditService: AuditService,
+  metrics: FeedbackMetrics = noopFeedbackMetrics,
 ) {
   return async function (
     { id, tenantId: tenantIdValue, timestamp: timestampValue, digest, feedback }: FeedbackWorkItem,
@@ -64,6 +66,8 @@ export function createAnonymizeJob(
         timestamp: new Date(timestampValue),
         digest,
       });
+      // Counted once written, so feedback that fails and is retried or dead lettered is not counted.
+      metrics.recordSubmission(tenantId, feedback);
 
       logger.info(
         `Wrote feedback on '${feedback.context.site}${feedback.context.view}' to value service. Digest sha256-${digest}`,
@@ -103,6 +107,7 @@ interface FeedbackJobProps {
   valueService: ValueService;
   auditService: AuditService;
   queueService: WorkQueueService<FeedbackWorkItem>;
+  metrics?: FeedbackMetrics;
 }
 
 export const createFeedbackJobs = ({
@@ -111,8 +116,9 @@ export const createFeedbackJobs = ({
   valueService,
   auditService,
   queueService,
+  metrics,
 }: FeedbackJobProps): void => {
-  const anonymizeJob = createAnonymizeJob(logger, piiService, valueService, auditService);
+  const anonymizeJob = createAnonymizeJob(logger, piiService, valueService, auditService, metrics);
 
   queueService.getItems().subscribe(({ item, retryOnError, done }) => {
     anonymizeJob(item, retryOnError, done);
