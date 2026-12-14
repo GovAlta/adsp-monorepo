@@ -6,11 +6,13 @@ the shared collector endpoint and should not deploy their own tracing stack.
 
 Files in this folder:
 
-- `observability-stack.yml`: one-template deployment of Tempo + Collector + Prometheus + Grafana.
+- `observability-stack.yml`: one-template deployment of Tempo + Collector + Prometheus + Thanos + Grafana.
 - `render-stack.sh`: renders the template for dev, uat or prod with the parameters it is deployed with.
 - `dashboards/`: Grafana dashboards provisioned through the `grafana-dashboards` ConfigMap.
 - `tenant-dashboards/`: tenant usage dashboards provisioned through the `grafana-tenant-dashboards` ConfigMap
   into the `Tenant Usage` folder; see [Tenant usage dashboards](#tenant-usage-dashboards).
+- `../../tools/observability/thanos-blob.cjs`: creates the Thanos Blob Storage container and its SAS; see
+  [Long-term metrics](#long-term-metrics).
 
 ## Topology
 
@@ -18,22 +20,28 @@ Recommended topology per environment:
 
 `services -> otel-collector -> tempo -> grafana`
 
+`services -> otel-collector -> prometheus (+ thanos sidecar -> Azure Blob Storage) -> thanos-query -> grafana`
+
 Run one stack per environment, owned by the platform team.
 
 ## Components
 
-`observability-stack.yml` deploys all three components together:
+`observability-stack.yml` deploys all of these together:
 
 - Tempo with persistent local storage and OTLP ingest (`4317`/`4318`)
 - OpenTelemetry Collector with retry queue, batching, environment tagging, and per-pod routing of
   metrics across replicas (see [Replicas and collector replicas](#replicas-and-collector-replicas))
-- Grafana with a pre-provisioned Tempo datasource and route
+- Prometheus, keeping 7 days locally, with a Thanos sidecar that uploads its blocks to Azure Blob Storage
+- Thanos store gateway, compactor and querier, which keep and serve the longer history; see
+  [Long-term metrics](#long-term-metrics)
+- Grafana with a pre-provisioned Tempo datasource and route, and a Prometheus datasource that queries the
+  Thanos querier
 - A Cluster Prometheus datasource for OpenShift cluster monitoring, scoped to the namespace; see
   [Cluster metrics](#cluster-metrics)
+- NetworkPolicies that limit who can reach the collector, Prometheus, Thanos and tenant Grafana; see
+  [Network access](#network-access)
 - Tenant Grafana, a second Grafana for tenant users, reached only through the tenant metrics gateway; see
   [Tenant Grafana](#tenant-grafana)
-- NetworkPolicies that limit who can reach the collector, Prometheus and tenant Grafana; see
-  [Network access](#network-access)
 
 Application services should target the collector service, not Tempo directly.
 
@@ -61,22 +69,28 @@ only checks them; dashboard-only pushes skip image mirroring and stack rollout.
 
 Each deploy job runs the steps for the affected components:
 
-1. If dashboards changed (or `component` is `all`/`dashboards`), resolves the names of the `dashboards` and
+1. If the stack changed (or `component` is `all`/`stack`), checks the `THANOS_BLOB_CONNECTION_STRING`
+   environment secret: it must be `BlobEndpoint=https://<account>.blob.core.windows.net/;SharedAccessSignature=<SAS>`
+   with a container SAS (`sr=c`) tied to a stored access policy (`si=`). An account key or account SAS is refused.
+2. If dashboards changed (or `component` is `all`/`dashboards`), resolves the names of the `dashboards` and
    `tenant-dashboards` ConfigMaps from `render-stack.sh <env>` and server dry-runs both with
    `tools/observability/apply-dashboards.sh --dry-run`.
-2. If the stack changed (or `component` is `all`/`stack`), renders the template with `render-stack.sh <env>`
+3. If the stack changed (or `component` is `all`/`stack`), renders the template with `render-stack.sh <env>`
    and dry-runs it against `adsp-<env>`.
-3. Points the environment's ImageStream tags in `adsp-build` at the source images (`oc tag`), which starts
+4. Points the environment's ImageStream tags in `adsp-build` at the source images (`oc tag`), which starts
    their import, and waits for it, failing if an import does not succeed.
-4. If dashboards changed (or `component` is `all`/`dashboards`), applies both dashboard ConfigMaps with
+5. If dashboards changed (or `component` is `all`/`dashboards`), applies both dashboard ConfigMaps with
    `tools/observability/apply-dashboards.sh`; see [Dashboards](#dashboards). This runs before the stack is
    applied because Grafana reads its optional dashboard volumes when its pod starts: a ConfigMap created
    after Grafana rolls stays empty in the new pod until Grafana restarts again.
-5. Applies everything except the ImageStreams and the RoleBinding to `adsp-<env>`, with each Deployment's
-   image set to the imported digest so it rolls once.
-6. Restarts a Deployment whose ConfigMap changed but whose pods were not replaced by the apply. The
-   components, the collector included, read their config only at startup.
-7. Waits for every Deployment to roll out and checks that they run the imported images.
+6. Writes Secret `thanos-objstore` (keys `storage-account` and `connection-string`) from the environment
+   secret with a server-side apply, so the SAS is not copied into a `last-applied-configuration` annotation.
+7. Applies everything except the ImageStreams and the RoleBinding to `adsp-<env>`, with each container's
+   image set to the imported digest so each Deployment rolls once, and deletes the retired
+   `prometheus-long-term-ingress` NetworkPolicy if it is still there.
+8. Restarts a Deployment whose ConfigMap or Secret changed but whose pods were not replaced by the apply. The
+   components, the collector and Thanos included, read their config only at startup.
+9. Waits for the Deployments to roll out and checks that every container runs the imported image.
 
 It does not back up Grafana's database or tenant Grafana's.
 
@@ -110,6 +124,7 @@ ENV=dev
 | `TENANT_GRAFANA_ROOT_URL` | `https://tenant-metrics-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca` | `https://tenant-metrics-gateway-adsp-uat.apps.aro-01.int.gov.ab.ca` | `https://tenant-metrics-gateway-adsp-prod.apps.aro-01.int.gov.ab.ca` |
 | `TENANT_GRAFANA_REPLICAS` | `1` | `1` | `0` |
 | CPU requests and limits | reduced | reduced | template defaults |
+| `THANOS_RETENTION_RAW`, `_5M`, `_1H` | `30d`, `30d`, `90d` | `30d`, `30d`, `90d` | template defaults `30d`, `90d`, `395d` |
 
 `GRAFANA_ROOT_URL` is the host OpenShift generates for the `grafana` route. If it is unset, OAuth login
 redirects to `localhost`; `render-stack.sh` refuses to render OAuth without https URLs.
@@ -139,10 +154,12 @@ Source images and registries (the `*_IMAGE` template parameters):
 | Tempo | `ghcr.io/govalta/mirror/tempo:2.10.10` (mirror of `docker.io/grafana/tempo:2.10.10`) |
 | OpenTelemetry Collector | `ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.166.0` |
 | Prometheus | `quay.io/prometheus/prometheus:v3.16.0` |
+| Thanos (sidecar, store gateway, compactor, querier) | `quay.io/thanos/thanos:v0.42.5` |
 | Grafana | `ghcr.io/govalta/mirror/grafana:12.4.16` (mirror of `docker.io/grafana/grafana:12.4.16`); tenant Grafana runs the same image |
 
 Grafana Labs publishes Tempo and Grafana images only on Docker Hub, so they are copied to
-`ghcr.io/govalta/mirror` with their digests unchanged and imported from there. To change their version,
+`ghcr.io/govalta/mirror` with their digests unchanged and imported from there. Thanos, like Prometheus, is
+published on quay.io and imported from there directly. To change the version of a mirrored image,
 update `.openshift/mirror/images.json` and the `*_IMAGE` parameter in the same pull request; the workflow
 mirrors the image before importing it and fails validation if the image is not listed. See
 `../mirror/README.md`. Upgrading Grafana migrates its database on the `grafana-storage` volume, and tenant
@@ -164,7 +181,8 @@ jq -r '.items[] | select(.kind == "ImageStream") | "\(.metadata.name):\(.spec.ta
   observability.$ENV.json | while read -r tag source; do
   oc tag -n adsp-build --source=docker "$source" "$tag" --reference-policy=local   # starts the import
 done
-oc get istag -n adsp-build tempo:$ENV otel-collector:$ENV prometheus:$ENV grafana:$ENV   # wait until all four resolve
+oc get istag -n adsp-build tempo:$ENV otel-collector:$ENV prometheus:$ENV thanos:$ENV grafana:$ENV   # wait until all five resolve
+# Create Secret thanos-objstore first; see "Long-term metrics".
 # Add RoleBinding objects back if the account is a namespace admin.
 jq '.items |= map(select(.kind | IN("ImageStream", "RoleBinding") | not))' observability.$ENV.json > objects.$ENV.json
 oc diff -n adsp-$ENV -f objects.$ENV.json   # review before applying
@@ -178,7 +196,7 @@ scoping one environment's Grafana to another environment's namespace.
 To re-import an environment's images on demand (instead of periodic polling), for example dev:
 
 ```sh
-for name in tempo otel-collector prometheus grafana; do oc import-image -n adsp-build $name:dev; done
+for name in tempo otel-collector prometheus thanos grafana; do oc import-image -n adsp-build $name:dev; done
 ```
 
 `oc import-image` refuses to change a tag's source; change the `*_IMAGE` parameter and deploy, or use
@@ -213,7 +231,7 @@ Grafana reaches Tempo internally at:
 
 ## Network access
 
-Four ingress NetworkPolicies limit who can reach the collector, the two Prometheus instances and tenant
+Six ingress NetworkPolicies limit who can reach the collector, Prometheus, the Thanos components and tenant
 Grafana. Each selects only its own pods; nothing else in the namespace is affected, and pods in other
 namespaces are refused.
 
@@ -222,23 +240,29 @@ namespaces are refused.
 | `otel-collector-ingress` | `app=otel-collector` | `component=api` or `component=job` | 4317, 4318 (OTLP) |
 | | | `app=otel-collector` (metric routing, CS-6049) | 4319 |
 | | | `app=prometheus` (scrape) | 8889, 8888 |
-| `prometheus-ingress` | `app=prometheus` | `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
-| `prometheus-long-term-ingress` | `app=prometheus-long-term` (CS-6037) | `app=prometheus` (remote write); `app=grafana`; `app=tenant-metrics-filter` (CS-6052) | 9090 |
+| `prometheus-ingress` | `app=prometheus` | `app=tenant-metrics-filter` (query parsing, CS-6052) | 9090 |
+| | | `app=thanos-query` (Thanos sidecar Store API) | 10901 |
+| `thanos-query-ingress` | `app=thanos-query` | `app=grafana`; `app=tenant-metrics-filter` (CS-6052); `app=prometheus` (scrape) | 10902 |
+| `thanos-store-ingress` | `app=thanos-store` | `app=thanos-query` (Store API) | 10901 |
+| | | `app=prometheus` (scrape) | 10902 |
+| `thanos-compact-ingress` | `app=thanos-compact` | `app=prometheus` (scrape) | 10902 |
 | `tenant-grafana-ingress` | `app=tenant-grafana` | `app=tenant-metrics-gateway` and `component=api` | 3000 |
 
 - ADSP services, gateways and jobs already label their pods `component: api` or `component: job`, so no
   service needs a redeploy. Databases, RabbitMQ and `component: app` frontends do not, and cannot send
   telemetry (`api-docs-app` still carries `component: api`).
-- Rules for CS-6037, CS-6049 and CS-6052 have no effect until those ports or pods are deployed.
+- Grafana and the tenant metrics filter read metrics through the Thanos querier, not Prometheus. The filter
+  still calls Prometheus on 9090, only to parse queries.
+- `prometheus-long-term-ingress`, for a second Prometheus that CS-6037 replaced with Thanos, is no longer in
+  the template; the workflow deletes it.
 - Kubelet probes, `oc port-forward`, `oc exec` and the Grafana Route are not affected.
 - The deploy account's `edit` role covers NetworkPolicies, so the workflow applies them.
 
 To allow a new workload:
 
 - **Send telemetry:** give its pod template `component: api` or `component: job`.
-- **Query a Prometheus:** add its `app` label to the `from` list of `prometheus-ingress` or
-  `prometheus-long-term-ingress`, in review. For a one-off query, use
-  `oc port-forward deployment/prometheus 9090` instead.
+- **Query metrics:** add its `app` label to the `from` list of `thanos-query-ingress`, in review. For a
+  one-off query, use `oc port-forward deployment/thanos-query 10902` instead.
 
 ### Verifying in an environment
 
@@ -251,11 +275,13 @@ probe() {  # probe <name> [labels]
       curl -s -m 5 -o /dev/null -w 'otlp %{http_code}\n' -H 'Content-Type: application/json' \
         -d '$body' http://otel-collector:4318/v1/metrics || echo 'otlp blocked'
       curl -s -m 5 -o /dev/null -w 'prometheus %{http_code}\n' 'http://prometheus:9090/api/v1/query?query=up' \
-        || echo 'prometheus blocked'"
+        || echo 'prometheus blocked'
+      curl -s -m 5 -o /dev/null -w 'thanos-query %{http_code}\n' 'http://thanos-query:10902/api/v1/query?query=up' \
+        || echo 'thanos-query blocked'"
 }
-probe netpol-denied                     # otlp blocked, prometheus blocked
-probe netpol-allowed component=api      # otlp 200, prometheus blocked
-oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://prometheus:9090/api/v1/query?query=up' | head -c 80   # {"status":"success"...
+probe netpol-denied                     # otlp blocked, prometheus blocked, thanos-query blocked
+probe netpol-allowed component=api      # otlp 200, prometheus blocked, thanos-query blocked
+oc exec -n $ns deploy/grafana -- curl -s -m 5 'http://thanos-query:10902/api/v1/query?query=up' | head -c 80   # {"status":"success"...
 ```
 
 Then check in Grafana that Tempo and Prometheus still show every service.
@@ -266,7 +292,7 @@ Then check in Grafana that Tempo and Prometheus still show every service.
 separate from the platform Grafana: other users, its own database on `tenant-grafana-storage`, and one
 data source.
 
-`browser -> tenant-metrics-gateway (Route) -> tenant-grafana -> tenant-metrics-filter -> prometheus`
+`browser -> tenant-metrics-gateway (Route) -> tenant-grafana -> tenant-metrics-filter -> thanos-query`
 
 - **Sign-in.** It has no Route. The tenant metrics gateway signs users in, checks which tenants they may
   view, removes any identity headers the browser sent, and passes each request on with the auth proxy
@@ -341,6 +367,169 @@ CA rotates, restart it with `oc rollout restart deployment/grafana`.
 To check the datasource, open it under Connections > Data sources and choose Test, or run a query in
 Explore such as `sum(kube_pod_status_phase{phase="Running"})`. The `adsp-workload-health` dashboard
 (see [Dashboards](#dashboards)) is built on it.
+
+## Long-term metrics
+
+Prometheus keeps 7 days on its 10Gi PVC. Thanos keeps the longer history in Azure Blob Storage (CS-6037):
+
+| Component | Deployment | What it does |
+|---|---|---|
+| Sidecar | container `thanos-sidecar` in `prometheus` | Uploads each 2h TSDB block to the container, and serves the local 7 days to the querier (gRPC 10901). |
+| Store gateway | `thanos-store` | Serves the blocks in object storage. Its `emptyDir` holds only index-header caches. |
+| Compactor | `thanos-compact` | Compacts 2h blocks into 8h, 2d and 14d blocks, down-samples to 5m (blocks of 40h or more) and 1h (blocks of 10d or more), and deletes blocks past each resolution's retention, 48h after marking them. |
+| Querier | `thanos-query` | Prometheus HTTP API on 10902 over the sidecar and the store gateway. Grafana's `Prometheus` datasource (uid `prometheus`) and the tenant metrics filter's `prom-label-proxy` query it. |
+
+- `--storage.tsdb.min-block-duration` and `--storage.tsdb.max-block-duration` are both `2h`, which turns off
+  Prometheus' own compaction so the sidecar uploads every block exactly once. `PROMETHEUS_RETENTION` stays
+  `7d` and the PVC stays 10Gi. Blocks are no longer merged locally, so 7 days take about 84 blocks; check that
+  `prometheus_tsdb_storage_blocks_bytes` stays well below the PVC (uat had 2.5 GB in compacted blocks
+  on 2026-12-11).
+- Prometheus has the external label `prometheus_replica="<namespace>/prometheus"`, which Thanos requires
+  to identify the blocks. The querier treats it as a replica label (`--query.replica-label`) and drops it
+  from results, so dashboards see the same labels as before and the 7 days the sidecar and the store gateway
+  both serve are merged.
+- Run exactly one compactor. Two would compact the same blocks.
+- The compactor's work directory is an `emptyDir` limited to `THANOS_COMPACT_WORK_DIR_SIZE` (20Gi), not a PVC:
+  the `azure-disk` quota of each namespace (75Gi) had 3Gi free in dev and prod and 8Gi in uat, and a
+  compaction of 14 days of raw data needs about twice that block's size (about 4 GB in dev and 10 GB in uat).
+  Thanos keeps all state in object storage, so after a restart the compactor downloads what it needs again.
+  The namespaces have no ephemeral storage quota.
+- Blocks that Prometheus compacted before the sidecar was added are not uploaded; they expire locally within
+  7 days. History in object storage starts when the sidecar is deployed.
+
+### Object storage
+
+Each environment reuses the storage account file service already uses (`BLOB_ACCOUNT_URL` in the
+`file-service` ConfigMap: `goaccadspdev`, `goaccadspuat` and `goaccadspprod`) with a separate private
+container, `thanos-metrics` (`THANOS_CONTAINER`). The dev and uat accounts resolve to private endpoints;
+prod's to the public endpoint. All three were reachable on 443 from `adsp-<env>` on 2026-12-11.
+
+- Thanos never gets the account key, which can read every tenant's files. It uses a SAS that is scoped to the
+  `thanos-metrics` container (`sr=c`), allows read, write, delete and list, and is tied to a stored access policy,
+  so it can be extended or revoked without a new token. The workflow refuses anything else.
+- The SAS reaches the pods as Secret `thanos-objstore`, written by the workflow from the GitHub environment
+  secret `THANOS_BLOB_CONNECTION_STRING` (`BlobEndpoint=https://<account>.blob.core.windows.net/;SharedAccessSignature=<SAS>`).
+  The file service Secret is not mounted. ConfigMap `thanos` holds the rest of the objstore configuration and
+  references the Secret's values as `$(THANOS_STORAGE_ACCOUNT)` and `$(THANOS_CONNECTION_STRING)`, which Thanos
+  substitutes from the container environment. `storage_create_container` is `false`, because the SAS cannot
+  create containers.
+- Account settings such as blob soft delete and versioning also apply to file service files and are not
+  changed, and the container has no lifecycle policy: the compactor deletes expired blocks.
+- Security has to be told that metrics share the storage accounts with tenant files.
+
+`tools/observability/thanos-blob.cjs` creates the container, the stored access policy and the SAS. It runs in
+the `file-service` pod, which has the account key, so the key never leaves the cluster:
+
+```sh
+ENV=dev
+GH_ENV=Dev   # Dev, Staging or Production
+script=tools/observability/thanos-blob.cjs
+oc exec -i -n adsp-$ENV deploy/file-service -- node - check < $script   # soft delete, versioning, policies
+oc exec -i -n adsp-$ENV deploy/file-service -- node - create thanos-metrics-2026 365 < $script \
+  | gh secret set THANOS_BLOB_CONNECTION_STRING --env $GH_ENV --repo GovAlta/adsp-monorepo
+```
+
+`create` creates the container if it is missing (private), adds or replaces the stored access policy
+(`rwdl`, expiring after the given days), and prints the connection string only after a probe blob was
+written, read, listed and deleted with the SAS, and the SAS was refused for another container. Then deploy
+the stack (Actions > Observability stack > Run workflow, component `stack`, or a push to `main`).
+
+### Rotating or revoking the SAS
+
+- **Extend:** rerun `create` with the same policy id and a new number of days. The SAS does not change.
+- **Rotate:** run `create` with a new policy id (for example `thanos-metrics-2027`) piped to `gh secret set`,
+  run the workflow for the environment (component `stack`), which updates Secret `thanos-objstore` and restarts
+  the Thanos pods, then revoke the old policy:
+  `oc exec -i -n adsp-$ENV deploy/file-service -- node - revoke thanos-metrics-2026 < $script`.
+  A container holds at most 5 stored access policies.
+- **Revoke at once:** `revoke` the policy. Every SAS issued under it stops working within 30 seconds, and
+  uploads, queries of history and compaction fail until a new SAS is deployed. Prometheus keeps its 7 days and
+  the sidecar uploads the missed blocks once it has a working SAS, as long as they have not expired locally.
+
+### Retention
+
+Retention is set per resolution on the compactor, from the block's end time, so data is kept for at least
+the listed time and at most until the whole block (up to 14 days) has expired:
+
+| Resolution | dev | uat | prod |
+|---|---|---|---|
+| Raw | 30 days | 30 days | 30 days |
+| 5m | 30 days | 30 days | 90 days |
+| 1h | 90 days | 90 days | 395 days (13 months) |
+| Prometheus local | 7 days | 7 days | 7 days |
+
+Every resolution is kept for more than 10 days, so blocks are down-sampled before they expire. Change them
+with `THANOS_RETENTION_RAW`, `THANOS_RETENTION_5M` and `THANOS_RETENTION_1H` in the environment's
+`observability-stack.env`.
+
+### Reading history
+
+The querier reads raw data unless a query asks otherwise; it does not choose a resolution by step
+(`--query.auto-downsampling` is off). That keeps Grafana's results unchanged: on 5m and 1h data,
+`last_over_time` returns a window average rather than the last sample, so the exact counter deltas of the
+tenant usage dashboards would be wrong on down-sampled data. Dashboards therefore see 30 days of raw data.
+
+To read older, down-sampled data, add `max_source_resolution` (`5m`, `1h` or `auto`) to a querier API
+request. The querier then uses the coarsest resolution allowed and fills gaps with finer data:
+
+```sh
+oc exec -n adsp-dev deploy/grafana -- curl -s -G 'http://thanos-query:10902/api/v1/query_range' \
+  --data-urlencode 'query=sum(up)' --data-urlencode 'max_source_resolution=1h' \
+  --data-urlencode "start=$(date -d '-60 days' +%s)" --data-urlencode "end=$(date +%s)" --data-urlencode 'step=1h'
+```
+
+### Storage and cost
+
+Measured on 2026-12-11 from each Prometheus' 7 days of compacted blocks (`prometheus_tsdb_storage_blocks_bytes`):
+
+| | dev | uat | prod |
+|---|---|---|---|
+| Head series | 123,047 | 105,613 | 2,603 |
+| Samples per second | 1,466 | 2,832 | 73 |
+| Raw blocks per day | 136 MB | 348 MB | 7.4 MB |
+| Raw, at retention | 4.1 GB | 10.4 GB | 0.2 GB |
+| 5m, at retention | 4.1 GB | 10.4 GB | 0.7 GB |
+| 1h, at retention | 1.8 GB | 4.7 GB | 0.4 GB |
+| Blocks awaiting compaction or deletion | 0.3 GB | 0.7 GB | < 0.1 GB |
+| **Total** | **about 10 GB** | **about 26 GB** | **about 1.4 GB** |
+| **Monthly cost (Hot, LRS)** | **about US$0.21** | **about US$0.52** | **about US$0.03** |
+
+- Down-sampling adds data rather than saving space: 5m and 1h blocks are copies kept alongside the raw ones.
+  A 5m block has about half the samples of raw but stores five aggregates that compress worse, and the same
+  index, so it is estimated at the raw size per day, and 1h at 15%. Confirm both with
+  `thanos tools bucket ls` (below) once the compactor has produced them.
+- Prod has few series today because few services send metrics there. At uat's volume, prod with its longer
+  retention would hold about 63 GB, about US$1.30 a month.
+- Prices are Azure Blob Hot LRS in Canada Central: US$0.02 per GB-month, write and list operations US$0.055
+  per 10,000, read operations far less. The sidecar writes a few objects per 2h block, and the compactor and
+  store gateway list the container every few minutes, so operations stay well under US$1 a month. GRS
+  redundancy roughly doubles the storage price.
+- Blob soft delete keeps deleted blocks, and is billed, for its retention period. The compactor rewrites raw
+  data about three times (8h, 2d and 14d blocks) and deletes the sources, so soft delete of N days adds about
+  3 x (raw per day) x N: for 7 days, about 3 GB in dev and 7 GB in uat. If blob versioning were on, deleted
+  blocks would be kept as versions with no lifecycle policy to remove them; `thanos-blob.cjs check` reports
+  both before rollout.
+
+### Checking it works
+
+```sh
+ns=adsp-dev
+# Blocks in object storage, with their resolution (0, 300000 = 5m, 3600000 = 1h) and time range.
+oc exec -n $ns deploy/thanos-compact -- thanos tools bucket ls -o wide --objstore.config-file=/etc/thanos/objstore.yml
+# Data older than Prometheus' 7 days, through the querier.
+oc exec -n $ns deploy/grafana -- curl -s -G 'http://thanos-query:10902/api/v1/query' \
+  --data-urlencode 'query=count(up offset 10d)'
+```
+
+Watch these in the `Prometheus` datasource (job `thanos`):
+
+| Metric | Healthy |
+|---|---|
+| `thanos_shipper_uploads_total`, `thanos_shipper_upload_failures_total` | Uploads rise every 2 hours; failures stay flat. |
+| `thanos_compact_halted` | `0`. `1` means the compactor stopped, usually on overlapping blocks, and retention is not applied until it is fixed. |
+| `thanos_compact_iterations_total` | Rises every `--wait-interval` (5m). |
+| `thanos_objstore_bucket_operation_failures_total` | Flat. A rise on every component usually means the SAS expired or was revoked. |
+| `thanos_bucket_store_blocks_loaded` | Rises as blocks are uploaded, and falls when the compactor replaces or deletes them. |
 
 ## Evaluation Notes
 
@@ -583,5 +772,6 @@ case checked, and the CS-6032 verification counts in dev and uat.
 Gauges that every replica reports from a shared database count (`adsp_form_drafts_outstanding`,
 `adsp_file_stored_files`, `adsp_file_stored_bytes`) take `max` across replicas, never `sum`.
 
-Prometheus keeps 7 days. For a longer range the value before the range is no longer stored, so a count
-falls back to each pod's whole counter value in the range and is not reliable.
+Grafana reads raw data through the Thanos querier, which keeps it for 30 days (see
+[Long-term metrics](#long-term-metrics)). For a longer range the value before the range is no longer stored,
+so a count falls back to each pod's whole counter value in the range and is not reliable.
