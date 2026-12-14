@@ -121,7 +121,7 @@ describe('application registration router', () => {
     );
     store.change.mockImplementation(async (registeringTenantId, clientId, apply) => {
       const matches = isOf(registeringTenantId, clientId);
-      const changed = apply(registry.find(matches));
+      const changed = apply(registry.find(matches), registry);
       registry = [...registry.filter((registration) => !matches(registration)), ...(changed ? [changed] : [])];
       return changed;
     });

@@ -157,6 +157,40 @@ export function isTenantScope(value: unknown): value is TenantScope {
   );
 }
 
+/**
+ * Finds a registration of another registering tenant for the same client whose scope shares a tenant with the
+ * candidate's scope. The proxy cannot choose between two such registrations for a token of that tenant.
+ */
+export function findOverlap(
+  candidate: ApplicationRegistration,
+  registrations: ApplicationRegistration[],
+): { registration: ApplicationRegistration; tenantId: string } | undefined {
+  const tenantsOf = (scope: TenantScope) => (scope.type === 'all' ? null : scope.tenantIds);
+  const sharedTenant = (a: TenantScope, b: TenantScope) => {
+    const [tenantsA, tenantsB] = [tenantsOf(a), tenantsOf(b)];
+    if (!tenantsA && !tenantsB) {
+      return 'all';
+    }
+    if (!tenantsA || !tenantsB) {
+      return (tenantsA ?? tenantsB)[0];
+    }
+    return tenantsA.find((tenantId) => tenantsB.includes(tenantId));
+  };
+
+  for (const registration of registrations) {
+    if (
+      registration.clientId === candidate.clientId &&
+      registration.registeringTenantId !== candidate.registeringTenantId
+    ) {
+      const tenantId = sharedTenant(candidate.tenantScope, registration.tenantScope);
+      if (tenantId) {
+        return { registration, tenantId };
+      }
+    }
+  }
+  return undefined;
+}
+
 export function normalizeRoles(roles: RegistrationRoles): RegistrationRoles {
   return Object.entries(roles).reduce<RegistrationRoles>((normalized, [role, permissionIds]) => {
     const unique = [...new Set(permissionIds)];

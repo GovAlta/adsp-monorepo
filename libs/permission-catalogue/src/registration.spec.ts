@@ -1,10 +1,13 @@
 import { AjvValidationService } from '@core-services/core-common';
 import type { Logger } from 'winston';
 import {
+  ApplicationRegistration,
   applicationRegistrationsSchema,
   applicationRegistrySchema,
+  findOverlap,
   findRegistrationIssues,
   isTenantScope,
+  TenantScope,
   normalizeRoles,
   validateRegistration,
 } from './registration';
@@ -194,5 +197,44 @@ describe('isTenantScope', () => {
     { type: 'selected', tenantIds: [5] },
   ])('rejects %j', (scope) => {
     expect(isTenantScope(scope)).toBe(false);
+  });
+});
+
+describe('findOverlap', () => {
+  const acme = 'urn:ads:platform:tenant-service:v2:/tenants/acme';
+  const beta = 'urn:ads:platform:tenant-service:v2:/tenants/beta';
+  const of = (
+    registeringTenantId: string,
+    tenantScope: TenantScope,
+    clientId = 'intake-app',
+  ): ApplicationRegistration => ({
+    registeringTenantId,
+    tenantScope,
+    clientId,
+    enabled: false,
+    roles: {},
+  });
+  const inAcme = of(acme, { type: 'selected', tenantIds: [acme] });
+
+  it('finds a core registration of the same client that applies in all tenants', () => {
+    const core = of('core', { type: 'all' });
+    expect(findOverlap(inAcme, [core])).toEqual({ registration: core, tenantId: acme });
+  });
+
+  it('finds a tenant registration in a core scope that names that tenant', () => {
+    const core = of('core', { type: 'selected', tenantIds: [beta, acme] });
+    expect(findOverlap(core, [inAcme])).toEqual({ registration: inAcme, tenantId: acme });
+  });
+
+  it('finds nothing for another client, the same registering tenant, an empty scope or other tenants', () => {
+    expect(findOverlap(inAcme, [of('core', { type: 'all' }, 'other-app')])).toBeUndefined();
+    expect(findOverlap(inAcme, [of(acme, { type: 'selected', tenantIds: [acme] })])).toBeUndefined();
+    expect(findOverlap(of('core', { type: 'selected', tenantIds: [] }), [inAcme])).toBeUndefined();
+    expect(findOverlap(inAcme, [of('core', { type: 'selected', tenantIds: [beta] })])).toBeUndefined();
+  });
+
+  it('gives all as the shared tenant when both registrations apply in all tenants', () => {
+    const core = of('core', { type: 'all' });
+    expect(findOverlap(of(acme, { type: 'all' }), [core])).toEqual({ registration: core, tenantId: 'all' });
   });
 });

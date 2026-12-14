@@ -69,7 +69,10 @@ describe('application registration router documented behaviour', () => {
     jest.resetAllMocks();
     store.list.mockImplementation(async () => stored());
     store.change.mockImplementation(async (_registeringTenantId, clientId, apply) =>
-      apply(stored().find((registration) => registration.clientId === clientId)),
+      apply(
+        stored().find((registration) => registration.clientId === clientId),
+        stored(),
+      ),
     );
     keycloak.listClients.mockResolvedValue([
       {
