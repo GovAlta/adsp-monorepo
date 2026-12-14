@@ -1,26 +1,44 @@
 import React, { FunctionComponent, useCallback, useEffect, useMemo, useState } from 'react';
-import { GoabButton, GoabButtonGroup, GoabCallout, GoabCircularProgress, GoabModal } from '@abgov/react-components';
+import {
+  GoabButton,
+  GoabButtonGroup,
+  GoabCallout,
+  GoabCircularProgress,
+  GoabFormItem,
+  GoabModal,
+  GoabRadioGroup,
+  GoabRadioItem,
+} from '@abgov/react-components';
+import type { GoabRadioGroupOnChangeDetail } from '@abgov/ui-components-common';
 import type { RegistrableClient, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import { useDispatch, useSelector } from 'react-redux';
 import styled from 'styled-components';
 import type { AppDispatch, RootState } from '@store/index';
 import { getAccessToken } from '@store/tenant/actions';
+import { CoreSessionExpiredError } from '@lib/coreSession';
+import { useCoreSession } from '../permissionCatalogue/useCoreSession';
 import { AddRegistrationModal } from './AddRegistrationModal';
-import { RegistrationApi, RegistrationNotFoundError } from './registrationApi';
-import { createRegistrationApi } from './registrationHttpApi';
+import { RegistrationApi, RegistrationNotFoundError, RegistrationTenant } from './registrationApi';
+import { createRegistrationApi, RegistrationApiMode } from './registrationHttpApi';
 import { RegistrationsTable } from './RegistrationsTable';
 import { RegistrationEditor } from './RegistrationEditor';
 import { EditTarget, REGISTRATION_GONE_MESSAGE } from './types';
 
+const SESSION_EXPIRED_MESSAGE = 'Your ADSP admin session expired. Sign in again, then save.';
+
 interface ViewProps {
   api: RegistrationApi;
+  mode: RegistrationApiMode;
+  onSignIn?: () => void;
 }
 
-const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => {
+const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode, onSignIn }) => {
   const [registrations, setRegistrations] = useState<RegistrationView[]>([]);
   const [catalogue, setCatalogue] = useState<TenantCatalogue>({ groups: [], permissions: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [signIn, setSignIn] = useState(false);
+  const [tenants, setTenants] = useState<RegistrationTenant[]>();
   const [notice, setNotice] = useState<string>();
   const [editing, setEditing] = useState<EditTarget>();
   const [deleting, setDeleting] = useState<RegistrationView>();
@@ -28,19 +46,31 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
   const [clientsError, setClientsError] = useState<string>();
   const [adding, setAdding] = useState(false);
 
+  const showError = (err: unknown) => {
+    const expired = err instanceof CoreSessionExpiredError;
+    setError(expired ? SESSION_EXPIRED_MESSAGE : (err as Error).message);
+    setSignIn(expired);
+  };
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [views, loadedCatalogue] = await Promise.all([api.list(), api.getCatalogue()]);
+      const [views, loadedCatalogue, loadedTenants] = await Promise.all([
+        api.list(),
+        api.getCatalogue(),
+        mode === 'core' ? api.listTenants() : Promise.resolve(undefined),
+      ]);
       setRegistrations(views);
       setCatalogue(loadedCatalogue);
+      setTenants(loadedTenants);
       setError(undefined);
+      setSignIn(false);
     } catch (err) {
-      setError((err as Error).message);
+      showError(err);
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, mode]);
 
   // The client list is read from Keycloak and can be slow, so it loads with the tab, not when the dialog opens.
   const loadClients = useCallback(async () => {
@@ -69,7 +99,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
         setNotice(REGISTRATION_GONE_MESSAGE);
         await load();
       } else {
-        setError((err as Error).message);
+        showError(err);
         return;
       }
     }
@@ -82,6 +112,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
         api={api}
         target={editing}
         catalogue={catalogue}
+        tenants={tenants}
         onDone={(_saved, doneNotice) => {
           setEditing(undefined);
           setNotice(doneNotice);
@@ -108,6 +139,13 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
       {error && (
         <GoabCallout type="emergency" heading="Application registrations" mb="l" testId="registrations-error">
           {error}
+          {signIn && onSignIn && (
+            <GoabButtonGroup alignment="start" mt="s">
+              <GoabButton type="secondary" size="compact" onClick={onSignIn} testId="registrations-sign-in">
+                Sign in
+              </GoabButton>
+            </GoabButtonGroup>
+          )}
         </GoabCallout>
       )}
       {notice && (
@@ -126,6 +164,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
           <RegistrationsTable
             registrations={registrations}
             catalogue={catalogue}
+            tenants={tenants}
             onEdit={(view) => setEditing({ view })}
             onDelete={(view) => setDeleting(view)}
           />
@@ -184,22 +223,85 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api }) => 
   );
 };
 
-const ConnectedApplicationRegistrationsTab: FunctionComponent = () => {
-  const dispatch = useDispatch<AppDispatch>();
-  const baseUrl = useSelector((state: RootState) => state.config.serviceUrls?.applicationRegistrationApiUrl);
-  const api = useMemo(
-    () =>
-      createRegistrationApi(
-        () => baseUrl,
-        () => dispatch(getAccessToken()),
-      ),
-    [baseUrl, dispatch],
+interface TabProps {
+  tenantApi?: RegistrationApi;
+  coreApi?: RegistrationApi;
+  tenantName?: string;
+  onSignIn?: () => void;
+}
+
+// An ADSP admin who is also a tenant admin switches between the tenant's registrations and the core ones.
+const RegistrationsTabView: FunctionComponent<TabProps> = ({ tenantApi, coreApi, tenantName, onSignIn }) => {
+  const [mode, setMode] = useState<RegistrationApiMode>(tenantApi ? 'tenant' : 'core');
+  const api = mode === 'core' ? coreApi : tenantApi;
+  return (
+    <>
+      {tenantApi && coreApi && (
+        <GoabFormItem label="Registrations of" mb="l">
+          <GoabRadioGroup
+            name="registration-mode"
+            value={mode}
+            orientation="horizontal"
+            onChange={(detail: GoabRadioGroupOnChangeDetail) => setMode(detail.value as RegistrationApiMode)}
+            testId="registration-mode"
+          >
+            <GoabRadioItem value="tenant" label={tenantName || 'This tenant'} />
+            <GoabRadioItem value="core" label="Core (ADSP platform apps)" />
+          </GoabRadioGroup>
+        </GoabFormItem>
+      )}
+      {api && <ApplicationRegistrationsView key={mode} api={api} mode={mode} onSignIn={onSignIn} />}
+    </>
   );
-  return <ApplicationRegistrationsView api={api} />;
 };
 
-export const ApplicationRegistrationsTab: FunctionComponent<{ api?: RegistrationApi }> = ({ api }) =>
-  api ? <ApplicationRegistrationsView api={api} /> : <ConnectedApplicationRegistrationsTab />;
+const ConnectedApplicationRegistrationsTab: FunctionComponent<{ showTenant: boolean; showCore: boolean }> = ({
+  showTenant,
+  showCore,
+}) => {
+  const dispatch = useDispatch<AppDispatch>();
+  const baseUrl = useSelector((state: RootState) => state.config.serviceUrls?.applicationRegistrationApiUrl);
+  const tenantName = useSelector((state: RootState) => state.tenant?.name);
+  const { client } = useCoreSession();
+  const tenantApi = useMemo(
+    () =>
+      showTenant
+        ? createRegistrationApi(
+            () => baseUrl,
+            () => dispatch(getAccessToken()),
+          )
+        : undefined,
+    [baseUrl, dispatch, showTenant],
+  );
+  const coreApi = useMemo(
+    () =>
+      showCore && client
+        ? createRegistrationApi(
+            () => baseUrl,
+            () => client.getToken(),
+            { mode: 'core' },
+          )
+        : undefined,
+    [baseUrl, client, showCore],
+  );
+  return (
+    <RegistrationsTabView
+      tenantApi={tenantApi}
+      coreApi={coreApi}
+      tenantName={tenantName}
+      onSignIn={client ? () => client.login() : undefined}
+    />
+  );
+};
+
+export const ApplicationRegistrationsTab: FunctionComponent<
+  TabProps & { showTenant?: boolean; showCore?: boolean }
+> = ({ showTenant = true, showCore = false, ...props }) =>
+  props.tenantApi || props.coreApi ? (
+    <RegistrationsTabView {...props} />
+  ) : (
+    <ConnectedApplicationRegistrationsTab showTenant={showTenant} showCore={showCore} />
+  );
 
 const Toolbar = styled.div`
   margin-bottom: var(--goa-space-xl);
