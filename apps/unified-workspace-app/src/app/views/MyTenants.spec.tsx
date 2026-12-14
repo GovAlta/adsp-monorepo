@@ -193,21 +193,12 @@ describe('MyTenants', () => {
 
     test('shows the services in use of a connected tenant', async () => {
       connectedTo('connected');
-      jest.mocked(getServicesInUse).mockResolvedValue({ inUse: ['Form', 'Event'], unchecked: [] });
+      jest.mocked(getServicesInUse).mockResolvedValue(['Form', 'Event']);
       const { container } = await renderMyTenants({}, oneMemberTenant);
 
       await waitFor(() => expect(container.querySelector('goa-badge[content="Form"]')).not.toBeNull());
       expect(container.querySelector('goa-badge[content="Event"]')).not.toBeNull();
       expect(getServicesInUse).toHaveBeenCalledWith('urn:t1');
-    });
-
-    test("says when services couldn't be checked with the user's access", async () => {
-      connectedTo('connected');
-      jest.mocked(getServicesInUse).mockResolvedValue({ inUse: [], unchecked: ['File', 'Form'] });
-      await renderMyTenants({}, oneMemberTenant);
-
-      expect(await screen.findByText("Your access in this tenant can't check: File, Form")).toBeTruthy();
-      expect(screen.queryByText('No services in use yet')).toBeNull();
     });
 
     test("doesn't offer Connect for a tenant that refused the sign-in", async () => {

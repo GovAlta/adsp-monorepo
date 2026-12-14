@@ -122,37 +122,24 @@ function TenantRoleDetails({ roles }: { roles: string[] }) {
 }
 
 function ServicesInUse({ tenantId }: { tenantId: string }) {
-  const [services, setServices] = useState<{ inUse: string[]; unchecked: string[] }>();
+  const [inUse, setInUse] = useState<string[]>();
 
   useEffect(() => {
     let active = true;
-    getServicesInUse(tenantId).then((result) => active && setServices(result));
+    getServicesInUse(tenantId).then((names) => active && setInUse(names));
     return () => {
       active = false;
     };
   }, [tenantId]);
 
-  if (!services) return null;
-  const { inUse, unchecked } = services;
+  if (!inUse || inUse.length === 0) return null;
   return (
     <div className="tenant-services">
-      {inUse.length > 0 && (
-        <div className="chip-row">
-          {inUse.map((name) => (
-            <GoabBadge key={name} type="information" emphasis="subtle" content={name} />
-          ))}
-        </div>
-      )}
-      {inUse.length === 0 && unchecked.length === 0 && (
-        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-          No services in use yet
-        </GoabText>
-      )}
-      {unchecked.length > 0 && (
-        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-          {`Your access in this tenant can't check: ${unchecked.join(', ')}`}
-        </GoabText>
-      )}
+      <div className="chip-row">
+        {inUse.map((name) => (
+          <GoabBadge key={name} type="information" emphasis="subtle" content={name} />
+        ))}
+      </div>
     </div>
   );
 }
