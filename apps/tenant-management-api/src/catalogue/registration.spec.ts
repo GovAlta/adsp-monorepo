@@ -1,9 +1,5 @@
 import { ConfigurationClient } from '@core-services/core-common';
-import {
-  applicationRegistrationsSchema,
-  applicationRegistrySchema,
-  permissionCatalogueSchema,
-} from '@core-services/permission-catalogue';
+import { applicationRegistrySchema, permissionCatalogueSchema } from '@core-services/permission-catalogue';
 import { registerCatalogueDefinition } from './registration';
 
 describe('registerCatalogueDefinition', () => {
@@ -12,7 +8,7 @@ describe('registerCatalogueDefinition', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('adds the catalogue and registration definitions to the core definitions in one update', async () => {
+  it('adds only the catalogue and registry definitions to the core definitions, in one update', async () => {
     const update = jest.spyOn(ConfigurationClient.prototype, 'updateCoreEntries').mockResolvedValue({});
 
     await registerCatalogueDefinition(directory, tokenProvider);
@@ -22,11 +18,6 @@ describe('registerCatalogueDefinition', () => {
       'platform:permission-catalogue': {
         configurationSchema: permissionCatalogueSchema,
         description: expect.stringContaining('Permissions'),
-      },
-      'platform:application-registrations': {
-        configurationSchema: applicationRegistrationsSchema,
-        description:
-          'Applications of the tenant that the ADSP Proxy authorizes by application role, and the permissions each role grants.',
       },
       'platform:application-registry': {
         configurationSchema: applicationRegistrySchema,

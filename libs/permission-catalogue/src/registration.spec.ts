@@ -2,7 +2,6 @@ import { AjvValidationService } from '@core-services/core-common';
 import type { Logger } from 'winston';
 import {
   ApplicationRegistration,
-  applicationRegistrationsSchema,
   applicationRegistrySchema,
   findOverlap,
   findRegistrationIssues,
@@ -88,57 +87,6 @@ describe('findRegistrationIssues', () => {
       unknownRoles: [],
       unknownPermissions: [],
     });
-  });
-});
-
-describe('applicationRegistrationsSchema', () => {
-  const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
-  const service = new AjvValidationService(logger);
-  service.setSchema('platform:application-registrations', applicationRegistrationsSchema);
-  const validate = (value: unknown) => () =>
-    service.validate('registrations', 'platform:application-registrations', value);
-  const valid = () => ({
-    'form-admin-app': {
-      clientId: 'form-admin-app',
-      enabled: true,
-      roles: {
-        'form-reviewer': ['form.read', 'formSubmission.read'],
-        'form-supervisor': ['formDefinition.read'],
-      },
-      lastChange: { userId: 'u-1', userName: 'Jane Admin', at: '2026-12-10T22:00:00.000Z' },
-    },
-  });
-
-  it('accepts the design example', () => {
-    expect(validate(valid())).not.toThrow();
-  });
-
-  it('accepts an empty document', () => {
-    expect(validate({})).not.toThrow();
-  });
-
-  it('rejects a registration without enabled', () => {
-    const document = valid();
-    delete document['form-admin-app'].enabled;
-    expect(validate(document)).toThrow();
-  });
-
-  it('rejects an empty permission list', () => {
-    const document = valid();
-    document['form-admin-app'].roles['form-reviewer'] = [];
-    expect(validate(document)).toThrow();
-  });
-
-  it('rejects a duplicate permission ID', () => {
-    const document = valid();
-    document['form-admin-app'].roles['form-reviewer'] = ['form.read', 'form.read'];
-    expect(validate(document)).toThrow();
-  });
-
-  it('rejects an extra property', () => {
-    const document = valid();
-    document['form-admin-app']['note'] = 'x';
-    expect(validate(document)).toThrow();
   });
 });
 

@@ -1,7 +1,5 @@
 import type { CatalogueChange, CatalogueError, Permission, PermissionGroup } from './types';
 
-export const APPLICATION_REGISTRATIONS_NAMESPACE = 'platform';
-export const APPLICATION_REGISTRATIONS_NAME = 'application-registrations';
 export const APPLICATION_REGISTRY_NAMESPACE = 'platform';
 export const APPLICATION_REGISTRY_NAME = 'application-registry';
 export const CORE_REGISTERING_TENANT = 'core';
@@ -23,12 +21,6 @@ export interface ApplicationRegistration {
 export interface ApplicationRegistry {
   registrations: ApplicationRegistration[];
 }
-
-// The per-tenant documents that CS-5916 wrote, kept until CS-6111 moves them into the registry.
-export type LegacyApplicationRegistrations = Record<
-  string,
-  Omit<ApplicationRegistration, 'registeringTenantId' | 'tenantScope'>
->;
 
 export interface RegistrationIssues {
   clientMissing: boolean;
@@ -86,16 +78,6 @@ const registrationProperties = {
       userName: { type: 'string' },
       at: { type: 'string' },
     },
-  },
-};
-
-export const applicationRegistrationsSchema: Record<string, unknown> = {
-  type: 'object',
-  additionalProperties: {
-    type: 'object',
-    required: ['clientId', 'enabled', 'roles'],
-    additionalProperties: false,
-    properties: registrationProperties,
   },
 };
 
