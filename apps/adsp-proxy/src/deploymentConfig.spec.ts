@@ -139,6 +139,18 @@ describe('deployment configuration', () => {
     expect(container.readinessProbe?.httpGet?.path).toBe('/health');
   });
 
+  it('reads its service account settings from the adsp-proxy ConfigMap and Secret', () => {
+    const container = readProxyContainer();
+
+    expect(container.envFrom).toEqual(
+      expect.arrayContaining([
+        { configMapRef: { name: '${APP_NAME}' } },
+        { configMapRef: { name: 'directory-overrides' } },
+        { secretRef: { name: '${APP_NAME}' } },
+      ]),
+    );
+  });
+
   it('lets only the proxy API pods and kubelet probes reach locked pods, on the API port only', () => {
     const policy = parse(readFileSync(join(OPENSHIFT, 'network', 'adsp-proxy-lock.yml'), 'utf8'));
 
