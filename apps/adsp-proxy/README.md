@@ -132,12 +132,15 @@ Do these steps in each environment before a proxy image with the configuration l
    ```sh
    oc create secret generic adsp-proxy --from-literal=CLIENT_SECRET='<client secret>'
    ```
-7. After the proxy deploys, make sure that the pods become ready:
+7. After the proxy deploys, make sure that each pod is ready and loaded its configuration:
    ```sh
    oc rollout status deployment/adsp-proxy --timeout=120s
-   oc logs deployment/adsp-proxy | grep -E 'Loaded|cannot load|not valid'
+   oc get pods -l app=adsp-proxy
+   for pod in $(oc get pods -l app=adsp-proxy -o name); do
+     echo "$pod"; oc logs "$pod" | grep -E 'Loaded|no active revision|cannot load|not valid'
+   done
    ```
-   Expected: the rollout completes. The log shows `Loaded application registry revision` and `Loaded permission catalogue revision`, and no `cannot load`.
+   Expected: the rollout completes, and each pod is `1/1` ready. Each pod logs `Loaded application registry revision`. It also logs `Loaded permission catalogue revision`, or `has no active revision` when the environment has no active catalogue. A `cannot load` line before these lines is a failure that a later poll corrected.
 
 ## Runbook
 
