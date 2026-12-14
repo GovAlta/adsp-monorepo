@@ -1,11 +1,15 @@
 import { expectSaga } from 'redux-saga-test-plan';
 import { KeycloakApi } from '@store/access/api';
 import { ERROR_NOTIFICATION } from '@store/notifications/actions';
-import { FetchRealmRolesFailed, FetchRealmRolesSuccess } from './actions';
-import { fetchRealmRoles, getAccessToken } from './sagas';
+import { CreateTenant, FetchRealmRolesFailed, FetchRealmRolesSuccess, TenantCreationLimitReached } from './actions';
+import { TenantApi, TenantRequestError } from './api';
+import { createTenant, fetchRealmRoles, getAccessToken } from './sagas';
 
 const state = {
-  config: { keycloakApi: { url: 'https://keycloak.example/auth/admin/realms' } },
+  config: {
+    keycloakApi: { url: 'https://keycloak.example/auth/admin/realms' },
+    tenantApi: { host: 'https://tenant.example' },
+  },
   session: { realm: 'tenant-realm' },
   tenant: { realmRoles: null },
 };
@@ -64,5 +68,37 @@ describe('fetchRealmRoles', () => {
 
     // Assert
     expect(getRoles).not.toHaveBeenCalled();
+  });
+});
+
+describe('createTenant', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('reports the creation limit instead of notifying when the API answers 429', async () => {
+    // Arrange
+    const message = 'You can create up to 3 tenants and you already administer 3.';
+    jest.spyOn(TenantApi.prototype, 'createTenant').mockRejectedValue(new TenantRequestError(message, 429));
+
+    // Act / Assert
+    await expectSaga(createTenant, CreateTenant('fourth'))
+      .withState(state)
+      .provide(provideToken)
+      .put(TenantCreationLimitReached(message))
+      .not.put.like({ action: { type: ERROR_NOTIFICATION } })
+      .run();
+  });
+
+  it('notifies for other create errors', async () => {
+    // Arrange
+    const message = 'This tenant name has already been used. Please enter a different tenant name.';
+    jest.spyOn(TenantApi.prototype, 'createTenant').mockRejectedValue(new TenantRequestError(message, 400));
+
+    // Act / Assert
+    await expectSaga(createTenant, CreateTenant('taken'))
+      .withState(state)
+      .provide(provideToken)
+      .put.like({ action: { type: ERROR_NOTIFICATION } })
+      .not.put(TenantCreationLimitReached(message))
+      .run();
   });
 });

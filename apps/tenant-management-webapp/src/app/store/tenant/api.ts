@@ -14,6 +14,13 @@ interface CheckIdPInCoreResponse {
   hasDefaultIdpInCore: string;
 }
 
+/** Carries the server's errorMessage and the HTTP status, so callers can react to specific statuses. */
+export class TenantRequestError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
+
 export class TenantApi {
   private http: AxiosInstance;
   constructor(config: TenantApiConfig, token: string) {
@@ -36,7 +43,7 @@ export class TenantApi {
         name: name,
       })
       .catch(function (error) {
-        throw new Error(error?.response?.data.errorMessage);
+        throw new TenantRequestError(error?.response?.data.errorMessage, error?.response?.status);
       });
     return res.data;
   }
