@@ -1,9 +1,10 @@
 import type { RequestHandler } from 'express';
 import * as request from 'supertest';
-import { adspGet, getServiceToken } from './adsp/client';
+import { adspGet, adspPatch, getServiceToken } from './adsp/client';
 import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
 import type { PlatformRole } from './session/router';
+import { testUser } from './testing';
 
 jest.mock('./adsp/client', () => ({
   ...jest.requireActual('./adsp/client'),
@@ -16,7 +17,7 @@ const signedInAs =
   (platformRole?: PlatformRole): RequestHandler =>
   (req, _res, next) => {
     if (platformRole) {
-      req.user = { id: 'user-1', name: 'Pat', email: 'pat@gov.ab.ca', roles: [], platformRole, token: 'user-token' };
+      req.user = testUser({ platformRole });
     }
     next();
   };
@@ -57,14 +58,14 @@ describe('workspace API access', () => {
   it.each([...signedInRoutes, ...platformRoutes, '/api/a-route-added-later'])(
     'rejects %s without a signed-in user',
     async (path) => {
-      const res = await request(createApp(signedInAs())).get(path);
+      const res = await request(createApp(signedInAs(), jest.fn())).get(path);
 
       expect(res.status).toBe(401);
     },
   );
 
   it.each(platformRoutes)('rejects %s for a user without a platform role', async (path) => {
-    const res = await request(createApp(signedInAs('none'))).get(path);
+    const res = await request(createApp(signedInAs('none'), jest.fn())).get(path);
 
     expect(res.status).toBe(403);
   });
@@ -74,7 +75,7 @@ describe('workspace API access', () => {
     ['put', '/api/announcements/ann-1'],
     ['delete', '/api/announcements/ann-1'],
   ] as const)('rejects %s %s for a user without a platform role', async (method, path) => {
-    const res = await request(createApp(signedInAs('none')))
+    const res = await request(createApp(signedInAs('none'), jest.fn()))
       [method](path)
       .send({ title: 't', body: 'b' });
 
@@ -82,15 +83,23 @@ describe('workspace API access', () => {
   });
 
   it('lets platform users post an announcement without a passphrase', async () => {
-    const res = await request(createApp(signedInAs('operator')))
+    const res = await request(createApp(signedInAs('operator'), jest.fn()))
       .post('/api/announcements')
       .send({ title: 'Maintenance', body: 'Tonight' });
 
     expect(res.status).toBe(201);
   });
 
+  it("writes announcements with the platform user's own token", async () => {
+    await request(createApp(signedInAs('operator'), jest.fn()))
+      .post('/api/announcements')
+      .send({ title: 'Maintenance', body: 'Tonight' });
+
+    expect(adspPatch).toHaveBeenCalledWith(expect.any(String), expect.anything(), 'user-token');
+  });
+
   it('rejects a title over 200 characters', async () => {
-    const res = await request(createApp(signedInAs('operator')))
+    const res = await request(createApp(signedInAs('operator'), jest.fn()))
       .post('/api/announcements')
       .send({ title: 'a'.repeat(201), body: 'b' });
 
@@ -98,7 +107,7 @@ describe('workspace API access', () => {
   });
 
   it('rejects a body over 5000 characters', async () => {
-    const res = await request(createApp(signedInAs('operator')))
+    const res = await request(createApp(signedInAs('operator'), jest.fn()))
       .post('/api/announcements')
       .send({ title: 't', body: 'b'.repeat(5001) });
 
@@ -106,7 +115,7 @@ describe('workspace API access', () => {
   });
 
   it('keeps the health check public', async () => {
-    const res = await request(createApp(signedInAs())).get('/health');
+    const res = await request(createApp(signedInAs(), jest.fn())).get('/health');
 
     expect(res.status).toBe(200);
   });
@@ -137,7 +146,7 @@ describe('GET /api/tenants', () => {
   });
 
   it("gives users without a platform role only their tenants, read with the user's own token", async () => {
-    const res = await request(createApp(signedInAs('none'))).get('/api/tenants');
+    const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/tenants');
 
     expect(res.body).toMatchObject({
       tenants: [{ id: 'urn:t1', name: 'Tenant 1', realm: 'r1', status: 'active', roles: tenantAdmin }],
@@ -149,7 +158,7 @@ describe('GET /api/tenants', () => {
   });
 
   it('gives platform users every tenant, read with their own token, with their roles where they are a member', async () => {
-    const res = await request(createApp(signedInAs('operator'))).get('/api/tenants');
+    const res = await request(createApp(signedInAs('operator'), jest.fn())).get('/api/tenants');
 
     expect(
       res.body.tenants.map(({ realm, roles }: { realm: string; roles: string[] | null }) => [realm, roles]),
@@ -164,22 +173,22 @@ describe('GET /api/tenants', () => {
   it('says when memberships are unavailable instead of failing', async () => {
     tenantServiceReturns(new Error('HTTP 401'));
 
-    const user = await request(createApp(signedInAs('none'))).get('/api/tenants');
-    const operator = await request(createApp(signedInAs('operator'))).get('/api/tenants');
+    const user = await request(createApp(signedInAs('none'), jest.fn())).get('/api/tenants');
+    const operator = await request(createApp(signedInAs('operator'), jest.fn())).get('/api/tenants');
 
     expect(user.body).toMatchObject({ tenants: [], membershipsAvailable: false });
     expect(operator.body).toMatchObject({ total: 2, membershipsAvailable: false });
   });
 
   it('never returns tenant admin emails', async () => {
-    const res = await request(createApp(signedInAs('admin'))).get('/api/tenants');
+    const res = await request(createApp(signedInAs('admin'), jest.fn())).get('/api/tenants');
 
     expect(res.body.tenants).toHaveLength(2);
     expect(JSON.stringify(res.body)).not.toContain('admin@gov.ab.ca');
   });
 
   it('links each tenant to its tenant admin page from the directory', async () => {
-    const res = await request(createApp(signedInAs('admin'))).get('/api/tenants');
+    const res = await request(createApp(signedInAs('admin'), jest.fn())).get('/api/tenants');
 
     expect(res.body.tenants[0].openUrl).toBe('https://tmw.example/admin?realm=r1');
   });
@@ -189,7 +198,7 @@ describe('GET /api/links', () => {
   const groupIds = (body: { groups: Array<{ id: string }> }) => body.groups.map((group) => group.id);
 
   it('builds app and service links from the directory', async () => {
-    const res = await request(createApp(signedInAs('none'))).get('/api/links');
+    const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
 
     expect(res.body.tenantAdminUrl).toBe('https://tmw.example');
     const apps = res.body.groups.find((group: { id: string }) => group.id === 'apps');
@@ -202,8 +211,8 @@ describe('GET /api/links', () => {
   });
 
   it('shows infrastructure links to platform users only', async () => {
-    const user = await request(createApp(signedInAs('none'))).get('/api/links');
-    const operator = await request(createApp(signedInAs('operator'))).get('/api/links');
+    const user = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
+    const operator = await request(createApp(signedInAs('operator'), jest.fn())).get('/api/links');
 
     expect(groupIds(user.body)).not.toContain('infra');
     expect(groupIds(operator.body)).toContain('infra');
@@ -213,10 +222,10 @@ describe('GET /api/links', () => {
 describe('API rate limits', () => {
   it('limits each user to 600 API requests per 5 minutes', async () => {
     const signedInAsHeader: RequestHandler = (req, _res, next) => {
-      req.user = { id: req.get('x-test-user') ?? '', roles: [], platformRole: 'none', token: 't' };
+      req.user = testUser({ id: req.get('x-test-user') ?? '' });
       next();
     };
-    const app = createApp(signedInAsHeader);
+    const app = createApp(signedInAsHeader, jest.fn());
     for (let i = 0; i < 600; i++) {
       await request(app).get('/api/a-route-added-later').set('x-test-user', 'user-1');
     }
@@ -230,7 +239,7 @@ describe('API rate limits', () => {
 
   it('limits the adoption scan to 10 requests per 5 minutes per user', async () => {
     jest.mocked(adspGet).mockResolvedValue({ results: [] });
-    const app = createApp(signedInAs('operator'));
+    const app = createApp(signedInAs('operator'), jest.fn());
     for (let i = 0; i < 10; i++) {
       await request(app).get('/api/services/adoption?force=true');
     }
@@ -243,7 +252,7 @@ describe('API rate limits', () => {
 
 describe('security headers', () => {
   it('sends a content security policy', async () => {
-    const res = await request(createApp(signedInAs())).get('/health');
+    const res = await request(createApp(signedInAs(), jest.fn())).get('/health');
 
     expect(res.headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'");
   });

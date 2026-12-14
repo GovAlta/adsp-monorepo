@@ -61,7 +61,8 @@ describe('createAuthenticate', () => {
       email: 'pat@gov.ab.ca',
       roles: ['offline_access', 'urn:ads:platform:unified-workspace-app:platform-admin'],
       platformRole: 'admin',
-      token,
+      isCore: true,
+      token: expect.objectContaining({ bearer: token, sub: 'user-1' }),
     });
   });
 
