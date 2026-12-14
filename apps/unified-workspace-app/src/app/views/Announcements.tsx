@@ -22,6 +22,7 @@ import type { BroadcastTenantOption } from '../components/BroadcastTenantPicker'
 import { EmptyState } from '../components/EmptyState';
 import { LevelBadge } from '../components/LevelBadge';
 import { PageHeader } from '../components/PageHeader';
+import { errorMessage, responseError } from '../apiError';
 import { apiFetch } from '../tokenHandler';
 import type { SessionResponse } from '../types';
 import { useApi } from '../useApi';
@@ -89,11 +90,8 @@ export function Announcements({ session }: AnnouncementsProps) {
     setLoading(true);
     setError(null);
     fetch('/api/announcements')
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await responseError(r));
         return r.json();
       })
       .then((d) => setItems(d.announcements ?? []))
@@ -122,7 +120,7 @@ export function Announcements({ session }: AnnouncementsProps) {
             "Your account doesn't have write access to Announcements configuration yet. Ask the platform team to grant the configuration-admin role on configuration-service.",
           );
         }
-        throw new Error(body?.error ?? `HTTP ${r.status}`);
+        throw new Error(errorMessage(r.status, body));
       }
       const created: Announcement = await r.json();
       const broadcastFailure = form.broadcast ? await broadcast(created.id) : null;
@@ -148,7 +146,7 @@ export function Announcements({ session }: AnnouncementsProps) {
       if (body?.detail?.includes('HTTP 403')) {
         return "Your account doesn't have permission to send events yet. Ask the platform team to grant the event-sender role on event-service.";
       }
-      return body?.error ?? `HTTP ${r.status}`;
+      return errorMessage(r.status, body);
     }
     setBroadcastResult(body);
     return null;

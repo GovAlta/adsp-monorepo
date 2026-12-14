@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { responseError } from './apiError';
 
 export interface ApiState<T> {
   data: T | undefined;
@@ -24,9 +25,8 @@ export function useApi<T>(url: string | null): ApiState<T> {
     setError(null);
     fetch(url)
       .then(async (res) => {
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
-        return body as T;
+        if (!res.ok) throw new Error(await responseError(res));
+        return (await res.json().catch(() => null)) as T;
       })
       .then((body) => active && setData(body))
       .catch((e: Error) => active && setError(e.message))
