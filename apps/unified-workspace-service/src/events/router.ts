@@ -1,15 +1,7 @@
 import { Router } from 'express';
-import { adspGet, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
-
-interface TenantResult {
-  id: string;
-  name: string;
-  realm: string;
-}
-interface TenantsResponse {
-  results: TenantResult[];
-}
+import { findTenant } from '../adsp/tenants';
+import type { RecordTenantAccess } from '../audit';
 
 interface ValueEventRecord {
   timestamp: string;
@@ -36,7 +28,7 @@ interface ValueServiceResponse {
   };
 }
 
-export function createEventsRouter(): Router {
+export function createEventsRouter(recordAccess: RecordTenantAccess): Router {
   const router = Router();
 
   router.get('/', async (req, res) => {
@@ -49,16 +41,13 @@ export function createEventsRouter(): Router {
     // Use the user's own session token for value service calls so the platform
     // operator's identity is forwarded — the service account token (client credentials)
     // does not have cross-tenant read access on the value service.
-    const userToken = req.user?.token;
+    const userToken = req.user?.token?.bearer;
     if (!userToken) {
       return res.status(401).json({ error: 'authentication required' });
     }
 
     try {
-      // Use service token only for tenant lookup (tenant service allows platform service accounts)
-      const svcToken = await getServiceToken();
-      const tenantsData = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, svcToken);
-      const t = tenantsData.results.find((r) => r.realm === String(tenant) || r.id === String(tenant));
+      const t = await findTenant(String(tenant));
       if (!t) {
         return res.status(404).json({ error: 'Tenant not found' });
       }
@@ -95,6 +84,7 @@ export function createEventsRouter(): Router {
 
       const data = (await fetchRes.json()) as ValueServiceResponse;
       const rawEvents = data?.['event-service']?.event ?? [];
+      recordAccess(req.user, { tenantId: t.id, page: 'event-logs', status: 'success', recordCount: rawEvents.length });
 
       const events = rawEvents.map((e, idx) => ({
         id: e.correlationId ? `${e.correlationId}-${idx}` : `evt-${idx}`,

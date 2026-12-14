@@ -2,6 +2,7 @@ import { WorkQueueService } from '@core-services/core-common';
 import { Application } from 'express';
 import { Logger } from 'winston';
 import { FeedbackWorkItem, createFeedbackJobs } from './job';
+import { FeedbackMetrics } from './metrics';
 import { PiiService } from './pii';
 import { createFeedbackRouter } from './router';
 import { ValueService } from './value';
@@ -12,6 +13,7 @@ import { FeedbackSiteService } from './feedbackSiteService';
 export * from './audit';
 export * from './configuration';
 export * from './job';
+export * from './metrics';
 export * from './pii';
 export * from './roles';
 export * from './types';
@@ -25,6 +27,7 @@ interface MiddlewareProps {
   feedbackSiteService: FeedbackSiteService;
   auditService: AuditService;
   queueService: WorkQueueService<FeedbackWorkItem>;
+  metrics: FeedbackMetrics;
 }
 
 export async function applyFeedbackMiddleware(app: Application, props: MiddlewareProps) {

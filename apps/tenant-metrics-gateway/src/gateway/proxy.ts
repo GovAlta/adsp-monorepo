@@ -121,7 +121,7 @@ export function createGrafanaProxy({
 }
 
 interface OpenHandlerProps {
-  // The shared tenant usage dashboard (CS-6054), e.g. /d/tenant-usage/tenant-usage.
+  // Where to land in tenant Grafana, e.g. the Tenant Usage Overview (/d/adsp-tenant-usage-overview).
   dashboardPath: string;
   // Name of the dashboard's tenant variable.
   tenantVariable?: string;

@@ -20,12 +20,12 @@ Feature: Tenant management welcome page
 
     # TEST DATA: a user has created a tenant before
     @TEST_CS-331 @REQ_CS-370 @regression @tenant-signup
-    Scenario: User created a tenant cannot create another tenant
+    Scenario: User created a tenant can create another tenant
         Given the user is on the tenant management welcome page
         When the user selects Request a tenant button
         And the user clicks Sign in button
         And the user enters "env{email}" and "env{password}", and clicks login button
-        Then the user views a notification message of "has already created a tenant"
+        Then the user views create tenant page
 
     # TEST DATA: autotest tenant exists
     @TEST_CS-332 @REQ_CS-791 @regression

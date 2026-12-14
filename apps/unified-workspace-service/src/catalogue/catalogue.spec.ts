@@ -4,6 +4,7 @@ import { adspGet } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
 import { createApp } from '../app';
 import type { PlatformRole } from '../session/router';
+import { testUser } from '../testing';
 import { buildCatalogue } from './entries';
 
 jest.mock('../adsp/client', () => ({
@@ -16,7 +17,7 @@ const signedInAs =
   (platformRole?: PlatformRole): RequestHandler =>
   (req, _res, next) => {
     if (platformRole) {
-      req.user = { id: 'user-1', email: 'pat@gov.ab.ca', roles: [], platformRole, token: 'user-token' };
+      req.user = testUser({ platformRole });
     }
     next();
   };
@@ -157,37 +158,37 @@ describe('service catalogue', () => {
 
   describe('GET /api/catalogue', () => {
     it('rejects a request without a signed-in user', async () => {
-      const res = await request(createApp(signedInAs())).get('/api/catalogue');
+      const res = await request(createApp(signedInAs(), jest.fn())).get('/api/catalogue');
 
       expect(res.status).toBe(401);
     });
 
     it('gives a user without a platform role only the entries meant for everyone', async () => {
-      const res = await request(createApp(signedInAs('none'))).get('/api/catalogue');
+      const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/catalogue');
 
       expect(res.body.entries.every((entry: { access: string }) => entry.access === 'everyone')).toBe(true);
     });
 
     it('does not leak platform-only entries to a user without a platform role', async () => {
-      const res = await request(createApp(signedInAs('none'))).get('/api/catalogue');
+      const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/catalogue');
 
       expect(JSON.stringify(res.body)).not.toContain('form-admin.example');
     });
 
     it('gives a platform operator the platform entries', async () => {
-      const res = await request(createApp(signedInAs('operator'))).get('/api/catalogue');
+      const res = await request(createApp(signedInAs('operator'), jest.fn())).get('/api/catalogue');
 
       expect(idsOf(res.body.entries)).toContain('form-admin-app');
     });
 
     it('gives a platform admin the platform entries', async () => {
-      const res = await request(createApp(signedInAs('admin'))).get('/api/catalogue');
+      const res = await request(createApp(signedInAs('admin'), jest.fn())).get('/api/catalogue');
 
       expect(idsOf(res.body.entries)).toContain('keycloak-console');
     });
 
     it('does not let the response be cached', async () => {
-      const res = await request(createApp(signedInAs('none'))).get('/api/catalogue');
+      const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/catalogue');
 
       expect(res.headers['cache-control']).toBe('no-store');
     });
@@ -203,7 +204,7 @@ describe('support link', () => {
   });
 
   const supportHref = async () => {
-    const res = await request(createApp(signedInAs('none'))).get('/api/links');
+    const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
     return res.body.groups.find((group: { id: string }) => group.id === 'support').links[0].href;
   };
 

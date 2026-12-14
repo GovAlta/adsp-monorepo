@@ -164,7 +164,7 @@ export function createSessionRouter(): Router {
       return;
     }
     const platformRoles = user.roles.filter((r) => PLATFORM_ROLES.includes(r));
-    const { platformRole } = user;
+    const platformRole = user.platformRole ?? 'none';
     // Promote to operator shell when RBAC grants platform admin/operator, even without Keycloak role
     const shell = platformRole !== 'none' ? 'operator' : shellFor(platformRoles);
     res.json({

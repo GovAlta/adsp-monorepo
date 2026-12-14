@@ -1,0 +1,1343 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "How users rate a tenant's sites through the feedback service: feedback received, average rating, satisfied and dissatisfied shares, and technical issues reported.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "tenant-usage"
+      ],
+      "targetBlank": false,
+      "title": "Tenant usage dashboards",
+      "type": "dashboards"
+    }
+  ],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Feedback submitted in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Feedback received",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Feedback received",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Average rating out of 5: terrible 1, bad 2, neutral 3, good 4, delightful 5.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "((sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range]))) or vector(0)) * 1 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range]))) or vector(0)) * 2 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range]))) or vector(0)) * 3 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range]))) or vector(0)) * 4 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range]))) or vector(0)) * 5) / (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0)",
+          "instant": true,
+          "legendFormat": "Average rating",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Average rating",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Share of feedback rated good or delightful.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "green",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[$__range])))) / (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0)",
+          "instant": true,
+          "legendFormat": "Satisfied",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Satisfied",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Share of feedback rated terrible or bad.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"terrible|bad\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"terrible|bad\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"terrible|bad\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"terrible|bad\"}[$__range])))) / (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0)",
+          "instant": true,
+          "legendFormat": "Dissatisfied",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Dissatisfied",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Feedback that reported a technical issue.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Technical issues",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Technical issues",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Sites that received feedback in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "blue",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "count (sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0) or vector(0)",
+          "instant": true,
+          "legendFormat": "Sites",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Sites",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 8,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Feedback per interval, by rating.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "terrible"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "dark-red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bad"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "neutral"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "good"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "delightful"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "dark-green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (rating) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "{{rating}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Feedback per interval",
+      "type": "timeseries",
+      "id": 9
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Average rating out of 5 per interval.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 2,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "min"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "((sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__interval])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__interval]))) or vector(0)) * 1 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__interval])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__interval]))) or vector(0)) * 2 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__interval])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__interval]))) or vector(0)) * 3 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__interval])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__interval]))) or vector(0)) * 4 + (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__interval])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__interval]))) or vector(0)) * 5) / (sum (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__interval]))) > 0)",
+          "instant": false,
+          "legendFormat": "Average rating",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Average rating per interval",
+      "type": "timeseries",
+      "id": 10
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 11,
+      "panels": [],
+      "title": "Breakdown",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Feedback in the selected time range, by rating.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "terrible"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "dark-red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bad"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "neutral"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "good"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "delightful"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "dark-green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 0,
+        "y": 17
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (rating) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0",
+          "instant": true,
+          "legendFormat": "{{rating}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Ratings",
+      "type": "piechart",
+      "id": 12
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Sites with the most feedback.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 8,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{site}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Sites by feedback",
+      "type": "bargauge",
+      "id": 13
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Sites with the lowest average rating out of 5.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 2,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort(bottomk(10, ((sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range]))) or sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 1 + (sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range]))) or sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 2 + (sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range]))) or sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 3 + (sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range]))) or sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 4 + (sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range]))) or sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 5) / (sum by (site) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0)))",
+          "instant": true,
+          "legendFormat": "{{site}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Lowest rated sites",
+      "type": "bargauge",
+      "id": 14
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "id": 15,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "In the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Feedback received"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Satisfied"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "noValue",
+                "value": "–"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Feedback received"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "((sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"terrible\"}[$__range]))) or sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 1 + (sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"bad\"}[$__range]))) or sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 2 + (sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"neutral\"}[$__range]))) or sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 3 + (sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"good\"}[$__range]))) or sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 4 + (sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=\"delightful\"}[$__range]))) or sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) * 0) * 5) / (sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0)",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", rating=~\"good|delightful\"}[$__range]))) / (sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\"}[$__range]))) > 0)",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\", site=~\"${site:pipe}\", technical_issue=\"true\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) and on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "E"
+        }
+      ],
+      "title": "Ratings by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #E": true
+            },
+            "indexByName": {
+              "adsp_tenant_name": 0,
+              "adsp_tenant_id": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5
+            },
+            "renameByName": {
+              "adsp_tenant_name": "Tenant",
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "Feedback received",
+              "Value #B": "Average rating",
+              "Value #C": "Satisfied",
+              "Value #D": "Technical issues"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Feedback received"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 16
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "id": 17,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 39
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\nFeedback service records this OpenTelemetry metric (meter `feedback-service`) after it writes the feedback to the value service.\n\n| Metric | Type | Labels |\n| :-- | :-- | :-- |\n| `adsp_feedback_submissions_total` | Counter | `adsp_tenant_id`, `rating` (`terrible`, `bad`, `neutral`, `good`, `delightful`), `site`, `technical_issue` (`true` when the user reported a technical issue) |\n\n- Average rating scores terrible 1 to delightful 5.\n- Comments and the page (view) are not in the metric; read them in the feedback service.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 18
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "feedback-service",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, this is the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "allValue": ".+",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\"}[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\"}[$__range])))",
+        "description": "Tenant (adsp_tenant_id), by name when the tenant service publishes it. Lists tenants with feedback visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\"}[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"(?<value>[^\"]+)\"[^}]*?(?:adsp_tenant_name=\"(?<text>[^\"]*)\")?\\}/",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (site) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "description": "Site URL the feedback was given on, as configured in the feedback service.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Site",
+        "multi": true,
+        "name": "site",
+        "options": [],
+        "query": "query_result(count by (site) (last_over_time(adsp_feedback_submissions_total{service_name=\"feedback-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/site=\"([^\"]+)\"/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Feedback Service Tenant Ratings",
+  "uid": "adsp-feedback-service-tenant-ratings"
+}

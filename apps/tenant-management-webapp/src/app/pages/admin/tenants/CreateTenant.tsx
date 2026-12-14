@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { selectSupportEmail } from '@store/config/selectors';
 
-import { GoabNotification, GoabButton, GoabInput, GoabFormItem, GoabButtonGroup } from '@abgov/react-components';
-import { CreateTenant, IsTenantAdmin } from '@store/tenant/actions';
+import { GoabButton, GoabCallout, GoabInput, GoabFormItem, GoabButtonGroup } from '@abgov/react-components';
+import { CreateTenant } from '@store/tenant/actions';
 import { RootState } from '@store/index';
 import GoALinkButton from '@components/LinkButton';
 import { Aside, Main, Page } from '@components/Html';
@@ -32,14 +32,14 @@ const CreateRealm = (): JSX.Element => {
     setIsLoaded((isLoaded) => !isLoaded);
   };
 
-  const { isTenantAdmin, userInfo, isTenantCreated, tenantRealm, isInBeta, notifications } = useSelector(
+  const { userInfo, isTenantCreated, tenantRealm, isInBeta, notifications, creationLimitMessage } = useSelector(
     (state: RootState) => ({
-      isTenantAdmin: state.tenant.isTenantAdmin,
       userInfo: state.session.userInfo,
       isTenantCreated: state.tenant.isTenantCreated,
       tenantRealm: state.tenant.realm,
       isInBeta: state.session.realmAccess?.roles?.includes('beta-tester'),
       notifications: state.notifications.notifications,
+      creationLimitMessage: state.tenant.creationLimitMessage,
     }),
   );
   const supportEmail = useSelector(selectSupportEmail);
@@ -50,41 +50,7 @@ const CreateRealm = (): JSX.Element => {
 
   useEffect(() => {
     setIsLoaded(true);
-  }, [notifications]);
-
-  useEffect(() => {
-    if (userInfo) {
-      dispatch(IsTenantAdmin(userInfo.email));
-    }
-  }, [userInfo, dispatch]);
-
-  const ErrorMessage = (props) => {
-    const Message = () => {
-      return (
-        <>
-          {props.email} has already created a tenant. Currently, one GoA staff is only allowed to create one tenant
-          through ADSP website. If you need to create another tenant using the same email, please send your request to{' '}
-          <a href={`mailto:${supportEmail}`}>{supportEmail}</a> or #adsp-connections on slack.
-        </>
-      );
-    };
-
-    return (
-      <div>
-        <GoabNotification type="information">
-          <Message />
-        </GoabNotification>
-        <br />
-        <GoabButton size="compact"
-          onClick={() => {
-            dispatch(TenantLogout());
-          }}
-        >
-          Back to main page
-        </GoabButton>
-      </div>
-    );
-  };
+  }, [notifications, creationLimitMessage]);
 
   const TenantCreated = () => {
     return (
@@ -113,56 +79,62 @@ const CreateRealm = (): JSX.Element => {
         >
           Back
         </GoALinkButton>
-        <GoabButton size="compact" onClick={onCreateRealm} disabled={name.length === 0}>
+        <GoabButton
+          size="compact"
+          onClick={onCreateRealm}
+          disabled={name.length === 0 || !!creationLimitMessage}
+          testId="create-tenant-button"
+        >
           Create tenant
         </GoabButton>
       </>
     );
   };
 
-  const ready = userInfo !== undefined && isTenantAdmin !== undefined;
+  const ready = userInfo !== undefined;
 
   return (
     <Page ready={ready}>
       {isInBeta ? (
         <>
           <Main>
-            {isTenantAdmin === true && !isTenantCreated && <ErrorMessage email={userInfo.email} />}
             {isTenantCreated ? (
               <TenantCreated />
             ) : (
-              // eslint-disable-next-line react/jsx-no-useless-fragment
               <>
-                {isTenantAdmin === false && (
-                  <>
-                    <h2>Create tenant</h2>
-                    <p>
-                      Current user email: <b>{userInfo.email}</b>
-                    </p>
-                    <p>
-                      As a reminder, you are only able to create <b>one tenant</b> per user account.
-                    </p>
+                <h2>Create tenant</h2>
+                <p>
+                  Current user email: <b>{userInfo.email}</b>
+                </p>
 
-                    <GoabFormItem error={notifications[notifications.length - 1]?.message} label="Tenant name">
-                      <GoabInput size="compact"
-                        name="name"
-                        testId="name-input"
-                        id="name"
-                        type="text"
-                        value={name}
-                        width="100%"
-                        onChange={(detail: GoabInputOnChangeDetail) => onChangeName(detail.name, detail.value)}
-                      />
-                    </GoabFormItem>
-                    <GoabButtonGroup alignment="start">
-                      {isLoaded ? (
-                        <TenantCreateView />
-                      ) : (
-                        <PageLoader size="small" message={`Creating tenant for ${name} ... `} />
-                      )}
-                    </GoabButtonGroup>
-                  </>
+                {creationLimitMessage && (
+                  <GoabCallout
+                    type="important"
+                    heading="Tenant creation limit reached"
+                    testId="tenant-creation-limit-callout"
+                  >
+                    {creationLimitMessage}
+                  </GoabCallout>
                 )}
+
+                <GoabFormItem error={notifications[notifications.length - 1]?.message} label="Tenant name">
+                  <GoabInput size="compact"
+                    name="name"
+                    testId="name-input"
+                    id="name"
+                    type="text"
+                    value={name}
+                    width="100%"
+                    onChange={(detail: GoabInputOnChangeDetail) => onChangeName(detail.name, detail.value)}
+                  />
+                </GoabFormItem>
+                <GoabButtonGroup alignment="start">
+                  {isLoaded ? (
+                    <TenantCreateView />
+                  ) : (
+                    <PageLoader size="small" message={`Creating tenant for ${name} ... `} />
+                  )}
+                </GoabButtonGroup>
               </>
             )}
           </Main>
