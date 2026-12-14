@@ -543,7 +543,14 @@ describe('Announcements broadcast', () => {
 
     const { container } = render(<Announcements session={adminSession} />);
 
-    await waitFor(() => expect(screen.getByText('Delivery status')).toBeTruthy());
+    await waitFor(() => expect(container.querySelector('goa-accordion[heading="Delivery status"]')).not.toBeNull());
+    expect(container.querySelector('goa-badge[content="Sent"]')).toBeNull();
+    await act(async () => {
+      fireEvent(
+        container.querySelector('goa-accordion') as HTMLElement,
+        new CustomEvent('_change', { detail: { open: true } }),
+      );
+    });
     await waitFor(() => expect(container.querySelectorAll('goa-badge')).toHaveLength(3));
     const badges = Array.from(container.querySelectorAll('goa-badge')).map((badge) => badge.getAttribute('content'));
     expect(badges).toEqual(['WARNING', 'Sent', 'No email on file']);
@@ -551,10 +558,10 @@ describe('Announcements broadcast', () => {
 
   test('shows no delivery status for an announcement that was not broadcast', async () => {
     mockApi();
-    render(<Announcements session={adminSession} />);
+    const { container } = render(<Announcements session={adminSession} />);
 
     await waitFor(() => expect(screen.getByText('Scheduled Maintenance')).toBeTruthy());
 
-    expect(screen.queryByText('Delivery status')).toBeNull();
+    expect(container.querySelector('goa-accordion')).toBeNull();
   });
 });

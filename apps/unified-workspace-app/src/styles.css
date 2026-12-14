@@ -350,6 +350,9 @@ button {
 .announcement__body {
   white-space: pre-wrap;
 }
+.announcement__delivery {
+  margin-top: var(--goa-space-m);
+}
 .critical-banner {
   display: flex;
   align-items: center;

@@ -258,7 +258,7 @@ export function Announcements({ session }: AnnouncementsProps) {
             </GoabFormItem>
             <GoabCheckbox
               name="announcement-broadcast"
-              text="Broadcast to tenant admins"
+              text="Send email to tenant admins"
               checked={form.broadcast}
               onChange={(detail) =>
                 setForm((f) => ({ ...f, broadcast: detail.checked, tenantIds: [], confirmedAll: false }))
@@ -266,7 +266,7 @@ export function Announcements({ session }: AnnouncementsProps) {
             />
             {form.broadcast && (
               <GoabFormItem
-                label="Send email to"
+                label="Recipients"
                 requirement="required"
                 error={tenantsApi.error ? `Couldn't load tenants: ${tenantsApi.error}` : undefined}
               >

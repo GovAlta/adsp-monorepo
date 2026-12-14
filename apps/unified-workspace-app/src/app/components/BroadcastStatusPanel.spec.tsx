@@ -3,20 +3,62 @@ import { BroadcastStatusPanel } from './BroadcastStatusPanel';
 
 const jsonResponse = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
 
-const renderPanel = async (response: ReturnType<typeof jsonResponse>) => {
+const toggle = async (container: HTMLElement, open: boolean) =>
+  act(async () => {
+    fireEvent(
+      container.querySelector('goa-accordion') as HTMLElement,
+      new CustomEvent('_change', { detail: { open } }),
+    );
+  });
+
+const renderPanel = async (response: ReturnType<typeof jsonResponse>, { expanded = true } = {}) => {
   const fetchMock = jest.fn().mockResolvedValue(response);
   global.fetch = fetchMock;
   const view = render(<BroadcastStatusPanel announcementId="ann-1" />);
-  await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
-  await act(async () => undefined);
+  if (expanded) {
+    await toggle(view.container, true);
+    await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
+    await act(async () => undefined);
+  }
   return { ...view, fetchMock };
 };
 
 describe('BroadcastStatusPanel', () => {
-  test('reads the status of the announcement it is for', async () => {
-    const { fetchMock } = await renderPanel(jsonResponse({ tenants: [] }));
+  test('is a collapsed accordion at first and reads nothing', async () => {
+    const { container, fetchMock } = await renderPanel(jsonResponse({ tenants: [] }), { expanded: false });
+
+    const accordion = container.querySelector('goa-accordion');
+    expect(accordion?.getAttribute('heading')).toBe('Delivery status');
+    expect(accordion?.hasAttribute('open')).toBe(false);
+    expect(container.querySelector('table')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('reads the status when it is opened', async () => {
+    const { container, fetchMock } = await renderPanel(jsonResponse({ tenants: [] }), { expanded: false });
+
+    await toggle(container, true);
 
     expect(fetchMock).toHaveBeenCalledWith('/api/announcements/ann-1/broadcast-status');
+  });
+
+  test('hides the table again when it is closed', async () => {
+    const { container } = await renderPanel(jsonResponse({ tenants: [{ id: 't1', name: 'Alpha', status: 'sent' }] }));
+    expect(container.querySelector('table')).not.toBeNull();
+
+    await toggle(container, false);
+
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelector('goa-accordion')?.hasAttribute('open')).toBe(false);
+  });
+
+  test('reads the status again each time it is opened', async () => {
+    const { container, fetchMock } = await renderPanel(jsonResponse({ tenants: [] }));
+    await toggle(container, false);
+
+    await toggle(container, true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   test('shows each tenant with the badge of its delivery status', async () => {
