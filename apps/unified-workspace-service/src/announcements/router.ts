@@ -93,7 +93,7 @@ export function createAnnouncementsRouter(): express.Router {
         res.json({ announcements: items, total: items.length });
         return;
       }
-      const broadcast = await broadcastAnnouncementIds(req.user?.token ?? '').catch((err: Error) => {
+      const broadcast = await broadcastAnnouncementIds(req.user?.token?.bearer ?? '').catch((err: Error) => {
         logger.warn(`Failed to read broadcast records: ${err.message}`);
         return new Set<string>();
       });
@@ -108,7 +108,7 @@ export function createAnnouncementsRouter(): express.Router {
 
   router.get('/broadcast-tenants', requirePlatformRole, async (req, res) => {
     try {
-      const tenants = await listTenants(req.user?.token ?? '');
+      const tenants = await listTenants(req.user?.token?.bearer ?? '');
       res.set('Cache-Control', 'no-store');
       res.json({
         tenants: tenants.map(({ id, name, adminEmail }) => ({ id, name, adminEmail: adminEmail || null })),
@@ -148,7 +148,7 @@ export function createAnnouncementsRouter(): express.Router {
     try {
       const items = await readAnnouncements();
       items.unshift(item);
-      await writeAnnouncements(items, req.user?.token);
+      await writeAnnouncements(items, req.user?.token?.bearer);
       res.status(201).json(item);
     } catch (err) {
       res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
@@ -178,7 +178,7 @@ export function createAnnouncementsRouter(): express.Router {
         return;
       }
       items[idx] = { ...items[idx], title, body, priority: priority ?? items[idx].priority };
-      await writeAnnouncements(items, req.user?.token);
+      await writeAnnouncements(items, req.user?.token?.bearer);
       res.json(items[idx]);
     } catch (err) {
       res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
@@ -194,13 +194,13 @@ export function createAnnouncementsRouter(): express.Router {
         return;
       }
       items.splice(idx, 1);
-      await writeAnnouncements(items, req.user?.token);
+      await writeAnnouncements(items, req.user?.token?.bearer);
     } catch (err) {
       res.status(502).json({ error: 'Failed to delete announcement', detail: (err as Error).message });
       return;
     }
     try {
-      await removeBroadcast(req.params.id, req.user?.token ?? '');
+      await removeBroadcast(req.params.id, req.user?.token?.bearer ?? '');
     } catch (err) {
       logger.warn(`Failed to remove broadcast record for ${req.params.id}: ${(err as Error).message}`);
     }
@@ -208,7 +208,7 @@ export function createAnnouncementsRouter(): express.Router {
   });
 
   router.post('/:id/broadcast', requirePlatformRole, async (req, res) => {
-    const token = req.user?.token ?? '';
+    const token = req.user?.token?.bearer ?? '';
     const { tenantIds } = req.body as { tenantIds?: string[] | 'all' };
     if (tenantIds !== 'all' && (!Array.isArray(tenantIds) || tenantIds.length === 0)) {
       res.status(400).json({ error: "tenantIds must be 'all' or a non-empty list of tenant ids" });
@@ -244,7 +244,7 @@ export function createAnnouncementsRouter(): express.Router {
 
   router.get('/:id/broadcast-status', requirePlatformRole, async (req, res) => {
     try {
-      const status = await readBroadcastStatus(req.params.id, req.user?.token ?? '');
+      const status = await readBroadcastStatus(req.params.id, req.user?.token?.bearer ?? '');
       if (!status) {
         res.status(404).json({ error: 'This announcement has not been broadcast' });
         return;

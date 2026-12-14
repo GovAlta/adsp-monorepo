@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { adspGet, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
+import { findTenant } from '../adsp/tenants';
+import type { RecordTenantAccess } from '../audit';
 
 interface RealFeedbackItem {
   timestamp: string;
@@ -67,7 +69,7 @@ const MOCK_FEEDBACK = [
   },
 ];
 
-export function createFeedbackRouter(): Router {
+export function createFeedbackRouter(recordAccess: RecordTenantAccess): Router {
   const router = Router();
 
   // GET /api/tenants/list — lightweight tenant list for feedback filter dropdowns
@@ -87,19 +89,26 @@ export function createFeedbackRouter(): Router {
     const { status, minRating, tenantRealm, site, source, top = '200' } = req.query;
 
     if (source === 'real') {
+      if (!tenantRealm || tenantRealm === 'all') {
+        return res.status(400).json({ error: 'tenantRealm query param required' });
+      }
       try {
-        const token = await getServiceToken();
-
-        // Build feedback query params — scope to tenant when one is selected
-        const params = new URLSearchParams({ top: String(Math.min(parseInt(String(top), 10), 500)) });
-        if (tenantRealm && tenantRealm !== 'all') {
-          // Look up the tenant's full URN so feedback service can scope the response
-          const tenantsData = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
-          const t = tenantsData.results.find((r) => r.realm === String(tenantRealm));
-          if (t) params.set('tenantId', t.id);
+        const tenant = await findTenant(String(tenantRealm));
+        if (!tenant) {
+          return res.status(404).json({ error: 'Tenant not found' });
         }
-
+        const token = await getServiceToken();
+        const params = new URLSearchParams({
+          top: String(Math.min(parseInt(String(top), 10), 500)),
+          tenantId: tenant.id,
+        });
         const data = await adspGet<FeedbackResponse>(`${serviceUrl('feedback-service:v1')}/feedback?${params}`, token);
+        recordAccess(req.user, {
+          tenantId: tenant.id,
+          page: 'feedback',
+          status: 'success',
+          recordCount: data.feedback?.length ?? 0,
+        });
 
         const items = (data.feedback ?? []).map((f, i) => ({
           id: `real-${i}`,

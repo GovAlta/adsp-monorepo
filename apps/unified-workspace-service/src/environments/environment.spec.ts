@@ -5,6 +5,7 @@ describe('createEnvironment', () => {
     NODE_ENV: 'production',
     DIRECTORY_URL: 'https://directory.example',
     KEYCLOAK_ISSUER: 'https://access.example/auth/realms/core',
+    KEYCLOAK_ROOT_URL: 'https://access.example',
     KEYCLOAK_SERVICE_CLIENT_SECRET: 'service-secret-of-32-characters!',
   };
 
@@ -18,8 +19,18 @@ describe('createEnvironment', () => {
     expect(invalidNames(valid)).toEqual([]);
   });
 
-  it.each(['DIRECTORY_URL', 'KEYCLOAK_ISSUER', 'KEYCLOAK_SERVICE_CLIENT_SECRET'])('fails without %s', (name) => {
-    expect(invalidNames({ ...valid, [name]: undefined })).toEqual([name]);
+  it.each(['DIRECTORY_URL', 'KEYCLOAK_ISSUER', 'KEYCLOAK_ROOT_URL', 'KEYCLOAK_SERVICE_CLIENT_SECRET'])(
+    'fails without %s',
+    (name) => {
+      expect(invalidNames({ ...valid, [name]: undefined })).toEqual([name]);
+    },
+  );
+
+  it('registers audit actions unless told not to', () => {
+    expect(createEnvironment(valid, jest.fn()).REGISTER_AUDIT_ACTIONS).toBe(true);
+    expect(createEnvironment({ ...valid, REGISTER_AUDIT_ACTIONS: 'false' }, jest.fn()).REGISTER_AUDIT_ACTIONS).toBe(
+      false,
+    );
   });
 
   it.each(['', 'too-short'])('fails with a service client secret of "%s"', (value) => {

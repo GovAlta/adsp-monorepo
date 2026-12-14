@@ -2,6 +2,7 @@ import * as express from 'express';
 import * as fs from 'node:fs';
 import * as request from 'supertest';
 import { environment } from '../environments/environment';
+import { testUser } from '../testing';
 import { createSessionRouter, getPlatformRole } from './router';
 
 const CLIENT_ID = 'urn:ads:platform:unified-workspace-app';
@@ -45,7 +46,7 @@ describe('GET /api/session', () => {
     const app = express();
     app.use((req, _res, next) => {
       if (signedIn) {
-        req.user = { id: 'user-1', email: 'pat@gov.ab.ca', roles: [], platformRole: 'none', token: 't' };
+        req.user = testUser();
       }
       next();
     });

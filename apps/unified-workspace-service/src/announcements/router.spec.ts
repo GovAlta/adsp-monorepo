@@ -3,6 +3,7 @@ import type { RequestHandler } from 'express';
 import * as request from 'supertest';
 import { adspGet, adspPatch, adspPost } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
+import { testUser } from '../testing';
 import { broadcastNotificationType } from './broadcast';
 import { createAnnouncementsRouter } from './router';
 
@@ -18,14 +19,7 @@ type PlatformRole = 'admin' | 'operator' | 'none';
 const withUser =
   (platformRole: PlatformRole): RequestHandler =>
   (req, _res, next) => {
-    req.user = {
-      id: 'user-1',
-      name: 'Pat Admin',
-      email: 'pat@gov.ab.ca',
-      roles: [],
-      platformRole,
-      token: 'user-token',
-    };
+    req.user = { ...testUser({ platformRole }), name: 'Pat Admin' };
     next();
   };
 

@@ -157,6 +157,9 @@ export function serviceEnv(dev) {
     LOG_LEVEL: 'info',
     DIRECTORY_URL,
     KEYCLOAK_ISSUER: `${KEYCLOAK_URL}/auth/realms/core`,
+    KEYCLOAK_ROOT_URL: KEYCLOAK_URL,
+    // Registering would replace dev's shared audit action catalog with this branch's.
+    REGISTER_AUDIT_ACTIONS: 'false',
     KEYCLOAK_SERVICE_CLIENT_ID: dev.serviceClientId,
     KEYCLOAK_SERVICE_CLIENT_SECRET: dev.serviceSecret,
     ENVIRONMENT_NAME: NAMESPACE,

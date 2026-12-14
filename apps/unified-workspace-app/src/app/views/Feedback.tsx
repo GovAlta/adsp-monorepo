@@ -61,7 +61,7 @@ const LABEL_STYLE: React.CSSProperties = {
 
 export function Feedback() {
   const [tenants, setTenants] = useState<TenantOption[]>([]);
-  const [selectedTenantRealm, setSelectedTenantRealm] = useState('all');
+  const [selectedTenantRealm, setSelectedTenantRealm] = useState('');
   const [availableSites, setAvailableSites] = useState<string[]>([]);
   const [selectedSite, setSelectedSite] = useState('all');
   const [minRating, setMinRating] = useState(0);
@@ -76,7 +76,11 @@ export function Feedback() {
   useEffect(() => {
     fetch('/api/feedback/tenants')
       .then((r) => r.json())
-      .then((d: { tenants?: TenantOption[] }) => setTenants(d.tenants ?? []))
+      .then((d: { tenants?: TenantOption[] }) => {
+        const list = d.tenants ?? [];
+        setTenants(list);
+        if (list.length > 0) setSelectedTenantRealm(list[0].realm);
+      })
       .catch(() => {});
   }, []);
 
@@ -87,10 +91,10 @@ export function Feedback() {
   }, [selectedTenantRealm]);
 
   const fetchFeedback = useCallback(() => {
+    if (!selectedTenantRealm) return;
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ source: 'real', top: '200' });
-    if (selectedTenantRealm !== 'all') params.set('tenantRealm', selectedTenantRealm);
+    const params = new URLSearchParams({ source: 'real', top: '200', tenantRealm: selectedTenantRealm });
     if (selectedSite !== 'all') params.set('site', selectedSite);
     if (minRating > 0) params.set('minRating', String(minRating));
     fetch(`/api/feedback?${params}`)
@@ -121,7 +125,7 @@ export function Feedback() {
     return true;
   });
 
-  const selectedTenantName = tenants.find((t) => t.realm === selectedTenantRealm)?.name ?? 'All Tenants';
+  const selectedTenantName = tenants.find((t) => t.realm === selectedTenantRealm)?.name ?? selectedTenantRealm;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -132,7 +136,9 @@ export function Feedback() {
             ? 'Loading…'
             : error
               ? 'Error loading'
-              : `${displayed.length} submissions${selectedTenantRealm !== 'all' ? ` · ${selectedTenantName}` : ' across all tenants'}`}
+              : selectedTenantRealm
+                ? `${displayed.length} submissions · ${selectedTenantName}`
+                : 'Select a tenant to view its feedback'}
         </p>
       </div>
 
@@ -199,7 +205,6 @@ export function Feedback() {
             onChange={(e) => setSelectedTenantRealm(e.target.value)}
             style={SELECT_STYLE}
           >
-            <option value="all">All Tenants ({tenants.length})</option>
             {tenants.map((t) => (
               <option key={t.realm} value={t.realm}>
                 {t.name}
@@ -209,7 +214,7 @@ export function Feedback() {
         </div>
 
         {/* Registered Site filter — only shown when a tenant is selected and sites are available */}
-        {selectedTenantRealm !== 'all' && (
+        {selectedTenantRealm && (
           <div style={{ flex: 1, minWidth: '200px' }}>
             <label style={LABEL_STYLE}>Registered Site</label>
             <select

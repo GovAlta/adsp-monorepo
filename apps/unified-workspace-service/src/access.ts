@@ -1,4 +1,7 @@
 import type { RequestHandler } from 'express';
+import type { PlatformRole } from './session/router';
+
+export const isPlatformRole = (role: PlatformRole | undefined) => role === 'admin' || role === 'operator';
 
 export const requireSignIn: RequestHandler = (req, res, next) => {
   if (!req.user) {
@@ -9,8 +12,7 @@ export const requireSignIn: RequestHandler = (req, res, next) => {
 };
 
 export const requirePlatformRole: RequestHandler = (req, res, next) => {
-  const role = req.user?.platformRole;
-  if (role !== 'admin' && role !== 'operator') {
+  if (!isPlatformRole(req.user?.platformRole)) {
     res.status(403).json({ error: 'Platform admin or operator role required.' });
     return;
   }
