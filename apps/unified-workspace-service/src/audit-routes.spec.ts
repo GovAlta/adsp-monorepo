@@ -151,6 +151,17 @@ describe('recorded reads of tenant data', () => {
     });
   });
 
+  it('asks value-service for the chosen tenant by its tenant URN', async () => {
+    fetchMock.mockResolvedValue(json({ 'event-service': { event: [] } }));
+
+    await request(createApp(signedInAs('admin'), jest.fn())).get('/api/events?tenant=r1');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining(`tenantId=${encodeURIComponent(T1.id)}`),
+      expect.anything(),
+    );
+  });
+
   it('does not record a failed Event Logs read', async () => {
     fetchMock.mockResolvedValue(json({ error: 'no' }, 403));
     const recordAccess = jest.fn();

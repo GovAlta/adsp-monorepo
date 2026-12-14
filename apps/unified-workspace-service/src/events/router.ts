@@ -58,10 +58,8 @@ export function createEventsRouter(recordAccess: RecordTenantAccess): Router {
       const timestampMax = to ? new Date(String(to)).toISOString() : now.toISOString();
       const topN = Math.min(parseInt(String(top), 10) || 50, 1000);
 
-      // Value service scopes by tenant via the JWT issuer. With the user's platform token,
-      // pass the tenant's realm UUID as `tenantId` so the value service applies tenant scope.
       const params = new URLSearchParams({
-        tenantId: t.realm,
+        tenantId: t.id,
         timestampMin,
         timestampMax,
         top: String(topN),
