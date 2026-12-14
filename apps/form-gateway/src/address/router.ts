@@ -51,7 +51,7 @@ export async function getAddressValidationToken(
       expires_in: data.expires_in,
     };
   } catch (error) {
-    logger.error('Error fetching address validation token:', error.message);
+    logger.error(`Error fetching address validation token: ${error.message}`);
     throw error;
   }
 }
@@ -84,7 +84,7 @@ export async function getValidToken(environment, logger: Logger): Promise<string
 
     return cachedToken;
   } catch (error) {
-    logger.error('Failed to obtain a valid token:', error.message);
+    logger.error(`Failed to obtain a valid token: ${error.message}`);
     throw new Error('Error in token retrieval');
   }
 }
@@ -92,9 +92,9 @@ export async function getValidToken(environment, logger: Logger): Promise<string
 export function findAddress({ environment, logger }): RequestHandler {
   return async (req, _res, next) => {
     const address_url = environment.ADDRESS_URL;
-    const token = await getValidToken(environment, logger);
 
     try {
+      const token = await getValidToken(environment, logger);
       const { country, languagePreference, lastId, maxSuggestions, searchTerm } = req.query;
       const params = new URLSearchParams({
         country: country ? country.toString() : 'CAN',
