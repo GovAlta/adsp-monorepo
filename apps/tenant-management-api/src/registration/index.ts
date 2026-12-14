@@ -1,7 +1,8 @@
-import type { AuditService, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
+import { AdspId, AuditService, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
 import type { Application, RequestHandler } from 'express';
 import * as passport from 'passport';
 import type { Logger } from 'winston';
+import type { TenantRepository } from '../tenant/repository/tenant';
 import type { CreateRegistrationKeycloak } from './keycloak';
 import { createRegistrationRouter, REGISTRATION_API_PATH } from './router';
 import { createActiveCatalogueReader, createRegistrationStore } from './store';
@@ -19,11 +20,37 @@ interface RegistrationMiddlewareProps {
   auditService: Pick<AuditService, 'record'>;
   tenantHandler: RequestHandler;
   createKeycloak: CreateRegistrationKeycloak;
+  tenantRepository: Pick<TenantRepository, 'find'>;
+}
+
+// A tenant ID of a scope is the tenant's URN, for example urn:ads:platform:tenant-service:v2:/tenants/<id>.
+export function createTenantExists(tenantRepository: Pick<TenantRepository, 'find'>) {
+  return async (tenantId: string): Promise<boolean> => {
+    let id: AdspId;
+    try {
+      id = AdspId.parse(tenantId);
+    } catch {
+      return false;
+    }
+    if (id.service !== 'tenant-service' || !id.resource?.startsWith('/tenants/')) {
+      return false;
+    }
+    const [tenant] = await tenantRepository.find({ idEquals: id.resource.split('/').pop() });
+    return !!tenant;
+  };
 }
 
 export function applyRegistrationMiddleware(
   app: Application,
-  { logger, directory, tokenProvider, auditService, tenantHandler, createKeycloak }: RegistrationMiddlewareProps,
+  {
+    logger,
+    directory,
+    tokenProvider,
+    auditService,
+    tenantHandler,
+    createKeycloak,
+    tenantRepository,
+  }: RegistrationMiddlewareProps,
 ): Application {
   app.use(
     REGISTRATION_API_PATH,
@@ -33,6 +60,7 @@ export function applyRegistrationMiddleware(
       logger,
       store: createRegistrationStore(directory, tokenProvider),
       getActiveCatalogue: createActiveCatalogueReader(directory, tokenProvider),
+      tenantExists: createTenantExists(tenantRepository),
       createKeycloak,
       auditService,
     }),

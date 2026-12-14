@@ -5,7 +5,7 @@ import * as express from 'express';
 import * as passport from 'passport';
 import { Strategy } from 'passport-strategy';
 import * as request from 'supertest';
-import { applyRegistrationMiddleware } from './index';
+import { applyRegistrationMiddleware, createTenantExists } from './index';
 import { REGISTRATION_API_PATH } from './router';
 
 class StubStrategy extends Strategy {
@@ -60,6 +60,7 @@ describe('applyRegistrationMiddleware', () => {
       auditService: { record: jest.fn() } as never,
       tenantHandler,
       createKeycloak: () => keycloak,
+      tenantRepository: { find: jest.fn().mockResolvedValue([]) },
     });
     app.use(createErrorHandler(logger as never));
 
@@ -68,4 +69,32 @@ describe('applyRegistrationMiddleware', () => {
     expect(res.status).toBe(200);
     expect(tenantHandler).toHaveBeenCalled();
   });
+});
+
+describe('createTenantExists', () => {
+  const find = jest.fn();
+  const tenantExists = createTenantExists({ find });
+
+  beforeEach(() => find.mockReset());
+
+  it('finds the tenant by the last segment of its tenant URN', async () => {
+    find.mockResolvedValue([{ id: '6b1b67a88f1e7061f99df8a3' }]);
+    await expect(tenantExists('urn:ads:platform:tenant-service:v2:/tenants/6b1b67a88f1e7061f99df8a3')).resolves.toBe(
+      true,
+    );
+    expect(find).toHaveBeenCalledWith({ idEquals: '6b1b67a88f1e7061f99df8a3' });
+  });
+
+  it('gives false when no tenant has the ID', async () => {
+    find.mockResolvedValue([]);
+    await expect(tenantExists('urn:ads:platform:tenant-service:v2:/tenants/ghost')).resolves.toBe(false);
+  });
+
+  it.each(['not-a-tenant-id', 'urn:ads:platform:file-service:v1:/tenants/acme', 'urn:ads:platform:tenant-service'])(
+    'gives false for %s, which is not a tenant URN, without a lookup',
+    async (tenantId) => {
+      await expect(tenantExists(tenantId)).resolves.toBe(false);
+      expect(find).not.toHaveBeenCalled();
+    },
+  );
 });

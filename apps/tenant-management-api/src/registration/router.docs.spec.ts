@@ -57,6 +57,7 @@ describe('application registration router documented behaviour', () => {
         getActiveCatalogue: jest.fn().mockResolvedValue(formCatalogue()),
         createKeycloak: () => keycloak,
         auditService: { record: jest.fn() },
+        tenantExists: jest.fn().mockResolvedValue(true),
       }),
     );
     app.use(createErrorHandler(logger as never));
