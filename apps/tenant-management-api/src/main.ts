@@ -126,6 +126,10 @@ async function initializeApp() {
           description: 'Service role for backend services for reading tenants.',
         },
         {
+          role: TenantServiceRoles.ApplicationRegistryReader,
+          description: 'Service role for the ADSP Proxy to read all application registrations.',
+        },
+        {
           role: ClientSecretRotationRoles.ClientSecretAdmin,
           description: 'Client secret admin role that grants permission to manage client secret rotation in a realm.',
           // Tenant admins manage the rotation of their own realm.
@@ -245,6 +249,7 @@ async function initializeApp() {
     auditService,
     tenantHandler,
     createKeycloak: await createRegistrationKeycloakFactory(environment.KEYCLOAK_ROOT_URL),
+    tenantRepository: repositories.tenantRepository,
   });
 
   if (environment.CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED) {

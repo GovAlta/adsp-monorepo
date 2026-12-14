@@ -15,6 +15,8 @@ const MAX_WRITE_ATTEMPTS = 3;
 
 export interface RegistrationStore {
   list(registeringTenantId: string): Promise<ApplicationRegistration[]>;
+  /** Every registration of every tenant, with the revision they come from. */
+  registry(): Promise<{ revision: number | null; registrations: ApplicationRegistration[] }>;
   /**
    * Changes one registration of the core registry. apply gets the current registration and returns the new one, or
    * null to delete it. When another save wrote the registry first, the store reads it again and calls apply again.
@@ -22,7 +24,10 @@ export interface RegistrationStore {
   change(
     registeringTenantId: string,
     clientId: string,
-    apply: (current: ApplicationRegistration | undefined) => ApplicationRegistration | null,
+    apply: (
+      current: ApplicationRegistration | undefined,
+      registrations: ApplicationRegistration[],
+    ) => ApplicationRegistration | null,
   ): Promise<ApplicationRegistration | null>;
 }
 
@@ -44,11 +49,12 @@ export function createRegistrationStore(directory: ServiceDirectory, tokenProvid
 
   return {
     list: async (registeringTenantId) => (await read()).registrations.filter(isOf(registeringTenantId)),
+    registry: read,
     change: async (registeringTenantId, clientId, apply) => {
       for (let attempt = 1; attempt <= MAX_WRITE_ATTEMPTS; attempt++) {
         const { revision, registrations } = await read();
         const matches = isOf(registeringTenantId, clientId);
-        const changed = apply(registrations.find(matches));
+        const changed = apply(registrations.find(matches), registrations);
         const others = registrations.filter((registration) => !matches(registration));
         try {
           await client.createCoreRevision({

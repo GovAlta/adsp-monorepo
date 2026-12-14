@@ -57,7 +57,7 @@ export async function createCoreClientSecretRotationFactory(
   clientSecret: string,
   logger: Logger,
 ): Promise<(realm: string) => Promise<CoreClientSecretRotationClient>> {
-  const logContext = { context: 'CoreClientSecretRotationScope' };
+  const logContext = { context: 'BrokerSecretRotationJob' };
   const masterRealm = 'master';
   const coreRealmClient = 'core-realm';
   const scopePrefix = 'broker-rotation-';
@@ -104,9 +104,10 @@ export async function createCoreClientSecretRotationFactory(
     realm: string,
   ): Promise<string> => {
     const name = `${scopePrefix}${realm}`;
+    const label = `BROKER-SECRET-ROTATION [${realm}]:`;
     const existing = await client.clientScopes.findOneByName({ realm: masterRealm, name });
     if (existing?.id) {
-      logger.debug(`Scope '${name}' already exists; using it as is.`, logContext);
+      logger.debug(`${label} Scope '${name}' already exists; using it as is.`, logContext);
       return name;
     }
 
@@ -115,7 +116,7 @@ export async function createCoreClientSecretRotationFactory(
       throw new Error(`Rotation client '${rotationClientId}' not found in master realm.`);
     }
 
-    logger.info(`Scope '${name}' is missing; creating it.`, logContext);
+    logger.info(`${label} Scope '${name}' is missing; creating it.`, logContext);
     await client.clientScopes.create({
       realm: masterRealm,
       name,
@@ -137,14 +138,14 @@ export async function createCoreClientSecretRotationFactory(
         clientScopeId: scope.id,
       });
       logger.info(
-        `Created scope '${name}' with its role mappings and attached it to '${rotationClientId}'.`,
+        `${label} Created scope '${name}' with its role mappings and attached it to '${rotationClientId}'.`,
         logContext,
       );
     } catch (err) {
       // Remove the half-built scope; otherwise the next run would find it and treat it as complete.
-      logger.warn(`Creating scope '${name}' failed; removing the incomplete scope: ${err}`, logContext);
+      logger.warn(`${label} Creating scope '${name}' failed; removing the incomplete scope: ${err}`, logContext);
       await client.clientScopes.delByName({ realm: masterRealm, name }).catch((deleteErr) => {
-        logger.error(`Unable to remove incomplete scope '${name}': ${deleteErr}`, logContext);
+        logger.error(`${label} Unable to remove incomplete scope '${name}': ${deleteErr}`, logContext);
       });
       throw err;
     }

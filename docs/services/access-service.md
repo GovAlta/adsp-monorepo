@@ -125,7 +125,7 @@ Tenant admins manage registrations on the **Application registrations** tab of t
 
 Core admins manage the core registrations of ADSP platform applications, such as the tenant admin web application. The user needs the `adsp-admin` realm role in the core realm. Core admins cannot see or change the registrations of a tenant.
 
-Each registration has a tenant scope: the tenants where it applies. A tenant registration applies in its tenant only. A core admin sets the scope of a core registration: all tenants, or selected tenants. A core registration without a scope applies in no tenant.
+Each registration has a tenant scope: the tenants where it applies. A tenant registration applies in its tenant only. A core admin sets the scope of a core registration: all tenants, or selected tenants. A core registration without a scope applies in no tenant. A tenant admin can name only the own tenant as the scope, and each tenant of a core scope must exist. Two registrations of the same client from different tenants cannot apply in the same tenant, because the proxy cannot choose between them. A save that would cause this fails.
 
 Rules:
 
@@ -151,6 +151,9 @@ All registrations are in one core configuration document (`platform:application-
 | `POST /api/application-registration/v1/registrations`               | Create a registration. It is off when created.                         |
 | `PUT /api/application-registration/v1/registrations/{clientId}`     | Replace the role mappings and the on/off state of a registration.      |
 | `DELETE /api/application-registration/v1/registrations/{clientId}`  | Delete a registration.                                                 |
+| `GET /api/application-registration/v1/registry`                     | Retrieve every registration of every tenant, for the ADSP Proxy.       |
+
+The ADSP Proxy reads the registry from `GET /api/application-registration/v1/registry` with its service account. The account needs the `application-registry-reader` role of the `urn:ads:platform:tenant-service` client. Tenant service does not create this role in the core realm. In the core realm, create the role on the `urn:ads:platform:tenant-service` client, then grant it to the service account of the proxy's client. The role is read-only: it gives no right to manage registrations. An unchanged registry gets 304 when the request sends the last ETag in `If-None-Match`.
 
 Each change is recorded in the `tenant-service` namespace of the [audit service](audit-service.md), with the admin who made it. The audit service keeps each event in one tenant, so a change to a core registration is not in the audit service. The tenant service logs it, with the admin, the roles and the scope. All actions are version 1, in the `administrative` category and the `compliance` retention class.
 

@@ -84,9 +84,10 @@ components:
     TenantScope:
       type: object
       description: >
-        The tenants where the registration applies. A tenant registration applies in its tenant only. A core admin sets
-        the scope of a core registration: all tenants, or the selected tenant IDs. A core registration without a scope
-        applies in no tenant. Any other shape gets a 400 response.
+        The tenants where the registration applies. A tenant registration applies in its tenant only, so a tenant admin
+        can send only the own tenant. A core admin sets the scope of a core registration: all tenants, or the selected
+        tenant IDs. Each tenant ID must be an existing tenant. A core registration without a scope applies in no
+        tenant. Any other scope gets a 400 response.
       properties:
         type:
           type: string
@@ -262,6 +263,47 @@ paths:
         403:
           $ref: '#/components/responses/RegistrationForbidden'
 
+  /api/application-registration/v1/registry:
+    get:
+      tags:
+        - Application registration
+      description: >
+        Retrieves every application registration of every tenant, with the revision of the registry they come from.
+        This read-only endpoint is for the ADSP Proxy. Requires a core service account with the
+        urn:ads:platform:tenant-service:application-registry-reader role. The role gives no right to manage
+        registrations. The response has an ETag. Send it in If-None-Match, and an unchanged registry gets 304 with no
+        body.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:application-registry-reader
+        core: true
+      responses:
+        200:
+          description: Request completed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision:
+                    type: integer
+                    nullable: true
+                    description: The registry revision. Null when there is no registry yet.
+                  registrations:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ApplicationRegistration'
+        304:
+          description: The registry did not change since the ETag in If-None-Match.
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          description: The user is not a core account with the application-registry-reader role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationError'
+
   /api/application-registration/v1/clients:
     get:
       tags:
@@ -380,7 +422,9 @@ paths:
         403:
           $ref: '#/components/responses/RegistrationForbidden'
         409:
-          description: The client already has a registration.
+          description: >
+            The client already has a registration. Or another tenant's registration of the client applies in a tenant
+            of the scope, so the proxy cannot choose between them.
           content:
             application/json:
               schema:
@@ -466,7 +510,9 @@ paths:
         404:
           $ref: '#/components/responses/RegistrationNotFound'
         409:
-          description: Someone saved the registration after you read it. Read it again, then save.
+          description: >
+            Someone saved the registration after you read it: read it again, then save. Or another tenant's registration
+            of the client applies in a tenant of the new scope.
           content:
             application/json:
               schema:
