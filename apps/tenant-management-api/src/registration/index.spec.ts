@@ -90,6 +90,24 @@ describe('createTenantExists', () => {
     await expect(tenantExists('urn:ads:platform:tenant-service:v2:/tenants/ghost')).resolves.toBe(false);
   });
 
+  it.each([
+    'urn:ads:platform:tenant-service:v2:/tenants/',
+    'urn:ads:platform:tenant-service:v2:/tenants/6b1b67a88f1e7061f99df8a3/',
+  ])('gives false for %s, which has no tenant ID, and never lists all tenants', async (tenantId) => {
+    find.mockResolvedValue([{ id: '6b1b67a88f1e7061f99df8a3' }]);
+    await expect(tenantExists(tenantId)).resolves.toBe(false);
+  });
+
+  it.each([
+    'urn:ads:platform:tenant-service:v1:/tenants/6b1b67a88f1e7061f99df8a3',
+    'urn:ads:acme:tenant-service:v2:/tenants/6b1b67a88f1e7061f99df8a3',
+    'urn:ads:platform:tenant-service:v2:/tenants/6B1B67A88F1E7061F99DF8A3',
+    'urn:ads:platform:tenant-service:v2:/other/6b1b67a88f1e7061f99df8a3',
+  ])('gives false for %s, which is not the canonical ID of the tenant it finds', async (tenantId) => {
+    find.mockResolvedValue([{ id: '6b1b67a88f1e7061f99df8a3' }]);
+    await expect(tenantExists(tenantId)).resolves.toBe(false);
+  });
+
   it.each(['not-a-tenant-id', 'urn:ads:platform:file-service:v1:/tenants/acme', 'urn:ads:platform:tenant-service'])(
     'gives false for %s, which is not a tenant URN, without a lookup',
     async (tenantId) => {

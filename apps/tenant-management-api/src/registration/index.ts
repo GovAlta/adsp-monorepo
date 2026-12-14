@@ -32,11 +32,14 @@ export function createTenantExists(tenantRepository: Pick<TenantRepository, 'fin
     } catch {
       return false;
     }
-    if (id.service !== 'tenant-service' || !id.resource?.startsWith('/tenants/')) {
+    const objectId = id.resource?.startsWith('/tenants/') ? id.resource.split('/').pop() : undefined;
+    // An empty idEquals is ignored by the repository, which then lists every tenant.
+    if (id.service !== 'tenant-service' || !objectId) {
       return false;
     }
-    const [tenant] = await tenantRepository.find({ idEquals: id.resource.split('/').pop() });
-    return !!tenant;
+    const [tenant] = await tenantRepository.find({ idEquals: objectId });
+    // Overlap checks compare tenant IDs as strings, so only the canonical form counts.
+    return !!tenant && tenantId === `urn:ads:platform:tenant-service:v2:/tenants/${tenant.id}`;
   };
 }
 
