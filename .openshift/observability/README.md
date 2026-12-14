@@ -638,6 +638,21 @@ Confirm anything surprising against the raw counter delta before believing it.
 `adsp_job_duration_milliseconds` is covered by `adsp-service-telemetry.json`; no dashboard covers
 `adsp_cache_lookups_total` yet.
 
+### Recording rules
+
+`http_server_request_duration_milliseconds_bucket` carries every SDK label plus the per-pod labels,
+about 40,000 series in UAT on 2026-12-14. A latency quantile over it for 6 hours took ~28s per query,
+or failed with `too many samples` at a 15s step, so Grafana's 30s timeout left the panels empty.
+`recording-rules.yml` in the Prometheus ConfigMap pre-aggregates it every 30s:
+
+| Recorded series | Expression |
+|---|---|
+| `service_name_le:http_server_request_duration_milliseconds_bucket:rate2m` | `sum by (service_name, le) (rate(http_server_request_duration_milliseconds_bucket[2m]))` |
+
+The HTTP latency panels in `adsp-service-telemetry.json` query it with
+`avg_over_time(...[$__rate_interval])`. A recorded series has no history from before its rule was
+deployed, so those panels read No data for earlier time ranges.
+
 ## Dashboards
 
 `dashboards/` and `tenant-dashboards/` hold the Grafana dashboards as JSON, and they are provisioned
