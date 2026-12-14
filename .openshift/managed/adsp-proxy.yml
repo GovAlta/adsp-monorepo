@@ -143,9 +143,10 @@ objects:
                 periodSeconds: 5
                 successThreshold: 1
                 failureThreshold: 6
+              # /live does not depend on the authorization configuration, so a pod that cannot load it is not restarted.
               livenessProbe:
                 httpGet:
-                  path: /health
+                  path: /live
                   port: 3333
                   scheme: HTTP
                 initialDelaySeconds: 60
