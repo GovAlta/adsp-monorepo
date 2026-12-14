@@ -1,7 +1,8 @@
 import { adspId, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
+import axios from 'axios';
 import * as http from 'http';
 import { close, listen } from '../testing/helpers';
-import { createCatalogueSource, createRegistrySource, createTenantSource } from './sources';
+import { createCatalogueSource, createRegistrySource, createTenantSource, limitRequestTime } from './sources';
 
 interface Received {
   url: string;
@@ -98,6 +99,28 @@ describe('sources', () => {
       const read = await createCatalogueSource(directory, tokenProvider).read();
 
       expect(read).toEqual({ revision: null, catalogue: undefined });
+    });
+  });
+
+  describe('request time', () => {
+    const defaultTimeout = axios.defaults.timeout;
+
+    afterEach(() => {
+      axios.defaults.timeout = defaultTimeout;
+    });
+
+    it('fails a registry read that gets no answer within the limit', async () => {
+      reply = () => undefined;
+      limitRequestTime(100);
+
+      await expect(createRegistrySource(directory, tokenProvider).read(undefined)).rejects.toThrow(/timeout/);
+    });
+
+    it('fails a catalogue read that gets no answer within the limit', async () => {
+      reply = () => undefined;
+      limitRequestTime(100);
+
+      await expect(createCatalogueSource(directory, tokenProvider).read()).rejects.toThrow(/timeout/);
     });
   });
 

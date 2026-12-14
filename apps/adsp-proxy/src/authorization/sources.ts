@@ -33,6 +33,12 @@ export interface TenantSource {
   read(): Promise<TenantRealm[]>;
 }
 
+// Sets the default request timeout of axios, which the SDK and ConfigurationClient also use. Without it, one request
+// that never gets an answer stops the poll for good, because a poll does not start while another one runs.
+export function limitRequestTime(timeoutMs: number): void {
+  axios.defaults.timeout = timeoutMs;
+}
+
 export function createRegistrySource(directory: ServiceDirectory, tokenProvider: TokenProvider): RegistrySource {
   return {
     read: async (etag) => {
