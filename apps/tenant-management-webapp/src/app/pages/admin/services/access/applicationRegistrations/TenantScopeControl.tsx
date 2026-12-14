@@ -1,5 +1,6 @@
 import React, { FunctionComponent, useEffect, useState } from 'react';
 import {
+  GoabBlock,
   GoabButton,
   GoabDropdown,
   GoabDropdownItem,
@@ -10,7 +11,6 @@ import {
 } from '@abgov/react-components';
 import type { GoabDropdownOnChangeDetail, GoabRadioGroupOnChangeDetail } from '@abgov/ui-components-common';
 import type { TenantScope } from '@core-services/permission-catalogue';
-import styled from 'styled-components';
 import type { RegistrationTenant } from './registrationApi';
 
 interface TenantScopeControlProps {
@@ -59,8 +59,8 @@ export const TenantScopeControl: FunctionComponent<TenantScopeControlProps> = ({
         <GoabRadioItem value="selected" label="Selected tenants" />
       </GoabRadioGroup>
       {value.type === 'selected' && (
-        <Picker>
-          <PickerRow>
+        <GoabBlock direction="column" gap="s" mt="s" ml="l">
+          <GoabBlock direction="row" gap="s" alignment="start">
             <GoabDropdown
               name="registration-scope-tenant"
               value={pending}
@@ -84,8 +84,8 @@ export const TenantScopeControl: FunctionComponent<TenantScopeControlProps> = ({
             >
               Add
             </GoabButton>
-          </PickerRow>
-          <Chips>
+          </GoabBlock>
+          <GoabBlock direction="row" gap="xs">
             {selected.map((id) => (
               <GoabFilterChip
                 key={id}
@@ -94,27 +94,9 @@ export const TenantScopeControl: FunctionComponent<TenantScopeControlProps> = ({
                 testId={`registration-scope-chip-${id}`}
               />
             ))}
-          </Chips>
-        </Picker>
+          </GoabBlock>
+        </GoabBlock>
       )}
     </GoabFormItem>
   );
 };
-
-const Picker = styled.div`
-  margin-top: var(--goa-space-s);
-  margin-left: var(--goa-space-l);
-`;
-
-const PickerRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: var(--goa-space-s);
-`;
-
-const Chips = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--goa-space-xs);
-  margin-top: var(--goa-space-s);
-`;

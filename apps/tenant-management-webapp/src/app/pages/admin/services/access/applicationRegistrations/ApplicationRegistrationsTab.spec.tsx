@@ -309,6 +309,20 @@ describe('ApplicationRegistrationsTab', () => {
       expect(screen.getByTestId('registration-scope-urn:ads:platform:form-app').textContent).toBe('All tenants');
     });
 
+    it('names the core realm roles that managing core registrations needs, only in the core view', async () => {
+      render(<ApplicationRegistrationsTab tenantApi={createApi()} coreApi={createCoreApi()} tenantName="Acme" />);
+      await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+      expect(goaElement('registrations-core-roles')).toBeNull();
+
+      chooseMode('core');
+
+      await waitFor(() => expect(goaElement('registrations-core-roles')).toBeTruthy());
+      const text = goaElement('registrations-core-roles').textContent;
+      expect(text).toContain('adsp-admin');
+      expect(text).toContain('view-clients');
+      expect(text).toContain('realm-management');
+    });
+
     it('shows no switch for a tenant admin without a core admin session', async () => {
       render(<ApplicationRegistrationsTab tenantApi={createApi()} />);
       await waitFor(() => expect(row('form-admin-app')).toBeTruthy());

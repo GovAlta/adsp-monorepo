@@ -1,5 +1,6 @@
 import React, { FunctionComponent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  GoabBlock,
   GoabButton,
   GoabButtonGroup,
   GoabCallout,
@@ -8,11 +9,11 @@ import {
   GoabModal,
   GoabRadioGroup,
   GoabRadioItem,
+  GoabText,
 } from '@abgov/react-components';
 import type { GoabRadioGroupOnChangeDetail } from '@abgov/ui-components-common';
 import type { RegistrableClient, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import { useDispatch, useSelector } from 'react-redux';
-import styled from 'styled-components';
 import type { AppDispatch, RootState } from '@store/index';
 import { getAccessToken } from '@store/tenant/actions';
 import { CoreSessionExpiredError } from '@lib/coreSession';
@@ -124,17 +125,27 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
 
   return (
     <section data-testid="application-registrations">
-      <p>
+      <GoabText as="p" mt="m" mb="l">
         Register an application so that the ADSP Proxy authorizes its users by their application roles. A registration
         maps the roles of one Keycloak client to permissions from the permission catalogue.
-      </p>
-      <Toolbar>
-        <GoabButtonGroup alignment="start">
-          <GoabButton type="primary" leadingIcon="add" onClick={() => setAdding(true)} testId="registration-add">
-            Add registration
-          </GoabButton>
-        </GoabButtonGroup>
-      </Toolbar>
+      </GoabText>
+      {mode === 'core' && (
+        <GoabCallout
+          type="information"
+          size="medium"
+          heading="Roles for core registrations"
+          mb="l"
+          testId="registrations-core-roles"
+        >
+          In the core realm, your account needs the adsp-admin realm role and the view-clients role of the
+          realm-management client. The view-clients role lets the API list the clients of the core realm.
+        </GoabCallout>
+      )}
+      <GoabButtonGroup alignment="start" mb="xl">
+        <GoabButton type="primary" leadingIcon="add" onClick={() => setAdding(true)} testId="registration-add">
+          Add registration
+        </GoabButton>
+      </GoabButtonGroup>
       {error && (
         <GoabCallout type="emergency" heading="Application registrations" mb="l" testId="registrations-error">
           {error}
@@ -153,11 +164,11 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
         </GoabCallout>
       )}
       {loading && (
-        <Loading>
+        <GoabBlock alignment="center" mt="xl" mb="xl">
           <GoabCircularProgress variant="inline" visible={true} size="small" message="Loading registrations" />
-        </Loading>
+        </GoabBlock>
       )}
-      {!loading && !error && registrations.length === 0 && <p>No registrations yet.</p>}
+      {!loading && !error && registrations.length === 0 && <GoabText as="p">No registrations yet.</GoabText>}
       {!loading && registrations.length > 0 && (
         <>
           <RegistrationsTable
@@ -167,10 +178,10 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
             onEdit={(view) => setEditing({ view })}
             onDelete={(view) => setDeleting(view)}
           />
-          <Note>
+          <GoabText as="p" size="body-s" color="secondary" mt="xl">
             "Roles mapped" counts the client's roles that have at least one permission. While Proxy is Off, the ADSP
             Proxy treats the app as unregistered, and its users keep their current authorization.
-          </Note>
+          </GoabText>
         </>
       )}
       {deleting && (
@@ -201,10 +212,10 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
             </GoabButtonGroup>
           }
         >
-          <p>
+          <GoabText as="p" mt="none" mb="none">
             Delete the registration of {deleting.clientId}? The ADSP Proxy then treats the app as unregistered, and its
             users need their service roles again.
-          </p>
+          </GoabText>
         </GoabModal>
       )}
       {adding && (
@@ -236,7 +247,7 @@ const RegistrationsTabView: FunctionComponent<TabProps> = ({ tenantApi, coreApi,
   return (
     <>
       {tenantApi && coreApi && (
-        <GoabFormItem label="Registrations of" mb="l">
+        <GoabFormItem label="Registrations of" mt="m" mb="none">
           <GoabRadioGroup
             name="registration-mode"
             value={mode}
@@ -301,19 +312,3 @@ export const ApplicationRegistrationsTab: FunctionComponent<
   ) : (
     <ConnectedApplicationRegistrationsTab showTenant={showTenant} showCore={showCore} />
   );
-
-const Toolbar = styled.div`
-  margin-bottom: var(--goa-space-xl);
-`;
-
-const Loading = styled.div`
-  display: flex;
-  justify-content: center;
-  padding: var(--goa-space-xl) 0;
-`;
-
-const Note = styled.p`
-  margin-top: var(--goa-space-xl);
-  color: var(--goa-color-text-secondary);
-  font-size: var(--goa-font-size-3);
-`;
