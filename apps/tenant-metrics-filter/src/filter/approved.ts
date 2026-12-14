@@ -1,8 +1,8 @@
 /**
- * Tenant usage metrics, by their Prometheus names, that tenants may query. These are the counters, gauges and
- * histograms services record for tenant usage reports; platform metrics (HTTP, benchmarks, caches, jobs) are left out
- * even though many carry adsp_tenant_id. Which metrics are shown to tenants is a product decision (CS-6054); override
- * the list with APPROVED_METRICS.
+ * Metrics, by their Prometheus names, that tenants may query: the counters, gauges and histograms services record for
+ * tenant usage reports, the SDK's HTTP request metrics for the health of a tenant's own API calls, and the tenant
+ * names. Other platform metrics (benchmarks, caches, jobs) are left out even though many carry adsp_tenant_id. Which
+ * metrics are shown to tenants is a product decision (CS-6054); override the list with APPROVED_METRICS.
  */
 export const DEFAULT_APPROVED_METRICS = [
   'adsp_event_events_issued_total',
@@ -33,6 +33,15 @@ export const DEFAULT_APPROVED_METRICS = [
   'adsp_pdf_generation_duration_seconds_count',
   'adsp_pdf_generation_duration_seconds_sum',
   'adsp_pdf_generation_duration_max_seconds',
+  'adsp_feedback_submissions_total',
+  // Requests a tenant made to platform APIs, from the SDK; errors are 5xx responses.
+  'http_server_request_count_total',
+  'http_server_request_errors_total',
+  'http_server_request_duration_milliseconds_bucket',
+  'http_server_request_duration_milliseconds_count',
+  'http_server_request_duration_milliseconds_sum',
+  // One series per tenant with its name, from the tenant service, so dashboards can show names instead of ids.
+  'adsp_tenant_info',
 ];
 
 const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;

@@ -73,6 +73,33 @@ describe('Access Page', () => {
     '6': { id: '6', name: 'networking', userIds: ['2'] },
   };
 
+  describe('Application registrations tab', () => {
+    const renderPage = () =>
+      render(
+        <Provider
+          store={mockStore({
+            config: { keycloakApi: mockKeycloak, tenantApi: { host: 'foo' }, serviceUrls: {} },
+            access: { users: {}, metrics: {}, roles: {} },
+            user: { jwt: { token: '' } },
+            session: { realm: 'acme', indicator: { show: false } },
+          })}
+        >
+          <AccessPage />
+        </Provider>,
+      );
+
+    it('shows the tab to a core admin who is not a tenant admin', () => {
+      useCoreSessionMock.mockReturnValue({ session: { token: 't', roles: ['adsp-admin'] }, checked: true, client: {} });
+      renderPage();
+      expect(document.body.textContent).toContain('Application registrations');
+    });
+
+    it('hides the tab from a user who is neither a tenant admin nor a core admin', () => {
+      renderPage();
+      expect(document.body.textContent).not.toContain('Application registrations');
+    });
+  });
+
   it('binds the store user and role data', async () => {
     const store = mockStore({
       config: {

@@ -17,7 +17,6 @@ const Tenants = (): JSX.Element => {
         <h2>Create Tenant</h2>
         <p>Before you start, please ensure these guidelines have been met:</p>
         <ul>
-          <li>You have not already created a tenant with your current account</li>
           <li>This is for a ministry approved project</li>
         </ul>
 

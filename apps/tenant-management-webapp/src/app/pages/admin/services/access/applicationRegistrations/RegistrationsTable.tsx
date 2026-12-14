@@ -1,18 +1,27 @@
 import React, { FunctionComponent, useState } from 'react';
-import type { RegistrationIssues, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
+import type {
+  RegistrationIssues,
+  RegistrationView,
+  TenantCatalogue,
+  TenantScope,
+} from '@core-services/permission-catalogue';
 import DataTable from '@components/DataTable';
 import { GoAContextMenu, GoAContextMenuIcon } from '@components/ContextMenu';
 import styled from 'styled-components';
 import { PermissionList } from './PermissionList';
+import type { RegistrationTenant } from './registrationApi';
 
 interface RegistrationsTableProps {
   registrations: RegistrationView[];
   catalogue: TenantCatalogue;
+  // Set for core registrations: the table then shows each registration's tenant scope.
+  tenants?: RegistrationTenant[];
   onEdit: (view: RegistrationView) => void;
   onDelete: (view: RegistrationView) => void;
 }
 
 const COLUMN_WIDTHS = ['28%', '12%', '12%', '10%', '26%', '12%'];
+const CORE_COLUMN_WIDTHS = ['26%', '11%', '11%', '9%', '8%', '23%', '12%'];
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -27,6 +36,20 @@ export function statusText({ clientMissing, unknownRoles, unknownPermissions }: 
   return parts.length ? parts.join(', ') : 'No issues';
 }
 
+export function scopeText(scope: TenantScope): string {
+  if (scope.type === 'all') {
+    return 'All tenants';
+  }
+  return scope.tenantIds.length ? plural(scope.tenantIds.length, 'tenant') : 'No tenants';
+}
+
+const appliesInText = (scope: TenantScope, tenants: RegistrationTenant[]) =>
+  scope.type === 'all'
+    ? 'Applies in: all tenants'
+    : `Applies in: ${
+        scope.tenantIds.map((id) => tenants.find((tenant) => tenant.id === id)?.name ?? id).join(', ') || 'no tenants'
+      }`;
+
 export function rolesMappedText({ roles, clientRoles }: RegistrationView): string {
   if (!clientRoles.length) {
     return String(Object.keys(roles).length);
@@ -40,9 +63,10 @@ export const permissionCount = ({ roles }: RegistrationView): number => new Set(
 const RegistrationRow: FunctionComponent<{
   view: RegistrationView;
   catalogue: TenantCatalogue;
+  tenants?: RegistrationTenant[];
   onEdit: () => void;
   onDelete: () => void;
-}> = ({ view, catalogue, onEdit, onDelete }) => {
+}> = ({ view, catalogue, tenants, onEdit, onDelete }) => {
   const [showDetails, setShowDetails] = useState(false);
   const { clientId, clientName, enabled, roles, clientRoles, issues } = view;
   const detailRoles = Array.from(new Set([...clientRoles, ...Object.keys(roles)]));
@@ -54,6 +78,7 @@ const RegistrationRow: FunctionComponent<{
           <ClientId>{clientId}</ClientId>
           <Secondary>{clientName ?? 'No name in Keycloak'}</Secondary>
         </td>
+        {tenants && <td data-testid={`registration-scope-${clientId}`}>{scopeText(view.tenantScope)}</td>}
         <td data-testid={`registration-roles-${clientId}`}>{rolesMappedText(view)}</td>
         <td data-testid={`registration-permissions-${clientId}`}>{permissionCount(view)}</td>
         <td data-testid={`registration-proxy-${clientId}`}>{enabled ? 'On' : 'Off'}</td>
@@ -78,8 +103,13 @@ const RegistrationRow: FunctionComponent<{
       </tr>
       {showDetails && (
         <tr data-testid={`registration-details-row-${clientId}`}>
-          <td colSpan={6}>
+          <td colSpan={tenants ? 7 : 6}>
             <Details>
+              {tenants && (
+                <div data-testid={`registration-details-scope-${clientId}`}>
+                  {appliesInText(view.tenantScope, tenants)}
+                </div>
+              )}
               {detailRoles.map((role) => (
                 <div key={role} data-testid={`registration-details-${clientId}-${role}`}>
                   <strong>{role}</strong>
@@ -106,18 +136,20 @@ const RegistrationRow: FunctionComponent<{
 export const RegistrationsTable: FunctionComponent<RegistrationsTableProps> = ({
   registrations,
   catalogue,
+  tenants,
   onEdit,
   onDelete,
 }) => (
   <DataTable data-testid="registrations-table" style={{ tableLayout: 'fixed' }}>
     <colgroup>
-      {COLUMN_WIDTHS.map((width, index) => (
+      {(tenants ? CORE_COLUMN_WIDTHS : COLUMN_WIDTHS).map((width, index) => (
         <col key={index} style={{ width }} />
       ))}
     </colgroup>
     <thead>
       <tr>
         <th>Application</th>
+        {tenants && <th>Scope</th>}
         <th>Roles mapped</th>
         <th>Permissions</th>
         <th>Proxy</th>
@@ -131,6 +163,7 @@ export const RegistrationsTable: FunctionComponent<RegistrationsTableProps> = ({
           key={view.clientId}
           view={view}
           catalogue={catalogue}
+          tenants={tenants}
           onEdit={() => onEdit(view)}
           onDelete={() => onDelete(view)}
         />

@@ -51,13 +51,28 @@ export async function createRotationServiceAccountFactory(
   };
 }
 
+export interface CoreClientSecretRotationClients {
+  // Master client with view-clients and manage-clients on master-realm; only creates and removes the realm's scope.
+  scopeAdminClientId: string;
+  scopeAdminClientSecret: string;
+  // Master client with "Full scope allowed" off; rotates with a token limited to the realm's scope.
+  rotationClientId: string;
+  rotationClientSecret: string;
+}
+
+/**
+ * Creates the Keycloak client for the core broker secret rotation job. The scope admin client makes sure the realm's
+ * broker-rotation-<realm> scope exists and is attached to the rotation client; the rotation client then signs in with
+ * only that scope. It signs in again per realm so a long run never uses an expired token.
+ */
 export async function createCoreClientSecretRotationFactory(
   keycloakRootUrl: string,
-  clientId: string,
-  clientSecret: string,
+  { scopeAdminClientId, scopeAdminClientSecret, rotationClientId, rotationClientSecret }: CoreClientSecretRotationClients,
   logger: Logger,
+  loadClient: () => Promise<typeof KcAdminClient> = async () =>
+    (await dynamicImport('@keycloak/keycloak-admin-client')).default,
 ): Promise<(realm: string) => Promise<CoreClientSecretRotationClient>> {
-  const logContext = { context: 'CoreClientSecretRotationScope' };
+  const logContext = { context: 'BrokerSecretRotationJob' };
   const masterRealm = 'master';
   const coreRealmClient = 'core-realm';
   const scopePrefix = 'broker-rotation-';
@@ -97,25 +112,34 @@ export async function createCoreClientSecretRotationFactory(
     );
   };
 
-  // Creates the realm's scope once. An existing scope is used as is: its mappings are not added again.
-  const ensureBrokerRotationScope = async (
-    client: KcAdminClient,
-    rotationClientId: string,
-    realm: string,
-  ): Promise<string> => {
+  // Creates the realm's scope once; its mappings are not added again. An existing scope is attached to the rotation
+  // client when it isn't, since signing in with an unattached scope gives a token without the roles.
+  const ensureBrokerRotationScope = async (client: KcAdminClient, realm: string): Promise<string> => {
     const name = `${scopePrefix}${realm}`;
-    const existing = await client.clientScopes.findOneByName({ realm: masterRealm, name });
-    if (existing?.id) {
-      logger.debug(`Scope '${name}' already exists; using it as is.`, logContext);
-      return name;
-    }
+    const label = `BROKER-SECRET-ROTATION [${realm}]:`;
 
     const rotationClient = await findClient(client, rotationClientId);
     if (!rotationClient?.id) {
       throw new Error(`Rotation client '${rotationClientId}' not found in master realm.`);
     }
 
-    logger.info(`Scope '${name}' is missing; creating it.`, logContext);
+    const existing = await client.clientScopes.findOneByName({ realm: masterRealm, name });
+    if (existing?.id) {
+      const attached = await client.clients.listOptionalClientScopes({ realm: masterRealm, id: rotationClient.id });
+      if (attached.some(({ id }) => id === existing.id)) {
+        logger.debug(`${label} Scope '${name}' already exists and is attached to '${rotationClientId}'.`, logContext);
+      } else {
+        await client.clients.addOptionalClientScope({
+          realm: masterRealm,
+          id: rotationClient.id,
+          clientScopeId: existing.id,
+        });
+        logger.info(`${label} Attached the existing scope '${name}' to '${rotationClientId}'.`, logContext);
+      }
+      return name;
+    }
+
+    logger.info(`${label} Scope '${name}' is missing; creating it.`, logContext);
     await client.clientScopes.create({
       realm: masterRealm,
       name,
@@ -137,14 +161,14 @@ export async function createCoreClientSecretRotationFactory(
         clientScopeId: scope.id,
       });
       logger.info(
-        `Created scope '${name}' with its role mappings and attached it to '${rotationClientId}'.`,
+        `${label} Created scope '${name}' with its role mappings and attached it to '${rotationClientId}'.`,
         logContext,
       );
     } catch (err) {
       // Remove the half-built scope; otherwise the next run would find it and treat it as complete.
-      logger.warn(`Creating scope '${name}' failed; removing the incomplete scope: ${err}`, logContext);
+      logger.warn(`${label} Creating scope '${name}' failed; removing the incomplete scope: ${err}`, logContext);
       await client.clientScopes.delByName({ realm: masterRealm, name }).catch((deleteErr) => {
-        logger.error(`Unable to remove incomplete scope '${name}': ${deleteErr}`, logContext);
+        logger.error(`${label} Unable to remove incomplete scope '${name}': ${deleteErr}`, logContext);
       });
       throw err;
     }
@@ -152,15 +176,23 @@ export async function createCoreClientSecretRotationFactory(
     return name;
   };
 
-  const Client: typeof KcAdminClient = (await dynamicImport('@keycloak/keycloak-admin-client')).default;
+  const Client = await loadClient();
   return async (realm) => {
-    const client = new Client({ baseUrl: `${keycloakRootUrl}/auth`, realmName: masterRealm });
+    const scopeAdmin = new Client({ baseUrl: `${keycloakRootUrl}/auth`, realmName: masterRealm });
+    await scopeAdmin.auth({
+      grantType: 'client_credentials',
+      clientId: scopeAdminClientId,
+      clientSecret: scopeAdminClientSecret,
+    });
+    const scopeName = await ensureBrokerRotationScope(scopeAdmin, realm);
 
-    // Sign in without scope first so we can create the per-realm optional scope when missing.
-    await client.auth({ grantType: 'client_credentials', clientId, clientSecret });
-    const scopeName = await ensureBrokerRotationScope(client, clientId, realm);
-    // Re-auth with the per-realm scope so the token is limited to that realm's mapped roles.
-    await client.auth({ grantType: 'client_credentials', clientId, clientSecret, scopes: [scopeName] });
+    const client = new Client({ baseUrl: `${keycloakRootUrl}/auth`, realmName: masterRealm });
+    await client.auth({
+      grantType: 'client_credentials',
+      clientId: rotationClientId,
+      clientSecret: rotationClientSecret,
+      scopes: [scopeName],
+    });
 
     const adminUrl = `${keycloakRootUrl}/auth/admin`;
     const headers = () => ({ Authorization: `Bearer ${client.accessToken}` });

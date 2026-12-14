@@ -32,6 +32,7 @@ import {
   scheduleTenantProvisioningRecoveryJob,
   ProvisioningTracker,
   createWorkspaceClientRegistrar,
+  createTenantInfoGauge,
 } from './tenant';
 import {
   createKeycloakInitialAccessTokens,
@@ -87,6 +88,7 @@ async function initializeApp() {
     directory,
     tokenProvider,
     traceHandler,
+    meterProvider,
   } = await initializePlatform(
     {
       serviceId,
@@ -95,6 +97,7 @@ async function initializeApp() {
       clientSecret: environment.CLIENT_SECRET,
       directoryUrl: new URL(environment.DIRECTORY_URL),
       accessServiceUrl: new URL(environment.KEYCLOAK_ROOT_URL),
+      metrics: environment.OTEL_EXPORTER_OTLP_ENDPOINT,
       configuration: {
         description:
           'Service roles with name, description, and whether the role is part of the tenant administrator role.',
@@ -276,12 +279,22 @@ async function initializeApp() {
       tenantRepository: repositories.tenantRepository,
       createKeycloak: await createCoreClientSecretRotationFactory(
         environment.KEYCLOAK_ROOT_URL,
-        environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID,
-        environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_SECRET,
+        {
+          scopeAdminClientId: environment.CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID,
+          scopeAdminClientSecret: environment.CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET,
+          rotationClientId: environment.SECRET_ROTATION_CLIENT_ID,
+          rotationClientSecret: environment.SECRET_ROTATION_CLIENT_SECRET,
+        },
         logger,
       ),
       cron: CORE_CLIENT_SECRET_ROTATION_CRON,
     });
+  }
+
+  // The tenant-management-api-job Deployment runs this app with the purge job on and gets no API traffic, so only the
+  // API replicas report tenant names.
+  if (!environment.TENANT_PURGE_ENABLED) {
+    createTenantInfoGauge(meterProvider?.getMeter('tenant-service'), repositories.tenantRepository, logger);
   }
 
   if (environment.TENANT_PURGE_ENABLED) {

@@ -11,7 +11,7 @@ labels:
 parameters:
   - name: APP_NAME
     displayName: App Name
-    # The observability stack's Prometheus network policies allow app=tenant-metrics-filter on 9090.
+    # The observability stack's network policies allow app=tenant-metrics-filter on Prometheus 9090 and the Thanos querier 10902.
     value: tenant-metrics-filter
     required: true
   - name: INFRA_NAMESPACE
@@ -170,7 +170,7 @@ objects:
             - image: ' '
               args:
                 - -insecure-listen-address=127.0.0.1:8081
-                - -upstream=http://prometheus:9090
+                - -upstream=http://thanos-query:10902
                 - -label=adsp_tenant_id
                 - -header-name=X-Adsp-Tenant
                 - -enable-label-apis

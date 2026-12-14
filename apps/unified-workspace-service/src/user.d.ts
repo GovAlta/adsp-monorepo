@@ -1,20 +1,11 @@
+import type { User as AdspUser } from '@abgov/adsp-service-sdk';
 import type { PlatformRole } from './session/router';
 
-export interface WorkspaceUser {
-  id: string;
-  name?: string;
-  email?: string;
-  roles: string[];
-  platformRole: PlatformRole;
-  // The core realm token that Token Handler forwarded, for calls made as the user.
-  token: string;
-}
-
 declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
-    interface Request {
-      user?: WorkspaceUser;
+    // Optional because the SDK's own strategies build users without it; `auth.ts` always sets it.
+    interface User extends AdspUser {
+      platformRole?: PlatformRole;
     }
   }
 }

@@ -1,4 +1,4 @@
-import { callFetchUserIdInCoreByEmail, callDeleteUserIdPFromCore } from './api';
+import { callFetchUserIdInCoreByEmail, callDeleteUserIdPFromCore, TenantApi } from './api';
 import axios from 'axios';
 import MockAdapter from 'axios-mock-adapter';
 import { v4 as uuidv4 } from 'uuid';
@@ -7,6 +7,17 @@ describe('Test tenant api', () => {
   const mockHost = 'http://mock-api.com';
   const token = uuidv4();
   const mockUserId = 'mock-user-id';
+
+  it('keeps the server message and status when tenant creation is rejected', async () => {
+    const mock = new MockAdapter(axios);
+    const errorMessage = 'You can create up to 3 tenants and you already administer 3.';
+    mock.onPost(`${mockHost}/api/tenant/v2/tenants`).reply(429, { errorMessage });
+
+    const api = new TenantApi({ host: mockHost }, token);
+
+    await expect(api.createTenant('fourth')).rejects.toMatchObject({ message: errorMessage, status: 429 });
+    mock.restore();
+  });
 
   it('Can delete user IdP successfully', async () => {
     const mock = new MockAdapter(axios);

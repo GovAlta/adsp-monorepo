@@ -21,8 +21,8 @@ items:
       # Tenant Grafana (CS-6053), reachable only from the gateway. Its auth proxy takes X-WEBAUTH-USER, with
       # X-WEBAUTH-NAME and X-WEBAUTH-ROLE as the Name and Role headers, and its root URL is GATEWAY_URL.
       GRAFANA_URL: http://tenant-grafana:3000
-      # The shared tenant usage dashboard (CS-6054); /gateway/open adds var-tenant for each tenant.
-      DASHBOARD_PATH: /d/tenant-usage/tenant-usage
+      # Where /gateway/open lands: the shared Tenant Usage Overview (CS-6054), with the tenant selected.
+      DASHBOARD_PATH: /d/adsp-tenant-usage-overview
       # Grants are checked again on the first request after RECHECK_SECONDS and expire after GRANT_TTL_SECONDS.
       # RECHECK_SECONDS: "300"
       # GRANT_TTL_SECONDS: "600"

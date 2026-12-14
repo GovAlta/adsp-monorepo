@@ -33,7 +33,13 @@ Errors use the Prometheus API format, `{"status":"error","errorType":"forbidden"
 
 ## Approved metrics
 
-By default tenants may query the tenant usage metrics that services record (see each service's usage metrics), in their Prometheus form: `adsp_event_*`, `adsp_file_*`, `adsp_form_*`, `adsp_notification_*` and `adsp_pdf_*` counters, gauges and histogram series. Platform metrics, such as HTTP request, benchmark, cache and job metrics, aren't approved even though many carry `adsp_tenant_id`. Set `APPROVED_METRICS` to replace the list.
+By default tenants may query, in their Prometheus form:
+
+- the tenant usage metrics that services record (see each service's usage metrics): `adsp_event_*`, `adsp_file_*`, `adsp_form_*`, `adsp_notification_*`, `adsp_pdf_*` and `adsp_feedback_*` counters, gauges and histogram series;
+- the SDK's HTTP request metrics (`http_server_request_count_total`, `http_server_request_errors_total` and the `http_server_request_duration_milliseconds` histogram), so tenants can see how their own calls to platform APIs are doing;
+- `adsp_tenant_info`, the tenant names, so dashboards show names instead of IDs.
+
+Other platform metrics, such as benchmark, cache and job metrics, aren't approved even though many carry `adsp_tenant_id`. Set `APPROVED_METRICS` to replace the list.
 
 ## Configuration
 
@@ -45,10 +51,10 @@ By default tenants may query the tenant usage metrics that services record (see 
 | `APPROVED_METRICS`                           | Comma separated metric names tenants may query, instead of the built-in list.      |
 | `GRAFANA_TOKEN`                              | Optional. When set, requests must send the same value in `X-Tenant-Metrics-Token`. |
 
-The sidecar is `prom-label-proxy` with `-label=adsp_tenant_id`, `-header-name=X-Adsp-Tenant`, `-enable-label-apis`, `-error-on-replace` and only `/api/v1/status/buildinfo` passed through, listening on localhost only.
+The sidecar is `prom-label-proxy` with `-label=adsp_tenant_id`, `-header-name=X-Adsp-Tenant`, `-enable-label-apis`, `-error-on-replace` and only `/api/v1/status/buildinfo` passed through, listening on localhost only. Its upstream is the observability stack's Thanos querier (`http://thanos-query:10902`), so tenants see the same history as platform Grafana: the last 7 days from Prometheus and older data from object storage.
 
 ## Network access
 
-The filter trusts `X-Grafana-User`, so only tenant Grafana may call it: apply `.openshift/network/tenant-metrics-filter.yml` in each environment. It has no Route. Its pods are labelled `app: tenant-metrics-filter`, which the observability stack's Prometheus network policies allow on port 9090. The gateway's Redis network policy must also let the filter in.
+The filter trusts `X-Grafana-User`, so only tenant Grafana may call it: apply `.openshift/network/tenant-metrics-filter.yml` in each environment. It has no Route. Its pods are labelled `app: tenant-metrics-filter`, which the observability stack's network policies allow on the Thanos querier's port 10902 and on Prometheus port 9090 (for parsing queries). The gateway's Redis network policy must also let the filter in.
 
 Tenant Grafana's data source points at the filter's service (`http://tenant-metrics-filter:3354`), with Grafana's data proxy sending the user header (`send_user_header`), and the token header when `GRAFANA_TOKEN` is set.
