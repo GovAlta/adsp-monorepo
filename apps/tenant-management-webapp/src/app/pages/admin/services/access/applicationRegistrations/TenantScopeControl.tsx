@@ -66,6 +66,7 @@ export const TenantScopeControl: FunctionComponent<TenantScopeControlProps> = ({
               value={pending}
               filterable={true}
               placeholder="Search for a tenant"
+              ariaLabel="Tenant to add"
               width="320px"
               onChange={(detail: GoabDropdownOnChangeDetail) => setPending(detail.value as string)}
               testId="registration-scope-tenant"

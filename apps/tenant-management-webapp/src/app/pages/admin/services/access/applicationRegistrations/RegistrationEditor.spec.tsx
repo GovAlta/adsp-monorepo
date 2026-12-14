@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import { RegistrationEditor } from './RegistrationEditor';
+import { CoreSessionExpiredError } from '@lib/coreSession';
 import { RegistrationApi, RegistrationConflictError, RegistrationNotFoundError } from './registrationApi';
 
 // Web component test IDs are rendered as the testid attribute.
@@ -437,5 +438,42 @@ describe('RegistrationEditor', () => {
 
     await waitFor(() => expect(api.update).toHaveBeenCalled());
     expect(api.update.mock.calls[0][1]).not.toHaveProperty('tenantScope');
+  });
+
+  it('asks the admin to sign in again when the core session expired during a save', async () => {
+    const api = createApi();
+    api.update.mockRejectedValueOnce(new CoreSessionExpiredError());
+    const onSignIn = jest.fn();
+    render(
+      <RegistrationEditor
+        api={api}
+        target={{ view: view() }}
+        catalogue={catalogue}
+        tenants={[]}
+        onSignIn={onSignIn}
+        onDone={jest.fn()}
+      />,
+    );
+
+    click('registration-save');
+
+    await waitFor(() =>
+      expect(screen.getByText('Your ADSP admin session expired. Sign in again, then save.')).toBeTruthy(),
+    );
+    click('registration-sign-in');
+    expect(onSignIn).toHaveBeenCalled();
+  });
+
+  it('shows an overlap on update under a heading that does not say the registration changed', async () => {
+    const api = createApi();
+    const message = "Client 'form-admin-app' has another registration that applies in all tenants.";
+    api.update.mockRejectedValueOnce(new RegistrationConflictError(message));
+    render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+
+    click('registration-save');
+
+    await waitFor(() => expect(screen.getByText(message)).toBeTruthy());
+    expect(goaElement('registration-conflict').getAttribute('heading')).toBe('The registration was not saved');
+    expect(goaElement('registration-reload')).toBeTruthy();
   });
 });

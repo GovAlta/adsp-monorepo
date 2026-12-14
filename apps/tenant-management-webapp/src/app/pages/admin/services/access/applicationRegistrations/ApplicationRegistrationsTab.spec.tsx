@@ -341,9 +341,7 @@ describe('ApplicationRegistrationsTab', () => {
       const onSignIn = jest.fn();
       render(<ApplicationRegistrationsTab coreApi={coreApi} onSignIn={onSignIn} />);
 
-      await waitFor(() =>
-        expect(screen.getByText('Your ADSP admin session expired. Sign in again, then save.')).toBeTruthy(),
-      );
+      await waitFor(() => expect(screen.getByText('Your ADSP admin session expired. Sign in again.')).toBeTruthy());
       click('registrations-sign-in');
       expect(onSignIn).toHaveBeenCalled();
     });

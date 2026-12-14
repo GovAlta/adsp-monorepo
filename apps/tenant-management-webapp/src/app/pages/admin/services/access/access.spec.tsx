@@ -87,8 +87,6 @@ describe('Access Page', () => {
           <AccessPage />
         </Provider>,
       );
-    const tabLabels = () =>
-      Array.from(document.querySelectorAll('[role="tab"], .goa-tab, [data-testid]')).map((el) => el.textContent);
 
     it('shows the tab to a core admin who is not a tenant admin', () => {
       useCoreSessionMock.mockReturnValue({ session: { token: 't', roles: ['adsp-admin'] }, checked: true, client: {} });

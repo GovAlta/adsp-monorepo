@@ -71,4 +71,9 @@ describe('TenantScopeControl', () => {
     choose('registration-scope', 'selected');
     expect(onChange).toHaveBeenLastCalledWith({ type: 'selected', tenantIds: [acme.id] });
   });
+
+  it('names the tenant dropdown for screen readers', () => {
+    renderControl({ type: 'selected', tenantIds: [] });
+    expect(goaElement('registration-scope-tenant').getAttribute('arialabel')).toBe('Tenant to add');
+  });
 });

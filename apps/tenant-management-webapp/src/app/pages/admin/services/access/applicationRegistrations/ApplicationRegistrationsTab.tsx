@@ -22,9 +22,7 @@ import { RegistrationApi, RegistrationNotFoundError, RegistrationTenant } from '
 import { createRegistrationApi, RegistrationApiMode } from './registrationHttpApi';
 import { RegistrationsTable } from './RegistrationsTable';
 import { RegistrationEditor } from './RegistrationEditor';
-import { EditTarget, REGISTRATION_GONE_MESSAGE } from './types';
-
-const SESSION_EXPIRED_MESSAGE = 'Your ADSP admin session expired. Sign in again, then save.';
+import { CORE_SESSION_EXPIRED_MESSAGE, EditTarget, REGISTRATION_GONE_MESSAGE } from './types';
 
 interface ViewProps {
   api: RegistrationApi;
@@ -48,7 +46,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
 
   const showError = (err: unknown) => {
     const expired = err instanceof CoreSessionExpiredError;
-    setError(expired ? SESSION_EXPIRED_MESSAGE : (err as Error).message);
+    setError(expired ? CORE_SESSION_EXPIRED_MESSAGE : (err as Error).message);
     setSignIn(expired);
   };
 
@@ -78,7 +76,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
       setClients(await api.getClients());
       setClientsError(undefined);
     } catch (err) {
-      setClientsError((err as Error).message);
+      setClientsError(err instanceof CoreSessionExpiredError ? CORE_SESSION_EXPIRED_MESSAGE : (err as Error).message);
     }
   }, [api]);
 
@@ -113,6 +111,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
         target={editing}
         catalogue={catalogue}
         tenants={tenants}
+        onSignIn={onSignIn}
         onDone={(_saved, doneNotice) => {
           setEditing(undefined);
           setNotice(doneNotice);

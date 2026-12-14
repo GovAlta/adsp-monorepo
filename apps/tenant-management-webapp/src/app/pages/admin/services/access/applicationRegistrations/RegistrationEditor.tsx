@@ -33,7 +33,8 @@ import {
 import { endpointText, PermissionList } from './PermissionList';
 import { TenantScopeControl } from './TenantScopeControl';
 import { removeUnknown, setGroup } from './registrationEdits';
-import { EditTarget, REGISTRATION_GONE_MESSAGE, targetClientId } from './types';
+import { CoreSessionExpiredError } from '@lib/coreSession';
+import { CORE_SESSION_EXPIRED_SAVE_MESSAGE, EditTarget, REGISTRATION_GONE_MESSAGE, targetClientId } from './types';
 
 interface RegistrationEditorProps {
   api: RegistrationApi;
@@ -41,6 +42,7 @@ interface RegistrationEditorProps {
   catalogue: TenantCatalogue;
   // Set for a core registration: the editor then shows the tenant scope and saves it.
   tenants?: RegistrationTenant[];
+  onSignIn?: () => void;
   onDone: (saved: boolean, notice?: string) => void;
 }
 
@@ -52,6 +54,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
   target,
   catalogue,
   tenants,
+  onSignIn,
   onDone,
 }) => {
   const clientId = targetClientId(target);
@@ -72,6 +75,12 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
   const [conflict, setConflict] = useState<string>();
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [error, setError] = useState<string>();
+  const [signIn, setSignIn] = useState(false);
+  const showError = (err: unknown) => {
+    const expired = err instanceof CoreSessionExpiredError;
+    setError(expired ? CORE_SESSION_EXPIRED_SAVE_MESSAGE : (err as Error).message);
+    setSignIn(expired);
+  };
   const [saving, setSaving] = useState(false);
 
   const permissionIds = useMemo(() => catalogue.permissions.map(({ id }) => id), [catalogue]);
@@ -98,7 +107,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
       setEnabled(reloaded.enabled);
       setTenantScope(reloaded.tenantScope);
     } catch (err) {
-      setError((err as Error).message);
+      showError(err);
     }
   };
 
@@ -126,7 +135,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
       } else if (err instanceof RegistrationValidationError) {
         setServerErrors(err.errors.map(({ message }) => message));
       } else {
-        setError((err as Error).message);
+        showError(err);
       }
     } finally {
       setSaving(false);
@@ -372,7 +381,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
           <GoabCallout
             type="important"
             size="medium"
-            heading={saved ? 'This registration changed' : 'The registration was not saved'}
+            heading="The registration was not saved"
             testId="registration-conflict"
           >
             {conflict}
@@ -390,6 +399,13 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
         <CalloutSpacing>
           <GoabCallout type="emergency" size="medium" heading="Application registration" testId="registration-error">
             {error}
+            {signIn && onSignIn && (
+              <GoabButtonGroup alignment="start" mt="s">
+                <GoabButton type="secondary" size="compact" onClick={onSignIn} testId="registration-sign-in">
+                  Sign in
+                </GoabButton>
+              </GoabButtonGroup>
+            )}
           </GoabCallout>
         </CalloutSpacing>
       )}
