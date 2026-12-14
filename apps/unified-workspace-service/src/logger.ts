@@ -13,8 +13,7 @@ export const redactTokens = winston.format((info) => {
   return info;
 });
 
-// Formatted like core-common's createLogger, which brings in the service SDK; that doesn't compile under this app's
-// strict settings.
+// Formatted like core-common's createLogger, plus token redaction.
 export const logger = winston.createLogger({
   level: environment.LOG_LEVEL,
   format: winston.format.combine(winston.format.timestamp(), winston.format.simple(), redactTokens()),

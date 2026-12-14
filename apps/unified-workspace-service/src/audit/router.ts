@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { adspGet, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
+import type { RecordTenantAccess } from '../audit';
 // adspGet is used for the tenant list; audit events use raw fetch to capture 403 responses
 
 interface AuditEvent {
@@ -88,7 +89,7 @@ const MOCK_EVENTS = [
   },
 ];
 
-export function createAuditRouter(): Router {
+export function createAuditRouter(recordAccess: RecordTenantAccess): Router {
   const router = Router();
 
   router.get('/', async (req, res) => {
@@ -127,6 +128,12 @@ export function createAuditRouter(): Router {
               }
               if (!fetchRes.ok) return;
               const data = (await fetchRes.json()) as AuditResponse;
+              recordAccess(req.user, {
+                tenantId: t.id,
+                page: 'audit-log',
+                status: 'success',
+                recordCount: data.results?.length ?? 0,
+              });
               for (const e of data.results ?? []) {
                 const lvl =
                   e.severity === 'critical' || e.status === 'failure'

@@ -114,7 +114,7 @@ export function createAnnouncementsRouter(): express.Router {
     try {
       const items = await readAnnouncements();
       items.unshift(item);
-      await writeAnnouncements(items, req.user?.token);
+      await writeAnnouncements(items, req.user?.token?.bearer);
       res.status(201).json(item);
     } catch (err) {
       res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
@@ -144,7 +144,7 @@ export function createAnnouncementsRouter(): express.Router {
         return;
       }
       items[idx] = { ...items[idx], title, body, priority: priority ?? items[idx].priority };
-      await writeAnnouncements(items, req.user?.token);
+      await writeAnnouncements(items, req.user?.token?.bearer);
       res.json(items[idx]);
     } catch (err) {
       res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
@@ -160,7 +160,7 @@ export function createAnnouncementsRouter(): express.Router {
         return;
       }
       items.splice(idx, 1);
-      await writeAnnouncements(items, req.user?.token);
+      await writeAnnouncements(items, req.user?.token?.bearer);
       res.status(204).send();
     } catch (err) {
       res.status(502).json({ error: 'Failed to delete announcement', detail: (err as Error).message });
