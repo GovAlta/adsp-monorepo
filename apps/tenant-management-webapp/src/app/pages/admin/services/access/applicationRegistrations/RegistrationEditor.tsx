@@ -19,6 +19,7 @@ import {
   RegistrationRoles,
   RegistrationView,
   TenantCatalogue,
+  TenantScope,
   validateRegistration,
 } from '@core-services/permission-catalogue';
 import styled from 'styled-components';
@@ -26,39 +27,60 @@ import {
   RegistrationApi,
   RegistrationConflictError,
   RegistrationNotFoundError,
+  RegistrationTenant,
   RegistrationValidationError,
 } from './registrationApi';
 import { endpointText, PermissionList } from './PermissionList';
+import { TenantScopeControl } from './TenantScopeControl';
 import { removeUnknown, setGroup } from './registrationEdits';
-import { EditTarget, REGISTRATION_GONE_MESSAGE, targetClientId } from './types';
+import { CoreSessionExpiredError } from '@lib/coreSession';
+import { CORE_SESSION_EXPIRED_SAVE_MESSAGE, EditTarget, REGISTRATION_GONE_MESSAGE, targetClientId } from './types';
 
 interface RegistrationEditorProps {
   api: RegistrationApi;
   target: EditTarget;
   catalogue: TenantCatalogue;
+  // Set for a core registration: the editor then shows the tenant scope and saves it.
+  tenants?: RegistrationTenant[];
+  onSignIn?: () => void;
   onDone: (saved: boolean, notice?: string) => void;
 }
 
-const CONFLICT_MESSAGE = 'Someone else saved this registration. Reload it to see their changes.';
 const serviceLabel = (service: string) => service.split(':').pop();
 const permissionsText = (count: number) => (count ? `${count} permission${count === 1 ? '' : 's'}` : 'not mapped');
 
-export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({ api, target, catalogue, onDone }) => {
+export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
+  api,
+  target,
+  catalogue,
+  tenants,
+  onSignIn,
+  onDone,
+}) => {
   const clientId = targetClientId(target);
   const [saved, setSaved] = useState<RegistrationView | undefined>('view' in target ? target.view : undefined);
   const clientRoles = saved ? saved.clientRoles : 'client' in target ? target.client.roles : [];
   const clientMissing = !!saved?.issues.clientMissing;
   const [roles, setRoles] = useState<RegistrationRoles>(saved?.roles ?? {});
   const [enabled, setEnabled] = useState(saved?.enabled ?? false);
+  const [tenantScope, setTenantScope] = useState<TenantScope>(
+    saved?.tenantScope ?? { type: 'selected', tenantIds: [] },
+  );
   const [selectedRole, setSelectedRole] = useState<string>(clientRoles[0]);
   const services = useMemo<string[]>(
     () => Array.from(new Set<string>(catalogue.groups.map(({ service }) => service))),
     [catalogue],
   );
   const [service, setService] = useState<string>(services[0]);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<string>();
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [error, setError] = useState<string>();
+  const [signIn, setSignIn] = useState(false);
+  const showError = (err: unknown) => {
+    const expired = err instanceof CoreSessionExpiredError;
+    setError(expired ? CORE_SESSION_EXPIRED_SAVE_MESSAGE : (err as Error).message);
+    setSignIn(expired);
+  };
   const [saving, setSaving] = useState(false);
 
   const permissionIds = useMemo(() => catalogue.permissions.map(({ id }) => id), [catalogue]);
@@ -73,7 +95,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
   const selectedInService = servicePermissions.filter(({ id }) => rolePermissions.includes(id)).length;
 
   const reload = async () => {
-    setConflict(false);
+    setConflict(undefined);
     try {
       const reloaded = (await api.list()).find((view) => view.clientId === clientId);
       if (!reloaded) {
@@ -83,8 +105,9 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
       setSaved(reloaded);
       setRoles(reloaded.roles);
       setEnabled(reloaded.enabled);
+      setTenantScope(reloaded.tenantScope);
     } catch (err) {
-      setError((err as Error).message);
+      showError(err);
     }
   };
 
@@ -98,20 +121,21 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
           enabled,
           roles: normalizeRoles(roles),
           expectedLastChangeAt: saved.lastChange?.at ?? null,
+          ...(tenants ? { tenantScope } : {}),
         });
       } else {
-        await api.create({ clientId, roles: normalizeRoles(roles) });
+        await api.create({ clientId, roles: normalizeRoles(roles), ...(tenants ? { tenantScope } : {}) });
       }
       onDone(true);
     } catch (err) {
       if (err instanceof RegistrationNotFoundError) {
         onDone(false, REGISTRATION_GONE_MESSAGE);
       } else if (err instanceof RegistrationConflictError) {
-        setConflict(true);
+        setConflict((err as Error).message);
       } else if (err instanceof RegistrationValidationError) {
         setServerErrors(err.errors.map(({ message }) => message));
       } else {
-        setError((err as Error).message);
+        showError(err);
       }
     } finally {
       setSaving(false);
@@ -187,6 +211,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
             testId="registration-enabled"
           />
         </GoabFormItem>
+        {tenants && <TenantScopeControl value={tenantScope} tenants={tenants} onChange={setTenantScope} />}
       </GoabContainer>
 
       <ContainerGap>
@@ -356,15 +381,17 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
           <GoabCallout
             type="important"
             size="medium"
-            heading="This registration changed"
+            heading="The registration was not saved"
             testId="registration-conflict"
           >
-            {CONFLICT_MESSAGE}
-            <GoabButtonGroup alignment="start" mt="s">
-              <GoabButton type="secondary" size="compact" onClick={reload} testId="registration-reload">
-                Reload
-              </GoabButton>
-            </GoabButtonGroup>
+            {conflict}
+            {saved && (
+              <GoabButtonGroup alignment="start" mt="s">
+                <GoabButton type="secondary" size="compact" onClick={reload} testId="registration-reload">
+                  Reload
+                </GoabButton>
+              </GoabButtonGroup>
+            )}
           </GoabCallout>
         </CalloutSpacing>
       )}
@@ -372,6 +399,13 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
         <CalloutSpacing>
           <GoabCallout type="emergency" size="medium" heading="Application registration" testId="registration-error">
             {error}
+            {signIn && onSignIn && (
+              <GoabButtonGroup alignment="start" mt="s">
+                <GoabButton type="secondary" size="compact" onClick={onSignIn} testId="registration-sign-in">
+                  Sign in
+                </GoabButton>
+              </GoabButtonGroup>
+            )}
           </GoabCallout>
         </CalloutSpacing>
       )}

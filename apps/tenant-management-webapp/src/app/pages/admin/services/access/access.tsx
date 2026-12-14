@@ -50,9 +50,9 @@ export default function (): JSX.Element {
             <ClientSecretsTab />
           </Tab>
 
-          {isTenantAdmin && (
+          {(isTenantAdmin || hasAdspAdmin(session)) && (
             <Tab label="Application registrations" testId="application-registrations">
-              <ApplicationRegistrationsTab />
+              <ApplicationRegistrationsTab showTenant={isTenantAdmin} showCore={hasAdspAdmin(session)} />
             </Tab>
           )}
 

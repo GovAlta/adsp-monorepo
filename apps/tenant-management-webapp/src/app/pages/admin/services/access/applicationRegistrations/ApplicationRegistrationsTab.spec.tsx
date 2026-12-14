@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { RegistrationView } from '@core-services/permission-catalogue';
 import { ApplicationRegistrationsTab } from './ApplicationRegistrationsTab';
+import { CoreSessionExpiredError } from '@lib/coreSession';
 import { RegistrationApi, RegistrationNotFoundError } from './registrationApi';
 
 // Web component test IDs are rendered as the testid attribute.
@@ -22,6 +23,8 @@ const codes = (el: Element) => Array.from(el.querySelectorAll('code')).map((code
 const noIssues = { clientMissing: false, unknownRoles: [], unknownPermissions: [] };
 const views = (): RegistrationView[] => [
   {
+    registeringTenantId: 'urn:ads:platform:tenant-service:v2:/tenants/acme',
+    tenantScope: { type: 'selected', tenantIds: ['urn:ads:platform:tenant-service:v2:/tenants/acme'] },
     clientId: 'form-admin-app',
     clientName: 'Form Admin App',
     enabled: true,
@@ -34,6 +37,8 @@ const views = (): RegistrationView[] => [
     issues: { ...noIssues, unknownPermissions: ['x.gone'] },
   },
   {
+    registeringTenantId: 'urn:ads:platform:tenant-service:v2:/tenants/acme',
+    tenantScope: { type: 'selected', tenantIds: ['urn:ads:platform:tenant-service:v2:/tenants/acme'] },
     clientId: 'form-gateway',
     clientName: 'Form Gateway',
     enabled: true,
@@ -42,6 +47,8 @@ const views = (): RegistrationView[] => [
     issues: noIssues,
   },
   {
+    registeringTenantId: 'urn:ads:platform:tenant-service:v2:/tenants/acme',
+    tenantScope: { type: 'selected', tenantIds: ['urn:ads:platform:tenant-service:v2:/tenants/acme'] },
     clientId: 'grants-portal',
     enabled: false,
     roles: { user: ['form.read'] },
@@ -49,6 +56,8 @@ const views = (): RegistrationView[] => [
     issues: { ...noIssues, clientMissing: true },
   },
   {
+    registeringTenantId: 'urn:ads:platform:tenant-service:v2:/tenants/acme',
+    tenantScope: { type: 'selected', tenantIds: ['urn:ads:platform:tenant-service:v2:/tenants/acme'] },
     clientId: 'intake-portal',
     enabled: false,
     roles: { ghost: ['form.read'] },
@@ -67,11 +76,12 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
   create: jest.fn(),
   update: jest.fn(),
   delete: jest.fn().mockResolvedValue(undefined),
+  listTenants: jest.fn().mockResolvedValue([]),
 });
 
 describe('ApplicationRegistrationsTab', () => {
   it('shows each registration with its roles, permissions, proxy state and status', async () => {
-    render(<ApplicationRegistrationsTab api={createApi()} />);
+    render(<ApplicationRegistrationsTab tenantApi={createApi()} />);
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
 
     expect(row('form-admin-app').textContent).toContain('Form Admin App');
@@ -89,7 +99,7 @@ describe('ApplicationRegistrationsTab', () => {
     ['intake-portal', '1 role not on the client'],
     ['form-gateway', 'No issues'],
   ])('shows the status of %s as "%s"', async (clientId, status) => {
-    render(<ApplicationRegistrationsTab api={createApi()} />);
+    render(<ApplicationRegistrationsTab tenantApi={createApi()} />);
     await waitFor(() => expect(row(clientId)).toBeTruthy());
 
     expect(screen.getByTestId(`registration-status-${clientId}`).textContent).toBe(status);
@@ -110,7 +120,7 @@ describe('ApplicationRegistrationsTab', () => {
         },
       ],
     });
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(api.getCatalogue).toHaveBeenCalled());
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
     expect(screen.queryByTestId('registration-details-row-form-admin-app')).toBeNull();
@@ -133,7 +143,7 @@ describe('ApplicationRegistrationsTab', () => {
 
   it('deletes a registration after confirmation', async () => {
     const api = createApi();
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(row('form-gateway')).toBeTruthy());
 
     click('registration-delete-form-gateway');
@@ -150,7 +160,7 @@ describe('ApplicationRegistrationsTab', () => {
     api.list
       .mockResolvedValueOnce(views())
       .mockResolvedValueOnce(views().filter(({ clientId }) => clientId !== 'form-gateway'));
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(row('form-gateway')).toBeTruthy());
 
     click('registration-delete-form-gateway');
@@ -167,7 +177,7 @@ describe('ApplicationRegistrationsTab', () => {
     api.list
       .mockResolvedValueOnce(views())
       .mockResolvedValueOnce(views().filter(({ clientId }) => clientId !== 'form-gateway'));
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(row('form-gateway')).toBeTruthy());
 
     click('registration-edit-form-gateway');
@@ -180,7 +190,7 @@ describe('ApplicationRegistrationsTab', () => {
 
   it('adds a registration by selecting a client, then opens the editor', async () => {
     const api = createApi();
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
 
     click('registration-add');
@@ -201,7 +211,7 @@ describe('ApplicationRegistrationsTab', () => {
 
   it('loads the client list when the tab opens, and opens the dialog without waiting for it', async () => {
     const api = createApi();
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
     expect(api.getClients).toHaveBeenCalledTimes(1);
 
@@ -214,7 +224,7 @@ describe('ApplicationRegistrationsTab', () => {
 
   it('loads the client list again after a delete, so the client can be added again', async () => {
     const api = createApi();
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(row('form-gateway')).toBeTruthy());
 
     click('registration-delete-form-gateway');
@@ -228,7 +238,7 @@ describe('ApplicationRegistrationsTab', () => {
     api.getClients.mockRejectedValueOnce(
       new Error('Keycloak does not let your account read the clients of this realm.'),
     );
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
 
     click('registration-add');
@@ -237,7 +247,7 @@ describe('ApplicationRegistrationsTab', () => {
   });
 
   it('opens the editor for a registration from its edit button', async () => {
-    render(<ApplicationRegistrationsTab api={createApi()} />);
+    render(<ApplicationRegistrationsTab tenantApi={createApi()} />);
     await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
 
     click('registration-edit-form-admin-app');
@@ -248,7 +258,7 @@ describe('ApplicationRegistrationsTab', () => {
   it('shows a message and no table when the tenant has no registrations', async () => {
     const api = createApi();
     api.list.mockResolvedValueOnce([]);
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
 
     await waitFor(() => expect(screen.getByText('No registrations yet.')).toBeTruthy());
     expect(screen.queryByTestId('registrations-table')).toBeNull();
@@ -257,8 +267,98 @@ describe('ApplicationRegistrationsTab', () => {
   it('shows the error message when the list cannot load', async () => {
     const api = createApi();
     api.list.mockRejectedValueOnce(new Error('Not permitted.'));
-    render(<ApplicationRegistrationsTab api={api} />);
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
 
     await waitFor(() => expect(screen.getByText('Not permitted.')).toBeTruthy());
+  });
+
+  describe('with the core registrations', () => {
+    const coreView = (): RegistrationView => ({
+      registeringTenantId: 'core',
+      tenantScope: { type: 'all' },
+      clientId: 'urn:ads:platform:form-app',
+      enabled: false,
+      roles: {},
+      clientRoles: [],
+      issues: noIssues,
+    });
+    const createCoreApi = () => {
+      const api = createApi();
+      api.list.mockResolvedValue([coreView()]);
+      api.listTenants.mockResolvedValue([{ id: 'urn:ads:platform:tenant-service:v2:/tenants/acme', name: 'Acme' }]);
+      return api;
+    };
+    const chooseMode = (value: string) =>
+      fireEvent(
+        goaElement('registration-mode'),
+        new CustomEvent('_change', { detail: { name: 'registration-mode', value } }),
+      );
+
+    it('shows the switch with the tenant view first, and loads the core registrations when the admin chooses Core', async () => {
+      const tenantApi = createApi();
+      const coreApi = createCoreApi();
+      render(<ApplicationRegistrationsTab tenantApi={tenantApi} coreApi={coreApi} tenantName="Acme" />);
+      await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+      expect(goaElement('registration-mode').getAttribute('value')).toBe('tenant');
+      expect(coreApi.list).not.toHaveBeenCalled();
+
+      chooseMode('core');
+
+      await waitFor(() => expect(row('urn:ads:platform:form-app')).toBeTruthy());
+      expect(coreApi.listTenants).toHaveBeenCalled();
+      expect(screen.getByTestId('registration-scope-urn:ads:platform:form-app').textContent).toBe('All tenants');
+    });
+
+    it('names the core realm roles that managing core registrations needs, only in the core view', async () => {
+      render(<ApplicationRegistrationsTab tenantApi={createApi()} coreApi={createCoreApi()} tenantName="Acme" />);
+      await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+      expect(goaElement('registrations-core-roles')).toBeNull();
+
+      chooseMode('core');
+
+      await waitFor(() => expect(goaElement('registrations-core-roles')).toBeTruthy());
+      const text = goaElement('registrations-core-roles').textContent;
+      expect(text).toContain('adsp-admin');
+      expect(text).toContain('view-clients');
+      expect(text).toContain('realm-management');
+    });
+
+    it('shows no switch for a tenant admin without a core admin session', async () => {
+      render(<ApplicationRegistrationsTab tenantApi={createApi()} />);
+      await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+      expect(goaElement('registration-mode')).toBeNull();
+      expect(Array.from(document.querySelectorAll('th')).map((th) => th.textContent)).not.toContain('Scope');
+    });
+
+    it('opens the core view with no switch for a core admin who is not a tenant admin', async () => {
+      const coreApi = createCoreApi();
+      render(<ApplicationRegistrationsTab coreApi={coreApi} />);
+      await waitFor(() => expect(row('urn:ads:platform:form-app')).toBeTruthy());
+      expect(goaElement('registration-mode')).toBeNull();
+    });
+
+    it('hides the switch while the editor is open, so the back link comes first, and shows it again after Back', async () => {
+      render(<ApplicationRegistrationsTab tenantApi={createApi()} coreApi={createCoreApi()} tenantName="Acme" />);
+      await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+
+      click('registration-edit-form-admin-app');
+      await waitFor(() => expect(goaElement('registration-save')).toBeTruthy());
+      expect(goaElement('registration-mode')).toBeNull();
+
+      fireEvent.click(screen.getByRole('link', { name: 'Back to application registrations' }));
+
+      await waitFor(() => expect(goaElement('registration-mode')).toBeTruthy());
+    });
+
+    it('asks the admin to sign in again when the core session expired', async () => {
+      const coreApi = createCoreApi();
+      coreApi.list.mockRejectedValue(new CoreSessionExpiredError());
+      const onSignIn = jest.fn();
+      render(<ApplicationRegistrationsTab coreApi={coreApi} onSignIn={onSignIn} />);
+
+      await waitFor(() => expect(screen.getByText('Your ADSP admin session expired. Sign in again.')).toBeTruthy());
+      click('registrations-sign-in');
+      expect(onSignIn).toHaveBeenCalled();
+    });
   });
 });
