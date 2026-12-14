@@ -15,6 +15,7 @@ on:
       - '.openshift/environments/*/observability-stack.env'
       - 'tools/observability/apply-dashboards.sh'
       - 'tools/observability/*.test.mjs'
+      - 'tools/observability/tenant-usage-rollups.*'
       - '.github/workflows/observability.yml'
   push:
     branches: [main]
@@ -46,7 +47,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       dev: ${{ steps.select.outputs.dev }}
       uat: ${{ steps.select.outputs.uat }}
@@ -64,6 +65,19 @@ jobs:
             .openshift/observability/render-stack.sh "$target" > "$RUNNER_TEMP/stack.$target.json"
             echo "$target rendered"
           done
+      - name: Test tenant usage rollup rules
+        run: |
+          set -euo pipefail
+          rules=$(mktemp -d)
+          jq -r '.items[] | select(.kind == "ConfigMap" and .metadata.name == "prometheus") | .data["tenant-usage-rollups.yml"]' \
+            "$RUNNER_TEMP/stack.dev.json" > "$rules/tenant-usage-rollups.yml"
+          cp tools/observability/tenant-usage-rollups.test.yml "$rules/"
+          chmod -R a+rX "$rules"
+          image=$(jq -r '.items[] | select(.kind == "ImageStream" and .metadata.name == "prometheus") | .spec.tags[0].from.name' \
+            "$RUNNER_TEMP/stack.dev.json")
+          promtool() { docker run --rm -v "$rules:/rules:ro" -w /rules --entrypoint promtool "$image" "$@"; }
+          promtool check rules tenant-usage-rollups.yml
+          promtool test rules tenant-usage-rollups.test.yml
       - name: Check mirrored images are listed
         run: |
           set -euo pipefail
