@@ -51,8 +51,10 @@ Platform micro-services make requests under a non-tenant 'core' context. This is
    - In `urn:ads:platform:notification-service`, create `subscription-app` role.
    - In `urn:ads:platform:verify-service`, create `code-generator` and `code-verifier` roles.
    - In `urn:ads:platform:tenant-service`, create `platform-service` role, enable _composite roles_, and add `event-sender` and `configured-service` client roles from above.
+   - In `urn:ads:platform:tenant-service`, create `application-registry-reader` role. Do not add it to a composite role.
 6. Assign roles to _clients_
    - Grant the service accounts the `platform-service` role.
+   - Grant the ADSP Proxy's service account the `application-registry-reader` role, so it can read the application registry.
    - Grant `urn:ads:platform:event-service` the `value-writer` role, so it can log events, and the `value-reader`
      role, so it can count events on behalf of event log API consumers.
    - Grant `urn:ads:platform:notification-service` the `code-generator` and `code-verifier` roles.
