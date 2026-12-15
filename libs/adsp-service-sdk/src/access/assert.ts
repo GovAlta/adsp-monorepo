@@ -38,12 +38,24 @@ export function hasRequiredRole(user: User, roles: string | string[]): boolean {
   return !!matchedRole;
 }
 
-export function isAllowedUser(user: User, tenantId: AdspId, roles: string | string[], allowCore = false): boolean {
-  const isAllowedTenant =
-    (allowCore && user?.isCore) ||
-    (!!user?.tenantId && (!tenantId || tenantId.toString() === user.tenantId.toString()));
+/**
+ * Checks a broad service role that gates an endpoint. A request that the ADSP proxy authorized for a registered
+ * application passes without the role, because the proxy checked the endpoint permission instead.
+ * Never use it for a resource role, such as a file type or stream role: use hasRequiredRole or isAllowedUser.
+ */
+export function hasServiceRole(user: User, roles: string | string[]): boolean {
+  return !!user?.isProxyAuthorized || hasRequiredRole(user, roles);
+}
 
-  return isAllowedTenant && hasRequiredRole(user, roles);
+export function isAllowedTenant(user: User, tenantId: AdspId, allowCore = false): boolean {
+  return (
+    (allowCore && !!user?.isCore) ||
+    (!!user?.tenantId && (!tenantId || tenantId.toString() === user.tenantId.toString()))
+  );
+}
+
+export function isAllowedUser(user: User, tenantId: AdspId, roles: string | string[], allowCore = false): boolean {
+  return isAllowedTenant(user, tenantId, allowCore) && hasRequiredRole(user, roles);
 }
 
 export const AssertRole: AssertRole =

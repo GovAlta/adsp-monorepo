@@ -1,5 +1,6 @@
+import { POD_LABELS_PATH } from '@abgov/adsp-service-sdk';
 import { existsSync, readdirSync, readFileSync } from 'fs';
-import { join, resolve } from 'path';
+import { basename, dirname, join, resolve } from 'path';
 import { parse } from 'yaml';
 import { HostTable } from './hostTable';
 
@@ -73,6 +74,40 @@ function readProxyContainer(): ProbeContainer {
   return deployment.spec.template.spec.containers[0];
 }
 
+interface PodTemplate {
+  metadata: { labels?: Record<string, string> };
+  spec: {
+    containers: { volumeMounts?: { name: string; mountPath: string }[] }[];
+    volumes?: { name: string; downwardAPI?: { items: { path: string; fieldRef?: { fieldPath: string } }[] } }[];
+  };
+}
+
+function readPodTemplates(template: Template): { name: string; pod: PodTemplate }[] {
+  return template.objects
+    .filter(({ kind }) => kind === 'Deployment')
+    .map((object) => ({
+      name: object.metadata.name,
+      pod: (object as unknown as { spec: { template: PodTemplate } }).spec.template,
+    }));
+}
+
+// Returns the Deployments whose pods can be locked but cannot read their lock label, so they never trust the marker.
+function findPodLabelsProblems(template: Template): string[] {
+  return readPodTemplates(template)
+    .filter(({ pod }) => pod.metadata.labels?.['adsp-proxy-lock'])
+    .filter(({ pod }) => {
+      const volume = pod.spec.volumes?.find(({ downwardAPI }) =>
+        downwardAPI?.items.some(
+          ({ path, fieldRef }) => path === basename(POD_LABELS_PATH) && fieldRef?.fieldPath === 'metadata.labels',
+        ),
+      );
+      return !pod.spec.containers[0].volumeMounts?.some(
+        ({ name, mountPath }) => name === volume?.name && mountPath === dirname(POD_LABELS_PATH),
+      );
+    })
+    .map(({ name }) => name);
+}
+
 // Returns the environment files that lock the pods while the Service still sends traffic to them directly.
 function findInvalidProxyStates(files: { env: string; values: Record<string, string> }[]): string[] {
   return files
@@ -131,6 +166,23 @@ describe('deployment configuration', () => {
         { env: 'test', values: { SERVICE_TARGET: 'adsp-proxy' } },
       ]),
     ).toEqual(['dev']);
+  });
+
+  it('lets every lockable pod read its labels at the path the SDK reads', () => {
+    const problems = readdirSync(join(OPENSHIFT, 'managed'))
+      .filter((file) => file.endsWith('.yml'))
+      .flatMap((file) => findPodLabelsProblems(readTemplate(file.replace(/\.yml$/, ''))));
+
+    expect(problems).toEqual([]);
+  });
+
+  it('reports a lockable pod without the pod labels volume', () => {
+    const template = readTemplate('file-service');
+    for (const { pod } of readPodTemplates(template)) {
+      delete pod.spec.volumes;
+    }
+
+    expect(findPodLabelsProblems(template)).toEqual(['${APP_NAME}']);
   });
 
   it('probes liveness on /live and readiness on /health', () => {

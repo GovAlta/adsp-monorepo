@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-empty-function */
-import { AssertRole } from './assert';
+import { AssertRole, hasServiceRole, isAllowedTenant, isAllowedUser } from './assert';
 import { adspId, AdspId } from '../utils';
 import { User } from './user';
 import { AssertCoreRole, UnauthorizedUserError } from '.';
 
 const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
 
 class TestEntity {
   @AssertRole('test', 'const-tester')
@@ -267,6 +268,55 @@ describe('assert', () => {
         };
         expect(() => entity.requireCoreConstantRole(user as unknown as User)).toThrowError(UnauthorizedUserError);
       });
+    });
+  });
+
+  describe('isAllowedTenant', () => {
+    it('allows a user of the tenant', () => {
+      expect(isAllowedTenant({ tenantId, roles: [] } as unknown as User, tenantId)).toBe(true);
+    });
+
+    it('allows a tenant user when there is no tenant context', () => {
+      expect(isAllowedTenant({ tenantId, roles: [] } as unknown as User, null)).toBe(true);
+    });
+
+    it('denies a user of another tenant', () => {
+      expect(isAllowedTenant({ tenantId: otherTenantId, roles: [] } as unknown as User, tenantId)).toBe(false);
+    });
+
+    it('denies a core user unless core is allowed', () => {
+      const user = { isCore: true, roles: [] } as unknown as User;
+      expect(isAllowedTenant(user, tenantId)).toBe(false);
+      expect(isAllowedTenant(user, tenantId, true)).toBe(true);
+    });
+
+    it('denies a falsy user', () => {
+      expect(isAllowedTenant(null, tenantId, true)).toBe(false);
+    });
+  });
+
+  describe('hasServiceRole', () => {
+    it('allows a user with one of the roles', () => {
+      expect(hasServiceRole({ roles: ['reader'] } as unknown as User, ['writer', 'reader'])).toBe(true);
+    });
+
+    it('denies a user without the roles', () => {
+      expect(hasServiceRole({ roles: ['other'] } as unknown as User, 'reader')).toBe(false);
+    });
+
+    it('allows a proxy-authorized user without the roles', () => {
+      expect(hasServiceRole({ roles: [], isProxyAuthorized: true } as unknown as User, 'reader')).toBe(true);
+    });
+
+    it('denies a falsy user', () => {
+      expect(hasServiceRole(null, 'reader')).toBe(false);
+    });
+  });
+
+  describe('isAllowedUser', () => {
+    it('still requires the roles for a proxy-authorized user', () => {
+      const user = { tenantId, roles: [], isProxyAuthorized: true } as unknown as User;
+      expect(isAllowedUser(user, tenantId, 'file-type-reader')).toBe(false);
     });
   });
 });

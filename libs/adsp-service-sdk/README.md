@@ -238,6 +238,33 @@ Both modes bound in-flight and retry memory, retry transient failures with the s
 resend it with the same `eventId`. `AuditClientOptions` types the `audit` option, including request timeouts
 and retry delays. See the [Audit service documentation](../../docs/services/audit-service.md).
 
+## ADSP proxy authorization
+
+The ADSP proxy checks the endpoint permissions of registered applications. For a request that it authorizes, it adds
+the `x-adsp-authorization-mode: registered` header (`AUTHORIZATION_MODE_HEADER`). The users of these applications do
+not hold service roles, so their tokens do not have the service audience.
+
+The SDK Passport strategies trust the header only on a locked pod. A locked pod has the `adsp-proxy-lock: "on"` label,
+and the `adsp-proxy-lock` NetworkPolicy lets only the proxy reach it. To let the SDK read the label, mount the pod
+labels at `/etc/podinfo/labels` (`POD_LABELS_PATH`) with a Downward API volume. On a locked pod:
+
+- With the header, the strategies accept a token without the service audience and set `user.isProxyAuthorized`.
+- A header with any other value gets a 400 response.
+
+On other pods, the strategies ignore the header.
+
+The proxy replaces only the broad service-role check of an endpoint. Split that check from the tenant check:
+
+```typescript
+if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceRoles.PdfGenerator)) {
+  throw new UnauthorizedUserError('generate PDF', user);
+}
+```
+
+`hasServiceRole` passes for a proxy-authorized user. Keep `isAllowedUser` and `hasRequiredRole` for resource roles,
+such as file type roles, and for roles that override a resource check, such as an admin role. These checks apply to a
+proxy-authorized user as to any other user.
+
 ## Reference
 
 Main exports from `src/index.ts`:
@@ -245,8 +272,9 @@ Main exports from `src/index.ts`:
 - **Initialization**: `initializeService`, `initializePlatform`.
 - **Registration types**: `ServiceRegistration`, `ServiceRole`, `DomainEventDefinition`, `NotificationType`,
   `Channel`, `FileType`, `ValueDefinition`, `Stream`.
-- **Access**: `authorize`, `isAllowedUser`, `hasRequiredRole`, `AssertRole`, `AssertCoreRole`,
-  `UnauthorizedUserError`, `User`, `TokenProvider`.
+- **Access**: `authorize`, `isAllowedUser`, `isAllowedTenant`, `hasRequiredRole`, `hasServiceRole`, `AssertRole`,
+  `AssertCoreRole`, `UnauthorizedUserError`, `User`, `TokenProvider`, `AUTHORIZATION_MODE_HEADER`,
+  `REGISTERED_AUTHORIZATION_MODE`, `POD_LABELS_PATH`, `InvalidAuthorizationModeError`.
 - **Audit**: `AuditCategories`, `AuditSeverities`, `BuiltInRetentionClasses`, `auditDetailsFromRequest`,
   `toAuditActor`, `AuditAction`, `AuditService`, `AuditClientOptions`.
 - **Service clients (types)**: `ServiceDirectory`, `TenantService`, `Tenant`, `ConfigurationService`,
