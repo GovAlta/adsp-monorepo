@@ -3,7 +3,8 @@ import {
   adspId,
   AuditService,
   EventService,
-  isAllowedUser,
+  hasServiceRole,
+  isAllowedTenant,
   ServiceDirectory,
   toAuditActor,
   UnauthorizedUserError,
@@ -176,7 +177,7 @@ export function createPdfTemplate(
       const user = req.user;
       const tenantId = req.tenant?.id;
 
-      if (!isAllowedUser(user, tenantId, ServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceRoles.Admin)) {
         // clean-code-ignore: 2.4
         throw new UnauthorizedUserError('create pdf template', user);
       }
@@ -243,7 +244,7 @@ export function updatePdfTemplate(
       const user = req.user;
       const tenantId = req.tenant?.id;
 
-      if (!isAllowedUser(user, tenantId, ServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceRoles.Admin)) {
         // clean-code-ignore: 2.4
         throw new UnauthorizedUserError('update pdf template', user);
       }
@@ -299,7 +300,7 @@ export function deletePdfTemplate(
       const user = req.user;
       const tenantId = req.tenant?.id;
 
-      if (!isAllowedUser(user, tenantId, ServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceRoles.Admin)) {
         // clean-code-ignore: 2.4
         throw new UnauthorizedUserError('delete pdf template', user);
       }
@@ -344,7 +345,10 @@ export function generatePdf(
       const template: PdfTemplateEntity = req[TEMPLATE];
       logger.info(`Start to process the template: ${templateId}`);
 
-      if (!isAllowedUser(user, template.tenantId || tenantId, ServiceRoles.PdfGenerator, allowCore)) {
+      if (
+        !isAllowedTenant(user, template.tenantId || tenantId, allowCore) ||
+        !hasServiceRole(user, ServiceRoles.PdfGenerator)
+      ) {
         throw new UnauthorizedUserError('generate pdf', user);
       }
 
@@ -421,7 +425,7 @@ export function getGeneratedFile(serviceId: AdspId, repository: JobRepository<Fi
         throw new NotFoundError('Generated PDF', jobId);
       }
 
-      if (!isAllowedUser(user, tenantId, ServiceRoles.PdfGenerator, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceRoles.PdfGenerator)) {
         throw new UnauthorizedUserError('get generated pdf', user);
       }
 

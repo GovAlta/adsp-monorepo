@@ -1,4 +1,4 @@
-import { adspId, AuditCategories, AuditSeverities, User } from '@abgov/adsp-service-sdk';
+import { adspId, AuditCategories, AuditSeverities, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { createErrorHandler } from '@core-services/core-common';
 import * as express from 'express';
 import * as request from 'supertest';
@@ -7,7 +7,7 @@ import { CatalogService, RetentionService } from '../model';
 import { AuditServiceRoles } from '../roles';
 import { EventReader, StoredEvent } from '../types';
 import { createAuditRouter } from './index';
-import { serializeEvent } from './read-events';
+import { assertCanReadEvents, serializeEvent } from './read-events';
 import { decodeEventCursor, encodeEventCursor } from '../utils/event-cursor';
 
 const logger = createLogger({ transports: [new transports.Console({ silent: true })] });
@@ -60,6 +60,35 @@ describe('serializeEvent', () => {
   it('can redact actor name and email', () => {
     const { actor } = serializeEvent(stored, { redactActor: true });
     expect(actor).toEqual({ id: 'user-1', type: 'user', roles: ['case-worker'] });
+  });
+});
+
+describe('assertCanReadEvents', () => {
+  const proxyUser: User = {
+    id: 'proxy-client',
+    name: 'Proxy client',
+    email: '',
+    isCore: false,
+    roles: [],
+    tenantId: tenantA,
+    isProxyAuthorized: true,
+    token: { azp: 'app', aud: 'audit-service', iss: 'tenant-issuer', bearer: 'test', email_verified: false },
+  };
+  const tenant = { id: tenantA, name: 'Tenant', realm: 'tenant' };
+
+  it('permits a proxy-authorized caller of the request tenant without audit-reader', () => {
+    const req = { user: proxyUser, tenant } as express.Request;
+
+    expect(assertCanReadEvents(req)).toBe(tenantA.toString());
+  });
+
+  it('refuses a proxy-authorized caller of another tenant', () => {
+    const req = {
+      user: { ...proxyUser, tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other` },
+      tenant,
+    } as express.Request;
+
+    expect(() => assertCanReadEvents(req)).toThrow(UnauthorizedUserError);
   });
 });
 
@@ -229,6 +258,19 @@ describe('read events', () => {
     expect(one.status).toBe(403);
     const all = await request(createApp({ ...user, roles: [] })).get('/audit/v1/events');
     expect(all.status).toBe(403);
+  });
+
+  it.each([
+    '/audit/v1/events',
+    '/audit/v1/case-service/events',
+    `/audit/v1/case-service/events/${eventId}`,
+    '/audit/v1/namespaces',
+  ])('permits a proxy-authorized caller without audit-reader on %s', async (path) => {
+    reader.findNamespaces.mockResolvedValue(['case-service']);
+
+    const res = await request(createApp({ ...user, roles: [], isProxyAuthorized: true })).get(path);
+
+    expect(res.status).toBe(200);
   });
 
   it.each(['/audit/v1/events', '/audit/v1/case-service/events', `/audit/v1/case-service/events/${eventId}`, '/audit/v1/namespaces'])(

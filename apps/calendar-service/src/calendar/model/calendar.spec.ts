@@ -304,6 +304,25 @@ describe('CalendarEntity', () => {
     });
   });
 
+  it('can deny event read and update to a proxy-authorized tenant user without calendar roles', () => {
+    const entity = new CalendarEntity(repositoryMock, tenantId, {
+      name: 'test',
+      displayName: 'Test',
+      description: 'test',
+      updateRoles: ['test-updater'],
+      readRoles: ['test-reader'],
+    });
+    const user = {
+      tenantId,
+      id: 'test',
+      roles: [],
+      isProxyAuthorized: true,
+    } as User;
+
+    expect(entity.canAccessPrivateEvent(user)).toBe(false);
+    expect(entity.canUpdateEvent(user)).toBe(false);
+  });
+
   describe('getEvents', () => {
     it('can return result', async () => {
       const entity = new CalendarEntity(repositoryMock, tenantId, {
