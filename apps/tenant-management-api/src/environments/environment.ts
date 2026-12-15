@@ -46,6 +46,9 @@ export const environment = envalid.cleanEnv(
     SUBSCRIBER_APP_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:subscriber-app' }),
     TENANT_WEB_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     SUBSCRIBER_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
+    // Hosts of the Form App and Form Admin App, for the redirect URIs of their clients in new tenant realms.
+    FORM_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
+    FORM_ADMIN_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     API_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     // Comma separated. Production: only https://<public-url>/oauth/callback; dev and UAT also add the localhost one.
     // Deployed images set NODE_ENV=production, so there an unset value gives no redirect URIs, never a localhost one.

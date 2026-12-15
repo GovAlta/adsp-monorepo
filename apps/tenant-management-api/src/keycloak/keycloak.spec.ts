@@ -1,6 +1,7 @@
 import { adspId } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError } from '@core-services/core-common';
 import type KeycloakAdminClient from '@keycloak/keycloak-admin-client';
+import type ClientRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientRepresentation';
 import axios from 'axios';
 import { Logger } from 'winston';
 import { Tenant, TenantServiceRoles } from '../tenant';
@@ -394,6 +395,68 @@ describe('KeycloakRealmService', () => {
         (c: { clientId: string }) => c.clientId === 'urn:ads:platform:adsp-mcp',
       );
       expect(adspMcpClient.description.length).toBeLessThanOrEqual(255);
+
+      const newRealmClients: ClientRepresentation[] = keycloakClientMock.realms.create.mock.calls[0][0].clients;
+      const audiencesOf = ({ protocolMappers }: ClientRepresentation) =>
+        protocolMappers.map(({ protocolMapper, config }) => [
+          protocolMapper,
+          config['included.client.audience'],
+          config['access.token.claim'],
+          config['id.token.claim'],
+        ]);
+      const formApp = newRealmClients.find(({ clientId }) => clientId === 'urn:ads:platform:form-app');
+      expect(formApp).toMatchObject({
+        name: 'ADSP Form App',
+        publicClient: true,
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        directAccessGrantsEnabled: false,
+        serviceAccountsEnabled: false,
+        redirectUris: ['https://form.example.test/*'],
+        webOrigins: ['https://form.example.test'],
+        attributes: {
+          'pkce.code.challenge.method': 'S256',
+          'post.logout.redirect.uris': 'https://form.example.test/*',
+        },
+      });
+      expect(audiencesOf(formApp)).toEqual(
+        [
+          'urn:ads:platform:form-service',
+          'urn:ads:platform:comment-service',
+          'urn:ads:platform:push-service',
+          'urn:ads:platform:form-gateway',
+          'urn:ads:platform:file-service',
+        ].map((audience) => ['oidc-audience-mapper', audience, 'true', 'false']),
+      );
+      expect(formApp.description.length).toBeLessThanOrEqual(255);
+
+      const formAdminApp = newRealmClients.find(({ clientId }) => clientId === 'urn:ads:platform:form-admin-app');
+      expect(formAdminApp).toMatchObject({
+        name: 'ADSP Form Admin App',
+        publicClient: true,
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        directAccessGrantsEnabled: false,
+        serviceAccountsEnabled: false,
+        redirectUris: [
+          'https://form-admin.example.test/auth/callback*',
+          'https://form-admin.example.test/silent-check-sso.html',
+        ],
+        webOrigins: ['https://form-admin.example.test'],
+        attributes: {
+          'pkce.code.challenge.method': 'S256',
+          'post.logout.redirect.uris': 'https://form-admin.example.test/auth/callback*',
+        },
+      });
+      expect(audiencesOf(formAdminApp)).toEqual(
+        [
+          'urn:ads:platform:form-service',
+          'urn:ads:platform:cache-service',
+          'urn:ads:platform:directory-service',
+          'urn:ads:platform:comment-service',
+        ].map((audience) => ['oidc-audience-mapper', audience, 'true', 'false']),
+      );
+      expect(formAdminApp.description.length).toBeLessThanOrEqual(255);
       expect(
         keycloakClientMock.clients.addClientScopeMappings.mock.calls.filter(
           ([target]) => target.id === 'adsp-mcp-client-123',

@@ -58,6 +58,77 @@ export const createWebappClientConfig = (id: string): ClientRepresentation => {
   return config;
 };
 
+const audienceMapper = (serviceId: string) => ({
+  name: `${serviceId.replace(/^urn:ads:platform:/, '')}-aud`,
+  protocol: 'openid-connect',
+  protocolMapper: 'oidc-audience-mapper',
+  config: {
+    'included.client.audience': serviceId,
+    'id.token.claim': 'false',
+    'access.token.claim': 'true',
+  },
+});
+
+export const FORM_APP_CLIENT_ID = 'urn:ads:platform:form-app';
+export const FORM_APP_AUDIENCES = [
+  'urn:ads:platform:form-service',
+  'urn:ads:platform:comment-service',
+  'urn:ads:platform:push-service',
+  'urn:ads:platform:form-gateway',
+  'urn:ads:platform:file-service',
+];
+
+export const createFormAppPublicClientConfig = (id: string): ClientRepresentation => ({
+  id,
+  clientId: FORM_APP_CLIENT_ID,
+  name: 'ADSP Form App',
+  enabled: true,
+  publicClient: true,
+  standardFlowEnabled: true,
+  implicitFlowEnabled: false,
+  directAccessGrantsEnabled: false,
+  serviceAccountsEnabled: false,
+  attributes: {
+    'pkce.code.challenge.method': 'S256',
+    'post.logout.redirect.uris': `${environment.FORM_APP_HOST}/*`,
+  },
+  redirectUris: [`${environment.FORM_APP_HOST}/*`],
+  webOrigins: [environment.FORM_APP_HOST],
+  description: 'Client created by the platform team for the Form App. Please do not delete it.',
+  protocolMappers: FORM_APP_AUDIENCES.map(audienceMapper),
+});
+
+export const FORM_ADMIN_APP_CLIENT_ID = 'urn:ads:platform:form-admin-app';
+const FORM_ADMIN_APP_AUDIENCES = [
+  'urn:ads:platform:form-service',
+  'urn:ads:platform:cache-service',
+  'urn:ads:platform:directory-service',
+  'urn:ads:platform:comment-service',
+];
+
+export const createFormAdminAppPublicClientConfig = (id: string): ClientRepresentation => ({
+  id,
+  clientId: FORM_ADMIN_APP_CLIENT_ID,
+  name: 'ADSP Form Admin App',
+  enabled: true,
+  publicClient: true,
+  standardFlowEnabled: true,
+  implicitFlowEnabled: false,
+  directAccessGrantsEnabled: false,
+  serviceAccountsEnabled: false,
+  attributes: {
+    'pkce.code.challenge.method': 'S256',
+    'post.logout.redirect.uris': `${environment.FORM_ADMIN_APP_HOST}/auth/callback*`,
+  },
+  redirectUris: [
+    `${environment.FORM_ADMIN_APP_HOST}/auth/callback*`,
+    `${environment.FORM_ADMIN_APP_HOST}/silent-check-sso.html`,
+  ],
+  webOrigins: [environment.FORM_ADMIN_APP_HOST],
+  description: 'Client created by the platform team for the Form Admin App. Please do not delete it.',
+  protocolMappers: FORM_ADMIN_APP_AUDIENCES.map(audienceMapper),
+});
+
 export const createSubscriberAppPublicClientConfig = (id: string): ClientRepresentation => {
   const config: ClientRepresentation = {
     id,
