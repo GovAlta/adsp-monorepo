@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'express';
 import * as jwt from 'jsonwebtoken';
 import { JwksClient } from 'jwks-rsa';
-import { getPlatformRole, type PlatformRole } from './session/router';
+import type { PlatformRole } from './access';
 
 export type GetSigningKey = (kid: string | undefined) => Promise<string>;
 
@@ -19,7 +19,6 @@ interface AuthenticateOptions {
   issuer: string;
   platformRoleClientId: string;
   getSigningKey: GetSigningKey;
-  getRole?: (email: string, roles: string[]) => Promise<PlatformRole>;
 }
 
 type CoreClaims = jwt.JwtPayload & {
@@ -40,12 +39,17 @@ function verify(token: string, issuer: string, getSigningKey: GetSigningKey): Pr
   );
 }
 
+function platformRoleFrom(clientRoles: string[]): PlatformRole {
+  if (clientRoles.includes('platform-admin')) return 'admin';
+  if (clientRoles.includes('platform-operator')) return 'operator';
+  return 'none';
+}
+
 // Token Handler forwards the signed-in user's core realm token; a request without one is anonymous.
 export function createAuthenticate({
   issuer,
   platformRoleClientId,
   getSigningKey,
-  getRole = getPlatformRole,
 }: AuthenticateOptions): RequestHandler {
   return async (req, res, next) => {
     const header = req.headers.authorization;
@@ -75,7 +79,7 @@ export function createAuthenticate({
       roles,
       isCore: true,
       token: { ...claims, bearer: token } as Express.User['token'],
-      platformRole: await getRole(claims.email ?? '', roles).catch(() => 'none' as const),
+      platformRole: platformRoleFrom(clientRoles),
     };
     next();
   };

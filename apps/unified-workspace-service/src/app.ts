@@ -3,7 +3,7 @@ import type { RequestHandler } from 'express';
 import * as compression from 'compression';
 import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
-import { requirePlatformAdmin, requirePlatformRole, requireSignIn } from './access';
+import { requirePlatformRole, requireSignIn } from './access';
 import { requirePlatformRoleAudited, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
@@ -15,7 +15,6 @@ import { createAnnouncementsRouter } from './announcements/router';
 import { createFormsRouter } from './forms/router';
 import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
-import { createAdminRouter } from './admin/router';
 import { createReportsRouter } from './reports/router';
 import { createLinksRouter } from './links/router';
 import { createCatalogueRouter } from './catalogue/router';
@@ -76,7 +75,6 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   );
   app.use('/api/services/adoption', adoptionScanRateLimit);
   app.use('/api/services', requirePlatformRole, createServicesRouter());
-  app.use('/api/admin', requirePlatformAdmin, createAdminRouter());
   app.use('/api/reports', requirePlatformRole, createReportsRouter());
 
   app.get('/health', (_req, res) => {

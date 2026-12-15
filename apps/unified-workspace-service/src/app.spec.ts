@@ -3,7 +3,7 @@ import * as request from 'supertest';
 import { adspGet, adspPatch, getServiceToken } from './adsp/client';
 import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
-import type { PlatformRole } from './session/router';
+import type { PlatformRole } from './access';
 import { testUser } from './testing';
 
 jest.mock('./adsp/client', () => ({
@@ -55,10 +55,8 @@ const platformRoutes = [
   '/api/reports/tenants',
 ];
 
-const adminRoutes = ['/api/admin/platform-users'];
-
 describe('workspace API access', () => {
-  it.each([...signedInRoutes, ...platformRoutes, ...adminRoutes, '/api/a-route-added-later'])(
+  it.each([...signedInRoutes, ...platformRoutes, '/api/a-route-added-later'])(
     'rejects %s without a signed-in user',
     async (path) => {
       const res = await request(createApp(signedInAs(), jest.fn())).get(path);
@@ -67,23 +65,10 @@ describe('workspace API access', () => {
     },
   );
 
-  it.each([...platformRoutes, ...adminRoutes])('rejects %s for a user without a platform role', async (path) => {
+  it.each(platformRoutes)('rejects %s for a user without a platform role', async (path) => {
     const res = await request(createApp(signedInAs('none'), jest.fn())).get(path);
 
     expect(res.status).toBe(403);
-  });
-
-  it.each(adminRoutes)('rejects %s for a platform operator', async (path) => {
-    const res = await request(createApp(signedInAs('operator'), jest.fn())).get(path);
-
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe('Platform admin role required.');
-  });
-
-  it.each(adminRoutes)('allows %s for a platform admin', async (path) => {
-    const res = await request(createApp(signedInAs('admin'), jest.fn())).get(path);
-
-    expect(res.status).toBe(200);
   });
 
   it.each([

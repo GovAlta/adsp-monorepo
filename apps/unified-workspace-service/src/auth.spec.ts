@@ -25,8 +25,6 @@ function createApp() {
       issuer,
       platformRoleClientId: 'urn:ads:platform:unified-workspace-app',
       getSigningKey: async () => publicPem,
-      getRole: async (_email, roles) =>
-        roles.includes('urn:ads:platform:unified-workspace-app:platform-admin') ? 'admin' : 'none',
     }),
   );
   app.get('/whoami', (req, res) => res.json(req.user ?? null));
@@ -64,6 +62,33 @@ describe('createAuthenticate', () => {
       isCore: true,
       token: expect.objectContaining({ bearer: token, sub: 'user-1' }),
     });
+  });
+
+  it.each([
+    [['platform-admin', 'platform-operator'], 'admin'],
+    [['platform-operator'], 'operator'],
+    [[], 'none'],
+  ])("gives the platform client's roles %j the platform role %s", async (clientRoles, platformRole) => {
+    const token = sign({
+      sub: 'user-1',
+      resource_access: { 'urn:ads:platform:unified-workspace-app': { roles: clientRoles } },
+    });
+
+    const res = await request(createApp()).get('/whoami').set('Authorization', `Bearer ${token}`);
+
+    expect(res.body.platformRole).toBe(platformRole);
+  });
+
+  it('ignores platform role names on other clients and in the realm', async () => {
+    const token = sign({
+      sub: 'user-1',
+      realm_access: { roles: ['platform-admin'] },
+      resource_access: { 'urn:ads:platform:other': { roles: ['platform-admin'] } },
+    });
+
+    const res = await request(createApp()).get('/whoami').set('Authorization', `Bearer ${token}`);
+
+    expect(res.body.platformRole).toBe('none');
   });
 
   it.each([

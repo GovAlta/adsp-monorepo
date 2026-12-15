@@ -3,9 +3,7 @@ import { visibleSections, WORKSPACE_SECTIONS } from './sections';
 
 const session: SessionResponse = {
   authenticated: true,
-  platformRoles: [],
   tenants: [],
-  shell: 'authenticated',
   platformRole: 'none',
 };
 
