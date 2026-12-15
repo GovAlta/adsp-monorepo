@@ -614,6 +614,14 @@ describe('FormEntity', () => {
       await expect(entity.lock({ tenantId, id: 'tester', roles: [] } as User)).rejects.toThrow(UnauthorizedUserError);
     });
 
+    it('can throw for proxy-authorized user without the admin role', async () => {
+      const draft = new FormEntity(repositoryMock, tenantId, definition, subscriber, formInfo);
+      await expect(draft.lock({ tenantId, id: 'tester', roles: [], isProxyAuthorized: true } as User)).rejects.toThrow(
+        UnauthorizedUserError,
+      );
+      expect(repositoryMock.save).not.toHaveBeenCalled();
+    });
+
     it('can throw for form not in draft', async () => {
       const submitted = new FormEntity(repositoryMock, tenantId, definition, subscriber, formInfo);
       submitted.status = FormStatus.Submitted;
@@ -947,6 +955,15 @@ describe('FormEntity', () => {
       await expect(entity.archive({ tenantId, id: 'tester', roles: [] } as User, notificationMock)).rejects.toThrow(
         UnauthorizedUserError,
       );
+    });
+
+    it('can throw for proxy-authorized user without the admin role', async () => {
+      const locked = new FormEntity(repositoryMock, tenantId, definition, subscriber, formInfo);
+      await expect(
+        locked.archive({ tenantId, id: 'tester', roles: [], isProxyAuthorized: true } as User, notificationMock),
+      ).rejects.toThrow(UnauthorizedUserError);
+      expect(repositoryMock.save).not.toHaveBeenCalled();
+      expect(notificationMock.unsubscribe).not.toHaveBeenCalled();
     });
   });
 
