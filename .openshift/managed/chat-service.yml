@@ -65,7 +65,6 @@ objects:
       labels:
         app: ${APP_NAME}
         component: api
-        apply-dev: "true"
         apply-test: "true"
         apply-uat: "true"
         apply-prod: "true"
@@ -142,7 +141,6 @@ objects:
       labels:
         app: ${APP_NAME}
         component: api
-        apply-dev: "true"
         apply-test: "true"
         apply-uat: "true"
         apply-prod: "true"
@@ -165,7 +163,6 @@ objects:
       labels:
         app: ${APP_NAME}
         component: api
-        apply-dev: "true"
         apply-test: "true"
         apply-uat: "true"
         apply-prod: "true"

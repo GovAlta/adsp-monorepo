@@ -44,9 +44,15 @@ parameters:
   - name: REPLICAS
     description: >-
       Number of proxy pods. Production runs 0 until the production cutover story, because the namespace has little
-      quota left; dev and UAT set 3.
+      quota left; dev sets 1 and UAT sets 3.
     displayName: Replicas
     value: "0"
+  - name: AUTHORIZATION_MODE
+    description: >-
+      Registered-application authorization: off, observe or on. Turn on observe or on only after the setup in
+      apps/adsp-proxy/README.md.
+    displayName: Authorization Mode
+    value: "off"
 objects:
   # ImageStream is here for reference.
   # There is a single ImageStream created in the infra project.
@@ -117,14 +123,19 @@ objects:
                   value: ${LOG_LEVEL}
                 - name: HOST_TABLE
                   value: ${HOST_TABLE}
+                - name: AUTHORIZATION_MODE
+                  value: ${AUTHORIZATION_MODE}
               # KEYCLOAK_ROOT_URL and DIRECTORY_URL come from the ConfigMap, and CLIENT_SECRET from the Secret. See the README.
+              # They are optional, so the proxy starts in off mode before the setup is done.
               envFrom:
                 - configMapRef:
                     name: ${APP_NAME}
+                    optional: true
                 - configMapRef:
                     name: directory-overrides
                 - secretRef:
                     name: ${APP_NAME}
+                    optional: true
               imagePullPolicy: IfNotPresent
               name: ${APP_NAME}
               ports:

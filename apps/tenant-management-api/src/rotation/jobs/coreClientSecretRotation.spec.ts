@@ -1,12 +1,12 @@
 import type { Logger } from 'winston';
 import {
-  CORE_CLIENT_SECRET_ROTATION_MAX_AGE_DAYS,
   CORE_CLIENT_SECRET_ROTATION_REALM_ALLOWLIST,
   createCoreClientSecretRotationJob,
   scheduleCoreClientSecretRotationJob,
 } from './coreClientSecretRotation';
 
 describe('core client secret rotation job', () => {
+  const maxAgeDays = 30;
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } as unknown as Logger;
   const now = new Date('2026-12-10T18:00:00.000Z');
   const DAY_SECONDS = 24 * 60 * 60;
@@ -38,11 +38,12 @@ describe('core client secret rotation job', () => {
     attributes: { 'client.secret.creation.time': `${nowSeconds - secretAgeDays * DAY_SECONDS}` },
   });
 
-  const createJob = () =>
+  const createJob = (maxAge = maxAgeDays) =>
     createCoreClientSecretRotationJob({
       logger,
       tenantRepository,
       createKeycloak,
+      maxAgeDays: maxAge,
       now: () => now,
     });
 
@@ -50,7 +51,7 @@ describe('core client secret rotation job', () => {
     jest.resetAllMocks();
     tenantRepository.find.mockResolvedValue([allowedTenant]);
     createKeycloak.mockResolvedValue(keycloak);
-    keycloak.findBrokerClient.mockResolvedValue(brokerClient(CORE_CLIENT_SECRET_ROTATION_MAX_AGE_DAYS + 2));
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(maxAgeDays + 2));
     keycloak.getCoreIdentityProvider.mockResolvedValue(idp());
     keycloak.getBrokerSecret.mockResolvedValue('new-secret');
   });
@@ -95,6 +96,30 @@ describe('core client secret rotation job', () => {
     await createJob()();
 
     expect(keycloak.rotateBrokerSecret).not.toHaveBeenCalled();
+  });
+
+  it('skips a secret one day younger than the configured maximum age', async () => {
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(maxAgeDays - 1));
+
+    await createJob()();
+
+    expect(keycloak.rotateBrokerSecret).not.toHaveBeenCalled();
+  });
+
+  it('rotates a secret exactly the configured maximum age', async () => {
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(maxAgeDays));
+
+    await createJob()();
+
+    expect(keycloak.rotateBrokerSecret).toHaveBeenCalledWith('broker-client-uuid');
+  });
+
+  it('rotates a new secret when the maximum age is 0', async () => {
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(0));
+
+    await createJob(0)();
+
+    expect(keycloak.rotateBrokerSecret).toHaveBeenCalledWith('broker-client-uuid');
   });
 
   it('rotates when the secret creation time is unknown', async () => {
@@ -233,7 +258,9 @@ describe('core client secret rotation job', () => {
 
       await createJob()();
 
-      expect(infoMessages().join('\n')).toContain('Not rotating: the secret is 0 day(s) old');
+      expect(infoMessages().join('\n')).toContain(
+        `Not rotating: the secret is 0 day(s) old and rotates at ${maxAgeDays}.`,
+      );
     });
 
     it.each([
@@ -289,6 +316,7 @@ describe('core client secret rotation job', () => {
         logger,
         tenantRepository,
         createKeycloak,
+        maxAgeDays,
         cron: 'not a cron',
       }),
     ).toThrow('Invalid broker secret rotation schedule');

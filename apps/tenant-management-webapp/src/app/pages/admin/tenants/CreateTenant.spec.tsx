@@ -5,7 +5,7 @@ import configureStore from 'redux-mock-store';
 import { fireEvent, render } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import CreateRealm from './CreateTenant';
-import { CHECK_IS_TENANT_ADMIN } from '@store/tenant/actions';
+import { CHECK_IS_TENANT_ADMIN, FETCH_CREATION_LIMIT } from '@store/tenant/actions';
 
 const mockStore = configureStore([]);
 
@@ -15,7 +15,6 @@ const storeFor = (tenant: Record<string, unknown>) =>
     tenant: { realm: 'first-realm', ...tenant },
     session: {
       userInfo: { email: 'admin@gov.ab.ca' },
-      realmAccess: { roles: ['beta-tester'] },
     },
     notifications: { notifications: [] },
   });
@@ -47,7 +46,7 @@ describe('CreateTenant page', () => {
     expect(store.getActions().map((action) => action.type)).not.toContain(CHECK_IS_TENANT_ADMIN);
   });
 
-  it('shows the creation limit message in a callout', () => {
+  it('shows the creation limit message in a callout instead of the input fields', () => {
     const message = 'You can create up to 3 tenants and you already administer 3.';
     const store = storeFor({ creationLimitMessage: message });
     const { baseElement, getByText } = renderWith(store);
@@ -56,6 +55,26 @@ describe('CreateTenant page', () => {
     expect(callout).toBeInTheDocument();
     expect(callout).toHaveAttribute('heading', 'Tenant creation limit reached');
     expect(getByText(message)).toBeInTheDocument();
+    expect(baseElement.querySelector("goa-input[name='name']")).toBeNull();
+    expect(baseElement.querySelector("goa-button[testid='create-tenant-button']")).toBeNull();
+  });
+
+  it('looks up the creation limit once the user info is loaded', () => {
+    const store = storeFor({});
+    renderWith(store);
+
+    expect(store.getActions().map((action) => action.type)).toContain(FETCH_CREATION_LIMIT);
+  });
+
+  it('renders nothing until the user info is loaded', () => {
+    const store = mockStore({
+      config: { serviceUrls: {}, featureFlags: {}, keycloakApi: {} },
+      tenant: {},
+      session: {},
+      notifications: { notifications: [] },
+    });
+
+    expect(() => renderWith(store as never)).not.toThrow();
   });
 
   it('shows no creation limit callout before the limit is reached', () => {
@@ -76,14 +95,6 @@ describe('CreateTenant page', () => {
       typeName(baseElement, 'Second');
 
       expect(createButton(baseElement)).not.toHaveAttribute('disabled', 'true');
-    });
-
-    it('stays disabled after the creation limit is reached', () => {
-      const { baseElement } = renderWith(storeFor({ creationLimitMessage: 'You can create up to 3 tenants.' }));
-
-      typeName(baseElement, 'Fourth');
-
-      expect(createButton(baseElement)).toHaveAttribute('disabled', 'true');
     });
   });
 });

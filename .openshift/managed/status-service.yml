@@ -67,6 +67,10 @@ parameters:
     description: Memory request for the job container.
     displayName: Job Memory Request
     value: '50Mi'
+  - name: REPLICAS
+    description: Number of API pods. uat and production run 3; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '3'
 objects:
   # Service Status Objects
 
@@ -117,7 +121,7 @@ objects:
             }
           ]
     spec:
-      replicas: 3
+      replicas: ${{REPLICAS}}
       selector:
         matchLabels:
           app: ${APP_NAME}
