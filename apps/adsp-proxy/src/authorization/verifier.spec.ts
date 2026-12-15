@@ -77,13 +77,30 @@ describe('createTokenVerifier', () => {
   });
 
   it('verifies two tokens at the same time', async () => {
-    const verifier = createTokenVerifier(strategy());
+    // The key for user-1 arrives later, so the second verification finishes first.
+    const delayedKeys = new JwtStrategy(
+      {
+        jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+        secretOrKeyProvider: (_req, token, done) => {
+          const { sub } = jwt.decode(token) as { sub: string };
+          setTimeout(() => done(null, publicKey), sub === 'user-1' ? 50 : 5);
+        },
+      },
+      (payload: { sub: string }, done) => done(null, { id: payload.sub } as unknown as Express.User),
+    );
+    const verifier = createTokenVerifier(delayedKeys);
+    const finished: string[] = [];
 
-    const [first, second] = await Promise.all([
-      verifier.verify(requestWith(sign('user-1'))),
-      verifier.verify(requestWith(sign('user-2'))),
-    ]);
+    const [first, second] = await Promise.all(
+      ['user-1', 'user-2'].map((sub) =>
+        verifier.verify(requestWith(sign(sub))).then((result) => {
+          finished.push(sub);
+          return result;
+        }),
+      ),
+    );
 
+    expect(finished).toEqual(['user-2', 'user-1']);
     expect(first).toEqual({ ok: true, user: { id: 'user-1' } });
     expect(second).toEqual({ ok: true, user: { id: 'user-2' } });
   });
