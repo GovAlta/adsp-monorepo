@@ -508,15 +508,6 @@ Then('the user should not have regular admin view', function () {
   tenantAdminObj.dashboardServicesMenuCategory().should('not.exist');
 });
 
-When('the user clicks Filters button on event log page', function () {
-  tenantAdminObj.eventLogFiltersBtn().shadow().find('button').click({ force: true });
-  cy.wait(1000);
-});
-
-When('the user clicks Close button on event log filters pane', function () {
-  tenantAdminObj.eventLogFiltersCloseBtn().shadow().find('button').click({ force: true });
-});
-
 When('the user clicks Next button on event log page', function () {
   tenantAdminObj.eventLogNextBtn().shadow().find('button').should('be.enabled').click();
 });

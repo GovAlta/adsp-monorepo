@@ -360,8 +360,8 @@ class FormsPage {
     return cy.get('goa-button').filter((_index, button) => button.textContent?.trim() === 'Sign out');
   }
 
-  formAdminTagFilter() {
-    return cy.get('goa-dropdown[name="tag"]');
+  formAdminTagFilter(timeout?: number) {
+    return timeout === undefined ? cy.get('goa-dropdown[name="tag"]') : cy.get('goa-dropdown[name="tag"]', { timeout });
   }
 
   formAdminLoadDefinitionsButton() {

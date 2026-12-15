@@ -432,6 +432,48 @@ Given('an admin user is on event log page', function () {
   cy.viewport(1920, 1080);
 });
 
+When('the user clicks Filters button on event log page', function () {
+  tenantAdminObj.eventLogFiltersBtn().shadow().find('button').click({ force: true });
+  cy.wait(1000);
+});
+
+When('the user clicks Close button on event log filters pane', function () {
+  tenantAdminObj.eventLogFiltersCloseBtn().shadow().find('button').click({ force: true });
+});
+
+When('the user clicks Filters button on audit log page', function () {
+  tenantAdminObj.auditLogFiltersBtn().shadow().find('button').click({ force: true });
+});
+
+// Selects an option of a filterable GoA dropdown, whose options are identified by "dropdown-item-<value>".
+function selectAuditLogFilterOption(getDropdown: () => Cypress.Chainable, option: string) {
+  getDropdown().shadow().find('input').click({ force: true });
+  getDropdown().shadow().find(`[data-testid="dropdown-item-${option}"]`).click({ force: true });
+}
+
+// Converts "now-5mins" or an absolute "yyyy-MM-ddTHH:mm" into the local time the audit log datetime inputs expect.
+function toAuditLogDateTime(value: string) {
+  const relative = /^now([+-])(\d+)mins$/.exec(value);
+  const dateTime = relative
+    ? DateTime.now().plus({ minutes: Number(relative[2]) * (relative[1] === '-' ? -1 : 1) })
+    : DateTime.fromISO(value);
+  expect(dateTime.isValid, `Invalid audit log timestamp: ${value}`).to.equal(true);
+  return dateTime.startOf('minute').toFormat("yyyy-MM-dd'T'HH:mm");
+}
+
+When(
+  'the user searches with {string} as Namespace, {string} as Action, {string} as From, {string} as To',
+  function (namespace: string, action: string, from: string, to: string) {
+    // The filters persist between visits to the audit log page, so the time range is always set.
+    selectAuditLogFilterOption(() => tenantAdminObj.auditLogNamespaceFilter(), namespace);
+    selectAuditLogFilterOption(() => tenantAdminObj.auditLogActionFilter(), action);
+    tenantAdminObj.auditLogFromFilter().clear().type(toAuditLogDateTime(from)).blur();
+    tenantAdminObj.auditLogToFilter().clear().type(toAuditLogDateTime(to)).blur();
+    tenantAdminObj.auditLogSearchBtn().shadow().find('button').should('be.enabled').click({ force: true });
+    tenantAdminObj.auditLogSearchBtn().shadow().find('button', { timeout: 30000 }).should('be.enabled');
+  }
+);
+
 When(
   'the user searches with {string} as Namespace, {string} as Event name',
   function (namespace: string, eventName: string) {
@@ -865,15 +907,27 @@ Then('the user {string} the task of {string}, {string} on tasks page', function 
 // Form api
 Given('the user deletes any existing form from {string} for {string}', function (userAddressAs, formDefinitionId) {
   let formId = 'NoFormFound';
-  const requestURLGetForms =
-    Cypress.env('formServiceApiUrl') + '/form/v1/forms?criteria={"definitionIdEquals":"' + formDefinitionId + '"}';
-  cy.request({
-    method: 'GET',
-    url: requestURLGetForms,
-    auth: {
-      bearer: Cypress.env('autotest-admin-token'),
-    },
-  })
+  // The service URLs and the token stored by the support file are not always available when a scenario starts.
+  cy.then(() => {
+    if (!Cypress.env('formServiceApiUrl')) {
+      cy.getConfig();
+    }
+  });
+  cy.then(() => {
+    if (!Cypress.env('autotest-admin-token')) {
+      cy.postToken();
+    }
+  });
+  cy.then(() =>
+    cy.request({
+      method: 'GET',
+      url:
+        Cypress.env('formServiceApiUrl') + '/form/v1/forms?criteria={"definitionIdEquals":"' + formDefinitionId + '"}',
+      auth: {
+        bearer: Cypress.env('autotest-admin-token'),
+      },
+    })
+  )
     .then((response) => {
       for (let arrayIndex = 0; arrayIndex < response.body.results.length; arrayIndex++) {
         cy.log(
@@ -907,7 +961,11 @@ Given('the user deletes any existing form from {string} for {string}', function 
 // Form app:
 When('the user is logged in to see {string} application', function (formDefinition) {
   cy.visit(Cypress.env('formAppUrl') + Cypress.env('tenantName') + '/' + formDefinition + '/login?kc_idp_hint=');
-  cy.wait(2000);
+  // Wait for the redirect to the login page, or straight to the form when the user is already signed in.
+  cy.url({ timeout: 20000 }).should(
+    'match',
+    /auth\/realms\/|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+  );
   // Enter user name and password and click log in button if login page shows
   cy.url().then((url) => {
     if (url.includes('auth/realms/')) {
@@ -930,6 +988,17 @@ Then('the user views a from draft of {string}', function (formDefinition) {
 
 When('the user enters {string} in a text field labelled {string}', function (text: string, label) {
   commonObj.formAppFormTextField(label).shadow().find('input').clear().type(text, { force: true, delay: 200 });
+});
+
+When('the user selects {string} in a radio group labelled {string}', function (option: string, label: string) {
+  // The answer is only committed by clicking the radio button inside the radio item.
+  commonObj.formAppRadioGroup(label).find(`[value="${option}"]`).shadow().find('input').click({ force: true });
+  cy.wait(1000); // Wait for the form to process the answer
+});
+
+When('the user clicks Next button in the form', function () {
+  commonObj.formAppNextButton().shadow().find('button').click({ force: true });
+  cy.wait(2000); // Wait for the next step of the form to show
 });
 
 When('the user clicks submit button in the form', function () {

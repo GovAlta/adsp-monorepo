@@ -133,6 +133,12 @@ export function tenantAdminMenuItem(menuItem, waitMilliSecs) {
     case 'Value':
       menuItemTestid = 'menu-value';
       break;
+    case 'Audit':
+      menuItemTestid = 'menu-audit';
+      break;
+    case 'SharePoint':
+      menuItemTestid = 'menu-sharepoint';
+      break;
     default:
       expect(menuItem).to.be.oneOf([
         'File',
@@ -155,6 +161,8 @@ export function tenantAdminMenuItem(menuItem, waitMilliSecs) {
         'Comment',
         'Feedback',
         'Value',
+        'Audit',
+        'SharePoint',
       ]);
   }
   commonObj.adminMenuItem(menuItemTestid).click();
