@@ -7,7 +7,7 @@ export interface AuthorizationSnapshot {
   registryRevision: number | null;
   catalogueRevision: number | null;
   registrations: ApplicationRegistration[];
-  // Lower-case realm name to tenant ID (URN).
+  // Realm name, as the token's issuer has it, to tenant ID (URN).
   tenantIdsByRealm: ReadonlyMap<string, string>;
   catalogue: PermissionCatalogue;
 }
@@ -98,7 +98,7 @@ export function createConfigurationLoader({
         etag: read.etag,
         revision: parsed.value.revision,
         registrations: parsed.value.registrations,
-        tenantIdsByRealm: new Map(tenants.map(({ id, realm }) => [realm.toLowerCase(), id])),
+        tenantIdsByRealm: new Map(tenants.map(({ id, realm }) => [realm, id])),
         confirmedAt: now(),
       };
       lastFailure.registry = undefined;
