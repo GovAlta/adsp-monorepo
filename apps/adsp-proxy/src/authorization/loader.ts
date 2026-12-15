@@ -1,9 +1,10 @@
 import type { ApplicationRegistration, PermissionCatalogue } from '@core-services/permission-catalogue';
 import type { Logger } from 'winston';
+import { createLookups, Lookups } from './lookups';
 import type { CatalogueSource, RegistrySource, TenantSource } from './sources';
 import { parseCatalogue, parseRegistry } from './validation';
 
-export interface AuthorizationSnapshot {
+export interface AuthorizationSnapshot extends Lookups {
   registryRevision: number | null;
   catalogueRevision: number | null;
   registrations: ApplicationRegistration[];
@@ -162,6 +163,7 @@ export function createConfigurationLoader({
         registrations: registry.registrations,
         tenantIdsByRealm: registry.tenantIdsByRealm,
         catalogue: catalogue.catalogue,
+        ...createLookups(registry.registrations, catalogue.catalogue),
       });
     }
 
