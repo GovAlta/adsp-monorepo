@@ -125,6 +125,31 @@ describe('createProxyServer', () => {
     expect(notReady.status).toBe(503);
   });
 
+  it('answers /live with 200 when the proxy is not ready', async () => {
+    const target = await upstream((_req, res) => res.end());
+    const started = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+    started.setReady(false);
+
+    const response = await send(started.port, { path: '/live', headers: { host: '10.128.0.9:3333' } });
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ status: 'ok' });
+  });
+
+  it('forwards /live on a table host', async () => {
+    let path: string;
+    const target = await upstream((req, res) => {
+      path = req.url;
+      res.end('service live');
+    });
+    const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+
+    const response = await send(port, { path: '/live', headers: { host: PUBLIC_HOST } });
+
+    expect(path).toBe('/live');
+    expect(response.body).toBe('service live');
+  });
+
   it('forwards /health on a table host', async () => {
     let path: string;
     const target = await upstream((req, res) => {

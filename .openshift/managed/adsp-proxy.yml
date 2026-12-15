@@ -117,6 +117,14 @@ objects:
                   value: ${LOG_LEVEL}
                 - name: HOST_TABLE
                   value: ${HOST_TABLE}
+              # KEYCLOAK_ROOT_URL and DIRECTORY_URL come from the ConfigMap, and CLIENT_SECRET from the Secret. See the README.
+              envFrom:
+                - configMapRef:
+                    name: ${APP_NAME}
+                - configMapRef:
+                    name: directory-overrides
+                - secretRef:
+                    name: ${APP_NAME}
               imagePullPolicy: IfNotPresent
               name: ${APP_NAME}
               ports:
@@ -143,9 +151,10 @@ objects:
                 periodSeconds: 5
                 successThreshold: 1
                 failureThreshold: 6
+              # /live does not depend on the authorization configuration, so a pod that cannot load it is not restarted.
               livenessProbe:
                 httpGet:
-                  path: /health
+                  path: /live
                   port: 3333
                   scheme: HTTP
                 initialDelaySeconds: 60

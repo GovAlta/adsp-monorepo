@@ -59,6 +59,19 @@ function findDirectServiceProblem(app: string, template: Template): string | und
   return undefined;
 }
 
+interface ProbeContainer {
+  livenessProbe?: { httpGet?: { path?: string } };
+  readinessProbe?: { httpGet?: { path?: string } };
+  envFrom?: Record<string, { name: string }>[];
+}
+
+function readProxyContainer(): ProbeContainer {
+  const deployment = readTemplate('adsp-proxy').objects.find(({ kind }) => kind === 'Deployment') as unknown as {
+    spec: { template: { spec: { containers: ProbeContainer[] } } };
+  };
+  return deployment.spec.template.spec.containers[0];
+}
+
 // Returns the environment files that lock the pods while the Service still sends traffic to them directly.
 function findInvalidProxyStates(files: { env: string; values: Record<string, string> }[]): string[] {
   return files
@@ -117,6 +130,25 @@ describe('deployment configuration', () => {
         { env: 'test', values: { SERVICE_TARGET: 'adsp-proxy' } },
       ]),
     ).toEqual(['dev']);
+  });
+
+  it('probes liveness on /live and readiness on /health', () => {
+    const container = readProxyContainer();
+
+    expect(container.livenessProbe?.httpGet?.path).toBe('/live');
+    expect(container.readinessProbe?.httpGet?.path).toBe('/health');
+  });
+
+  it('reads its service account settings from the adsp-proxy ConfigMap and Secret', () => {
+    const container = readProxyContainer();
+
+    expect(container.envFrom).toEqual(
+      expect.arrayContaining([
+        { configMapRef: { name: '${APP_NAME}' } },
+        { configMapRef: { name: 'directory-overrides' } },
+        { secretRef: { name: '${APP_NAME}' } },
+      ]),
+    );
   });
 
   it('lets only the proxy API pods and kubelet probes reach locked pods, on the API port only', () => {

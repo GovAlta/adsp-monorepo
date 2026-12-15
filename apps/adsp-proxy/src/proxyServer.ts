@@ -119,7 +119,10 @@ export function createProxyServer({
   const server = http.createServer(timeouts, (req, res) => {
     const target = hostTable.resolve(req.headers.host);
     if (!target) {
-      if (req.method === 'GET' && pathOf(req.url) === '/health') {
+      if (req.method === 'GET' && pathOf(req.url) === '/live') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ status: 'ok' }));
+      } else if (req.method === 'GET' && pathOf(req.url) === '/health') {
         const ready = isReady();
         res.writeHead(ready ? 200 : 503, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ status: ready ? 'ok' : 'not ready' }));
