@@ -45,18 +45,12 @@ beforeAll(async () => {
 
 const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links', '/api/catalogue'];
 
-const platformRoutes = [
-  '/api/metrics/platform',
-  '/api/audit',
-  '/api/feedback',
-  '/api/forms',
-  '/api/events',
-  '/api/services/adoption',
-  '/api/reports/tenants',
-];
+const platformRoutes = ['/api/metrics/platform', '/api/services/adoption', '/api/reports/tenants'];
+
+const adminRoutes = ['/api/audit', '/api/feedback', '/api/forms', '/api/events'];
 
 describe('workspace API access', () => {
-  it.each([...signedInRoutes, ...platformRoutes, '/api/a-route-added-later'])(
+  it.each([...signedInRoutes, ...platformRoutes, ...adminRoutes, '/api/a-route-added-later'])(
     'rejects %s without a signed-in user',
     async (path) => {
       const res = await request(createApp(signedInAs(), jest.fn())).get(path);
@@ -65,8 +59,14 @@ describe('workspace API access', () => {
     },
   );
 
-  it.each(platformRoutes)('rejects %s for a user without a platform role', async (path) => {
+  it.each([...platformRoutes, ...adminRoutes])('rejects %s for a user without a platform role', async (path) => {
     const res = await request(createApp(signedInAs('none'), jest.fn())).get(path);
+
+    expect(res.status).toBe(403);
+  });
+
+  it.each(adminRoutes)('rejects %s for a platform operator', async (path) => {
+    const res = await request(createApp(signedInAs('operator'), jest.fn())).get(path);
 
     expect(res.status).toBe(403);
   });

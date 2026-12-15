@@ -79,7 +79,9 @@ export function createFeedbackRouter(recordAccess: RecordTenantAccess): Router {
       const token = await getServiceToken();
       const data = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
       const scope = await resolveTenantScope(req.user, FEEDBACK_READER);
-      const tenants = data.results.filter((t) => scope.allows(t)).map((t) => ({ id: t.id, name: t.name, realm: t.realm }));
+      const tenants = data.results
+        .filter((t) => scope.allows(t))
+        .map((t) => ({ id: t.id, name: t.name, realm: t.realm }));
       if (tenants.length === 0) {
         return refuseMissingRole(res, FEEDBACK_READER);
       }

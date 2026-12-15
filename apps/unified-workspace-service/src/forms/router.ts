@@ -41,7 +41,10 @@ export function createFormsRouter(): Router {
   router.get('/', async (req, res) => {
     try {
       const token = await getServiceToken();
-      const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
+      const tenantsData = await adspGet<{ results: TenantResult[] }>(
+        `${serviceUrl('tenant-service:v2')}/tenants`,
+        token,
+      );
       const scope = await resolveTenantScope(req.user, FORM_ADMIN);
       const tenants = tenantsData.results.filter((t) => scope.allows(t));
       if (tenants.length === 0) {

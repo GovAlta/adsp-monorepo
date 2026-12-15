@@ -20,6 +20,7 @@ describe('createUnifiedWorkspaceClient', () => {
 
   it('has the workspace service and the tenant services as targets', () => {
     expect(Object.keys(client.targets).sort()).toEqual([
+      'audit-service',
       'configuration-service',
       'event-service',
       'feedback-service',
@@ -28,6 +29,7 @@ describe('createUnifiedWorkspaceClient', () => {
       'notification-service',
       'status-service',
       'unified-workspace-service',
+      'value-service',
     ]);
     expect(client.targets['form-service']).toEqual({
       id: 'form-service',

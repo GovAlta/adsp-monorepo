@@ -55,22 +55,27 @@ beforeEach(() => {
 });
 
 describe('denied reads of tenant data', () => {
-  it.each([
+  const deniedReads = [
     ['/api/audit?source=real&tenant=r1', 'audit-log'],
     ['/api/events?tenant=r1', 'event-logs'],
     ['/api/feedback?source=real&tenantRealm=r1', 'feedback'],
-  ])('records a failure in the named tenant for %s', async (path, page) => {
-    const recordAccess = jest.fn();
+  ];
 
-    const res = await request(createApp(signedInAs('none'), recordAccess)).get(path);
+  it.each(deniedReads.flatMap(([path, page]) => [['none', path, page], ['operator', path, page]]))(
+    'records a failure in the named tenant for a %s user on %s',
+    async (role, path, page) => {
+      const recordAccess = jest.fn();
 
-    expect(res.status).toBe(403);
-    expect(recordAccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
-      tenantId: T1.id,
-      page,
-      status: 'failure',
-    });
-  });
+      const res = await request(createApp(signedInAs(role as PlatformRole), recordAccess)).get(path);
+
+      expect(res.status).toBe(403);
+      expect(recordAccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
+        tenantId: T1.id,
+        page,
+        status: 'failure',
+      });
+    },
+  );
 
   it.each(['/api/events', '/api/events?tenant=unknown'])('records nothing for %s', async (path) => {
     const recordAccess = jest.fn();
