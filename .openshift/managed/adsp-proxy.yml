@@ -44,7 +44,7 @@ parameters:
   - name: REPLICAS
     description: >-
       Number of proxy pods. Production runs 0 until the production cutover story, because the namespace has little
-      quota left; dev and UAT set 3.
+      quota left; dev sets 1 and UAT sets 3.
     displayName: Replicas
     value: "0"
   - name: AUTHORIZATION_MODE

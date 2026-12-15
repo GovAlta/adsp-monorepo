@@ -92,3 +92,17 @@ These stay at 1 replica on purpose:
 | `audit-service-job`, `tenant-management-api-job` | In-process cron schedulers; a second pod would run every job twice.    |
 | Other `*-job` Deployments                        | Run scheduled jobs in process, such as status-service health checks.   |
 | `file-av-scanner`                                | ClamAV is memory-heavy and uses the Recreate strategy.                 |
+
+## dev replicas
+
+Dev filled its CPU limit quota (32 of 32 cores) while actual usage was under 1 core, mostly from apps
+running 3 pods. Most API and web app templates take a `REPLICAS` parameter whose default is the uat and
+production count, and the dev overrides lower it:
+
+- 2 pods where dev should stay up while a pod restarts: adsp-proxy, configuration-service,
+  directory-service, event-service, file-service, form-service, form-gateway, value-service and
+  token-handler.
+- 1 pod for the rest. A restart briefly takes the app down, which is acceptable in dev.
+
+builder-app, chat-app and chat-service are not deployed to dev: their templates have no `apply-dev`
+label, so the deploy action skips them there.

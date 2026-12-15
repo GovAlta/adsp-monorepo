@@ -40,6 +40,10 @@ parameters:
     description: ImageStream tag of prom-label-proxy.
     displayName: prom-label-proxy Tag
     value: v0.16.2
+  - name: REPLICAS
+    description: Number of API pods. uat and production run 2; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '2'
 objects:
   # ImageStreams are here for reference. There is a single ImageStream of each in the infra project.
   - apiVersion: v1
@@ -112,7 +116,7 @@ objects:
             }
           ]
     spec:
-      replicas: 2
+      replicas: ${{REPLICAS}}
       revisionHistoryLimit: 3
       selector:
         matchLabels:

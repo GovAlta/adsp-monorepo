@@ -36,6 +36,10 @@ parameters:
     description: Host for the route.
     displayName: Route Host
     value: ""
+  - name: REPLICAS
+    description: Number of web app pods. uat and production run 3; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '3'
 objects:
   # ImageStream is here for reference.
   # There is a single ImageStream created in the infra project.
@@ -86,7 +90,7 @@ objects:
             }
           ]
     spec:
-      replicas: 3
+      replicas: ${{REPLICAS}}
       selector:
         matchLabels:
           app: ${APP_NAME}
