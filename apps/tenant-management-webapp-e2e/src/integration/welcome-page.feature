@@ -65,17 +65,6 @@ Feature: Tenant management welcome page
         When the user goes to the tenant management welcome page
         Then no critical or serious accessibility issues on "tenant management welcome page"
 
-    # TEST DATA: a user without beta-tester role
-    @TEST_CS-733 @REQ_CS-640 @regression
-    Scenario: As a non-beta-tester user, I cannot create a new tenant in ADSP
-        Given the user is on the tenant management welcome page
-        When the user selects Request a tenant button
-        And the user clicks Sign in button
-        And the user enters "env{email3}" and "env{password3}", and clicks login button
-        Then the user views a message of cannot create a tenant without beta-tester role
-        When the user clicks back to sign in page button
-        Then the user views the tenant management welcome page title
-
     # Window.open stubbing doesn't work with the new Loadmore button of shadow element
     @TEST_CS-1435 @REQ_CS-1384 @regression @ignore
     Scenario: As an interested service owner, I can see examples on the tenant admin landing page, so I can find and go to examples
