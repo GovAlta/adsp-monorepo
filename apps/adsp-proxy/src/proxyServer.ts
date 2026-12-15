@@ -1,7 +1,10 @@
 import * as http from 'http';
 import * as httpProxy from 'http-proxy';
 import type { Socket } from 'net';
+import { parse as parseUrl } from 'url';
 import type { Logger } from 'winston';
+import { AUTHORIZATION_MODE_HEADER, REGISTERED_AUTHORIZATION_MODE } from '@core-services/core-common';
+import type { Authorize, Decision } from './authorization/authorizer';
 import { stripAuthorizationMarker } from './authorization/marker';
 import { forwardedHeaders } from './forwardedHeaders';
 import { removeHopByHopHeaders } from './hopByHop';
@@ -13,6 +16,8 @@ export interface ProxyServerOptions {
   isReady: () => boolean;
   agent: http.Agent;
   requestTimeoutMs: number;
+  // Without it, the proxy forwards every request with no marker.
+  authorize?: Authorize;
 }
 
 interface RequestContext {
@@ -29,6 +34,18 @@ function pathOf(url: string | undefined): string {
   return query === -1 ? path : path.substring(0, query);
 }
 
+const REJECT_MESSAGES: Record<401 | 403 | 503, string> = {
+  401: 'The access token is not valid.',
+  403: 'The application is not permitted to make this request.',
+  503: 'The proxy cannot authorize the request now. Try again later.',
+};
+
+function replyError(res: http.ServerResponse, status: 401 | 403 | 503) {
+  const body = JSON.stringify({ errorMessage: REJECT_MESSAGES[status] });
+  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+  res.end(body);
+}
+
 function replyText(res: http.ServerResponse, status: number, text: string) {
   res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(text) });
   res.end(text);
@@ -40,6 +57,7 @@ export function createProxyServer({
   isReady,
   agent,
   requestTimeoutMs,
+  authorize,
 }: ProxyServerOptions): http.Server {
   const contexts = new WeakMap<http.IncomingMessage, RequestContext>();
   const proxy = httpProxy.createProxyServer({ xfwd: false, changeOrigin: false, ws: true });
@@ -57,6 +75,54 @@ export function createProxyServer({
       }
     });
   });
+
+  function forward(req: http.IncomingMessage, res: http.ServerResponse, target: ProxyTarget) {
+    proxy.web(req, res, {
+      target: target.upstream.origin,
+      agent,
+      proxyTimeout: target.timeoutMs,
+      headers: forwardedHeaders(req.headers, req.socket.remoteAddress, req.socket.localPort),
+    });
+  }
+
+  async function authorizeThenForward(req: http.IncomingMessage, res: http.ServerResponse, target: ProxyTarget) {
+    const path = pathOf(req.url);
+    let clientGone = false;
+    res.once('close', () => (clientGone = true));
+
+    let decision: Decision;
+    try {
+      decision = await authorize(req, req.method, path);
+    } catch (err) {
+      logger.error('The proxy cannot authorize a request.', { method: req.method, path, error: err?.message });
+      if (!clientGone) {
+        replyError(res, 503);
+      }
+      return;
+    }
+    if (clientGone) {
+      return;
+    }
+
+    if (decision.action === 'reject') {
+      const { status, reason, tenantId, clientId, permissionId } = decision;
+      logger.warn('Rejected a request.', {
+        status,
+        reason,
+        tenantId,
+        clientId,
+        permissionId,
+        method: req.method,
+        path,
+      });
+      replyError(res, status);
+      return;
+    }
+    if (decision.marker) {
+      req.headers[AUTHORIZATION_MODE_HEADER] = REGISTERED_AUTHORIZATION_MODE;
+    }
+    forward(req, res, target);
+  }
 
   proxy.on('proxyReqWs', (proxyReq, _req, socket) => {
     // A client that leaves before the upstream answers the upgrade must not keep the upstream request open.
@@ -160,12 +226,17 @@ export function createProxyServer({
 
     removeHopByHopHeaders(req.headers);
     stripAuthorizationMarker(req.headers);
-    proxy.web(req, res, {
-      target: target.upstream.origin,
-      agent,
-      proxyTimeout: target.timeoutMs,
-      headers: forwardedHeaders(req.headers, req.socket.remoteAddress, req.socket.localPort),
-    });
+    // http-proxy forwards url.parse(req.url).path, which turns \ into / and drops what follows #. Rewrite the target
+    // the same way once, so the proxy authorizes the path that it forwards.
+    req.url = parseUrl(req.url).path || '';
+    if (authorize) {
+      authorizeThenForward(req, res, target).catch((err) => {
+        logger.error('The proxy failed to handle a request.', { path: pathOf(req.url), error: err?.message });
+        res.destroy();
+      });
+    } else {
+      forward(req, res, target);
+    }
   });
 
   server.on('upgrade', (req: http.IncomingMessage, socket: Socket, head: Buffer) => {

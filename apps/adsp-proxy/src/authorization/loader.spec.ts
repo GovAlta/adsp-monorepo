@@ -75,10 +75,11 @@ describe('createConfigurationLoader', () => {
     expect(snapshot.catalogue).toEqual(formCatalogue());
   });
 
-  it('builds the realm map in lower case', async () => {
+  it('keeps realm names as they are', async () => {
     await loader.refresh();
 
-    expect(loader.current().tenantIdsByRealm.get('demo-realm')).toBe(TENANT_ID);
+    expect(loader.current().tenantIdsByRealm.get('Demo-Realm')).toBe(TENANT_ID);
+    expect(loader.current().tenantIdsByRealm.get('demo-realm')).toBeUndefined();
   });
 
   it('sends the last etag and keeps the registry part on a 304', async () => {

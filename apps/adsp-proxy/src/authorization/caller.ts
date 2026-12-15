@@ -15,13 +15,14 @@ interface TokenPayload {
 const BEARER = /^bearer\s+(\S+)$/i;
 const CORE_REALM = 'core';
 
-// The realm of an ADSP issuer, `<issuerBase><realm>`, in lower case; undefined for any other issuer.
+// The realm of an ADSP issuer, `<issuerBase><realm>`; undefined for any other issuer. The SDK matches issuers exactly,
+// so the realm keeps its case.
 function realmOf(iss: unknown, issuerBase: URL): string | undefined {
   if (typeof iss !== 'string' || !iss.startsWith(issuerBase.href)) {
     return undefined;
   }
   const realm = iss.substring(issuerBase.href.length);
-  return realm && !realm.includes('/') ? realm.toLowerCase() : undefined;
+  return realm && !realm.includes('/') ? realm : undefined;
 }
 
 function rolesOf(payload: TokenPayload, clientId: string): string[] {
@@ -31,7 +32,9 @@ function rolesOf(payload: TokenPayload, clientId: string): string[] {
 
 // Reads the caller from the Authorization header without verifying the token. The token is verified only when a
 // registration applies to it.
-export function readCaller(authorization: string | undefined, issuerBase: URL): Caller {
+export function readCaller(authorization: string | undefined, keycloakRootUrl: URL): Caller {
+  // Built as the SDK builds issuers, which drops any path of the root URL.
+  const issuerBase = new URL('/auth/realms/', keycloakRootUrl);
   const token = BEARER.exec(authorization ?? '')?.[1];
   if (!token) {
     return { kind: 'forward', reason: 'no-token' };

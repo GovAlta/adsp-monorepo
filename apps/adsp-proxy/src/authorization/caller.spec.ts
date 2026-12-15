@@ -1,6 +1,6 @@
 import { readCaller } from './caller';
 
-const ISSUER_BASE = new URL('https://access.adsp-dev.gov.ab.ca/auth/realms/');
+const ROOT_URL = new URL('https://access.adsp-dev.gov.ab.ca');
 const TENANT_ISSUER = 'https://access.adsp-dev.gov.ab.ca/auth/realms/Demo-Realm';
 
 const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -9,27 +9,27 @@ const tokenOf = (payload: Record<string, unknown>) =>
 
 describe('readCaller', () => {
   it('forwards a request with no Authorization header', () => {
-    expect(readCaller(undefined, ISSUER_BASE)).toEqual({ kind: 'forward', reason: 'no-token' });
+    expect(readCaller(undefined, ROOT_URL)).toEqual({ kind: 'forward', reason: 'no-token' });
   });
 
   it('forwards a request with another scheme', () => {
-    expect(readCaller('Basic dXNlcjpwYXNz', ISSUER_BASE)).toEqual({ kind: 'forward', reason: 'no-token' });
+    expect(readCaller('Basic dXNlcjpwYXNz', ROOT_URL)).toEqual({ kind: 'forward', reason: 'no-token' });
   });
 
   it('reads the bearer scheme in any case', () => {
     const token = tokenOf({ iss: TENANT_ISSUER, azp: 'forms-app' });
 
-    expect(readCaller(`bearer ${token}`, ISSUER_BASE).kind).toBe('tenant-realm');
+    expect(readCaller(`bearer ${token}`, ROOT_URL).kind).toBe('tenant-realm');
   });
 
   it('forwards a token it cannot decode', () => {
-    expect(readCaller('Bearer not-a-jwt', ISSUER_BASE)).toEqual({ kind: 'forward', reason: 'not-adsp' });
+    expect(readCaller('Bearer not-a-jwt', ROOT_URL)).toEqual({ kind: 'forward', reason: 'not-adsp' });
   });
 
   it('forwards a token from another issuer', () => {
     const token = tokenOf({ iss: 'https://login.example.com/realms/demo', azp: 'forms-app' });
 
-    expect(readCaller(`Bearer ${token}`, ISSUER_BASE)).toEqual({ kind: 'forward', reason: 'not-adsp' });
+    expect(readCaller(`Bearer ${token}`, ROOT_URL)).toEqual({ kind: 'forward', reason: 'not-adsp' });
   });
 
   it('treats a look-alike issuer as not ADSP', () => {
@@ -40,20 +40,29 @@ describe('readCaller', () => {
     ]) {
       const token = tokenOf({ iss, azp: 'forms-app' });
 
-      expect(readCaller(`Bearer ${token}`, ISSUER_BASE)).toEqual({ kind: 'forward', reason: 'not-adsp' });
+      expect(readCaller(`Bearer ${token}`, ROOT_URL)).toEqual({ kind: 'forward', reason: 'not-adsp' });
     }
+  });
+
+  it('builds the issuer base from a root URL with a path and a port', () => {
+    const token = tokenOf({ iss: 'https://access.example:8443/auth/realms/demo', azp: 'forms-app' });
+
+    expect(readCaller(`Bearer ${token}`, new URL('https://access.example:8443/some/path'))).toMatchObject({
+      kind: 'tenant-realm',
+      realm: 'demo',
+    });
   });
 
   it('forwards a token with no azp', () => {
     const token = tokenOf({ iss: TENANT_ISSUER });
 
-    expect(readCaller(`Bearer ${token}`, ISSUER_BASE)).toEqual({ kind: 'forward', reason: 'no-azp' });
+    expect(readCaller(`Bearer ${token}`, ROOT_URL)).toEqual({ kind: 'forward', reason: 'no-azp' });
   });
 
   it('forwards a core-realm token', () => {
     const token = tokenOf({ iss: 'https://access.adsp-dev.gov.ab.ca/auth/realms/core', azp: 'urn:ads:platform:x' });
 
-    expect(readCaller(`Bearer ${token}`, ISSUER_BASE)).toEqual({ kind: 'forward', reason: 'core-realm' });
+    expect(readCaller(`Bearer ${token}`, ROOT_URL)).toEqual({ kind: 'forward', reason: 'core-realm' });
   });
 
   it('reads a tenant caller', () => {
@@ -63,9 +72,9 @@ describe('readCaller', () => {
       resource_access: { 'forms-app': { roles: ['clerk', 'reviewer'] }, other: { roles: ['x'] } },
     });
 
-    expect(readCaller(`Bearer ${token}`, ISSUER_BASE)).toEqual({
+    expect(readCaller(`Bearer ${token}`, ROOT_URL)).toEqual({
       kind: 'tenant-realm',
-      realm: 'demo-realm',
+      realm: 'Demo-Realm',
       clientId: 'forms-app',
       roles: ['clerk', 'reviewer'],
       token,
@@ -80,7 +89,7 @@ describe('readCaller', () => {
       resource_access: { 'forms-app': { roles: 'clerk' } },
     });
 
-    expect(readCaller(`Bearer ${missing}`, ISSUER_BASE)).toMatchObject({ kind: 'tenant-realm', roles: [] });
-    expect(readCaller(`Bearer ${notList}`, ISSUER_BASE)).toMatchObject({ kind: 'tenant-realm', roles: [] });
+    expect(readCaller(`Bearer ${missing}`, ROOT_URL)).toMatchObject({ kind: 'tenant-realm', roles: [] });
+    expect(readCaller(`Bearer ${notList}`, ROOT_URL)).toMatchObject({ kind: 'tenant-realm', roles: [] });
   });
 });

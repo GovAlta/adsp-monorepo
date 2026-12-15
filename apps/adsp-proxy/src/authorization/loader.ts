@@ -1,13 +1,14 @@
 import type { ApplicationRegistration, PermissionCatalogue } from '@core-services/permission-catalogue';
 import type { Logger } from 'winston';
+import { createLookups, Lookups } from './lookups';
 import type { CatalogueSource, RegistrySource, TenantSource } from './sources';
 import { parseCatalogue, parseRegistry } from './validation';
 
-export interface AuthorizationSnapshot {
+export interface AuthorizationSnapshot extends Lookups {
   registryRevision: number | null;
   catalogueRevision: number | null;
   registrations: ApplicationRegistration[];
-  // Lower-case realm name to tenant ID (URN).
+  // Realm name, as the token's issuer has it, to tenant ID (URN).
   tenantIdsByRealm: ReadonlyMap<string, string>;
   catalogue: PermissionCatalogue;
 }
@@ -98,7 +99,7 @@ export function createConfigurationLoader({
         etag: read.etag,
         revision: parsed.value.revision,
         registrations: parsed.value.registrations,
-        tenantIdsByRealm: new Map(tenants.map(({ id, realm }) => [realm.toLowerCase(), id])),
+        tenantIdsByRealm: new Map(tenants.map(({ id, realm }) => [realm, id])),
         confirmedAt: now(),
       };
       lastFailure.registry = undefined;
@@ -162,6 +163,7 @@ export function createConfigurationLoader({
         registrations: registry.registrations,
         tenantIdsByRealm: registry.tenantIdsByRealm,
         catalogue: catalogue.catalogue,
+        ...createLookups(registry.registrations, catalogue.catalogue),
       });
     }
 
