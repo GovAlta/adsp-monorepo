@@ -63,6 +63,24 @@ describe('configuration', () => {
       expect(missingHosts).toEqual([]);
     });
 
+    it('strips a trailing slash from a host, so the redirect URIs and web origins match the app', () => {
+      const { clients } = load({
+        FORM_APP_HOST: 'https://form.example.test/',
+        FORM_ADMIN_APP_HOST: 'https://form-admin.example.test//',
+      }).createFormAppClientConfigs();
+
+      expect(clients.map(({ redirectUris, webOrigins }) => ({ redirectUris, webOrigins }))).toEqual([
+        { redirectUris: ['https://form.example.test/*'], webOrigins: ['https://form.example.test'] },
+        {
+          redirectUris: [
+            'https://form-admin.example.test/auth/callback*',
+            'https://form-admin.example.test/silent-check-sso.html',
+          ],
+          webOrigins: ['https://form-admin.example.test'],
+        },
+      ]);
+    });
+
     it('leaves out the client of an app whose host is not set, so no client redirects to a default host', () => {
       const { clients, missingHosts } = load({ FORM_APP_HOST: '' }).createFormAppClientConfigs();
 
