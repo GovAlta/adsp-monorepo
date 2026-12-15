@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
-import type { PlatformRole } from './session/router';
+
+export type PlatformRole = 'admin' | 'operator' | 'none';
 
 export const isPlatformRole = (role: PlatformRole | undefined) => role === 'admin' || role === 'operator';
 

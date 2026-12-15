@@ -35,7 +35,7 @@ export const createEnvironment = (
       KEYCLOAK_ROOT_URL: envalid.url(testValue('KEYCLOAK_ROOT_URL')),
       KEYCLOAK_SERVICE_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:unified-workspace-service' }),
       KEYCLOAK_SERVICE_CLIENT_SECRET: secret(testValue('KEYCLOAK_SERVICE_CLIENT_SECRET')),
-      // The Keycloak client whose roles grant the workspace's platform roles where RoleBindings can't be read.
+      // The Keycloak client whose roles grant the workspace's platform roles.
       PLATFORM_ROLE_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:unified-workspace-app' }),
       // Local runs share dev's service account; registering would replace dev's action catalog.
       REGISTER_AUDIT_ACTIONS: envalid.bool({ default: true }),

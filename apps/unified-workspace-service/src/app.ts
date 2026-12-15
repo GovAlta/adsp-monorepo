@@ -15,7 +15,6 @@ import { createAnnouncementsRouter } from './announcements/router';
 import { createFormsRouter } from './forms/router';
 import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
-import { createAdminRouter } from './admin/router';
 import { createReportsRouter } from './reports/router';
 import { createLinksRouter } from './links/router';
 import { createCatalogueRouter } from './catalogue/router';
@@ -76,7 +75,6 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   );
   app.use('/api/services/adoption', adoptionScanRateLimit);
   app.use('/api/services', requirePlatformRole, createServicesRouter());
-  app.use('/api/admin', requirePlatformRole, createAdminRouter());
   app.use('/api/reports', requirePlatformRole, createReportsRouter());
 
   app.get('/health', (_req, res) => {

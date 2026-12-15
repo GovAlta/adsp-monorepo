@@ -46,13 +46,13 @@ in the workspace doesn't include them.
 
 ## Configuration
 
-| Variable                                                       | Meaning                                                                           |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `PORT`                                                         | Port to listen on                                                                 |
-| `DIRECTORY_URL`                                                | URL of the directory service                                                      |
-| `KEYCLOAK_ISSUER`                                              | Issuer URL of the core realm                                                      |
-| `KEYCLOAK_SERVICE_CLIENT_ID`, `KEYCLOAK_SERVICE_CLIENT_SECRET` | The service account used for platform-only views                                  |
-| `PLATFORM_ROLE_CLIENT_ID`                                      | Keycloak client whose roles give a platform role where RoleBindings can't be read |
+| Variable                                                       | Meaning                                                                                   |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `PORT`                                                         | Port to listen on                                                                         |
+| `DIRECTORY_URL`                                                | URL of the directory service                                                              |
+| `KEYCLOAK_ISSUER`                                              | Issuer URL of the core realm                                                              |
+| `KEYCLOAK_SERVICE_CLIENT_ID`, `KEYCLOAK_SERVICE_CLIENT_SECRET` | The service account used for platform-only views                                          |
+| `PLATFORM_ROLE_CLIENT_ID`                                      | Keycloak client whose `platform-admin` and `platform-operator` roles give a platform role |
 
 The service doesn't start unless `DIRECTORY_URL` and `KEYCLOAK_ISSUER` are URLs and `KEYCLOAK_SERVICE_CLIENT_SECRET` is
 at least 16 characters.
