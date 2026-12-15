@@ -51,6 +51,10 @@ parameters:
     description: Memory request for the API container.
     displayName: Memory Request
     value: '100Mi'
+  - name: REPLICAS
+    description: Number of API pods. uat and production run 3; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '3'
 objects:
   # Service Objects
 
@@ -101,7 +105,7 @@ objects:
             }
           ]
     spec:
-      replicas: 3
+      replicas: ${{REPLICAS}}
       selector:
         matchLabels:
           app: ${APP_NAME}

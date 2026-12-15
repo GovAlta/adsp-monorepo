@@ -56,7 +56,7 @@ The proxy does not add CORS headers, compression or security headers. It has no 
 
 The name rule is a naming convention. It does not prove that the Service sends traffic to the right pods. The test `src/deploymentConfig.spec.ts` checks that in CI. For each upstream in the host tables, the service's template must define a `<service>-direct` Service. That Service must select the service's own API pods.
 
-Each environment has its table in `.openshift/environments/<env>/adsp-proxy.env`. That file also sets `REPLICAS=3`. Production has no file, so it runs 0 proxy pods until the production story.
+Each environment has its table in `.openshift/environments/<env>/adsp-proxy.env`. That file also sets `REPLICAS` (2 in dev, 3 in uat). Production has no file, so it runs 0 proxy pods until the production story.
 
 The proxy answers `GET /health` and `GET /live` itself when the `Host` is not in the table. Kubelet probes use the pod IP as the host, so they reach these endpoints. The readiness probe uses `/health`, and the liveness probe uses `/live`.
 
@@ -199,7 +199,7 @@ oc project adsp-$ENV
    ```sh
    oc get pods -l app=adsp-proxy
    ```
-   Expected: 3 pods, each `Running` and `1/1` ready.
+   Expected: as many pods as `REPLICAS` in the environment's `adsp-proxy.env`, each `Running` and `1/1` ready.
 2. Create the `file-service-direct` Service. This command applies only that Service from the file-service template, so the file-service pods do not restart:
    ```sh
    oc process -f .openshift/managed/file-service.yml -p INFRA_NAMESPACE=adsp-build -p NAMESPACE=adsp-$ENV -p DEPLOY_TAG=$ENV -o json \

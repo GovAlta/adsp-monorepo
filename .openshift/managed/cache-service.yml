@@ -57,6 +57,10 @@ parameters:
     description: Memory limit for the Redis container.
     displayName: Redis Memory Limit
     value: '4Gi'
+  - name: REPLICAS
+    description: Number of API pods. uat and production run 3; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '3'
 objects:
   # Redis Objects
   # NOTE: Secret will generate new values if updated, so this is only for branch deployments.
@@ -236,7 +240,7 @@ objects:
             }
           ]
     spec:
-      replicas: 3
+      replicas: ${{REPLICAS}}
       selector:
         matchLabels:
           app: ${APP_NAME}
