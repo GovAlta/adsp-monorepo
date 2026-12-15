@@ -40,7 +40,7 @@ The proxy rejects a request with a JSON body: `{ "errorMessage": "..." }`.
 
 ### Core registrations
 
-A core registration applies in the tenants of its scope, to the client with the same client ID in each tenant realm. Core registrations take only reserved platform client IDs, such as `urn:ads:platform:form-app`. Tenant registrations cannot use these IDs, so a core registration does not apply to a tenant's own client.
+A core registration applies in the tenants of its scope, to the client with the same client ID in each tenant realm. This includes a client that a tenant admin created by hand with that ID. Core registrations take only reserved platform client IDs, such as `urn:ads:platform:form-app`, and tenant registrations cannot use these IDs. The tenant service applies this rule when it saves a registration. So nobody can create a core registration and a tenant registration of the same client ID.
 
 In a tenant that is not in the scope, the proxy rejects the client's requests with 403. A new core registration has no tenants in its scope. So until a core admin sets the scope, the proxy rejects the client's requests in every tenant realm.
 
