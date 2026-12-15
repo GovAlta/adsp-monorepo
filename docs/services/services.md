@@ -22,6 +22,7 @@ Requests to a service are scoped to the tenant of the caller's access token. Pla
 | [Event service](event-service.md)                 | Send domain events, which are logged and routed to other services. |
 | [Value service](value-service.md)                 | Store time series values and metrics, including the event log.     |
 | [Push service](push-service.md)                   | Stream domain events to applications over WebSockets or webhooks.  |
+| [ADSP Proxy](adsp-proxy.md)                       | Authorize the users of registered applications by their roles.     |
 
 ## Application capabilities
 

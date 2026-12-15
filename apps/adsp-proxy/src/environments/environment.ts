@@ -19,6 +19,7 @@ export const environment = envalid.cleanEnv(
     CLIENT_SECRET: envalid.str({ default: '' }),
     CONFIGURATION_POLL_MS: envalid.num({ default: 5000 }),
     CONFIGURATION_MAX_AGE_MS: envalid.num({ default: 300000 }),
+    AUTHORIZATION_MODE: envalid.str({ choices: ['off', 'observe', 'on'], default: 'off' }),
   },
   {
     reporter: ({ errors }) => {
