@@ -116,6 +116,48 @@ describe('ADSP SDK structured logging', () => {
     expect(output[0]).not.toContain(TRACEPARENT);
   });
 
+  it.each([
+    '00-00000000000000000000000000000000-00f067aa0ba902b7-01',
+    '00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01',
+  ])('does not correlate requests or explicit log metadata using %s', async (traceparent) => {
+    const { logger, output } = createCapturedLogger('debug');
+    const app = express();
+    app.use(createTraceHandler({ logger }));
+    app.get('/items', (_req, res) => res.sendStatus(204));
+
+    await request(app).get('/items').set('traceparent', traceparent).expect(204);
+    logger.info('Job', { trace: traceparent });
+
+    expect(output).toHaveLength(2);
+    for (const line of output) {
+      const entry = JSON.parse(line);
+      expect(entry).not.toHaveProperty('trace_id');
+      expect(entry).not.toHaveProperty('span_id');
+    }
+  });
+
+  it.each([
+    ['/health', 200, 'debug'],
+    ['/health/live', 204, 'debug'],
+    ['/health/ready', 200, 'debug'],
+    ['/health', 503, 'info'],
+    ['/health/history', 200, 'info'],
+  ] as const)('logs a traced GET %s returning %i at %s', async (path, status, level) => {
+    const { logger, output } = createCapturedLogger('debug');
+    const app = express();
+    app.use(createTraceHandler({ logger }));
+    app.get(path, (_req, res) => res.sendStatus(status));
+
+    await request(app).get(path).set('traceparent', TRACEPARENT).expect(status);
+
+    expect(output).toHaveLength(1);
+    expect(JSON.parse(output[0])).toMatchObject({
+      level,
+      statusCode: status,
+      trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+    });
+  });
+
   it('uses valid active IDs even for unsampled spans and omits invalid IDs', () => {
     const { logger, output } = createCapturedLogger('info');
     const span = otelTrace.wrapSpanContext({

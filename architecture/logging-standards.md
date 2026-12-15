@@ -22,7 +22,9 @@ Use `info` in production and staging by default. Use `debug` in development and 
 
 Write a stable, human-readable message and attach queryable context as metadata. Reuse these keys consistently where applicable: `context`, `operation`, `tenant`, `tenantId`, resource identifiers, and retry or attempt counts. Do not put credentials, tokens, session values, or unnecessary personal information in either the message or metadata.
 
-JSON logs use `trace_id` and `span_id` from a supplied W3C `trace` or the active OpenTelemetry span. Without a local span, the request's valid incoming `traceparent` supplies only `trace_id`. Do not synthesize IDs for logging. `traceHandler` records traced requests at `info` on completion or disconnect. The bare `adsp_tenant_id` is derived from explicit tenant metadata or the resolved request or user tenant, using the same convention as tenant metrics.
+JSON logs use `trace_id` and `span_id` from a supplied W3C `trace` or the active OpenTelemetry span. Without a local span, the request's valid incoming `traceparent` supplies only `trace_id`. Do not synthesize IDs for logging. The bare `adsp_tenant_id` is derived from explicit tenant metadata or the resolved request or user tenant, using the same convention as tenant metrics.
+
+`traceHandler` records traced requests at `info` on completion or disconnect, except completed 2xx GETs to `/health`, `/health/live` and `/health/ready`, which log at `debug`.
 
 ## Structured errors
 

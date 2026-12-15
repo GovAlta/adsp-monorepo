@@ -12,6 +12,11 @@ npm i @abgov/adsp-service-sdk
 
 Inside this monorepo, import it by the `@abgov/adsp-service-sdk` path alias in `tsconfig.base.json`.
 
+**Upgrade note: log format change.** The default logger now writes JSON instead of `level: message`
+unless `NODE_ENV` is `development` or `local`. This includes environments where `NODE_ENV` is unset.
+Before upgrading, update any alerts or parsers that match prefixes such as `error:` to also check
+the application JSON `level` field. Keep both formats during rollout and rollback.
+
 ## Usage
 
 The SDK needs a confidential Keycloak client with a service account. See
@@ -82,7 +87,8 @@ The second argument is either a winston `Logger` or `{ logger?, logLevel? }`; wi
 creates one. The default logger uses `createLogFormat()`: coloured text for `NODE_ENV=development`
 or `local`, otherwise one JSON line with `timestamp`, `level`, `message`, `service` and, when
 known, `trace_id`, `span_id` and the bare `adsp_tenant_id`. Mount `traceHandler` before routes
-to include request context and an `info` entry for each traced request. An injected Winston
+to include request context. In JSON mode, traced requests log at `info` except completed 2xx
+GETs to `/health`, `/health/live` and `/health/ready`, which log at `debug`. An injected Winston
 logger controls its own format; use `createLogFormat()` with `defaultMeta: { service }` to match.
 
 ### Options

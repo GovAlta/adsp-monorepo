@@ -16,6 +16,8 @@ interface TraceHandlerOptions {
   tracerProvider?: NodeTracerProvider;
 }
 
+const HEALTH_PROBE_PATHS = new Set(['/health', '/health/live', '/health/ready']);
+
 interface AxiosConfigWithSpan extends InternalAxiosRequestConfig {
   _otelClientSpan?: Span;
   _otelSuppressTracing?: boolean;
@@ -144,6 +146,7 @@ function withRequestLogging(req: Request, res: Response, logger: Logger, next: (
   const parent = req.headers[TRACE_PARENT_HEADER];
   const traceId = span?.traceId ?? (typeof parent === 'string' ? parseTraceParent(parent)?.traceId : undefined);
   const context = { request: req, traceId };
+  const isHealthProbe = req.method === 'GET' && HEALTH_PROBE_PATHS.has(req.path);
 
   const complete = () => {
     res.removeListener('finish', complete);
@@ -159,7 +162,8 @@ function withRequestLogging(req: Request, res: Response, logger: Logger, next: (
       span_id: span?.spanId,
       adsp_tenant_id: toTenantMetricLabel(req.tenant?.id ?? req.user?.tenantId),
     };
-    if (traceId) logger.info(message, metadata);
+    const successfulProbe = isHealthProbe && res.writableFinished && res.statusCode >= 200 && res.statusCode < 300;
+    if (traceId && !successfulProbe) logger.info(message, metadata);
     else logger.debug(message, metadata);
   };
   res.once('finish', complete);

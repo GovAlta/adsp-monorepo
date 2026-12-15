@@ -434,8 +434,9 @@ Winston logger, use `createLogFormat()` from `@abgov/adsp-service-sdk` and set `
 
 JSON entries include `trace_id` and `span_id` from the active OpenTelemetry span. With no local
 span, a valid incoming `traceparent` supplies only `trace_id`. The handler logs each traced request
-once at `info` on completion or disconnect, including the method, route template and status code.
-It does not log the query string. Set the log level to `info` or more verbose for trace searches.
+once on completion or disconnect, including the method, route template and status code but not the
+query string. Completed 2xx GETs to `/health`, `/health/live` and `/health/ready` log at `debug`.
+Other traced requests, including failed or aborted probes, log at `info`.
 
 `adsp_tenant_id` comes from explicit `adsp_tenant_id`, `tenantId` or `tenant` metadata, then the
 resolved request tenant or authenticated user's tenant. Pass a tenant ID explicitly for background
