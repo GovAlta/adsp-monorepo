@@ -1,4 +1,8 @@
 import { useState, useEffect } from 'react';
+import { isPlatformAdmin } from '../access';
+import { responseError } from '../apiError';
+import { MissingRoleState } from '../components/MissingRoleState';
+import { FORM_ADMIN_ROLE, fetchTenantForms, useReaderTenants } from '../tenantRecords';
 import type { SessionResponse } from '../types';
 import { useLinks } from '../links';
 
@@ -31,30 +35,39 @@ function formatDate(iso: string) {
   }
 }
 
-export function FormAdmin({ session: _session }: FormAdminProps) {
+export function FormAdmin({ session }: FormAdminProps) {
+  const admin = isPlatformAdmin(session);
+  const reader = useReaderTenants(FORM_ADMIN_ROLE, !admin);
   const { tenantAdminUrl } = useLinks();
   const [forms, setForms] = useState<FormDefinition[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(true);
+  const loading = fetching || reader.loading;
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'archived'>('all');
   const [tenantFilter, setTenantFilter] = useState('all');
 
   useEffect(() => {
-    setLoading(true);
+    if (!admin) {
+      if (reader.loading) return;
+      setFetching(true);
+      fetchTenantForms(reader.connected)
+        .then(({ forms: records }) => setForms(records))
+        .catch((e: Error) => setError(e.message))
+        .finally(() => setFetching(false));
+      return;
+    }
+    setFetching(true);
     setError('');
     fetch('/api/forms')
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await responseError(r));
         return r.json();
       })
       .then((d) => setForms(d.forms ?? []))
       .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => setFetching(false));
+  }, [admin, reader.loading, reader.connected]);
 
   const tenants = Array.from(new Set(forms.map((f) => f.tenantName))).sort();
 
@@ -69,6 +82,10 @@ export function FormAdmin({ session: _session }: FormAdminProps) {
   });
 
   const totalSubmissions = filtered.reduce((sum, f) => sum + (f.submissionCount || 0), 0);
+
+  if (reader.missingRole) {
+    return <MissingRoleState page="Form Admin" roleName="form-admin" />;
+  }
 
   const card: React.CSSProperties = {
     background: '#fff',

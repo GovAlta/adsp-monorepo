@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getMemberships } from '../adsp/memberships';
 import { directoryEntries, findServiceUrl } from '../adsp/directory';
 import { logger } from '../logger';
 
@@ -14,12 +15,11 @@ export interface LinkGroup {
   links: Link[];
 }
 
-const APPS: Array<[service: string, label: string]> = [
-  ['tenant-app', 'Tenant Management'],
-  ['api-doc-service', 'API Docs'],
-  ['form-admin-app', 'Form Admin'],
+const APPS: Array<[service: string, label: string, requiredRole?: string]> = [
+  ['tenant-app', 'Tenant Management', 'urn:ads:platform:tenant-service:tenant-admin'],
+  ['form-admin-app', 'Form Admin', 'urn:ads:platform:form-service:form-admin'],
   ['form-app', 'Form App'],
-  ['task-app', 'Task'],
+  ['task-app', 'Task', 'urn:ads:platform:task-service:task-admin'],
   ['subscriber-app', 'Subscriptions'],
   ['status-app', 'Status'],
   ['project-planner-app', 'Project Planner'],
@@ -28,7 +28,7 @@ const APPS: Array<[service: string, label: string]> = [
 const DOCS: Link[] = [
   { label: 'ADSP Developer Docs', href: 'https://govalta.github.io/adsp-monorepo' },
   { label: 'Deployment Guide', href: 'https://govalta.github.io/adsp-monorepo/platform/deployment.html' },
-  { label: 'Architecture Docs', href: 'https://govalta.github.io/adsp-monorepo/platform/' },
+  { label: 'Architecture Docs', href: 'https://govalta.github.io/adsp-monorepo/architecture.html' },
 ];
 
 const BERNIE_REQUEST_URL = 'https://bernie.gov.ab.ca';
@@ -72,16 +72,24 @@ function infrastructureLinks(): Link[] {
 export function createLinksRouter(): Router {
   const router = Router();
 
-  router.get('/', (req, res) => {
+  router.get('/', async (req, res) => {
     const platformRole = req.user?.platformRole;
     const isPlatformUser = platformRole === 'admin' || platformRole === 'operator';
+    const memberships = isPlatformUser ? [] : ((await getMemberships(req.user?.token?.bearer)) ?? []);
+    const heldRoles = new Set(memberships.flatMap(({ roles }) => roles));
+    const canUse = (requiredRole?: string) => isPlatformUser || !requiredRole || heldRoles.has(requiredRole);
 
     const groups: LinkGroup[] = [
       {
         id: 'apps',
         label: 'Apps',
         icon: '🖥️',
-        links: [...APPS.flatMap(([service, label]) => directoryLink(service, label)), ...extraAppLinks()],
+        links: [
+          ...APPS.filter(([, , requiredRole]) => canUse(requiredRole)).flatMap(([service, label]) =>
+            directoryLink(service, label),
+          ),
+          ...extraAppLinks(),
+        ],
       },
       ...(isPlatformUser ? [{ id: 'infra', label: 'Infrastructure', icon: '🔧', links: infrastructureLinks() }] : []),
       {

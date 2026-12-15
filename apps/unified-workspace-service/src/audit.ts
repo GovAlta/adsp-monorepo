@@ -1,6 +1,6 @@
 import { AdspId, AuditCategories, AuditSeverities, type AuditAction, type AuditService } from '@abgov/adsp-service-sdk';
 import type { RequestHandler } from 'express';
-import { isPlatformRole, requirePlatformRole } from './access';
+import { requirePlatformAdmin } from './access';
 import { findTenant } from './adsp/tenants';
 import { logger } from './logger';
 
@@ -51,19 +51,19 @@ export function createRecordTenantAccess(auditService: AuditService): RecordTena
 }
 
 // A refused request that names a tenant is recorded in that tenant; one that names none only reaches the log.
-export function requirePlatformRoleAudited(
+export function requirePlatformAdminAudited(
   recordAccess: RecordTenantAccess,
   page: AuditedPage,
   tenantParam: string,
 ): RequestHandler {
   return async (req, res, next) => {
     const named = req.query[tenantParam];
-    if (req.user && !isPlatformRole(req.user.platformRole) && typeof named === 'string' && named) {
+    if (req.user && req.user.platformRole !== 'admin' && typeof named === 'string' && named) {
       const tenant = await findTenant(named).catch(() => undefined);
       if (tenant) {
         recordAccess(req.user, { tenantId: tenant.id, page, status: 'failure' });
       }
     }
-    requirePlatformRole(req, res, next);
+    requirePlatformAdmin(req, res, next);
   };
 }

@@ -7,7 +7,7 @@ import {
   GoabNotification,
   GoabText,
 } from '@abgov/react-components';
-import { isPlatformUser } from '../access';
+import { isPlatformAdmin, isPlatformUser } from '../access';
 import { EmptyState } from '../components/EmptyState';
 import { LevelBadge } from '../components/LevelBadge';
 import { LoadState } from '../components/LoadState';
@@ -15,6 +15,7 @@ import { StatTile } from '../components/StatTile';
 import { StatusBadge } from '../components/StatusBadge';
 import { formatRelativeTime } from '../format';
 import { useLinks } from '../links';
+import { useRecentAudit } from '../tenantRecords';
 import { roleLabel } from '../tenantRoles';
 import type { SessionResponse } from '../types';
 import type { ApiState } from '../useApi';
@@ -31,16 +32,6 @@ interface RealTenant {
   status: string;
   // null when the user isn't a member of the tenant.
   roles: string[] | null;
-}
-
-interface AuditEvent {
-  id: string;
-  tenantName: string;
-  actor: string;
-  service: string;
-  action: string;
-  level: string;
-  timestamp: string;
 }
 
 type Priority = 'info' | 'warning' | 'critical';
@@ -100,7 +91,7 @@ export function Overview({ session }: OverviewProps) {
   const firstName = (session.user?.name || session.user?.email || '').split(/[\s@]/)[0];
 
   const tenantsApi = useApi<{ tenants?: RealTenant[] }>('/api/tenants?pageSize=1000');
-  const eventsApi = useApi<{ events?: AuditEvent[] }>(platformUser ? '/api/audit?source=real&top=10' : null);
+  const eventsApi = useRecentAudit(isPlatformAdmin(session), platformUser && !isPlatformAdmin(session), 10);
   const servicesApi = useApi<{ services?: unknown[] }>('/api/discovery?source=real');
   const announcementsApi = useApi<{ announcements?: Announcement[] }>('/api/announcements');
 

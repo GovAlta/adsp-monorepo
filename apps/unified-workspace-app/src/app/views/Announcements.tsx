@@ -154,9 +154,16 @@ export function Announcements({ session }: AnnouncementsProps) {
 
   const handleDelete = async () => {
     if (!pendingDeleteId) return;
-    await apiFetch(`/api/announcements/${pendingDeleteId}`, { method: 'DELETE' });
+    let failure: string | null = null;
+    try {
+      const r = await apiFetch(`/api/announcements/${pendingDeleteId}`, { method: 'DELETE' });
+      if (!r.ok) throw new Error(await responseError(r));
+    } catch (e: unknown) {
+      failure = (e as Error).message;
+    }
     setPendingDeleteId(null);
     fetchAll();
+    if (failure) setError(failure);
   };
 
   const titleTooLong = form.title.length > TITLE_MAX_LENGTH;

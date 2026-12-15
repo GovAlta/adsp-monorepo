@@ -33,10 +33,10 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
   announcements: (session) => <Announcements session={session} />,
   subscriptions: (session) => <Subscriptions session={session} />,
   forms: (session) => <FormAdmin session={session} />,
-  events: () => <EventLogs />,
+  events: (session) => <EventLogs session={session} />,
   audit: (session) => <AuditLog session={session} />,
   reports: (session) => <Reports session={session} />,
-  feedback: () => <Feedback />,
+  feedback: (session) => <Feedback session={session} />,
   platform: (session) => <PlatformAdmin session={session} />,
 };
 

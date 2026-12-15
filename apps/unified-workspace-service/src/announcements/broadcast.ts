@@ -80,11 +80,16 @@ let notificationTypeEnsured = false;
 
 async function ensureNotificationType(token: string): Promise<void> {
   if (notificationTypeEnsured) return;
-  await adspPatch(
-    `${serviceUrl('configuration-service:v2')}/configuration/platform/notification-service`,
-    { operation: 'UPDATE', update: { [BROADCAST_NOTIFICATION_TYPE]: broadcastNotificationType } },
-    token,
-  );
+  try {
+    await adspPatch(
+      `${serviceUrl('configuration-service:v2')}/configuration/platform/notification-service`,
+      { operation: 'UPDATE', update: { [BROADCAST_NOTIFICATION_TYPE]: broadcastNotificationType } },
+      token,
+    );
+  } catch (err) {
+    logger.warn(`Failed to register the ${BROADCAST_NOTIFICATION_TYPE} notification type: ${(err as Error).message}`);
+    throw err;
+  }
   notificationTypeEnsured = true;
 }
 

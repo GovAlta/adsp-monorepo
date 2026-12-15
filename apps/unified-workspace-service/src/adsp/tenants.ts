@@ -7,8 +7,13 @@ export interface TenantSummary {
   realm: string;
 }
 
-export async function findTenant(realmOrId: string): Promise<TenantSummary | undefined> {
+export async function listTenants(): Promise<TenantSummary[]> {
   const token = await getServiceToken();
   const { results } = await adspGet<{ results: TenantSummary[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
-  return results.find((tenant) => tenant.realm === realmOrId || tenant.id === realmOrId);
+  return results;
+}
+
+export async function findTenant(realmOrId: string): Promise<TenantSummary | undefined> {
+  const tenants = await listTenants();
+  return tenants.find((tenant) => tenant.realm === realmOrId || tenant.id === realmOrId);
 }
