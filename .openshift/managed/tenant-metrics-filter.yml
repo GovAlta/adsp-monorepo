@@ -11,7 +11,7 @@ labels:
 parameters:
   - name: APP_NAME
     displayName: App Name
-    # The observability stack's Prometheus network policies allow app=tenant-metrics-filter on 9090.
+    # The observability stack's network policies allow app=tenant-metrics-filter on Prometheus 9090 and the Thanos querier 10902.
     value: tenant-metrics-filter
     required: true
   - name: INFRA_NAMESPACE
@@ -40,6 +40,10 @@ parameters:
     description: ImageStream tag of prom-label-proxy.
     displayName: prom-label-proxy Tag
     value: v0.16.2
+  - name: REPLICAS
+    description: Number of API pods. uat and production run 2; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '2'
 objects:
   # ImageStreams are here for reference. There is a single ImageStream of each in the infra project.
   - apiVersion: v1
@@ -112,7 +116,7 @@ objects:
             }
           ]
     spec:
-      replicas: 2
+      replicas: ${{REPLICAS}}
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -170,7 +174,7 @@ objects:
             - image: ' '
               args:
                 - -insecure-listen-address=127.0.0.1:8081
-                - -upstream=http://prometheus:9090
+                - -upstream=http://thanos-query:10902
                 - -label=adsp_tenant_id
                 - -header-name=X-Adsp-Tenant
                 - -enable-label-apis

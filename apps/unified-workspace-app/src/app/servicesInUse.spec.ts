@@ -17,7 +17,7 @@ describe('getServicesInUse', () => {
     );
   });
 
-  it("lists services with results as in use, and the ones the user can't read as unchecked", async () => {
+  it("lists only the services with results, leaving out the ones the user can't read", async () => {
     jest
       .spyOn(tokenHandler, 'tenantFetch')
       .mockImplementation(async (_t, target) =>
@@ -28,18 +28,12 @@ describe('getServicesInUse', () => {
             : respond(200, { results: [] }),
       );
 
-    const result = await getServicesInUse('t1');
-
-    expect(result.inUse).toEqual(['Form']);
-    expect(result.unchecked).toEqual(['File']);
+    expect(await getServicesInUse('t1')).toEqual(['Form']);
   });
 
-  it("counts every service as unchecked when the user's roles can't read any of them", async () => {
+  it("lists none when the user's roles can't read any of them", async () => {
     jest.spyOn(tokenHandler, 'tenantFetch').mockResolvedValue(respond(401));
 
-    const result = await getServicesInUse('t1');
-
-    expect(result.inUse).toEqual([]);
-    expect(result.unchecked).toHaveLength(SERVICE_PROBES.length);
+    expect(await getServicesInUse('t1')).toEqual([]);
   });
 });

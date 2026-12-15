@@ -59,6 +59,20 @@ function findDirectServiceProblem(app: string, template: Template): string | und
   return undefined;
 }
 
+interface ProbeContainer {
+  livenessProbe?: { httpGet?: { path?: string } };
+  readinessProbe?: { httpGet?: { path?: string } };
+  envFrom?: Record<string, { name: string; optional?: boolean }>[];
+  env?: { name: string; value?: string }[];
+}
+
+function readProxyContainer(): ProbeContainer {
+  const deployment = readTemplate('adsp-proxy').objects.find(({ kind }) => kind === 'Deployment') as unknown as {
+    spec: { template: { spec: { containers: ProbeContainer[] } } };
+  };
+  return deployment.spec.template.spec.containers[0];
+}
+
 // Returns the environment files that lock the pods while the Service still sends traffic to them directly.
 function findInvalidProxyStates(files: { env: string; values: Record<string, string> }[]): string[] {
   return files
@@ -117,6 +131,41 @@ describe('deployment configuration', () => {
         { env: 'test', values: { SERVICE_TARGET: 'adsp-proxy' } },
       ]),
     ).toEqual(['dev']);
+  });
+
+  it('probes liveness on /live and readiness on /health', () => {
+    const container = readProxyContainer();
+
+    expect(container.livenessProbe?.httpGet?.path).toBe('/live');
+    expect(container.readinessProbe?.httpGet?.path).toBe('/health');
+  });
+
+  it('reads its service account settings from the adsp-proxy ConfigMap and Secret', () => {
+    const container = readProxyContainer();
+
+    expect(container.envFrom).toEqual(
+      expect.arrayContaining([
+        { configMapRef: { name: '${APP_NAME}', optional: true } },
+        { configMapRef: { name: 'directory-overrides' } },
+        { secretRef: { name: '${APP_NAME}', optional: true } },
+      ]),
+    );
+  });
+
+  it('sets a known authorization mode in every environment file', () => {
+    const files = readEnvFiles('adsp-proxy');
+
+    for (const { values } of files) {
+      expect(['off', 'observe', 'on']).toContain(values.AUTHORIZATION_MODE);
+    }
+    expect(files.find(({ env }) => env === 'dev').values.AUTHORIZATION_MODE).toBe('on');
+  });
+
+  it('passes the authorization mode to the container', () => {
+    const template = readTemplate('adsp-proxy');
+
+    expect(template.parameters.find(({ name }) => name === 'AUTHORIZATION_MODE')?.value).toBe('off');
+    expect(readProxyContainer().env).toContainEqual({ name: 'AUTHORIZATION_MODE', value: '${AUTHORIZATION_MODE}' });
   });
 
   it('lets only the proxy API pods and kubelet probes reach locked pods, on the API port only', () => {

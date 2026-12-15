@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import { RegistrationEditor } from './RegistrationEditor';
+import { CoreSessionExpiredError } from '@lib/coreSession';
 import { RegistrationApi, RegistrationConflictError, RegistrationNotFoundError } from './registrationApi';
 
 // Web component test IDs are rendered as the testid attribute.
@@ -45,6 +46,8 @@ const catalogue: TenantCatalogue = {
 const at = '2026-12-10T22:00:00.000Z';
 const noIssues = { clientMissing: false, unknownRoles: [], unknownPermissions: [] };
 const view = (overrides: Partial<RegistrationView> = {}): RegistrationView => ({
+  registeringTenantId: 'urn:ads:platform:tenant-service:v2:/tenants/a1',
+  tenantScope: { type: 'selected', tenantIds: ['urn:ads:platform:tenant-service:v2:/tenants/a1'] },
   clientId: 'form-admin-app',
   clientName: 'Form Admin App',
   enabled: true,
@@ -62,6 +65,7 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
   create: jest.fn().mockResolvedValue(view()),
   update: jest.fn().mockResolvedValue(view()),
   delete: jest.fn(),
+  listTenants: jest.fn().mockResolvedValue([]),
 });
 
 describe('RegistrationEditor', () => {
@@ -324,7 +328,11 @@ describe('RegistrationEditor', () => {
 
   it('tells the admin to reload on a conflict, and reloads the registration', async () => {
     const api = createApi();
-    api.update.mockRejectedValueOnce(new RegistrationConflictError('Changed.'));
+    api.update.mockRejectedValueOnce(
+      new RegistrationConflictError(
+        "The application registration of client 'form-admin-app' changed after it was read.",
+      ),
+    );
     api.list.mockResolvedValueOnce([
       view({
         roles: { 'form-reviewer': ['form.read'] },
@@ -335,7 +343,9 @@ describe('RegistrationEditor', () => {
 
     click('registration-save');
     await waitFor(() =>
-      expect(screen.getByText('Someone else saved this registration. Reload it to see their changes.')).toBeTruthy(),
+      expect(
+        screen.getByText("The application registration of client 'form-admin-app' changed after it was read."),
+      ).toBeTruthy(),
     );
     click('registration-reload');
 
@@ -347,5 +357,123 @@ describe('RegistrationEditor', () => {
         expect.objectContaining({ expectedLastChangeAt: '2026-12-11T09:00:00.000Z' }),
       ),
     );
+  });
+
+  it('shows the API message of a conflict on create, with no Reload button', async () => {
+    const api = createApi();
+    const message = "Client 'case-app' has another registration that applies in all tenants.";
+    api.create.mockRejectedValueOnce(new RegistrationConflictError(message));
+    render(
+      <RegistrationEditor
+        api={api}
+        target={{ client: { clientId: 'case-app', roles: ['worker'] } }}
+        catalogue={catalogue}
+        onDone={jest.fn()}
+      />,
+    );
+
+    click('registration-save');
+
+    await waitFor(() => expect(screen.getByText(message)).toBeTruthy());
+    expect(goaElement('registration-reload')).toBeNull();
+  });
+
+  describe('for a core registration', () => {
+    const tenants = [{ id: 'urn:ads:platform:tenant-service:v2:/tenants/a1', name: 'Acme' }];
+
+    it('creates the registration with a scope of no tenants until the admin adds one', async () => {
+      const api = createApi();
+      render(
+        <RegistrationEditor
+          api={api}
+          target={{ client: { clientId: 'urn:ads:platform:form-app', roles: ['worker'] } }}
+          catalogue={catalogue}
+          tenants={tenants}
+          onDone={jest.fn()}
+        />,
+      );
+      expect(goaElement('registration-scope')).toBeTruthy();
+
+      click('registration-save');
+
+      await waitFor(() =>
+        expect(api.create).toHaveBeenCalledWith({
+          clientId: 'urn:ads:platform:form-app',
+          roles: {},
+          tenantScope: { type: 'selected', tenantIds: [] },
+        }),
+      );
+    });
+
+    it('saves the scope that the admin chose with the update', async () => {
+      const api = createApi();
+      render(
+        <RegistrationEditor
+          api={api}
+          target={{ view: view({ tenantScope: { type: 'selected', tenantIds: [] } }) }}
+          catalogue={catalogue}
+          tenants={tenants}
+          onDone={jest.fn()}
+        />,
+      );
+
+      choose('registration-scope', 'all');
+      click('registration-save');
+
+      await waitFor(() =>
+        expect(api.update).toHaveBeenCalledWith(
+          'form-admin-app',
+          expect.objectContaining({ tenantScope: { type: 'all' } }),
+        ),
+      );
+    });
+  });
+
+  it('shows no scope control and sends no scope for a tenant registration', async () => {
+    const api = createApi();
+    render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+    expect(goaElement('registration-scope')).toBeNull();
+
+    click('registration-save');
+
+    await waitFor(() => expect(api.update).toHaveBeenCalled());
+    expect(api.update.mock.calls[0][1]).not.toHaveProperty('tenantScope');
+  });
+
+  it('asks the admin to sign in again when the core session expired during a save', async () => {
+    const api = createApi();
+    api.update.mockRejectedValueOnce(new CoreSessionExpiredError());
+    const onSignIn = jest.fn();
+    render(
+      <RegistrationEditor
+        api={api}
+        target={{ view: view() }}
+        catalogue={catalogue}
+        tenants={[]}
+        onSignIn={onSignIn}
+        onDone={jest.fn()}
+      />,
+    );
+
+    click('registration-save');
+
+    await waitFor(() =>
+      expect(screen.getByText('Your ADSP admin session expired. Sign in again, then save.')).toBeTruthy(),
+    );
+    click('registration-sign-in');
+    expect(onSignIn).toHaveBeenCalled();
+  });
+
+  it('shows an overlap on update under a heading that does not say the registration changed', async () => {
+    const api = createApi();
+    const message = "Client 'form-admin-app' has another registration that applies in all tenants.";
+    api.update.mockRejectedValueOnce(new RegistrationConflictError(message));
+    render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+
+    click('registration-save');
+
+    await waitFor(() => expect(screen.getByText(message)).toBeTruthy());
+    expect(goaElement('registration-conflict').getAttribute('heading')).toBe('The registration was not saved');
+    expect(goaElement('registration-reload')).toBeTruthy();
   });
 });

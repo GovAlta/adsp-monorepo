@@ -1,5 +1,6 @@
 import * as http from 'http';
 import type { AddressInfo, LookupFunction } from 'net';
+import type { Authorize } from '../authorization/authorizer';
 import type { HostTableEntry } from '../hostTable';
 import { HostTable } from '../hostTable';
 import { environment } from '../environments/environment';
@@ -58,7 +59,11 @@ export interface Proxy {
 
 export async function startProxy(
   entries: HostTableEntry[],
-  { requestTimeoutMs = 310000, upstreamIdleTimeoutMs = undefined as number | undefined } = {},
+  {
+    requestTimeoutMs = 310000,
+    upstreamIdleTimeoutMs = undefined as number | undefined,
+    authorize = undefined as Authorize | undefined,
+  } = {},
 ): Promise<Proxy> {
   let ready = true;
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -68,6 +73,7 @@ export async function startProxy(
     isReady: () => ready,
     agent: loopbackAgent(upstreamIdleTimeoutMs),
     requestTimeoutMs,
+    authorize,
   });
   const port = await listen(server);
   return { server, port, logger, setReady: (value) => (ready = value) };

@@ -165,4 +165,53 @@ describe('createRegistrationApi', () => {
     await expect(unconfigured.list()).rejects.toThrow('Application registration service is not available.');
     expect(axiosMock.request).not.toHaveBeenCalled();
   });
+
+  it('lists the tenants by ID and name', async () => {
+    axiosMock.request.mockResolvedValueOnce({
+      data: {
+        results: [
+          { id: 'urn:ads:platform:tenant-service:v2:/tenants/a1', name: 'Acme', realm: 'acme', status: 'active' },
+        ],
+        page: { size: 1 },
+      },
+    });
+
+    await expect(api.listTenants()).resolves.toEqual([
+      { id: 'urn:ads:platform:tenant-service:v2:/tenants/a1', name: 'Acme' },
+    ]);
+    expect(axiosMock.request).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'get', url: 'https://tenant.example.com/api/tenant/v2/tenants' }),
+    );
+  });
+
+  it('keeps the API message in a conflict error', async () => {
+    const message = "Client 'x' has another registration that applies in all tenants.";
+    axiosMock.request.mockRejectedValueOnce(httpError(409, { errorMessage: message }));
+
+    await expect(api.create({ clientId: 'x', roles: {} })).rejects.toThrow(message);
+  });
+
+  describe('in core mode', () => {
+    const coreApi = createRegistrationApi(
+      () => 'https://tenant.example.com',
+      async () => 'core-token',
+      { mode: 'core' },
+    );
+
+    it('names the adsp-admin role when the API refuses the user', async () => {
+      axiosMock.request.mockRejectedValueOnce(
+        httpError(403, { errorMessage: 'User (ID: u) not permitted to manage application registrations.' }),
+      );
+      await expect(coreApi.list()).rejects.toThrow(
+        'You need the adsp-admin role in the core realm to manage core registrations.',
+      );
+    });
+
+    it('names the core realm when Keycloak refuses to show its clients', async () => {
+      axiosMock.request.mockRejectedValueOnce(
+        httpError(403, { errorMessage: 'User (ID: u) not permitted to read the clients of the realm.' }),
+      );
+      await expect(coreApi.getClients()).rejects.toThrow(/core realm/);
+    });
+  });
 });

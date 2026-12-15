@@ -7,6 +7,11 @@ import type {
   UpdateRegistrationRequest,
 } from '@core-services/permission-catalogue';
 
+export interface RegistrationTenant {
+  id: string;
+  name: string;
+}
+
 export interface RegistrationApi {
   getCatalogue(): Promise<TenantCatalogue>;
   getClients(): Promise<RegistrableClient[]>;
@@ -14,6 +19,8 @@ export interface RegistrationApi {
   create(request: CreateRegistrationRequest): Promise<RegistrationView>;
   update(clientId: string, request: UpdateRegistrationRequest): Promise<RegistrationView>;
   delete(clientId: string): Promise<void>;
+  /** The active tenants. A core token is needed: a tenant token gives only its own tenant. */
+  listTenants(): Promise<RegistrationTenant[]>;
 }
 
 export class RegistrationConflictError extends Error {

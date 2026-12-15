@@ -17,6 +17,7 @@ import {
   applyFeedbackMiddleware,
   configurationSchema,
   combineConfiguration,
+  createFeedbackMetrics,
 } from './feedback';
 import { createPiiService } from './pii';
 import { createValueService } from './value';
@@ -52,6 +53,7 @@ const initializeApp = async () => {
     coreStrategy,
     healthCheck,
     metricsHandler,
+    meterProvider,
     traceHandler,
     shutdownTelemetry,
   } = await initializePlatform(
@@ -116,6 +118,7 @@ const initializeApp = async () => {
   const piiService = createPiiService({ logger, directory, tokenProvider });
   const valueService = createValueService({ logger, directory, tokenProvider });
   const feedbackSiteService = createFeedbackSiteService(tenantService, tokenProvider, configurationService);
+  const metrics = createFeedbackMetrics(meterProvider?.getMeter('feedback-service'));
   await applyFeedbackMiddleware(app, {
     logger,
     queueService,
@@ -124,6 +127,7 @@ const initializeApp = async () => {
     valueService,
     feedbackSiteService: feedbackSiteService,
     auditService,
+    metrics,
   });
 
   const swagger = JSON.parse(await readFile(`${__dirname}/swagger.json`, 'utf8'));

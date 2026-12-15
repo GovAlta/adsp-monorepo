@@ -1,10 +1,12 @@
 import {
   ActionType,
+  CREATE_TENANT,
   CREATE_TENANT_SUCCESS,
   FETCH_REALM_ROLES_FAILED,
   FETCH_REALM_ROLES_SUCCESS,
   FETCH_TENANT_SUCCESS,
   SELECT_TENANT,
+  TENANT_CREATION_LIMIT_REACHED,
   UPDATE_LOGIN_SUCCESS,
   UPDATE_TENANT_ADMIN_INFO,
   UPDATE_TENANT_CREATED,
@@ -28,6 +30,19 @@ export default (state = TENANT_INIT, action: ActionType): Tenant => {
       }
 
       return { ...state, ...action.payload };
+
+    // Cleared on each attempt, so a repeated limit error still changes state and the page can react to it.
+    case CREATE_TENANT:
+      return {
+        ...state,
+        creationLimitMessage: undefined,
+      };
+
+    case TENANT_CREATION_LIMIT_REACHED:
+      return {
+        ...state,
+        creationLimitMessage: action.payload,
+      };
 
     case CREATE_TENANT_SUCCESS:
       return {

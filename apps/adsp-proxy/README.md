@@ -1,11 +1,13 @@
 # ADSP proxy
 
-The ADSP proxy receives ADSP API requests and forwards each request to a service. It finds the service from the `Host` header. It does not check tokens or permissions. CS-6022 adds that later.
+The ADSP proxy receives ADSP API requests and forwards each request to a service. It finds the service from the `Host` header. In `on` mode, it also authorizes requests from registered applications (CS-6022). See [Authorization modes](#authorization-modes).
 
 The proxy does these things:
 
 - It keeps the `Host` header, the end-to-end headers and the body.
 - It does not forward the headers that apply to one connection only, for example `Connection` and `Keep-Alive`. It also does not forward `Proxy-Authorization`, because it does no proxy authentication.
+- It removes `X-ADSP-Authorization-Mode` from every request and upgrade. Only the proxy sets this header (CS-6022).
+- In `on` mode, it adds `X-ADSP-Authorization-Mode: registered` only to a request whose application roles grant the endpoint's permission. It answers 401, 403 and 503 with `{ "errorMessage": "..." }` for the requests it rejects. It does not authorize WebSocket upgrades.
 - It adds the caller address to `X-Forwarded-For`.
 - It sets `X-Forwarded-Proto` and `X-Forwarded-Port` only when the request does not have them.
 - It streams request and response bodies. It has no size limit.
@@ -20,15 +22,21 @@ The proxy does not add CORS headers, compression or security headers. It has no 
 
 ## Configuration
 
-| Variable                   | Default  | Meaning                                                                                                     |
-| -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| `HOST_TABLE`               | `[]`     | The hosts to forward, as a JSON array. See the next section.                                                |
-| `PORT`                     | `3333`   | The port the proxy listens on.                                                                              |
-| `LOG_LEVEL`                | `info`   | The log level.                                                                                              |
-| `REQUEST_TIMEOUT_MS`       | `310000` | The time a client has to send the whole request. See Timeouts.                                              |
-| `SHUTDOWN_DELAY_MS`        | `5000`   | After `SIGTERM`, the time the proxy continues to accept requests.                                           |
-| `SHUTDOWN_DRAIN_MS`        | `110000` | After the delay, the maximum time for in-flight requests to finish.                                         |
-| `UPSTREAM_IDLE_TIMEOUT_MS` | `4000`   | The time after which the proxy closes a connection to a service that has no request. See Limits to revisit. |
+| Variable                   | Default                             | Meaning                                                                                                     |
+| -------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `HOST_TABLE`               | `[]`                                | The hosts to forward, as a JSON array. See the next section.                                                |
+| `PORT`                     | `3333`                              | The port the proxy listens on.                                                                              |
+| `LOG_LEVEL`                | `info`                              | The log level.                                                                                              |
+| `REQUEST_TIMEOUT_MS`       | `310000`                            | The time a client has to send the whole request. See Timeouts.                                              |
+| `SHUTDOWN_DELAY_MS`        | `5000`                              | After `SIGTERM`, the time the proxy continues to accept requests.                                           |
+| `SHUTDOWN_DRAIN_MS`        | `110000`                            | After the delay, the maximum time for in-flight requests to finish.                                         |
+| `UPSTREAM_IDLE_TIMEOUT_MS` | `4000`                              | The time after which the proxy closes a connection to a service that has no request. See Limits to revisit. |
+| `KEYCLOAK_ROOT_URL`        | `https://access.adsp-dev.gov.ab.ca` | The Keycloak URL. The proxy gets the token of its service account there.                                    |
+| `DIRECTORY_URL`            | `https://localhost:3331`            | The URL of the directory service.                                                                           |
+| `CLIENT_SECRET`            | empty                               | The client secret of `urn:ads:platform:adsp-proxy` in the core realm.                                       |
+| `CONFIGURATION_POLL_MS`    | `5000`                              | The time between two reads of the authorization configuration.                                              |
+| `CONFIGURATION_MAX_AGE_MS` | `300000`                            | The configuration is stale when the proxy has not confirmed a part of it for this time.                     |
+| `AUTHORIZATION_MODE`       | `off`                               | `off`, `observe` or `on`. See [Authorization modes](#authorization-modes).                                  |
 
 ### Host table
 
@@ -48,9 +56,9 @@ The proxy does not add CORS headers, compression or security headers. It has no 
 
 The name rule is a naming convention. It does not prove that the Service sends traffic to the right pods. The test `src/deploymentConfig.spec.ts` checks that in CI. For each upstream in the host tables, the service's template must define a `<service>-direct` Service. That Service must select the service's own API pods.
 
-Each environment has its table in `.openshift/environments/<env>/adsp-proxy.env`. That file also sets `REPLICAS=3`. Production has no file, so it runs 0 proxy pods until the production story.
+Each environment has its table in `.openshift/environments/<env>/adsp-proxy.env`. That file also sets `REPLICAS` (2 in dev, 3 in uat). Production has no file, so it runs 0 proxy pods until the production story.
 
-The proxy answers `GET /health` itself when the `Host` is not in the table. Kubelet probes use the pod IP as the host, so they reach this endpoint.
+The proxy answers `GET /health` and `GET /live` itself when the `Host` is not in the table. Kubelet probes use the pod IP as the host, so they reach these endpoints. The readiness probe uses `/health`, and the liveness probe uses `/live`.
 
 ## How file-service traffic reaches the proxy
 
@@ -95,6 +103,81 @@ The proxy deadline is 10 s longer than the deadline of the Node services, so the
 - The host table is one line of JSON in each environment file. When more services move behind the proxy, move it into its own file.
 - A request with `Expect: 100-continue` that times out gets 502, not 504, because `http-proxy` does not report the request to the service for it.
 
+## Authorization configuration
+
+In `observe` and `on` mode, the proxy reads three parts of its configuration with its service account. It reads them when it starts, and then every `CONFIGURATION_POLL_MS`:
+
+- The application registry, from `GET /api/application-registration/v1/registry` of tenant-management-api. When the registry did not change, the response is 304.
+- The tenant list, from the tenant service. The proxy reads it again only when the registry changes.
+- The active revision of the permission catalogue (`platform:permission-catalogue`), from configuration-service. When no revision is active, the proxy uses an empty catalogue and logs a warning.
+
+The proxy checks each part before it uses it. When a read fails or the data is not valid, the proxy keeps the last good part and logs the failure. It logs the same failure only once. Each request for the configuration has a timeout of 10 seconds. A new poll does not start while one runs.
+
+- In `on` mode, `GET /health` returns 200 only after the first good load of all three parts. Until then, the pod is not ready. In `off` and `observe` mode, `GET /health` returns 200 when the proxy listens.
+- When the proxy has not confirmed a part for `CONFIGURATION_MAX_AGE_MS`, the configuration is stale, and the proxy logs a warning. The pod stays ready, because all pods read the same services and go stale at the same time.
+- `GET /live` returns 200 while the process runs. So the liveness probe does not restart a pod that cannot load its configuration.
+
+### Authorization modes
+
+`AUTHORIZATION_MODE` is set for each environment in `.openshift/environments/<env>/adsp-proxy.env`. The default is `off`.
+
+|                                            | `off`           | `observe`                                  | `on`                                           |
+| ------------------------------------------ | --------------- | ------------------------------------------ | ---------------------------------------------- |
+| Starts the SDK and reads the configuration | No              | Yes                                        | Yes                                            |
+| `GET /health` returns 200                  | When it listens | When it listens                            | After the first good load                      |
+| Removes a caller's marker                  | Yes             | Yes                                        | Yes                                            |
+| Adds the marker                            | Never           | Never                                      | When the roles grant the endpoint's permission |
+| Rejects requests (401, 403, 503)           | Never           | Never. It logs the decision it would make. | Yes                                            |
+
+In `on` mode, the proxy decides each request with an ADSP tenant token in this order. It forwards every other request with no marker.
+
+1. It finds the tenant from the realm of the token's issuer. The realm must match exactly. An unknown realm is forwarded.
+2. It finds the registration of the token's client (`azp`) for that tenant: the tenant's own registration, or a core registration whose scope has the tenant. No registration: forwarded. More than one: 403.
+3. A core registration outside its scope, or of a client that is not trusted, is rejected with 403. No platform client is trusted until CS-6107.
+4. It verifies the token with the SDK, within 5 seconds. A token that is not valid: 401. An error or no answer: 503.
+5. A registration that is turned off is forwarded with no marker.
+6. It finds the permission of the endpoint in the catalogue. Not in the catalogue, or in more than one permission: 403.
+7. When a role in `resource_access[azp].roles` of the token maps to that permission, it forwards the request with the marker. Otherwise: 403.
+
+When the configuration is not loaded or is stale, a request with an ADSP tenant token gets 503.
+
+To change an environment from `off` to `on`:
+
+1. Do the steps in [Set up the proxy service account](#set-up-the-proxy-service-account).
+2. Set `AUTHORIZATION_MODE=observe` in a pull request, and deploy the proxy.
+3. Make sure that each pod logs `Loaded application registry revision` and `Loaded permission catalogue revision`. Look at the `In observe mode, the proxy would` lines for the registered applications.
+4. Set `AUTHORIZATION_MODE=on` in a pull request, and deploy the proxy.
+
+To turn it off, set `AUTHORIZATION_MODE=off`. Then every request gets the legacy checks of its service.
+
+### Set up the proxy service account
+
+Do these steps in each environment before you set `observe` or `on` there. In `on` mode without them, the proxy never becomes ready. The old pods keep serving and the rollout stops. Set the environment as the Runbook shows.
+
+1. In the core realm, create the `application-registry-reader` role on the `urn:ads:platform:tenant-service` client, if it does not exist. Do not add it to a composite role.
+2. In the core realm, create the `configuration-reader` role on the `urn:ads:platform:configuration-service` client, if it does not exist.
+3. In the core realm, create the confidential client `urn:ads:platform:adsp-proxy`. Turn on service accounts, and turn off the standard flow.
+4. Give the service account of `urn:ads:platform:adsp-proxy` the roles from steps 1 and 2.
+5. Create the ConfigMap with the values that file-service uses:
+   ```sh
+   oc create configmap adsp-proxy \
+     --from-literal=KEYCLOAK_ROOT_URL="$(oc exec deploy/file-service -- printenv KEYCLOAK_ROOT_URL)" \
+     --from-literal=DIRECTORY_URL="$(oc exec deploy/file-service -- printenv DIRECTORY_URL)"
+   ```
+6. Create the Secret with the client secret of `urn:ads:platform:adsp-proxy`:
+   ```sh
+   oc create secret generic adsp-proxy --from-literal=CLIENT_SECRET='<client secret>'
+   ```
+7. After the proxy deploys, make sure that each pod is ready and loaded its configuration:
+   ```sh
+   oc rollout status deployment/adsp-proxy --timeout=120s
+   oc get pods -l app=adsp-proxy
+   for pod in $(oc get pods -l app=adsp-proxy -o name); do
+     echo "$pod"; oc logs "$pod" | grep -E 'Loaded|no active revision|cannot load|not valid'
+   done
+   ```
+   Expected: the rollout completes, and each pod is `1/1` ready. Each pod logs `Loaded application registry revision`. It also logs `Loaded permission catalogue revision`, or `has no active revision` when the environment has no active catalogue. A `cannot load` line before these lines is a failure that a later poll corrected.
+
 ## Runbook
 
 Use this runbook after the team merges the change that adds the proxy, and after Delivery CI deploys `adsp-proxy` to dev and UAT. Do not do these steps from a branch that is not merged.
@@ -103,7 +186,7 @@ The environment file `.openshift/environments/$ENV/file-service.env` holds the s
 
 Rollback is the exception. It changes the cluster first with `oc`, because speed matters, and records the change in the file after.
 
-Do these steps for one environment at a time: dev first, then UAT. Set the environment before you start:
+Before you start, do the steps in [Set up the proxy service account](#set-up-the-proxy-service-account). Do these steps for one environment at a time: dev first, then UAT. Set the environment before you start:
 
 ```sh
 ENV=dev
@@ -116,7 +199,7 @@ oc project adsp-$ENV
    ```sh
    oc get pods -l app=adsp-proxy
    ```
-   Expected: 3 pods, each `Running` and `1/1` ready.
+   Expected: as many pods as `REPLICAS` in the environment's `adsp-proxy.env`, each `Running` and `1/1` ready.
 2. Create the `file-service-direct` Service. This command applies only that Service from the file-service template, so the file-service pods do not restart:
    ```sh
    oc process -f .openshift/managed/file-service.yml -p INFRA_NAMESPACE=adsp-build -p NAMESPACE=adsp-$ENV -p DEPLOY_TAG=$ENV -o json \
@@ -364,7 +447,7 @@ These lines show a problem:
 - `file-service-direct` echoes each request back, with its request line, headers and body. It also accepts WebSocket upgrades.
 - `push-service-direct` is a socket.io server. It uses the `socket.io` package from this repository.
 
-The stack does not include the OpenShift parts: the Service swap and the lockdown NetworkPolicy.
+The stack does not include the OpenShift parts: the Service swap and the lockdown NetworkPolicy. It runs in `off` mode, the default, so the proxy does not read its authorization configuration, and `GET /health` returns 200.
 
 1. Build the proxy, then start the stack from the repository root:
    ```sh

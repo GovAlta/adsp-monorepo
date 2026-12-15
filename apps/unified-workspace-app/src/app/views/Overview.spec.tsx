@@ -8,9 +8,7 @@ jest.mock('../links');
 const baseSession: SessionResponse = {
   authenticated: true,
   user: { sub: 'user-1', email: 'najila.manzoor@gov.ab.ca', name: 'Najila Manzoor' },
-  platformRoles: [],
   tenants: [],
-  shell: 'authenticated',
   platformRole: 'none',
 };
 
@@ -122,16 +120,23 @@ describe('Overview', () => {
     expect(container.querySelector('goa-badge[content="All Systems Operational"]')).toBeNull();
   });
 
-  test('lists the tenants', async () => {
+  test('lists the tenants, each realm ID on its own line under a Realm ID label', async () => {
     await renderOverview(baseSession);
 
-    expect(screen.getByText('Realm: demo')).toBeTruthy();
+    expect(screen.getByText('demo')).toBeTruthy();
+    expect(screen.getAllByText('Realm ID').length).toBeGreaterThan(0);
+  });
+
+  test('sizes the tenant cards to fit a realm ID on one line', async () => {
+    const { container } = await renderOverview(baseSession);
+
+    expect(container.querySelector('goa-grid[minchildwidth="21rem"] .tenant-card')).not.toBeNull();
   });
 
   test('lists only the tenants the user is a member of, with their access', async () => {
     await renderOverview(adminSession);
 
-    expect(screen.queryByText('Realm: other')).toBeNull();
+    expect(screen.queryByText('other')).toBeNull();
     expect(screen.getByText('Tenant admin')).toBeTruthy();
     expect(screen.getByText('Member')).toBeTruthy();
   });

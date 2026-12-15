@@ -4,6 +4,7 @@ import * as compression from 'compression';
 import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import { requirePlatformRole, requireSignIn } from './access';
+import { requirePlatformRoleAudited, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
 import { createMetricsRouter } from './metrics/router';
@@ -14,7 +15,6 @@ import { createAnnouncementsRouter } from './announcements/router';
 import { createFormsRouter } from './forms/router';
 import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
-import { createAdminRouter } from './admin/router';
 import { createReportsRouter } from './reports/router';
 import { createLinksRouter } from './links/router';
 import { createCatalogueRouter } from './catalogue/router';
@@ -27,7 +27,7 @@ const limitPer5Minutes = (limit: number, options: Partial<RateLimitOptions> = {}
 const byUser = (req: express.Request) => req.user?.id ?? req.ip ?? '';
 
 // Token Handler signs users in and forwards their core realm token, which `authenticate` turns into `req.user`.
-export function createApp(authenticate: RequestHandler): express.Express {
+export function createApp(authenticate: RequestHandler, recordAccess: RecordTenantAccess): express.Express {
   const app = express();
   const apiRateLimit = limitPer5Minutes(600, { keyGenerator: byUser });
   // A forced adoption scan calls every service for every tenant; unforced requests are served from the cache.
@@ -57,13 +57,24 @@ export function createApp(authenticate: RequestHandler): express.Express {
 
   // Cross-tenant data stays with platform users until the owning services can scope it per user.
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
-  app.use('/api/audit', requirePlatformRole, createAuditRouter());
-  app.use('/api/feedback', requirePlatformRole, createFeedbackRouter());
+  app.use(
+    '/api/audit',
+    requirePlatformRoleAudited(recordAccess, 'audit-log', 'tenant'),
+    createAuditRouter(recordAccess),
+  );
+  app.use(
+    '/api/feedback',
+    requirePlatformRoleAudited(recordAccess, 'feedback', 'tenantRealm'),
+    createFeedbackRouter(recordAccess),
+  );
   app.use('/api/forms', requirePlatformRole, createFormsRouter());
-  app.use('/api/events', requirePlatformRole, createEventsRouter());
+  app.use(
+    '/api/events',
+    requirePlatformRoleAudited(recordAccess, 'event-logs', 'tenant'),
+    createEventsRouter(recordAccess),
+  );
   app.use('/api/services/adoption', adoptionScanRateLimit);
   app.use('/api/services', requirePlatformRole, createServicesRouter());
-  app.use('/api/admin', requirePlatformRole, createAdminRouter());
   app.use('/api/reports', requirePlatformRole, createReportsRouter());
 
   app.get('/health', (_req, res) => {

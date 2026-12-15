@@ -203,6 +203,19 @@
       ]
     },
     {
+      "id": "adsp-proxy",
+      "name": "ADSP Proxy",
+      "use": "Authorize the users of registered applications by their roles.",
+      "doc": "services/adsp-proxy.md",
+      "specialist": false,
+      "purpose": null,
+      "fitQuestions": [],
+      "dependsOn": [],
+      "risks": [],
+      "registrationFields": [],
+      "patterns": []
+    },
+    {
       "id": "form-service",
       "name": "Form service",
       "use": "Define forms, and let applicants draft and submit them.",

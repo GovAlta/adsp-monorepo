@@ -6,12 +6,26 @@ interface TenantsResponse {
   results: Tenant[];
 }
 
+/** A null limit means the user is exempt from the tenant creation limit. */
+export interface CreationAllowance {
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+}
+
 interface UserIdResponse {
   userIdInCore: string;
 }
 
 interface CheckIdPInCoreResponse {
   hasDefaultIdpInCore: string;
+}
+
+/** Carries the server's errorMessage and the HTTP status, so callers can react to specific statuses. */
+export class TenantRequestError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
 }
 
 export class TenantApi {
@@ -36,9 +50,14 @@ export class TenantApi {
         name: name,
       })
       .catch(function (error) {
-        throw new Error(error?.response?.data.errorMessage);
+        throw new TenantRequestError(error?.response?.data.errorMessage, error?.response?.status);
       });
     return res.data;
+  }
+
+  async getCreationAllowance(): Promise<CreationAllowance> {
+    const { data } = await this.http.get<CreationAllowance>('/api/tenant/v2/creation-limit');
+    return data;
   }
 
   async getTenantById(id: string): Promise<Tenant> {

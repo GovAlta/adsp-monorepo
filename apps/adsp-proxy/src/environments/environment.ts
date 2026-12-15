@@ -14,6 +14,12 @@ export const environment = envalid.cleanEnv(
     SHUTDOWN_DELAY_MS: envalid.num({ default: 5000 }),
     SHUTDOWN_DRAIN_MS: envalid.num({ default: 110000 }),
     UPSTREAM_IDLE_TIMEOUT_MS: envalid.num({ default: 4000 }),
+    KEYCLOAK_ROOT_URL: envalid.str({ default: 'https://access.adsp-dev.gov.ab.ca' }),
+    DIRECTORY_URL: envalid.str({ default: 'https://localhost:3331' }),
+    CLIENT_SECRET: envalid.str({ default: '' }),
+    CONFIGURATION_POLL_MS: envalid.num({ default: 5000 }),
+    CONFIGURATION_MAX_AGE_MS: envalid.num({ default: 300000 }),
+    AUTHORIZATION_MODE: envalid.str({ choices: ['off', 'observe', 'on'], default: 'off' }),
   },
   {
     reporter: ({ errors }) => {

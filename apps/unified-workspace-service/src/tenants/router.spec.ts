@@ -3,6 +3,7 @@ import type { RequestHandler } from 'express';
 import * as request from 'supertest';
 import { adspGet } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
+import { testUser } from '../testing';
 import { createTenantsRouter } from './router';
 
 jest.mock('../adsp/client', () => ({
@@ -16,13 +17,7 @@ const withUser =
   (user: TestUser = {}): RequestHandler =>
   (req, _res, next) => {
     if (user.platformRole) {
-      req.user = {
-        id: 'user-1',
-        email: 'pat@gov.ab.ca',
-        roles: [],
-        platformRole: user.platformRole,
-        token: user.accessToken ?? '',
-      };
+      req.user = testUser({ platformRole: user.platformRole, bearer: user.accessToken ?? '' });
     }
     next();
   };
@@ -79,6 +74,21 @@ describe('tenants router', () => {
 
       expect(adspGet).toHaveBeenCalledTimes(1);
       expect(adspGet).toHaveBeenCalledWith(expect.stringContaining('/memberships'), 'user-token');
+    });
+
+    it('treats a user with no platform role set like one without a platform role', async () => {
+      jest.mocked(adspGet).mockResolvedValueOnce(memberships);
+      const app = express();
+      app.use((req, _res, next) => {
+        req.user = { ...testUser(), platformRole: undefined };
+        next();
+      });
+      app.use('/api/tenants', createTenantsRouter());
+
+      const res = await request(app).get('/api/tenants');
+
+      expect(res.body.tenants.map((t: { name: string }) => t.name)).toEqual(['Alpha', 'Beta']);
+      expect(adspGet).toHaveBeenCalledTimes(1);
     });
 
     it('gives each tenant its own roles from the membership', async () => {

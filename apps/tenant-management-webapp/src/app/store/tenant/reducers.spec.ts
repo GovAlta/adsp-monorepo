@@ -1,6 +1,27 @@
 import tenantReducer from './reducers';
-import { FetchRealmRolesFailed, FetchRealmRolesSuccess } from './actions';
+import { CreateTenant, FetchRealmRolesFailed, FetchRealmRolesSuccess, TenantCreationLimitReached } from './actions';
 import { TENANT_INIT } from './models';
+
+describe('tenant reducer creation limit', () => {
+  it('stores the creation limit message', () => {
+    // Arrange / Act
+    const state = tenantReducer(TENANT_INIT, TenantCreationLimitReached('You can create up to 3 tenants.'));
+
+    // Assert
+    expect(state.creationLimitMessage).toBe('You can create up to 3 tenants.');
+  });
+
+  it('clears the creation limit message on a new create attempt', () => {
+    // Arrange
+    const limited = { ...TENANT_INIT, creationLimitMessage: 'You can create up to 3 tenants.' };
+
+    // Act
+    const state = tenantReducer(limited, CreateTenant('another'));
+
+    // Assert
+    expect(state.creationLimitMessage).toBeUndefined();
+  });
+});
 
 describe('tenant reducer realm roles', () => {
   it('marks realm roles as failed when the fetch fails', () => {

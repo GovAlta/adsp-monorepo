@@ -14,10 +14,11 @@ Tenant users and applications do not need to interact with tenant service direct
 
 client `urn:ads:platform:tenant-service`
 
-| name             | description                                                                                                                                                                                   |
-| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| tenant-admin     | Administrator role for tenant service. This role grants a user access to tenant administration. It is also a composite role that includes roles for configuration of other platform services. |
-| platform-service | Service role for backend services that read tenants.                                                                                                                                          |
+| name                        | description                                                                                                                                                                                   |
+| :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| tenant-admin                | Administrator role for tenant service. This role grants a user access to tenant administration. It is also a composite role that includes roles for configuration of other platform services. |
+| platform-service            | Service role for backend services that read tenants.                                                                                                                                          |
+| application-registry-reader | Service role for the ADSP Proxy to read all application registrations. It applies only to core service accounts.                                                                              |
 
 Tenant service also checks two core realm roles. They are realm roles of the `core` realm, not client roles, and are not registered by tenant service:
 
@@ -138,6 +139,24 @@ Tenant service records audit events in the `tenant-service` namespace of the [au
 Because the audit service resolves the tenant of each event, `tenant.deleted` is recorded before the realm and tenant are removed. If the removal does not fully succeed, a further `tenant.deleted` event is recorded with `failure` or `error` status; it cannot be stored if the tenant record itself was already removed.
 
 Audit failures are logged by the SDK and do not roll back the tenant operation. The tenant service account requires the `audit-writer` role of `urn:ads:platform:audit-service`. Set `AUDIT_ENABLED=false` on tenant service to turn recording off; see [turn audit recording off](audit-service.md#turn-audit-recording-off).
+
+## Usage metrics
+
+When OpenTelemetry metrics export is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`), tenant service reports this metric with the `tenant-service` meter. It exists so that tenant usage dashboards can show tenant names instead of tenant IDs, by joining it to other services' tenant metrics on `adsp_tenant_id`.
+
+| metric           | type  | labels                               | value                                                                                                       |
+| :--------------- | :---- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------- |
+| adsp.tenant.info | gauge | `adsp_tenant_id`, `adsp_tenant_name` | 1 for each tenant, including `provisioning` and `archived` tenants. In Prometheus it is `adsp_tenant_info`. |
+
+`adsp_tenant_id` is the bare tenant ID (the last segment of the tenant URN), the same value other services put on their tenant metrics. The tenants are read from a list that each API instance refreshes every 15 minutes, so collecting the metric does not query the database, and a new or renamed tenant can take up to 15 minutes to appear; until then, instances can report both the old and the new name. After a refresh, the earlier series of a renamed or purged tenant is reported as 0 until the instance restarts. Every instance reports the same tenants, so take the maximum across instances, and then the highest value for each tenant with `topk by (adsp_tenant_id) (1, ...)`: it prefers the current name, keeps the last name of a purged tenant, and doesn't fail while instances disagree after a rename. If a refresh fails, the previous list is kept and the error is logged. The `tenant-management-api-job` Deployment, which runs the purge job, doesn't report it.
+
+```promql
+sum by (adsp_tenant_id) (max by (adsp_tenant_id, applicant, state) (adsp_form_drafts_outstanding))
+  * on (adsp_tenant_id) group_left (adsp_tenant_name)
+  topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info))
+```
+
+In tenant Grafana, queries only return series of the tenants the user is granted, so the names of other tenants are not shown.
 
 ## Code examples
 

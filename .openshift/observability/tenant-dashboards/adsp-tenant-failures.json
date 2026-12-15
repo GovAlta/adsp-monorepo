@@ -1,0 +1,1270 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "Failures a tenant can act on, across services: notifications not delivered, failed uploads, PDF generations and event submissions, and API server errors.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "tenant-usage"
+      ],
+      "targetBlank": false,
+      "title": "Tenant usage dashboards",
+      "type": "dashboards"
+    }
+  ],
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "panels": [],
+      "title": "Summary",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Sends that failed with no retry left (terminal). Each is a notification a recipient did not get.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Notifications not delivered",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Notifications not delivered",
+      "type": "stat",
+      "id": 2
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Sends that failed and were retried; one may still have succeeded.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"false\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"false\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"false\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"false\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Send attempts retried",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Send attempts retried",
+      "type": "stat",
+      "id": 3
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "File uploads rejected (client) or failed (server).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Uploads failed",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Uploads failed",
+      "type": "stat",
+      "id": 4
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "PDF generations that failed.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "PDFs failed",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "PDFs failed",
+      "type": "stat",
+      "id": 5
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Event submissions that failed, for example an unknown event definition or an invalid payload.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "Events not accepted",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Events not accepted",
+      "type": "stat",
+      "id": 6
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Requests to platform APIs that ended in a 5xx response.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "red",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "noValue": "–",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "links": [
+        {
+          "targetBlank": false,
+          "title": "Open Tenant API Health",
+          "url": "/d/adsp-tenant-api-health?${tenant:queryparam}&${__url_time_range}"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) or vector(0)",
+          "instant": true,
+          "legendFormat": "API server errors",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "API server errors",
+      "type": "stat",
+      "id": 7
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 8,
+      "panels": [],
+      "title": "Trends",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Each kind of failure per interval.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisPlacement": "auto",
+            "axisSoftMin": 0,
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "min": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "interval": "1h",
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__interval])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Notifications not delivered",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Uploads failed",
+          "range": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__interval])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "PDFs failed",
+          "range": true,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "Events not accepted",
+          "range": true,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__interval)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__interval])))",
+          "instant": false,
+          "legendFormat": "API server errors",
+          "range": true,
+          "refId": "E"
+        }
+      ],
+      "title": "Failures per interval",
+      "type": "timeseries",
+      "id": 9
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 10,
+      "panels": [],
+      "title": "Where",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Notification types and channels with the most terminal send failures.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 0,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (notification_type_id, channel) (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{notification_type_id}} ({{channel}})",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Notifications not delivered, by type and channel",
+      "type": "bargauge",
+      "id": 11
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Templates with the most failed generations.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 8,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (template_id) (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{template_id}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "PDF failures by template",
+      "type": "bargauge",
+      "id": 12
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "File types with the most failed uploads; client failures are rejected requests, server failures are platform errors.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 17
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (file_type_id, reason) (((max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{file_type_id}} ({{reason}})",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Upload failures by file type",
+      "type": "bargauge",
+      "id": 13
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Why event submissions failed.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 27
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (reason) (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{reason}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Event submissions failed, by reason",
+      "type": "bargauge",
+      "id": 14
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Platform API routes with the most 5xx responses.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "decimals": 0,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 27
+      },
+      "options": {
+        "displayMode": "gradient",
+        "maxVizHeight": 24,
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "left",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "sizing": "manual",
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(topk(10, sum by (service_name, http_request_method, http_route) (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))) > 0))",
+          "instant": true,
+          "legendFormat": "{{service_name}} {{http_request_method}} {{http_route}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "API server errors by service and route",
+      "type": "bargauge",
+      "id": 15
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "id": 16,
+      "panels": [],
+      "title": "Tenants",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Counts in the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": false
+          },
+          "decimals": 0,
+          "noValue": "0"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tenant ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Notifications not delivered"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-BlPu"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Notifications not delivered"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range])) - (max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_notification_send_failures_total{service_name=\"notification-service\", adsp_tenant_id=~\"${tenant:pipe}\", terminal=\"true\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_file_upload_failures_total{service_name=\"file-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range])) - (max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_pdf_generation_completed_total{service_name=\"pdf-service\", adsp_tenant_id=~\"${tenant:pipe}\", outcome=\"failure\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(adsp_event_submissions_failed_total{service_name=\"event-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (adsp_tenant_id) (((max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) - (max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[5m] offset $__range)) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])) * 0)) >= 0) or max without (instance) (last_over_time(http_server_request_errors_total{adsp_tenant_id=~\"${tenant:pipe}\"}[$__range])))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) and on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_(event_events_issued_total|file_uploads_total|file_stored_files|form_forms_created_total|form_submissions_total|notification_requested_total|pdf_generation_requested_total|feedback_submissions_total)\", service_name=~\"(event|file|form|notification|pdf|feedback)-service\", adsp_tenant_id=~\"${tenant:pipe}\"}[$__range]))",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "F"
+        }
+      ],
+      "title": "Failures by tenant",
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #F": true
+            },
+            "indexByName": {
+              "adsp_tenant_name": 0,
+              "adsp_tenant_id": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6
+            },
+            "renameByName": {
+              "adsp_tenant_name": "Tenant",
+              "adsp_tenant_id": "Tenant ID",
+              "Value #A": "Notifications not delivered",
+              "Value #B": "Uploads failed",
+              "Value #C": "PDFs failed",
+              "Value #D": "Events not accepted",
+              "Value #E": "API server errors"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "fields": {},
+            "sort": [
+              {
+                "desc": true,
+                "field": "Notifications not delivered"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "table",
+      "id": 17
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "id": 18,
+      "panels": [
+        {
+          "gridPos": {
+            "h": 16,
+            "w": 24,
+            "x": 0,
+            "y": 49
+          },
+          "options": {
+            "code": {
+              "language": "plaintext",
+              "showLineNumbers": false,
+              "showMiniMap": false
+            },
+            "content": "### About these metrics\n\n| Panel | Metric | Meaning |\n| :-- | :-- | :-- |\n| Notifications not delivered | `adsp_notification_send_failures_total{terminal=\"true\"}` | A provider send failed and no retry follows (`notification-send-failed`). |\n| Send attempts retried | `adsp_notification_send_failures_total{terminal=\"false\"}` | A send failed and is retried; it may still succeed. |\n| Uploads failed | `adsp_file_upload_failures_total` | An upload was rejected (`reason=\"client\"`, a response below 500) or failed (`reason=\"server\"`). |\n| PDFs failed | `adsp_pdf_generation_completed_total{outcome=\"failure\"}` | A generation failed (`pdf-generation-failed`). Retried attempts are not counted. |\n| Events not accepted | `adsp_event_submissions_failed_total` | An event submission failed for a known tenant. |\n| API server errors | `http_server_request_errors_total` | A request to a platform API ended in a 5xx response. See **Tenant API Health**. |\n\nCounts are exact counter deltas for the selected time range or interval, as in the service dashboards.",
+            "mode": "markdown"
+          },
+          "title": "Metric definitions",
+          "type": "text",
+          "id": 19
+        }
+      ],
+      "title": "About these metrics",
+      "type": "row"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 40,
+  "tags": [
+    "adsp",
+    "failures",
+    "tenant-usage",
+    "otel",
+    "prometheus"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "text": "Prometheus",
+          "value": "prometheus"
+        },
+        "description": "Prometheus data source with the ADSP service metrics. In tenant Grafana, this is the tenant-filtered data source.",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Data source",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "regex": "/^(?!Cluster ).*/",
+        "type": "datasource"
+      },
+      {
+        "allValue": ".+",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "definition": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_(event_events_issued_total|file_uploads_total|file_stored_files|form_forms_created_total|form_submissions_total|notification_requested_total|pdf_generation_requested_total|feedback_submissions_total)\", service_name=~\"(event|file|form|notification|pdf|feedback)-service\"}[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_(event_events_issued_total|file_uploads_total|file_stored_files|form_forms_created_total|form_submissions_total|notification_requested_total|pdf_generation_requested_total|feedback_submissions_total)\", service_name=~\"(event|file|form|notification|pdf|feedback)-service\"}[$__range])))",
+        "description": "Tenant (adsp_tenant_id), by name when the tenant service publishes it. Lists tenants with usage data visible through the selected data source.",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Tenant",
+        "multi": true,
+        "name": "tenant",
+        "options": [],
+        "query": "query_result(count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_(event_events_issued_total|file_uploads_total|file_stored_files|form_forms_created_total|form_submissions_total|notification_requested_total|pdf_generation_requested_total|feedback_submissions_total)\", service_name=~\"(event|file|form|notification|pdf|feedback)-service\"}[$__range])) * on (adsp_tenant_id) group_left (adsp_tenant_name) topk by (adsp_tenant_id) (1, max by (adsp_tenant_id, adsp_tenant_name) (adsp_tenant_info{adsp_tenant_name!=\"\"})) or on (adsp_tenant_id) count by (adsp_tenant_id) (last_over_time({__name__=~\"adsp_(event_events_issued_total|file_uploads_total|file_stored_files|form_forms_created_total|form_submissions_total|notification_requested_total|pdf_generation_requested_total|feedback_submissions_total)\", service_name=~\"(event|file|form|notification|pdf|feedback)-service\"}[$__range])))",
+        "refresh": 2,
+        "regex": "/adsp_tenant_id=\"(?<value>[^\"]+)\"[^}]*?(?:adsp_tenant_name=\"(?<text>[^\"]*)\")?\\}/",
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Tenant Failures",
+  "uid": "adsp-tenant-failures"
+}

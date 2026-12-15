@@ -1,5 +1,6 @@
 import * as http from 'http';
 import * as net from 'net';
+import type { Authorize, Decision } from './authorization/authorizer';
 import { close, listen, Proxy, readBody, send, startProxy, startUpstream, Upstream } from './testing/helpers';
 
 const PUBLIC_HOST = 'file-service.adsp-dev.gov.ab.ca';
@@ -13,8 +14,8 @@ describe('createProxyServer', () => {
     return started;
   }
 
-  async function proxy(entries: Parameters<typeof startProxy>[0]): Promise<Proxy> {
-    const started = await startProxy(entries);
+  async function proxy(entries: Parameters<typeof startProxy>[0], authorize?: Authorize): Promise<Proxy> {
+    const started = await startProxy(entries, { authorize });
     servers.push(started.server);
     return started;
   }
@@ -44,6 +45,46 @@ describe('createProxyServer', () => {
     expect(seen.headers.authorization).toBe('Bearer t');
     expect(seen.headers['x-custom']).toBe('kept');
     expect(seen.body).toBe('hello');
+  });
+
+  it('strips the marker that a caller sends', async () => {
+    let seen: http.IncomingHttpHeaders;
+    const target = await upstream((req, res) => {
+      seen = req.headers;
+      res.end('ok');
+    });
+    const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+
+    await send(port, {
+      path: '/file/v1/files',
+      headers: { host: PUBLIC_HOST, authorization: 'Bearer t', 'X-ADSP-Authorization-Mode': 'registered' },
+    });
+
+    expect(seen['x-adsp-authorization-mode']).toBeUndefined();
+    expect(seen.authorization).toBe('Bearer t');
+  });
+
+  it('strips the marker sent twice in mixed case', async () => {
+    let seen: { headers: http.IncomingHttpHeaders; rawHeaders: string[] };
+    const target = await upstream((req, res) => {
+      seen = { headers: req.headers, rawHeaders: req.rawHeaders };
+      res.end('ok');
+    });
+    const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+
+    await new Promise<void>((resolve) => {
+      const socket = net.connect(port, '127.0.0.1', () =>
+        socket.write(
+          `GET /file/v1/files HTTP/1.1\r\nHost: ${PUBLIC_HOST}\r\nx-adsp-authorization-mode: registered\r\n` +
+            'X-ADSP-Authorization-MODE: registered\r\nConnection: close\r\n\r\n',
+        ),
+      );
+      socket.on('data', () => undefined);
+      socket.on('end', () => resolve());
+    });
+
+    expect(seen.headers['x-adsp-authorization-mode']).toBeUndefined();
+    expect(seen.rawHeaders.map((name) => name.toLowerCase())).not.toContain('x-adsp-authorization-mode');
   });
 
   it('returns the upstream status, headers and body unchanged', async () => {
@@ -112,6 +153,172 @@ describe('createProxyServer', () => {
     expect(raw.startsWith('HTTP/1.1 421')).toBe(true);
   });
 
+  describe('with authorization', () => {
+    const granted: Decision = {
+      action: 'forward',
+      marker: true,
+      reason: 'granted',
+      tenantId: 't1',
+      clientId: 'forms-app',
+      permissionId: 'form.read',
+    };
+    const decideAfter =
+      (decision: Decision, ms = 0): Authorize =>
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve(decision), ms));
+
+    it('forwards with the marker for a granted decision', async () => {
+      let seen: http.IncomingHttpHeaders;
+      const target = await upstream((req, res) => {
+        seen = req.headers;
+        res.end('ok');
+      });
+      const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }], decideAfter(granted));
+
+      await send(port, { path: '/form/v1/forms', headers: { host: PUBLIC_HOST } });
+
+      expect(seen['x-adsp-authorization-mode']).toBe('registered');
+    });
+
+    it('forwards without the marker for a forward decision, even when the caller sent one', async () => {
+      let seen: http.IncomingHttpHeaders;
+      const target = await upstream((req, res) => {
+        seen = req.headers;
+        res.end('ok');
+      });
+      const { port } = await proxy(
+        [{ hosts: [PUBLIC_HOST], upstream: target.upstream }],
+        decideAfter({ action: 'forward', marker: false, reason: 'unregistered' }),
+      );
+
+      await send(port, {
+        path: '/form/v1/forms',
+        headers: { host: PUBLIC_HOST, 'x-adsp-authorization-mode': 'registered' },
+      });
+
+      expect(seen['x-adsp-authorization-mode']).toBeUndefined();
+    });
+
+    it("replies with the decision's status and message for a reject", async () => {
+      const handler = jest.fn((_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'));
+      const target = await upstream(handler);
+      const { port, logger } = await proxy(
+        [{ hosts: [PUBLIC_HOST], upstream: target.upstream }],
+        decideAfter({
+          action: 'reject',
+          status: 403,
+          reason: 'permission-not-granted',
+          tenantId: 't1',
+          clientId: 'forms-app',
+          permissionId: 'form.create',
+        }),
+      );
+
+      const response = await send(port, {
+        method: 'POST',
+        path: '/form/v1/forms',
+        headers: { host: PUBLIC_HOST, authorization: 'Bearer secret-token' },
+      });
+
+      expect(response.status).toBe(403);
+      expect(response.headers['content-type']).toBe('application/json');
+      expect(JSON.parse(response.body).errorMessage).toEqual(expect.any(String));
+      expect(handler).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          status: 403,
+          reason: 'permission-not-granted',
+          tenantId: 't1',
+          clientId: 'forms-app',
+          permissionId: 'form.create',
+        }),
+      );
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('secret-token');
+    });
+
+    it('authorizes the same path that it forwards', async () => {
+      const forwarded: string[] = [];
+      const authorized: string[] = [];
+      const target = await upstream((req, res) => {
+        forwarded.push(req.url);
+        res.end('ok');
+      });
+      const { port } = await proxy(
+        [{ hosts: [PUBLIC_HOST], upstream: target.upstream }],
+        async (_req, _method, path) => {
+          authorized.push(path);
+          return granted;
+        },
+      );
+
+      for (const requestTarget of ['/file/v1/files/abc\\download', '/file/v1/files/abc#/download?x=1']) {
+        await new Promise<void>((resolve) => {
+          const socket = net.connect(port, '127.0.0.1', () =>
+            socket.write(`GET ${requestTarget} HTTP/1.1\r\nHost: ${PUBLIC_HOST}\r\nConnection: close\r\n\r\n`),
+          );
+          socket.on('data', () => undefined);
+          socket.on('end', () => resolve());
+        });
+      }
+
+      expect(forwarded.map((url) => url.split('?')[0])).toEqual(authorized);
+    });
+
+    it('replies 503 when authorize throws', async () => {
+      const target = await upstream((_req, res) => res.end('ok'));
+      const { port, logger } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }], async () => {
+        throw new Error('boom');
+      });
+
+      const response = await send(port, { path: '/form/v1/forms', headers: { host: PUBLIC_HOST } });
+
+      expect(response.status).toBe(503);
+      expect(logger.error).toHaveBeenCalled();
+    });
+
+    it('keeps the request body while it waits for the decision', async () => {
+      let received: Buffer;
+      const target = await upstream(async (req, res) => {
+        received = await readBody(req);
+        res.end('ok');
+      });
+      const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }], decideAfter(granted, 50));
+      const body = Buffer.alloc(1024 * 1024, 7);
+
+      const response = await send(port, {
+        method: 'POST',
+        path: '/form/v1/forms',
+        headers: { host: PUBLIC_HOST },
+        body,
+      });
+
+      expect(response.status).toBe(200);
+      expect(received.equals(body)).toBe(true);
+    });
+
+    it('does not forward when the client leaves during the decision', async () => {
+      const handler = jest.fn((_req: http.IncomingMessage, res: http.ServerResponse) => res.end('ok'));
+      const target = await upstream(handler);
+      const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }], decideAfter(granted, 100));
+
+      await new Promise<void>((resolve) => {
+        const socket = net.connect(port, '127.0.0.1', () => {
+          socket.write(`GET /form/v1/forms HTTP/1.1\r\nHost: ${PUBLIC_HOST}\r\n\r\n`);
+          setTimeout(() => {
+            socket.destroy();
+            resolve();
+          }, 20);
+        });
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const next = await send(port, { path: '/health', headers: { host: '10.128.0.9:3333' } });
+
+      expect(handler).not.toHaveBeenCalled();
+      expect(next.status).toBe(200);
+    });
+  });
+
   it('answers /health on a host that is not in the table', async () => {
     const target = await upstream((_req, res) => res.end());
     const started = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
@@ -123,6 +330,31 @@ describe('createProxyServer', () => {
     expect(ready.status).toBe(200);
     expect(JSON.parse(ready.body)).toEqual({ status: 'ok' });
     expect(notReady.status).toBe(503);
+  });
+
+  it('answers /live with 200 when the proxy is not ready', async () => {
+    const target = await upstream((_req, res) => res.end());
+    const started = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+    started.setReady(false);
+
+    const response = await send(started.port, { path: '/live', headers: { host: '10.128.0.9:3333' } });
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ status: 'ok' });
+  });
+
+  it('forwards /live on a table host', async () => {
+    let path: string;
+    const target = await upstream((req, res) => {
+      path = req.url;
+      res.end('service live');
+    });
+    const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+
+    const response = await send(port, { path: '/live', headers: { host: PUBLIC_HOST } });
+
+    expect(path).toBe('/live');
+    expect(response.body).toBe('service live');
   });
 
   it('forwards /health on a table host', async () => {

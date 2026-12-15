@@ -12,6 +12,8 @@ export const FETCH_TENANT_SUCCESS = 'FETCH_TENANT_SUCCESS';
 export const UPDATE_TENANT_ADMIN_INFO = 'UPDATE_TENANT_ADMIN_INFO';
 export const CREATE_TENANT = 'CREATE_TENANT';
 export const CREATE_TENANT_SUCCESS = 'CREATE_TENANT_SUCCESS';
+export const TENANT_CREATION_LIMIT_REACHED = 'TENANT_CREATION_LIMIT_REACHED';
+export const FETCH_CREATION_LIMIT = 'FETCH_CREATION_LIMIT';
 export const CHECK_IS_TENANT_ADMIN = 'CHECK_IS_ADMIN';
 export const TENANT_ADMIN_LOGIN = 'TENANT_ADMIN_LOGIN';
 export const TENANT_CREATION_LOGIN_INIT = 'TENANT_CREATION_LOGIN_INIT';
@@ -88,6 +90,15 @@ interface CreateTenantSuccessAction {
   type: typeof CREATE_TENANT_SUCCESS;
   payload: string;
 }
+
+interface TenantCreationLimitReachedAction {
+  type: typeof TENANT_CREATION_LIMIT_REACHED;
+  payload: string;
+}
+export interface FetchCreationLimitAction {
+  type: typeof FETCH_CREATION_LIMIT;
+}
+
 export interface TenantAdminLoginAction {
   type: typeof TENANT_ADMIN_LOGIN;
   payload: string;
@@ -152,6 +163,8 @@ export type ActionType =
   | CreateTenantAction
   | CheckIsTenantAdminAction
   | CreateTenantSuccessAction
+  | TenantCreationLimitReachedAction
+  | FetchCreationLimitAction
   | SelectTenantAction
   | UpdateTenantAdminInfoAction
   | TenantAdminLoginAction
@@ -246,6 +259,15 @@ export const UpdateTenantAdminInfo = (
 export const CreateTenantSuccess = (realm: string): CreateTenantSuccessAction => ({
   type: 'CREATE_TENANT_SUCCESS',
   payload: realm,
+});
+
+export const TenantCreationLimitReached = (message: string): TenantCreationLimitReachedAction => ({
+  type: TENANT_CREATION_LIMIT_REACHED,
+  payload: message,
+});
+
+export const FetchCreationLimit = (): FetchCreationLimitAction => ({
+  type: FETCH_CREATION_LIMIT,
 });
 
 export const TenantLogout = (): TenantLogoutAction => ({

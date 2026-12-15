@@ -57,6 +57,10 @@ parameters:
     description: Memory limit for the Redis container.
     displayName: Redis Memory Limit
     value: '256Mi'
+  - name: REPLICAS
+    description: Number of API pods. uat and production run 2; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '2'
 objects:
   # Redis Objects: sessions and grants. Delivery CI doesn't apply them (component=database); apply them once per
   # environment, as described in .openshift/environments/README.md. Sessions and grants are short lived, so Redis keeps
@@ -217,7 +221,7 @@ objects:
             }
           ]
     spec:
-      replicas: 2
+      replicas: ${{REPLICAS}}
       revisionHistoryLimit: 3
       selector:
         matchLabels:

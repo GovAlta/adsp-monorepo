@@ -245,6 +245,59 @@ describe('createProxyServer streaming and upgrades', () => {
     expect(upgradeHost).toBe(PUBLIC_HOST);
   });
 
+  it('strips the marker from a WebSocket upgrade', async () => {
+    let upgradeHeaders: http.IncomingHttpHeaders;
+    const target = await upstream((_req, res) => res.end());
+    const wss = new WebSocket.Server({ server: target.server });
+    wss.on('connection', (socket, request) => {
+      upgradeHeaders = request.headers;
+      socket.on('message', (message) => socket.send(`echo:${message}`));
+    });
+    const { port } = await proxy(target);
+
+    const client = new WebSocket(`ws://127.0.0.1:${port}/socket`, {
+      headers: { host: PUBLIC_HOST, 'X-ADSP-Authorization-Mode': 'registered' },
+    });
+    await within(
+      new Promise<string>((resolve, reject) => {
+        client.on('open', () => client.send('hi'));
+        client.on('message', (message) => resolve(`${message}`));
+        client.on('error', reject);
+      }),
+      2000,
+      'the WebSocket echo',
+    );
+    client.close();
+    wss.close();
+
+    expect(upgradeHeaders['x-adsp-authorization-mode']).toBeUndefined();
+  });
+
+  it('does not authorize WebSocket upgrades', async () => {
+    const target = await upstream((_req, res) => res.end());
+    const wss = new WebSocket.Server({ server: target.server });
+    wss.on('connection', (socket) => socket.on('message', (message) => socket.send(`echo:${message}`)));
+    const authorize = jest.fn();
+    const started = await startProxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }], { authorize });
+    servers.push(started.server);
+
+    const client = new WebSocket(`ws://127.0.0.1:${started.port}/socket`, { headers: { host: PUBLIC_HOST } });
+    const reply = await within(
+      new Promise<string>((resolve, reject) => {
+        client.on('open', () => client.send('hi'));
+        client.on('message', (message) => resolve(`${message}`));
+        client.on('error', reject);
+      }),
+      2000,
+      'the WebSocket echo',
+    );
+    client.close();
+    wss.close();
+
+    expect(reply).toBe('echo:hi');
+    expect(authorize).not.toHaveBeenCalled();
+  });
+
   it('proxies socket.io with long-polling, then upgrades to WebSocket', async () => {
     const target = await upstream((_req, res) => res.end());
     const ioServer = new SocketIoServer(target.server);

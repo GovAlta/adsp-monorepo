@@ -1,10 +1,12 @@
 import { put, select, call, takeEvery, takeLatest, delay } from 'redux-saga/effects';
+import { HttpStatusCode } from 'axios';
 import { RootState } from '@store/index';
 import { ErrorNotification, SuccessNotification } from '@store/notifications/actions';
 import {
   CheckIsTenantAdminAction,
   CreateTenantAction,
   CreateTenantSuccess,
+  TenantCreationLimitReached,
   FetchTenantAction,
   FetchTenantSuccess,
   UpdateTenantAdminInfo,
@@ -17,6 +19,7 @@ import {
   UpdateAccessTokenAction,
   CHECK_IS_TENANT_ADMIN,
   CREATE_TENANT,
+  FETCH_CREATION_LIMIT,
   FETCH_REALM_ROLES,
   FETCH_TENANT,
   KEYCLOAK_CHECK_SSO,
@@ -45,6 +48,7 @@ import {
   UpdateLoadingState,
 } from '@store/session/actions';
 import {
+  CreationAllowance,
   TenantApi,
   callFetchUserIdInCoreByEmail,
   callFetchUserIdInTenantByEmail,
@@ -124,7 +128,9 @@ export function* createTenant(action: CreateTenantAction): SagaIterator {
 
     yield put(CreateTenantSuccess(tenant.realm));
   } catch (err) {
-    if (err.message.includes('Invalid value')) {
+    if (err.status === HttpStatusCode.TooManyRequests) {
+      yield put(TenantCreationLimitReached(err.message));
+    } else if (err.message.includes('Invalid value')) {
       yield put(
         ErrorNotification({
           message: 'Value not valid for Tenant name: Names cannot contain special characters (e.g. ! & %).',
@@ -133,6 +139,27 @@ export function* createTenant(action: CreateTenantAction): SagaIterator {
     } else {
       yield put(ErrorNotification({ error: err }));
     }
+  }
+}
+
+// A failed lookup is ignored; the API still enforces the limit when a tenant is created.
+export function* fetchCreationLimit(): SagaIterator {
+  try {
+    const state: RootState = yield select();
+    const token = yield call(getAccessToken);
+    const api = new TenantApi(state.config.tenantApi, token);
+
+    const { limit, used, remaining }: CreationAllowance = yield call([api, api.getCreationAllowance]);
+    if (remaining === 0) {
+      yield put(
+        TenantCreationLimitReached(
+          `You can create up to ${limit} ${limit === 1 ? 'tenant' : 'tenants'} and you already administer ${used}. ` +
+            'To create another, ask the ADSP team to raise the limit or remove one of your tenants.',
+        ),
+      );
+    }
+  } catch {
+    // Nothing to report; see above.
   }
 }
 
@@ -409,6 +436,7 @@ export function* watchTenantSagas(): SagaIterator {
 
   //tenant config
   yield takeEvery(CREATE_TENANT, createTenant);
+  yield takeLatest(FETCH_CREATION_LIMIT, fetchCreationLimit);
   yield takeLatest(FETCH_TENANT, fetchTenant);
   yield takeEvery(FETCH_REALM_ROLES, fetchRealmRoles);
   yield takeEvery(TENANT_ADMIN_LOGIN, tenantAdminLogin);

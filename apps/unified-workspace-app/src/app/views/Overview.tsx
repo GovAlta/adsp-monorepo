@@ -54,6 +54,8 @@ interface Announcement {
 
 const DOCUMENTATION_URL = 'https://govalta.github.io/adsp-monorepo';
 const TENANT_PREVIEW_COUNT = 6;
+// Wide enough for a realm ID (a UUID) on one line, so every tenant card is the same height.
+const TENANT_CARD_MIN_WIDTH = '21rem';
 const ANNOUNCEMENT_PREVIEW_COUNT = 3;
 
 function metric(api: ApiState<unknown>, value: number): { value: string | number; loading: boolean } {
@@ -181,7 +183,7 @@ export function Overview({ session }: OverviewProps) {
                   />
                 </GoabContainer>
               ) : (
-                <GoabGrid minChildWidth="16rem" gap="m">
+                <GoabGrid minChildWidth={TENANT_CARD_MIN_WIDTH} gap="m">
                   {myTenants.slice(0, TENANT_PREVIEW_COUNT).map((tenant) => (
                     <GoabContainer key={tenant.id} type="non-interactive" padding="compact">
                       <div className="tenant-card">
@@ -191,9 +193,14 @@ export function Overview({ session }: OverviewProps) {
                           </GoabText>
                           <StatusBadge status={tenant.status} />
                         </div>
-                        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                          Realm: {tenant.realm}
-                        </GoabText>
+                        <div>
+                          <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+                            Realm ID
+                          </GoabText>
+                          <GoabText tag="div" size="body-xs" mt="none" mb="none">
+                            {tenant.realm}
+                          </GoabText>
+                        </div>
                         {tenant.roles && (
                           <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
                             {roleLabel(tenant.roles)}

@@ -11,6 +11,7 @@ export * from './audit';
 export * from './configuration';
 export * from './events';
 export * from './jobs';
+export * from './metrics';
 export * from './models';
 export * from './provisioning';
 export * from './repository';

@@ -104,7 +104,7 @@ From keycloak point view, the tenant root admin who created the tenant is identi
 
 ### Permission catalogue
 
-The permission catalogue lists the permissions that registered applications can grant to their roles. Each permission is a business capability, for example `file.upload`, and allows one or more service endpoints. An endpoint belongs to no more than one permission. The ADSP Proxy uses the catalogue to authorize requests from registered applications.
+The permission catalogue lists the permissions that registered applications can grant to their roles. Each permission is a business capability, for example `file.upload`, and allows one or more service endpoints. An endpoint belongs to no more than one permission. The [ADSP Proxy](adsp-proxy.md) uses the catalogue to authorize requests from registered applications.
 
 The catalogue is platform configuration (`platform:permission-catalogue`) that the Access service owns. ADSP admins edit it on the **Permission Catalogue** tab of the Access service page in the tenant admin web application. Only a user in the core realm with the `adsp-admin` realm role can see the tab and save changes. A role of the same name in a tenant realm gives no access.
 
@@ -119,9 +119,15 @@ The tenant service hosts the API of the catalogue:
 
 ### Application registration
 
-An application registration lets the ADSP Proxy authorize the users of an application by their application roles. They then do not need the service roles of the services that the application calls. A registration is for one Keycloak client in the tenant's realm. It maps each client role of that client to permissions from the active catalogue. The proxy identifies the application by the `azp` claim of the token, and reads the user's roles of that client. Realm roles and roles of other clients cannot be mapped.
+An application registration lets the [ADSP Proxy](adsp-proxy.md) authorize the users of an application by their application roles. They then do not need the service roles of the services that the application calls. A registration is for one Keycloak client in the realm of the tenant that created it. It maps each client role of that client to permissions from the active catalogue. The proxy identifies the application by the `azp` claim of the token, and reads the user's roles of that client. Realm roles and roles of other clients cannot be mapped.
 
-Tenant admins manage registrations on the **Application registrations** tab of the Access service page in the tenant admin web application. The user needs the `tenant-admin` role in the `urn:ads:platform:tenant-service` client. Core users cannot manage registrations. A user can see and change only the registrations of their own tenant.
+Tenant admins manage registrations on the **Application registrations** tab of the Access service page in the tenant admin web application. The user needs the `tenant-admin` role in the `urn:ads:platform:tenant-service` client, and the `view-clients` role of the `realm-management` client in the tenant's realm. The API lists the clients of the realm with the user's own token, so Keycloak must let the user read them. A user can see and change only the registrations that their own tenant created.
+
+Core admins manage the core registrations of ADSP platform applications, such as the tenant admin web application. In the core realm, the user needs the `adsp-admin` realm role and the `view-clients` role of the `realm-management` client. On the **Application registrations** tab, a user who is also a tenant admin chooses **Core (ADSP platform apps)** in **Registrations of**. Core admins cannot see or change the registrations of a tenant.
+
+Each registration has a tenant scope: the tenants where it applies. A tenant registration applies in its tenant only. A core admin sets the scope of a core registration: all tenants, or selected tenants. A core registration without a scope applies in no tenant. A tenant admin can name only the own tenant as the scope, and each tenant of a core scope must exist. Two registrations of the same client from different tenants cannot apply in the same tenant, because the proxy cannot choose between them. A save that would cause this fails.
+
+**Do not create core registrations yet.** The ADSP Proxy cannot yet confirm that a client in a tenant realm is the platform's client. Until it can, it rejects with 403 the requests of a client that has a core registration, in every tenant realm, whatever the scope. See [Core registrations](adsp-proxy.md#core-registrations).
 
 Rules:
 
@@ -131,24 +137,27 @@ Rules:
   - Bearer-only clients.
   - Clients that do not use OpenID Connect.
   - Keycloak's built-in clients.
-  - The clients that ADSP creates in every realm.
+  - In a tenant realm, the clients that ADSP creates in every realm. Only a core registration covers them.
 - A new registration is off. While it is off, the proxy treats the application as unregistered, and its users keep their current authorization. Turn it on when the users have their application roles.
 - A registration can be on only when at least one role has a permission.
 - If another admin saved the registration after you opened it, the save fails, and you must reload the registration first.
 
-Registrations are tenant configuration (`platform:application-registrations`), one key for each client ID. The tenant service hosts the API:
+All registrations are in one core configuration document (`platform:application-registry`). Each save makes a new revision. If another save wrote the document first, the API reads it again and repeats the save. The tenant service hosts the API:
 
 | Method and path                                                     | Description                                                            |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `GET /api/application-registration/v1/catalogue`                    | Retrieve the active catalogue.                                         |
 | `GET /api/application-registration/v1/clients`                      | Retrieve the clients that can be registered, with their client roles. |
-| `GET /api/application-registration/v1/registrations`                | Retrieve the registrations of the tenant.                              |
+| `GET /api/application-registration/v1/registrations`                | Retrieve the registrations that the tenant created.                   |
 | `GET /api/application-registration/v1/registrations/{clientId}`     | Retrieve one registration.                                             |
 | `POST /api/application-registration/v1/registrations`               | Create a registration. It is off when created.                         |
 | `PUT /api/application-registration/v1/registrations/{clientId}`     | Replace the role mappings and the on/off state of a registration.      |
 | `DELETE /api/application-registration/v1/registrations/{clientId}`  | Delete a registration.                                                 |
+| `GET /api/application-registration/v1/registry`                     | Retrieve every registration of every tenant, for the ADSP Proxy.       |
 
-Each change is recorded in the `tenant-service` namespace of the [audit service](audit-service.md), with the admin who made it. All actions are version 1, in the `administrative` category and the `compliance` retention class.
+The ADSP Proxy reads the registry from `GET /api/application-registration/v1/registry` with its service account. The account needs the `application-registry-reader` role of the `urn:ads:platform:tenant-service` client. Tenant service does not create this role in the core realm. In the core realm, create the role on the `urn:ads:platform:tenant-service` client, then grant it to the service account of the proxy's client. The role is read-only: it gives no right to manage registrations. An unchanged registry gets 304 when the request sends the last ETag in `If-None-Match`.
+
+Each change is recorded in the `tenant-service` namespace of the [audit service](audit-service.md), with the admin who made it. The audit service keeps each event in one tenant, so a change to a core registration is not in the audit service. The tenant service logs it, with the admin, the roles and the scope. All actions are version 1, in the `administrative` category and the `compliance` retention class.
 
 | action                              | severity | recorded when                                                     |
 | :---------------------------------- | :------- | :---------------------------------------------------------------- |
