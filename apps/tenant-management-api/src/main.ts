@@ -43,7 +43,6 @@ import {
   ACCESS_PAGE_PATH,
   applyRotationMiddleware,
   ClientSecretRotationRoles,
-  CORE_CLIENT_SECRET_ROTATION_CRON,
   scheduleCoreClientSecretRotationJob,
   createCoreClientSecretRotationFactory,
   createRotationKeycloakFactory,
@@ -287,7 +286,8 @@ async function initializeApp() {
         },
         logger,
       ),
-      cron: CORE_CLIENT_SECRET_ROTATION_CRON,
+      cron: environment.BROKER_SECRET_ROTATION_JOB_SCHEDULE,
+      maxAgeDays: environment.BROKER_SECRET_ROTATION_MAX_AGE_DAYS,
     });
   }
 
