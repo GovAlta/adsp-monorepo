@@ -398,12 +398,14 @@ describe('KeycloakRealmService', () => {
 
       const newRealmClients: ClientRepresentation[] = keycloakClientMock.realms.create.mock.calls[0][0].clients;
       const audiencesOf = ({ protocolMappers }: ClientRepresentation) =>
-        protocolMappers.map(({ protocolMapper, config }) => [
-          protocolMapper,
-          config['included.client.audience'],
-          config['access.token.claim'],
-          config['id.token.claim'],
-        ]);
+        protocolMappers
+          .filter(({ protocolMapper }) => protocolMapper === 'oidc-audience-mapper')
+          .map(({ protocolMapper, config }) => [
+            protocolMapper,
+            config['included.client.audience'],
+            config['access.token.claim'],
+            config['id.token.claim'],
+          ]);
       const formApp = newRealmClients.find(({ clientId }) => clientId === 'urn:ads:platform:form-app');
       expect(formApp).toMatchObject({
         name: 'ADSP Form App',
@@ -428,6 +430,12 @@ describe('KeycloakRealmService', () => {
           'urn:ads:platform:file-service',
         ].map((audience) => ['oidc-audience-mapper', audience, 'true', 'false']),
       );
+      expect(formApp.protocolMappers).toContainEqual({
+        name: 'form-applicant-role',
+        protocol: 'openid-connect',
+        protocolMapper: 'oidc-hardcoded-role-mapper',
+        config: { role: 'urn:ads:platform:form-service.form-applicant' },
+      });
       expect(formApp.description.length).toBeLessThanOrEqual(255);
 
       const formAdminApp = newRealmClients.find(({ clientId }) => clientId === 'urn:ads:platform:form-admin-app');

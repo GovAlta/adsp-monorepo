@@ -171,7 +171,14 @@ export function createFormAppClient(host) {
       'urn:ads:platform:push-service',
       'urn:ads:platform:form-gateway',
       'urn:ads:platform:file-service',
-    ].map(audienceMapper),
+    ]
+      .map(audienceMapper)
+      .concat({
+        name: 'form-applicant-role',
+        protocol: 'openid-connect',
+        protocolMapper: 'oidc-hardcoded-role-mapper',
+        config: { role: 'urn:ads:platform:form-service.form-applicant' },
+      }),
   };
 }
 

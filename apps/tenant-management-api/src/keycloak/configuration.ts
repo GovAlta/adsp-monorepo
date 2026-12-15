@@ -78,6 +78,14 @@ export const FORM_APP_AUDIENCES = [
   'urn:ads:platform:file-service',
 ];
 
+// Each user who signs in through the Form App can apply, and gets the applicant's form updates.
+const FORM_APPLICANT_ROLE_MAPPER = {
+  name: 'form-applicant-role',
+  protocol: 'openid-connect',
+  protocolMapper: 'oidc-hardcoded-role-mapper',
+  config: { role: 'urn:ads:platform:form-service.form-applicant' },
+};
+
 export const createFormAppPublicClientConfig = (id: string): ClientRepresentation => ({
   id,
   clientId: FORM_APP_CLIENT_ID,
@@ -95,7 +103,7 @@ export const createFormAppPublicClientConfig = (id: string): ClientRepresentatio
   redirectUris: [`${environment.FORM_APP_HOST}/*`],
   webOrigins: [environment.FORM_APP_HOST],
   description: 'Client created by the platform team for the Form App. Please do not delete it.',
-  protocolMappers: FORM_APP_AUDIENCES.map(audienceMapper),
+  protocolMappers: [...FORM_APP_AUDIENCES.map(audienceMapper), FORM_APPLICANT_ROLE_MAPPER],
 });
 
 export const FORM_ADMIN_APP_CLIENT_ID = 'urn:ads:platform:form-admin-app';
