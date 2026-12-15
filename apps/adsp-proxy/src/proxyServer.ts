@@ -2,6 +2,7 @@ import * as http from 'http';
 import * as httpProxy from 'http-proxy';
 import type { Socket } from 'net';
 import type { Logger } from 'winston';
+import { stripAuthorizationMarker } from './authorization/marker';
 import { forwardedHeaders } from './forwardedHeaders';
 import { removeHopByHopHeaders } from './hopByHop';
 import type { HostTable, ProxyTarget } from './hostTable';
@@ -158,6 +159,7 @@ export function createProxyServer({
     });
 
     removeHopByHopHeaders(req.headers);
+    stripAuthorizationMarker(req.headers);
     proxy.web(req, res, {
       target: target.upstream.origin,
       agent,
@@ -189,6 +191,7 @@ export function createProxyServer({
       timedOut: false,
       clientConnection: req.headers.connection,
     });
+    stripAuthorizationMarker(req.headers);
     proxy.ws(req, socket, head, {
       target: target.upstream.origin,
       agent,
