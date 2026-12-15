@@ -237,6 +237,34 @@ describe('createProxyServer', () => {
       expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('secret-token');
     });
 
+    it('authorizes the same path that it forwards', async () => {
+      const forwarded: string[] = [];
+      const authorized: string[] = [];
+      const target = await upstream((req, res) => {
+        forwarded.push(req.url);
+        res.end('ok');
+      });
+      const { port } = await proxy(
+        [{ hosts: [PUBLIC_HOST], upstream: target.upstream }],
+        async (_req, _method, path) => {
+          authorized.push(path);
+          return granted;
+        },
+      );
+
+      for (const requestTarget of ['/file/v1/files/abc\\download', '/file/v1/files/abc#/download?x=1']) {
+        await new Promise<void>((resolve) => {
+          const socket = net.connect(port, '127.0.0.1', () =>
+            socket.write(`GET ${requestTarget} HTTP/1.1\r\nHost: ${PUBLIC_HOST}\r\nConnection: close\r\n\r\n`),
+          );
+          socket.on('data', () => undefined);
+          socket.on('end', () => resolve());
+        });
+      }
+
+      expect(forwarded.map((url) => url.split('?')[0])).toEqual(authorized);
+    });
+
     it('replies 503 when authorize throws', async () => {
       const target = await upstream((_req, res) => res.end('ok'));
       const { port, logger } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }], async () => {

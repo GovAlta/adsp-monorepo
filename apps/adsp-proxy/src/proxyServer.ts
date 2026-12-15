@@ -1,6 +1,7 @@
 import * as http from 'http';
 import * as httpProxy from 'http-proxy';
 import type { Socket } from 'net';
+import { parse as parseUrl } from 'url';
 import type { Logger } from 'winston';
 import { AUTHORIZATION_MODE_HEADER, REGISTERED_AUTHORIZATION_MODE } from '@core-services/core-common';
 import type { Authorize, Decision } from './authorization/authorizer';
@@ -225,6 +226,9 @@ export function createProxyServer({
 
     removeHopByHopHeaders(req.headers);
     stripAuthorizationMarker(req.headers);
+    // http-proxy forwards url.parse(req.url).path, which turns \ into / and drops what follows #. Rewrite the target
+    // the same way once, so the proxy authorizes the path that it forwards.
+    req.url = parseUrl(req.url).path || '';
     if (authorize) {
       authorizeThenForward(req, res, target).catch((err) => {
         logger.error('The proxy failed to handle a request.', { path: pathOf(req.url), error: err?.message });
