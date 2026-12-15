@@ -775,13 +775,15 @@ describe('audit application authorization', () => {
       expect(service.spec.selector.component).toBe('api');
     });
 
-    it('disables retention in all three serving replicas even if an existing ConfigMap still enables it', () => {
+    it('disables retention in every serving replica even if an existing ConfigMap still enables it', () => {
       const api = template.objects.find(
         (object: { kind: string; metadata: { labels: { component: string } } }) =>
           object.kind === 'Deployment' && object.metadata.labels.component === 'api',
       );
+      const replicas = template.parameters.find(({ name }: { name: string }) => name === 'REPLICAS');
 
-      expect(api.spec.replicas).toBe(3);
+      expect(api.spec.replicas).toBe('${{REPLICAS}}');
+      expect(replicas.value).toBe('3');
       expect(api.spec.template.spec.containers[0].env).toContainEqual({ name: 'RETENTION_ENABLED', value: 'false' });
       expect(configuration.items[0].data.RETENTION_ENABLED).toBe('false');
     });
