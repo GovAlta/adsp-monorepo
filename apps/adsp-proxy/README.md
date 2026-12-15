@@ -133,7 +133,7 @@ In `on` mode, the proxy decides each request with an ADSP tenant token in this o
 
 1. It finds the tenant from the realm of the token's issuer. The realm must match exactly. An unknown realm is forwarded.
 2. It finds the registration of the token's client (`azp`) for that tenant: the tenant's own registration, or a core registration whose scope has the tenant. No registration: forwarded. More than one: 403.
-3. A core registration outside its scope, or of a client that is not trusted, is rejected with 403. No platform client is trusted until CS-6107.
+3. When the client has only a core registration and its scope does not have the tenant, the request is rejected with 403.
 4. It verifies the token with the SDK, within 5 seconds. A token that is not valid: 401. An error or no answer: 503.
 5. A registration that is turned off is forwarded with no marker.
 6. It finds the permission of the endpoint in the catalogue. Not in the catalogue, or in more than one permission: 403.
