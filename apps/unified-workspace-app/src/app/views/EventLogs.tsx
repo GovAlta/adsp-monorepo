@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { GoabButton, GoabTable } from '@abgov/react-components';
+import { isForbidden, responseFailure } from '../apiError';
+import { MissingRoleState } from '../components/MissingRoleState';
 
 interface TenantOption {
   id: string;
@@ -47,6 +49,7 @@ export function EventLogs() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const [top, setTop] = useState(50);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -54,7 +57,10 @@ export function EventLogs() {
 
   useEffect(() => {
     fetch('/api/tenants?source=real')
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw await responseFailure(r);
+        return r.json();
+      })
       .then((d) => {
         const list: TenantOption[] = (d.tenants ?? []).map((t: { id: string; name: string; realm: string }) => ({
           id: t.id,
@@ -64,7 +70,7 @@ export function EventLogs() {
         setTenants(list);
         if (list.length > 0) setSelectedTenant(list[0].realm);
       })
-      .catch(() => {});
+      .catch((e: Error) => setError(e.message));
   }, []);
 
   const fetchEvents = useCallback(
@@ -78,6 +84,7 @@ export function EventLogs() {
         setNextCursor(null);
       }
       setError(null);
+      setForbidden(false);
 
       const params = new URLSearchParams({ tenant: selectedTenant, top: String(top) });
       if (fromDate) params.set('from', new Date(fromDate).toISOString());
@@ -86,10 +93,7 @@ export function EventLogs() {
 
       fetch(`/api/events?${params}`)
         .then(async (r) => {
-          if (!r.ok) {
-            const body = await r.json().catch(() => ({}));
-            throw new Error((body as { error?: string }).error || `HTTP ${r.status}`);
-          }
+          if (!r.ok) throw await responseFailure(r);
           return r.json();
         })
         .then((data: EventsApiResponse) => {
@@ -97,7 +101,10 @@ export function EventLogs() {
           setEvents((prev) => (isMore ? [...prev, ...rows] : rows));
           setNextCursor(data.page?.next ?? null);
         })
-        .catch((e: Error) => setError(e.message))
+        .catch((e: Error) => {
+          setForbidden(isForbidden(e));
+          setError(e.message);
+        })
         .finally(() => {
           setLoading(false);
           setLoadingMore(false);
@@ -111,6 +118,10 @@ export function EventLogs() {
   }, [fetchEvents]);
 
   const selectedTenantName = tenants.find((t) => t.realm === selectedTenant)?.name ?? selectedTenant;
+
+  if (forbidden) {
+    return <MissingRoleState page="Event Logs" roleName="value-reader" />;
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>

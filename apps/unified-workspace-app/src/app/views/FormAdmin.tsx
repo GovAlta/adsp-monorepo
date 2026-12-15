@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { responseError } from '../apiError';
 import type { SessionResponse } from '../types';
 import { useLinks } from '../links';
 
@@ -44,11 +45,8 @@ export function FormAdmin({ session: _session }: FormAdminProps) {
     setLoading(true);
     setError('');
     fetch('/api/forms')
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await responseError(r));
         return r.json();
       })
       .then((d) => setForms(d.forms ?? []))

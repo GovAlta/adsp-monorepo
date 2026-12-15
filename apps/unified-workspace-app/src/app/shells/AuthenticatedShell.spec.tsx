@@ -140,6 +140,14 @@ describe('AuthenticatedShell', () => {
     expect(screen.getByText('Page not found')).toBeTruthy();
   });
 
+  test('shows not found for the platform admin page to a platform operator', () => {
+    window.location.hash = '#platform';
+
+    render(<AuthenticatedShell session={{ ...adminSession, platformRole: 'operator' }} />);
+
+    expect(screen.getByText('Page not found')).toBeTruthy();
+  });
+
   test('does not render a restricted view for a user without a platform role', () => {
     window.location.hash = '#audit';
 

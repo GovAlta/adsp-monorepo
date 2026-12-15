@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { responseError } from '../apiError';
 import { MOCK_PLATFORM_SERVICES, MOCK_TENANTS } from '../mockData';
 import { apiFetch } from '../tokenHandler';
 import type { SessionResponse } from '../types';
@@ -45,7 +46,7 @@ export function PlatformAdmin({ session }: PlatformAdminProps) {
   const [usersLoading, setUsersLoading] = useState(false);
 
   useEffect(() => {
-    if (session.platformRole === 'admin' || session.platformRole === 'operator') {
+    if (session.platformRole === 'admin') {
       setUsersLoading(true);
       fetch('/api/admin/platform-users')
         .then((r) => r.json())
@@ -499,9 +500,12 @@ function AnnouncementsManager() {
   const load = () => {
     setLoading(true);
     fetch('/api/announcements')
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await responseError(r));
+        return r.json();
+      })
       .then((d) => setItems(d.announcements ?? []))
-      .catch(() => setError('Failed to load announcements'))
+      .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   };
 
@@ -544,8 +548,7 @@ function AnnouncementsManager() {
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        const e = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error((e as { error?: string }).error ?? `HTTP ${res.status}`);
+        throw new Error(await responseError(res));
       }
       cancel();
       load();
@@ -558,7 +561,13 @@ function AnnouncementsManager() {
 
   const remove = async (id: string) => {
     if (!window.confirm('Delete this announcement?')) return;
-    await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await responseError(res));
+    } catch (e) {
+      setError((e as Error).message);
+    }
     load();
   };
 
@@ -609,6 +618,8 @@ function AnnouncementsManager() {
           </button>
         )}
       </div>
+
+      {!creating && error && <div style={{ color: '#991B1B', fontSize: '12px', marginBottom: '12px' }}>{error}</div>}
 
       {/* Create / Edit form */}
       {creating && (

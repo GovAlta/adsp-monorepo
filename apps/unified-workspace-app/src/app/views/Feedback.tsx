@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { isForbidden, responseFailure } from '../apiError';
+import { MissingRoleState } from '../components/MissingRoleState';
 
 interface TenantOption {
   id: string;
@@ -71,17 +73,24 @@ export function Feedback() {
   const [avgRating, setAvgRating] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
 
   // Load tenant list once on mount
   useEffect(() => {
     fetch('/api/feedback/tenants')
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw await responseFailure(r);
+        return r.json();
+      })
       .then((d: { tenants?: TenantOption[] }) => {
         const list = d.tenants ?? [];
         setTenants(list);
         if (list.length > 0) setSelectedTenantRealm(list[0].realm);
       })
-      .catch(() => {});
+      .catch((e: Error) => {
+        setForbidden(isForbidden(e));
+        setError(e.message);
+      });
   }, []);
 
   // Reset site selection when tenant changes
@@ -94,15 +103,13 @@ export function Feedback() {
     if (!selectedTenantRealm) return;
     setLoading(true);
     setError(null);
+    setForbidden(false);
     const params = new URLSearchParams({ source: 'real', top: '200', tenantRealm: selectedTenantRealm });
     if (selectedSite !== 'all') params.set('site', selectedSite);
     if (minRating > 0) params.set('minRating', String(minRating));
     fetch(`/api/feedback?${params}`)
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e: { error?: string }) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw await responseFailure(r);
         return r.json();
       })
       .then((data: FeedbackApiResponse) => {
@@ -110,7 +117,10 @@ export function Feedback() {
         setAvgRating(data.averageRating ?? 0);
         if (data.availableSites) setAvailableSites(data.availableSites);
       })
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        setForbidden(isForbidden(e));
+        setError(e.message);
+      })
       .finally(() => setLoading(false));
   }, [selectedTenantRealm, selectedSite, minRating]);
 
@@ -126,6 +136,10 @@ export function Feedback() {
   });
 
   const selectedTenantName = tenants.find((t) => t.realm === selectedTenantRealm)?.name ?? selectedTenantRealm;
+
+  if (forbidden) {
+    return <MissingRoleState page="Feedback" roleName="feedback-reader" />;
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>

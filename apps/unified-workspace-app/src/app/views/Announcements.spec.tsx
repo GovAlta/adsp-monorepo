@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { SESSION_EXPIRED_MESSAGE } from '../apiError';
 import type { SessionResponse } from '../types';
 import { Announcements } from './Announcements';
 
@@ -117,6 +118,25 @@ describe('Announcements', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith('/api/announcements/ann-maintenance', { method: 'DELETE' });
+  });
+
+  test('says the session has expired when a delete is refused with a 401', async () => {
+    const { container, fetchMock } = await renderAnnouncements(adminSession);
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === 'DELETE'
+          ? { ok: false, status: 401, json: async () => ({}) }
+          : jsonResponse({ announcements }),
+      ),
+    );
+
+    fireEvent(screen.getByText('Delete'), new CustomEvent('_click'));
+    const modal = container.querySelector('goa-modal') as HTMLElement;
+    await act(async () => {
+      fireEvent(within(modal).getByText('Delete'), new CustomEvent('_click'));
+    });
+
+    expect(screen.getByText(SESSION_EXPIRED_MESSAGE)).toBeTruthy();
   });
 
   test('does not delete when the confirmation is cancelled', async () => {

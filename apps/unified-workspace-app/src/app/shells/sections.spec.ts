@@ -26,8 +26,15 @@ describe('visibleSections', () => {
     expect(hashes(visibleSections({ ...session, platformRole: 'admin' }))).toEqual(hashes(WORKSPACE_SECTIONS));
   });
 
-  test('shows every section to a platform operator', () => {
-    expect(hashes(visibleSections({ ...session, platformRole: 'operator' }))).toEqual(hashes(WORKSPACE_SECTIONS));
+  test('shows every section except the platform admin page to a platform operator', () => {
+    expect(hashes(visibleSections({ ...session, platformRole: 'operator' }))).toEqual(
+      hashes(WORKSPACE_SECTIONS).filter((hash) => hash !== 'platform'),
+    );
+  });
+
+  test('shows the platform admin page to a platform admin only', () => {
+    expect(hashes(visibleSections({ ...session, platformRole: 'admin' }))).toContain('platform');
+    expect(hashes(visibleSections({ ...session, platformRole: 'operator' }))).not.toContain('platform');
   });
 
   test('hides the platform admin page from users without a platform role', () => {

@@ -18,3 +18,11 @@ export const requirePlatformRole: RequestHandler = (req, res, next) => {
   }
   next();
 };
+
+export const requirePlatformAdmin: RequestHandler = (req, res, next) => {
+  if (req.user?.platformRole !== 'admin') {
+    res.status(403).json({ error: 'Platform admin role required.' });
+    return;
+  }
+  next();
+};

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { responseError } from '../apiError';
 import type { SessionResponse } from '../types';
 import { MOCK_PLATFORM_SERVICES, MOCK_TENANTS } from '../mockData';
 
@@ -132,8 +133,8 @@ export function Reports({ session }: ReportsProps) {
         params.set('tenantIds', Array.from(selectedTenantIds).join(','));
       }
       const res = await fetch(`/api/reports/pdf?${params}`);
+      if (!res.ok) throw new Error(await responseError(res));
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setPdfRows(data.rows ?? []);
       setPdfPeriod(data.period ?? null);
     } catch (err: unknown) {

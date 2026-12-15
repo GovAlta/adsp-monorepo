@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { isForbidden, responseFailure } from '../apiError';
+import { MissingRoleState } from '../components/MissingRoleState';
 import type { SessionResponse } from '../types';
 
 interface AuditLogProps {
@@ -52,22 +54,21 @@ export function AuditLog({ session: _session }: AuditLogProps) {
   const [tenantOptions, setTenantOptions] = useState<TenantOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
 
   const fetchAuditData = useCallback(() => {
     setLoading(true);
     setError(null);
+    setForbidden(false);
     const params = new URLSearchParams({ source: 'real', top: '100' });
     if (search) params.set('search', search);
     if (levelFilter !== 'all') params.set('level', levelFilter);
     if (tenantFilter !== 'all') params.set('tenant', tenantFilter);
     if (namespaceFilter) params.set('namespace', namespaceFilter);
     fetch(`/api/audit?${params}`)
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw await responseFailure(r);
         return r.json();
       })
       .then((data: AuditApiResponse) => {
@@ -75,7 +76,10 @@ export function AuditLog({ session: _session }: AuditLogProps) {
         setTotalCount(data.total ?? 0);
         if (data.tenants?.length > 0) setTenantOptions(data.tenants);
       })
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        setForbidden(isForbidden(e));
+        setError(e.message);
+      })
       .finally(() => setLoading(false));
   }, [search, levelFilter, tenantFilter, namespaceFilter]);
 
@@ -88,6 +92,10 @@ export function AuditLog({ session: _session }: AuditLogProps) {
     if (dateTo && new Date(e.timestamp) > new Date(dateTo + 'T23:59:59')) return false;
     return true;
   });
+
+  if (forbidden) {
+    return <MissingRoleState page="Audit Log" roleName="audit-reader" />;
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
