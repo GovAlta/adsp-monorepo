@@ -56,7 +56,7 @@ export function EventLogs() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/tenants?source=real')
+    fetch('/api/events/tenants')
       .then(async (r) => {
         if (!r.ok) throw await responseFailure(r);
         return r.json();

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { FORM_ADMIN, refuseMissingRole, resolveTenantScope } from '../access';
 import { adspGet, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 
@@ -37,11 +38,15 @@ interface AdspFormsResponse {
 export function createFormsRouter(): Router {
   const router = Router();
 
-  router.get('/', async (_req, res) => {
+  router.get('/', async (req, res) => {
     try {
       const token = await getServiceToken();
       const tenantsData = await adspGet<{ results: TenantResult[] }>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
-      const tenants = tenantsData.results;
+      const scope = await resolveTenantScope(req.user, FORM_ADMIN);
+      const tenants = tenantsData.results.filter((t) => scope.allows(t));
+      if (tenants.length === 0) {
+        return refuseMissingRole(res, FORM_ADMIN);
+      }
 
       const forms: FormDefinition[] = [];
       await Promise.allSettled(

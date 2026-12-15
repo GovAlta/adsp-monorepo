@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { FEEDBACK_READER, refuseMissingRole, resolveTenantScope } from '../access';
 import { adspGet, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 import { findTenant } from '../adsp/tenants';
@@ -73,11 +74,15 @@ export function createFeedbackRouter(recordAccess: RecordTenantAccess): Router {
   const router = Router();
 
   // GET /api/tenants/list — lightweight tenant list for feedback filter dropdowns
-  router.get('/tenants', async (_req, res) => {
+  router.get('/tenants', async (req, res) => {
     try {
       const token = await getServiceToken();
       const data = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
-      const tenants = data.results.map((t) => ({ id: t.id, name: t.name, realm: t.realm }));
+      const scope = await resolveTenantScope(req.user, FEEDBACK_READER);
+      const tenants = data.results.filter((t) => scope.allows(t)).map((t) => ({ id: t.id, name: t.name, realm: t.realm }));
+      if (tenants.length === 0) {
+        return refuseMissingRole(res, FEEDBACK_READER);
+      }
       return res.json({ tenants });
     } catch (err) {
       return res.status(502).json({ error: 'Failed to load tenants', detail: (err as Error).message });
@@ -96,6 +101,10 @@ export function createFeedbackRouter(recordAccess: RecordTenantAccess): Router {
         const tenant = await findTenant(String(tenantRealm));
         if (!tenant) {
           return res.status(404).json({ error: 'Tenant not found' });
+        }
+        const scope = await resolveTenantScope(req.user, FEEDBACK_READER);
+        if (!scope.allows(tenant)) {
+          return refuseMissingRole(res, FEEDBACK_READER);
         }
         const token = await getServiceToken();
         const params = new URLSearchParams({

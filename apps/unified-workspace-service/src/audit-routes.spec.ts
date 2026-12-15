@@ -107,7 +107,7 @@ describe('recorded reads of tenant data', () => {
     );
     const recordAccess = jest.fn();
 
-    await request(createApp(signedInAs('operator'), recordAccess)).get('/api/audit?source=real&tenant=all');
+    await request(createApp(signedInAs('admin'), recordAccess)).get('/api/audit?source=real&tenant=all');
 
     expect(recordAccess).toHaveBeenCalledTimes(2);
     expect(recordAccess).toHaveBeenCalledWith(expect.anything(), {
@@ -130,7 +130,7 @@ describe('recorded reads of tenant data', () => {
     );
     const recordAccess = jest.fn();
 
-    await request(createApp(signedInAs('operator'), recordAccess)).get('/api/audit?source=real&tenant=all');
+    await request(createApp(signedInAs('admin'), recordAccess)).get('/api/audit?source=real&tenant=all');
 
     expect(recordAccess).toHaveBeenCalledTimes(1);
     expect(recordAccess).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tenantId: T2.id }));
