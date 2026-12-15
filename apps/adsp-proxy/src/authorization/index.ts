@@ -6,3 +6,4 @@ export * from './caller';
 export * from './verifier';
 export * from './lookups';
 export * from './authorizer';
+export * from './mode';
