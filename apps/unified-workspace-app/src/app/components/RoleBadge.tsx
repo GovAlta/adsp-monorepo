@@ -6,11 +6,6 @@ interface RoleBadgeProps {
 }
 
 const ROLE_LABELS: Record<string, string> = {
-  'platform:admin': 'Platform Admin',
-  'platform:operator': 'Operator',
-  'platform:metrics-reader': 'Metrics Reader',
-  'platform:audit-reader': 'Audit Reader',
-  'platform:feedback-reader': 'Feedback Reader',
   'tenant:admin': 'Admin',
   'tenant:member': 'Member',
 };
@@ -18,7 +13,6 @@ const ROLE_LABELS: Record<string, string> = {
 const READER_ROLES = ['metrics-reader', 'audit-reader', 'feedback-reader'];
 
 function getRoleType(role: string): GoabBadgeType {
-  if (role.includes('platform:admin') || role.includes('platform:operator')) return 'emergency';
   if (role.includes('tenant:admin')) return 'information';
   if (READER_ROLES.some((reader) => role.includes(reader))) return 'important';
   return 'default';

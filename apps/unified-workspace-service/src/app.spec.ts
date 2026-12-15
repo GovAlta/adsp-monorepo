@@ -3,7 +3,7 @@ import * as request from 'supertest';
 import { adspGet, adspPatch, getServiceToken } from './adsp/client';
 import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
-import type { PlatformRole } from './session/router';
+import type { PlatformRole } from './access';
 import { testUser } from './testing';
 
 jest.mock('./adsp/client', () => ({
@@ -50,7 +50,6 @@ const platformRoutes = [
   '/api/forms',
   '/api/events',
   '/api/services/adoption',
-  '/api/admin/platform-users',
   '/api/reports/tenants',
 ];
 

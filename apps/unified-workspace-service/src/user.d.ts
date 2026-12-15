@@ -1,5 +1,5 @@
 import type { User as AdspUser } from '@abgov/adsp-service-sdk';
-import type { PlatformRole } from './session/router';
+import type { PlatformRole } from './access';
 
 declare global {
   namespace Express {
