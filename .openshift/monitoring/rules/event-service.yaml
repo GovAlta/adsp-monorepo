@@ -38,7 +38,8 @@ objects:
                     {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="event-service"}
                       | json app_message="message"
                       | __error__=""
-                      | line_format "{{.app_message}}"
+                      | line_format `{{with fromJson .app_message}}{{if .message}}{{.level}}: {{.message}}{{end}}{{else}}{{.app_message}}{{end}}`
+                      | __error__=""
                       |~ `^(\x1b\[[0-9;]*m)?(critical|alert)(\x1b\[[0-9;]*m)?:[[:space:]]`
                       [1m]
                   )
@@ -58,7 +59,7 @@ objects:
                   Domain event publication, event logging, access auditing or downstream
                   event-driven processing may be unavailable or severely disrupted.
                 first_steps: |
-                  1. Inspect the affected pod and confirm the application message begins with critical: or alert:.
+                  1. Inspect the affected pod and confirm the application level is critical or alert.
                   2. Determine whether the pod belongs to the API or background-job deployment.
                   3. Check RabbitMQ and any dependency named in the log; do not replay events until duplication risk is understood.
                 runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5228494940/Event+Service+Critical+Log+Alert
@@ -69,7 +70,8 @@ objects:
                     {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="event-service"}
                       | json app_message="message"
                       | __error__=""
-                      | line_format "{{.app_message}}"
+                      | line_format `{{with fromJson .app_message}}{{if .message}}{{.level}}: {{.message}}{{end}}{{else}}{{.app_message}}{{end}}`
+                      | __error__=""
                       |~ `^(\x1b\[[0-9;]*m)?error(\x1b\[[0-9;]*m)?:[[:space:]]`
                       [3m]
                   )
@@ -91,7 +93,7 @@ objects:
                   failure affecting event publication, event logging, access auditing, RabbitMQ
                   or another dependency. Not every Error indicates an after-hours service outage.
                 first_steps: |
-                  1. Confirm the application message begins with error: and classify it as configuration or operational.
+                  1. Confirm the application level is error and classify it as configuration or operational.
                   2. Identify whether the affected pod belongs to the API or background-job deployment.
                   3. For schema errors, determine tenant or core scope; for operational errors, check RabbitMQ and the named dependency.
                 runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5228429420/Event+Service+Error+Log+Alert

@@ -79,7 +79,11 @@ An optional third argument injects existing `directory`, `tenantService`, `confi
 `eventService` or `auditService` implementations.
 
 The second argument is either a winston `Logger` or `{ logger?, logLevel? }`; without a logger, the SDK
-creates one.
+creates one. The default logger uses `createLogFormat()`: coloured text for `NODE_ENV=development`
+or `local`, otherwise one JSON line with `timestamp`, `level`, `message`, `service` and, when
+known, `trace_id`, `span_id` and the bare `adsp_tenant_id`. Mount `traceHandler` before routes
+to include request context and an `info` entry for each traced request. An injected Winston
+logger controls its own format; use `createLogFormat()` with `defaultMeta: { service }` to match.
 
 ### Options
 

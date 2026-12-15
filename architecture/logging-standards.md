@@ -1,6 +1,6 @@
 # Logging standards
 
-Use the shared ADSP loggers so output retains the platform's plain-text Winston envelope, service metadata, timestamp, and trace context. Do not create a service-specific format unless there is an approved compatibility requirement.
+Use the shared SDK or Core Common logger. Both use `createLogFormat()` to write one JSON object per line with `timestamp`, `level`, `message` and `service`. Only `NODE_ENV=development` or `local` uses coloured Winston text. Do not create a service-specific format unless there is an approved compatibility requirement.
 
 ## Severity and log level
 
@@ -22,7 +22,7 @@ Use `info` in production and staging by default. Use `debug` in development and 
 
 Write a stable, human-readable message and attach queryable context as metadata. Reuse these keys consistently where applicable: `context`, `operation`, `tenant`, `tenantId`, resource identifiers, and retry or attempt counts. Do not put credentials, tokens, session values, or unnecessary personal information in either the message or metadata.
 
-The shared logger adds an active W3C trace context. Preserve an explicit upstream `trace` value and do not synthesize a different trace merely for logging.
+JSON logs use `trace_id` and `span_id` from a supplied W3C `trace` or the active OpenTelemetry span. Without a local span, the request's valid incoming `traceparent` supplies only `trace_id`. Do not synthesize IDs for logging. `traceHandler` records traced requests at `info` on completion or disconnect. The bare `adsp_tenant_id` is derived from explicit tenant metadata or the resolved request or user tenant, using the same convention as tenant metrics.
 
 ## Structured errors
 
@@ -37,19 +37,19 @@ logger.error('Configuration update failed.', {
 });
 ```
 
-For this supported pattern, `safeErrorFormat()` replaces a native `Error` with a bounded plain object before trace, timestamp, colour, and simple formatting. Native errors, Axios errors, causes, and aggregate members are serialized. Stack and origin are disabled, and each serialized Error is limited to 8,192 bytes. Caller-owned errors and metadata are not mutated.
+For this supported pattern, `safeErrorFormat()` replaces a native `Error` with a bounded plain object before trace, timestamp and output formatting. Native errors, Axios errors, causes, and aggregate members are serialized. Stack and origin are disabled, and each serialized Error is limited to 8,192 bytes. Caller-owned errors and metadata are not mutated.
 
 Redaction is best effort, not universal credential or PII protection. It does not make unrelated metadata safe. Unsupported primary or secondary Error arguments, pre-interpolated messages, nested errors, proxy-wrapped or hostile values that cannot be safely inspected, and unusual `SPLAT` values may retain existing Winston rendering behaviour. Never rely on logging redaction as the only control for sensitive data.
 
 ## Loki compatibility
 
-Existing Loki rules extract the collector's outer JSON `message` and match the beginning of the Winston text. Preserve these prefixes, with or without ANSI colour codes:
+Loki rules extract the collector's outer JSON `message` and use the application JSON `level` and `message`, never the collector severity. During rolling deployments, they also accept these legacy Winston prefixes, with or without ANSI colour codes:
 
 - `critical: ` or `alert: ` for critical alerts;
 - `error: ` for error alerts;
 - `warn: ` must not match either alert expression.
 
-Do not place metadata before the severity prefix, rename these levels, or switch the shared logger to structured JSON without coordinating and validating the Loki rules. Formatter changes must keep the existing ANSI and plain-prefix fixtures passing.
+Coordinate formatter changes with the Loki rules. Keep structured JSON, ANSI and plain-prefix fixtures passing.
 
 ## Follow-up audit
 

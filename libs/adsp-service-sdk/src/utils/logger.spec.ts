@@ -1,8 +1,15 @@
-import { trace as otelTrace, TraceFlags } from '@opentelemetry/api';
+import { context, INVALID_SPAN_CONTEXT, propagation, trace as otelTrace, TraceFlags } from '@opentelemetry/api';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import * as express from 'express';
+import * as request from 'supertest';
 import type { Logger } from 'winston';
 import * as winston from 'winston';
 import TransportStream = require('winston-transport');
+import { createTraceHandler } from '../trace/handler';
+import { adspId } from './adspId';
 import { createLogger } from './logger';
+
+jest.mock('axios');
 
 const SERVICE = 'urn:ads:platform:characterization-service';
 const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
@@ -36,10 +43,10 @@ class CaptureTransport extends TransportStream {
   }
 }
 
-function createCapturedLogger(level = 'silly'): CapturedLogger {
+function createCapturedLogger(level = 'silly', service = SERVICE): CapturedLogger {
   const info: Array<Record<PropertyKey, unknown>> = [];
   const output: string[] = [];
-  const logger = createLogger(SERVICE, level);
+  const logger = createLogger(service, level);
 
   logger.clear();
   logger.add(new CaptureTransport(info, output));
@@ -70,7 +77,148 @@ afterEach(() => {
   activeLoggers.splice(0).forEach((logger) => logger.close());
 });
 
-describe('ADSP SDK createLogger', () => {
+describe('ADSP SDK structured logging', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
+  });
+
+  it('writes one JSON line with safe error metadata and no invented correlation fields', async () => {
+    const { logger, output } = createCapturedLogger('info');
+    logger.error('Operation\nfailed', { error: new Error(`password=${SYNTHETIC_SECRET}`), attempt: 2 });
+    logger.error(new Error('Primary failure'));
+    logger.debug('Filtered');
+    await flushLogs();
+
+    expect(output).toHaveLength(2);
+    expect(output[0]).not.toContain('\n');
+    expect(output[0]).not.toContain(SYNTHETIC_SECRET);
+    expect(JSON.parse(output[0])).toEqual({
+      timestamp: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
+      level: 'error',
+      message: 'Operation\nfailed',
+      service: SERVICE,
+      attempt: 2,
+      error: { name: 'Error', message: 'password=[REDACTED]' },
+    });
+    expect(JSON.parse(output[1])).toMatchObject({ level: 'error', message: 'Primary failure', service: SERVICE });
+  });
+
+  it('splits a supplied traceparent and normalizes tenant metadata outside HTTP requests', () => {
+    const { logger, output } = createCapturedLogger();
+    logger.child({ tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/example` }).info('Job', {
+      trace: TRACEPARENT,
+    });
+    expect(JSON.parse(output[0])).toMatchObject({
+      trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+      span_id: '00f067aa0ba902b7',
+      adsp_tenant_id: 'example',
+    });
+    expect(output[0]).not.toContain(TRACEPARENT);
+  });
+
+  it('uses valid active IDs even for unsampled spans and omits invalid IDs', () => {
+    const { logger, output } = createCapturedLogger('info');
+    const span = otelTrace.wrapSpanContext({
+      traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      spanId: '00f067aa0ba902b7',
+      traceFlags: TraceFlags.NONE,
+    });
+    jest
+      .spyOn(otelTrace, 'getSpan')
+      .mockReturnValueOnce(span)
+      .mockReturnValueOnce(otelTrace.wrapSpanContext(INVALID_SPAN_CONTEXT));
+    logger.info('Processing');
+    logger.info('No trace');
+
+    expect(JSON.parse(output[0])).toMatchObject({
+      trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+      span_id: '00f067aa0ba902b7',
+    });
+    expect(JSON.parse(output[0])).not.toHaveProperty('trace');
+    expect(JSON.parse(output[1])).not.toHaveProperty('trace_id');
+    expect(JSON.parse(output[1])).not.toHaveProperty('span_id');
+  });
+
+  it('logs a shared trace and distinct server spans at info even for otherwise silent services', async () => {
+    const provider = new NodeTracerProvider();
+    provider.register();
+    try {
+      const upstream = createCapturedLogger('info', 'upstream');
+      const downstream = createCapturedLogger('info', 'downstream');
+      const first = express();
+      const second = express();
+      first.use(createTraceHandler({ logger: upstream.logger, tracerProvider: provider }));
+      second.use(createTraceHandler({ logger: downstream.logger, tracerProvider: provider }));
+      second.get('/items/:id', (_req, res) => res.sendStatus(204));
+      first.get('/items/:id', async (req, res) => {
+        req.tenant = { id: adspId`urn:ads:platform:tenant-service:v2:/tenants/example`, name: 'Test', realm: 'test' };
+        const headers = {};
+        propagation.inject(context.active(), headers);
+        await request(second).get('/items/123').set(headers).expect(204);
+        res.sendStatus(204);
+      });
+
+      await request(first).get('/items/123?private=value').set('traceparent', TRACEPARENT).expect(204);
+      const entries = [upstream, downstream].map(({ output }) => {
+        expect(output).toHaveLength(1);
+        expect(output[0]).not.toContain('private');
+        return JSON.parse(output[0]);
+      });
+      for (const entry of entries) {
+        expect(entry).toMatchObject({
+          level: 'info',
+          trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+          span_id: expect.stringMatching(/^[a-f0-9]{16}$/),
+          route: '/items/:id',
+          statusCode: 204,
+        });
+      }
+      expect(entries[0]).toMatchObject({ service: 'upstream', adsp_tenant_id: 'example' });
+      expect(entries[1].service).toBe('downstream');
+      expect(entries[1]).not.toHaveProperty('adsp_tenant_id');
+      expect(entries[0].span_id).not.toBe(entries[1].span_id);
+    } finally {
+      otelTrace.disable();
+      context.disable();
+      propagation.disable();
+      await provider.shutdown();
+    }
+  });
+
+  it('isolates concurrent requests and never reports the incoming parent as a local span', async () => {
+    const { logger, output } = createCapturedLogger('info');
+    const app = express();
+    app.use(createTraceHandler({ logger }));
+    app.get('/:id', async (req, res) => {
+      const id = req.params.id;
+      req.tenant = { id: adspId`urn:ads:platform:tenant-service:v2:/tenants/${id}`, name: id, realm: id };
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      logger.info(id);
+      res.sendStatus(204);
+    });
+    await Promise.all([
+      request(app).get('/one').set('traceparent', TRACEPARENT).expect(204),
+      request(app).get('/two').set('traceparent', 'invalid').expect(204),
+    ]);
+    logger.info('outside');
+    const entries = output.map((line) => JSON.parse(line));
+    expect(entries.find((entry) => entry.message === 'one')).toMatchObject({
+      trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+      adsp_tenant_id: 'one',
+    });
+    const other = entries.find((entry) => entry.message === 'two');
+    expect(other.adsp_tenant_id).toBe('two');
+    expect(other).not.toHaveProperty('trace_id');
+    expect(entries.find((entry) => entry.message === 'outside')).not.toHaveProperty('adsp_tenant_id');
+    expect(entries.every((entry) => !entry.span_id)).toBe(true);
+  });
+});
+
+describe('ADSP SDK local createLogger', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'development' });
+  });
+
   it('creates the existing Console transport', () => {
     // Arrange and Act
     const logger = createLogger(SERVICE);

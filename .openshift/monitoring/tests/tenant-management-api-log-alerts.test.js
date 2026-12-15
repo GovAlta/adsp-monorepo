@@ -2,12 +2,13 @@ const assert = require('node:assert/strict');
 const { existsSync, readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { assertApplicationPipeline, evaluateFixture, testStructuredLogs } = require('./log-alert-fixtures');
 
 // These tests exercise the expressions in the deployable rule; they are local JavaScript fixture
 // checks and do not prove Loki RE2 parsing, LogQL execution, Ruler evaluation or notification.
 const rulePath = join(__dirname, '..', 'rules', 'tenant-management-api.yaml');
 const proposalPath = join(__dirname, '..', 'proposals', 'tenant-management-api.yaml');
-const template = readFileSync(rulePath, 'utf8');
+const template = readFileSync(rulePath, 'utf8').replaceAll('\r\n', '\n');
 
 function getRuleBlock(alertName) {
   const startMarker = `            - alert: ${alertName}\n`;
@@ -42,24 +43,15 @@ function getLineFilter(alertName) {
   };
 }
 
-function evaluateFixture(serialized, filter) {
-  let parsed;
-  try {
-    parsed = JSON.parse(serialized);
-  } catch (_err) {
-    return { jsonError: true, matches: false };
-  }
-
-  return {
-    jsonError: false,
-    matches: typeof parsed.message === 'string' && filter.test(parsed.message),
-  };
-}
-
 const errorFilter = getLineFilter('ADSPLogError');
 const criticalFilter = getLineFilter('ADSPLogCritical');
 
+testStructuredLogs(errorFilter, criticalFilter);
+
 const fixtures = [
+  ['structured tenant not found', { message: JSON.stringify({ level: 'error', message: "Failed to get tenant with error: Tenant with ID 'abc' could not be found." }) }, false, false],
+  ['structured core issuer rejection', { message: JSON.stringify({ level: 'error', message: 'Cannot find tenant associated with iss: https://access.alberta.ca/auth/realms/core' }) }, false, false],
+  ['structured operational failure with excluded metadata', { message: JSON.stringify({ level: 'error', message: 'Database unavailable.', detail: 'Failed to get tenants with error: tenant-service-admin role needed!' }) }, true, false],
   ['plain Error', { message: 'error: Failed to provision tenant.' }, true, false],
   ['ANSI Error', { message: '\u001b[31merror\u001b[39m: Failed to connect to a dependency.' }, true, false],
   ['plain Critical', { message: 'critical: Tenant resolution unavailable.' }, false, true],
@@ -111,9 +103,7 @@ test('Tenant Management API: expressions preserve the reviewed pipeline, aggrega
     assert.match(expression, /sum by \(kubernetes_pod_name, kubernetes_container_name\)/);
     assert.match(expression, /kubernetes_namespace_name="\$\{NAMESPACE\}"/);
     assert.match(expression, /kubernetes_container_name="tenant-management-api"/);
-    assert.match(expression, /\| json app_message="message"/);
-    assert.match(expression, /\| __error__=""/);
-    assert.match(expression, /\| line_format "\{\{\.app_message\}\}"/);
+    assertApplicationPipeline(expression);
     assert.match(expression, /\) > 0/);
   }
 

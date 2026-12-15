@@ -1,4 +1,5 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
+import { EventEmitter } from 'events';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
 import { propagation, trace as otelTrace, SpanKind, SpanStatusCode } from '@opentelemetry/api';
@@ -14,6 +15,28 @@ const loggerMock = {
 } as unknown as Logger;
 
 describe('handler', () => {
+  it('records an aborted trace once without exposing request parameters', () => {
+    const req: Partial<Request> = {
+      headers: { traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' },
+      method: 'GET',
+      originalUrl: '/items/123?private=value',
+      route: { path: '/items/:id' },
+    };
+    const res = new EventEmitter();
+    const info = jest.mocked(loggerMock.info).mockClear();
+    const handler = createTraceHandler({ logger: loggerMock });
+    handler(req as Request, res as Response, jest.fn());
+    res.emit('close');
+    res.emit('finish');
+
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith('HTTP request aborted', {
+      method: 'GET',
+      route: '/items/:id',
+      trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+    });
+  });
+
   describe('createTraceHandler', () => {
     it('can create handler', () => {
       const handler = createTraceHandler({ logger: loggerMock });
@@ -41,7 +64,7 @@ describe('handler', () => {
           headers: {},
           originalUrl: '/my-resource',
         };
-        const res = {};
+        const res = new EventEmitter();
         const next = jest.fn();
 
         const handler = createTraceHandler({ logger: loggerMock });
@@ -53,7 +76,7 @@ describe('handler', () => {
         const req = {
           headers: {},
         };
-        const res = {};
+        const res = new EventEmitter();
         const next = jest.fn();
 
         const handler = createTraceHandler({ logger: loggerMock });

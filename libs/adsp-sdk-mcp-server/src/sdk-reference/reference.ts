@@ -287,14 +287,30 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
   },
 
   {
+    name: 'createLogFormat',
+    kind: 'function',
+    module: 'utils',
+    summary: 'Shared Winston format for structured ADSP application logs and coloured local output.',
+    details:
+      'createLogFormat(): Format\n\n' +
+      'Writes timestamp, level, message and service as JSON, with trace_id, span_id and bare adsp_tenant_id ' +
+      'when known. Set defaultMeta.service on custom loggers. NODE_ENV=development or local selects ' +
+      'coloured text instead. Both formats include safeErrorFormat().',
+    example:
+      "import { createLogFormat } from '@abgov/adsp-service-sdk';\n" +
+      "import { createLogger, transports } from 'winston';\n\n" +
+      "const logger = createLogger({ defaultMeta: { service: 'case-service' }, format: createLogFormat(), transports: [new transports.Console()] });",
+    seeAlso: ['safeErrorFormat', 'addTraceFormat'],
+  },
+  {
     name: 'addTraceFormat',
     kind: 'function',
     module: 'utils',
-    summary: 'Winston log format that adds the active OpenTelemetry trace ID to log entries.',
+    summary: 'Winston format that adds the active W3C traceparent to local text log entries.',
     details:
       'addTraceFormat(): Format\n\n' +
-      "Adds a `trace` field (from getContextTrace()) to log info if not already set. Used internally by createLogger's default format chain.",
-    seeAlso: ['getContextTrace'],
+      'Adds a `trace` field (from getContextTrace()) if not already set. Use createLogFormat() for structured JSON.',
+    seeAlso: ['getContextTrace', 'createLogFormat'],
   },
   {
     name: 'safeErrorFormat',
