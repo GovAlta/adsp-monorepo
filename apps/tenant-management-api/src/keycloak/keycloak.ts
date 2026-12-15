@@ -19,8 +19,7 @@ import {
   createAdspCliCiClientConfig,
   createAdspCliPublicClientConfig,
   createAdspMcpPublicClientConfig,
-  createFormAdminAppPublicClientConfig,
-  createFormAppPublicClientConfig,
+  createFormAppClientConfigs,
   createApiAppPublicClientConfig,
   createPlatformServiceConfig,
   createSubscriberAppPublicClientConfig,
@@ -594,8 +593,14 @@ export class KeycloakRealmServiceImpl implements RealmService {
     const adspCliPublicClientConfig = createAdspCliPublicClientConfig(adspCliPublicClientId);
     const adspCliCiClientConfig = createAdspCliCiClientConfig(adspCliCiClientId);
     const adspMcpPublicClientConfig = createAdspMcpPublicClientConfig(adspMcpPublicClientId);
-    const formAppPublicClientConfig = createFormAppPublicClientConfig(uuidv4());
-    const formAdminAppPublicClientConfig = createFormAdminAppPublicClientConfig(uuidv4());
+    const formAppClients = createFormAppClientConfigs();
+    if (formAppClients.missingHosts.length) {
+      this.logger.warn(
+        `Realm '${realm}' gets no client for ${formAppClients.missingHosts.join(', ')}, because the setting is empty. ` +
+          'Set it, then run tools/keycloak/backfill-form-app-clients.mjs.',
+        LOG_CONTEXT,
+      );
+    }
 
     const clients = serviceClients.map((registeredClient) =>
       createPlatformServiceConfig(registeredClient.serviceId, ...registeredClient.roles),
@@ -615,8 +620,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
         adspCliPublicClientConfig,
         adspCliCiClientConfig,
         adspMcpPublicClientConfig,
-        formAppPublicClientConfig,
-        formAdminAppPublicClientConfig,
+        ...formAppClients.clients,
         ...clients.map((c) => c.client),
       ],
       roles: {

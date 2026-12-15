@@ -60,6 +60,12 @@ describe('backfill-form-app-clients', () => {
     });
   });
 
+  it('describes the redirect URIs and web origins of a client, so a dry run shows the hosts', () => {
+    expect(evaluate("script.describeClient(script.createFormAppClient('https://form.example.test'))").value).toBe(
+      'urn:ads:platform:form-app: redirect URIs https://form.example.test/*, web origins https://form.example.test',
+    );
+  });
+
   describe('parseArgs', () => {
     const argv = [
       '--url',
@@ -96,6 +102,27 @@ describe('backfill-form-app-clients', () => {
       const without = argv.filter((arg, i) => i !== index && !(arg === value && i === index + 1));
 
       expect(parse(without).error).toBe(`Argument ${flag} is required.`);
+    });
+
+    it.each([
+      'form.adsp-dev.gov.ab.ca',
+      'http://form.adsp-dev.gov.ab.ca',
+      'https://form.adsp-dev.gov.ab.ca/osp',
+      'https://*.gov.ab.ca',
+    ])('rejects the host %s, which is not an https origin', (host) => {
+      const args = [...argv];
+      args[args.indexOf('--form-app-host') + 1] = host;
+
+      expect(parse(args).error).toBe(
+        'Argument --form-app-host must be an https origin with no path, such as https://form.adsp-uat.alberta.ca.',
+      );
+    });
+
+    it('accepts an http host on localhost', () => {
+      const args = [...argv];
+      args[args.indexOf('--form-app-host') + 1] = 'http://localhost:4200';
+
+      expect(parse(args).value).toMatchObject({ formAppHost: 'http://localhost:4200' });
     });
 
     it('reads the secret from KEYCLOAK_ADMIN_CLIENT_SECRET when --client-secret is not passed', () => {

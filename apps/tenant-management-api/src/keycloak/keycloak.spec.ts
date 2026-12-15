@@ -454,6 +454,11 @@ describe('KeycloakRealmService', () => {
           'urn:ads:platform:cache-service',
           'urn:ads:platform:directory-service',
           'urn:ads:platform:comment-service',
+          'urn:ads:platform:file-service',
+          'urn:ads:platform:push-service',
+          'urn:ads:platform:export-service',
+          'urn:ads:platform:calendar-service',
+          'urn:ads:platform:notification-service',
         ].map((audience) => ['oidc-audience-mapper', audience, 'true', 'false']),
       );
       expect(formAdminApp.description.length).toBeLessThanOrEqual(255);

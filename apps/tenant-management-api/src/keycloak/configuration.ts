@@ -104,6 +104,11 @@ const FORM_ADMIN_APP_AUDIENCES = [
   'urn:ads:platform:cache-service',
   'urn:ads:platform:directory-service',
   'urn:ads:platform:comment-service',
+  'urn:ads:platform:file-service',
+  'urn:ads:platform:push-service',
+  'urn:ads:platform:export-service',
+  'urn:ads:platform:calendar-service',
+  'urn:ads:platform:notification-service',
 ];
 
 export const createFormAdminAppPublicClientConfig = (id: string): ClientRepresentation => ({
@@ -128,6 +133,22 @@ export const createFormAdminAppPublicClientConfig = (id: string): ClientRepresen
   description: 'Client created by the platform team for the Form Admin App. Please do not delete it.',
   protocolMappers: FORM_ADMIN_APP_AUDIENCES.map(audienceMapper),
 });
+
+// The Form App and Form Admin App clients of a new realm. An app whose host setting is empty gets no client.
+export const createFormAppClientConfigs = (): { clients: ClientRepresentation[]; missingHosts: string[] } => {
+  const apps = [
+    { setting: 'FORM_APP_HOST', host: environment.FORM_APP_HOST, create: createFormAppPublicClientConfig },
+    {
+      setting: 'FORM_ADMIN_APP_HOST',
+      host: environment.FORM_ADMIN_APP_HOST,
+      create: createFormAdminAppPublicClientConfig,
+    },
+  ];
+  return {
+    clients: apps.filter(({ host }) => host).map(({ create }) => create(uuidv4())),
+    missingHosts: apps.filter(({ host }) => !host).map(({ setting }) => setting),
+  };
+};
 
 export const createSubscriberAppPublicClientConfig = (id: string): ClientRepresentation => {
   const config: ClientRepresentation = {

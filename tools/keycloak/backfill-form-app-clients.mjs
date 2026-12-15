@@ -13,7 +13,7 @@
 // Run with --help for usage. Dry run unless --apply is passed.
 
 /* global fetch */
-import { pathToFileURL, URLSearchParams } from 'node:url';
+import { pathToFileURL, URL, URLSearchParams } from 'node:url';
 
 export const FORM_APP_CLIENT_ID = 'urn:ads:platform:form-app';
 export const FORM_ADMIN_APP_CLIENT_ID = 'urn:ads:platform:form-admin-app';
@@ -109,9 +109,32 @@ export function parseArgs(argv, env = process.env) {
       .filter(Boolean);
   args.realms = split(args.realms);
   args.exclude = split(args.exclude);
-  args.formAppHost = args.formAppHost.replace(/\/+$/, '');
-  args.formAdminAppHost = args.formAdminAppHost.replace(/\/+$/, '');
+  args.formAppHost = validateHost(args.formAppHost, '--form-app-host');
+  args.formAdminAppHost = validateHost(args.formAdminAppHost, '--form-admin-app-host');
   return args;
+}
+
+// The host becomes the client's redirect URIs and web origin, so it must be an exact origin. Plain http is only
+// allowed for an app run on localhost.
+export function validateHost(value, flag) {
+  const invalid = () =>
+    new Error(`Argument ${flag} must be an https origin with no path, such as https://form.adsp-uat.alberta.ca.`);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw invalid();
+  }
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && local);
+  if (!secure || value.includes('*') || url.pathname !== '/' || url.search || url.hash || url.username) {
+    throw invalid();
+  }
+  return url.origin;
+}
+
+export function describeClient({ clientId, redirectUris, webOrigins }) {
+  return `${clientId}: redirect URIs ${redirectUris.join(', ')}, web origins ${webOrigins.join(', ')}`;
 }
 
 const audienceMapper = (serviceId) => ({
@@ -174,6 +197,11 @@ export function createFormAdminAppClient(host) {
       'urn:ads:platform:cache-service',
       'urn:ads:platform:directory-service',
       'urn:ads:platform:comment-service',
+      'urn:ads:platform:file-service',
+      'urn:ads:platform:push-service',
+      'urn:ads:platform:export-service',
+      'urn:ads:platform:calendar-service',
+      'urn:ads:platform:notification-service',
     ].map(audienceMapper),
   };
 }
@@ -205,6 +233,10 @@ async function main() {
     [FORM_APP_CLIENT_ID]: createFormAppClient(formAppHost),
     [FORM_ADMIN_APP_CLIENT_ID]: createFormAdminAppClient(formAdminAppHost),
   };
+
+  for (const client of Object.values(desired)) {
+    console.log(`${prefix}${describeClient(client)}`);
+  }
 
   const tokenResponse = await fetch(`${rootUrl}/auth/realms/master/protocol/openid-connect/token`, {
     method: 'POST',
