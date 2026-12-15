@@ -1,4 +1,11 @@
-import { adspId, ServiceDirectory, TokenProvider } from '@abgov/adsp-service-sdk';
+import {
+  adspId,
+  DiagnosticAttributes,
+  ServiceDirectory,
+  toTenantMetricLabel,
+  TokenProvider,
+} from '@abgov/adsp-service-sdk';
+import { logs, SeverityNumber } from '@opentelemetry/api-logs';
 import axios from 'axios';
 import { Logger } from 'winston';
 import { FormEntity, FormStatusSubmittedDefinition, FormSubmissionEntity, PdfService } from './form';
@@ -116,6 +123,22 @@ class PdfServiceImpl implements PdfService {
       this.logger.warn(`Error encountered requesting PDF generation for form (ID: ${form.id}): ${err}`, {
         context: 'PdfService',
         tenant: form.tenantId?.toString(),
+      });
+      // CS-5541 POC: a short, safe entry for the tenant's admins, through the OTel logs API. The line above stays the
+      // full detail for ADSP staff.
+      const tenantId = toTenantMetricLabel(form.tenantId);
+      const formUrn = `urn:ads:platform:form-service:v1:/forms/${form.id}`;
+      logs.getLogger('form-service').emit({
+        severityNumber: SeverityNumber.ERROR,
+        severityText: 'ERROR',
+        body: `The PDF for a submitted form (form ID: ${form.id}) couldn't be requested, so no PDF was generated.`,
+        attributes: {
+          [DiagnosticAttributes.diagnostic]: 'true',
+          ...(tenantId ? { [DiagnosticAttributes.tenantId]: tenantId } : {}),
+          [DiagnosticAttributes.code]: 'form-pdf-request-failed',
+          [DiagnosticAttributes.resource]: formUrn,
+          [DiagnosticAttributes.correlationId]: formUrn,
+        },
       });
 
       return null;

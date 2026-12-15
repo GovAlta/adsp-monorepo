@@ -10,9 +10,11 @@ import {
   AdspId,
   ServiceMetricsValueDefinition,
   adspId,
+  createDiagnosticsLoggerProvider,
   initializePlatform,
   instrumentAxios,
 } from '@abgov/adsp-service-sdk';
+import { logs } from '@opentelemetry/api-logs';
 import type { User } from '@abgov/adsp-service-sdk';
 // clean-code-ignore: RULE-19 — service bootstrap; the routers, jobs and types it wires are covered by their own specs.
 import {
@@ -333,6 +335,11 @@ const initializeApp = async () => {
   const fileService = createFileService(logger, directory, tokenProvider);
   const commentService = await createCommentService(logger, directory, tokenProvider, SUPPORT_COMMENT_TOPIC_TYPE_ID);
   const queueTaskService = createQueueTaskService(serviceId, logger, directory, tokenProvider);
+  // CS-5541 POC: diagnostic entries for tenants go through the standard OTel logs API, one exporter per tenant.
+  const diagnosticsLogs = createDiagnosticsLoggerProvider({ serviceName: serviceId.service });
+  if (diagnosticsLogs) {
+    logs.setGlobalLoggerProvider(diagnosticsLogs);
+  }
   const pdfService = createPdfService(logger, directory, tokenProvider);
   const sharepointClient = createSharePointService(logger, directory, tokenProvider);
   const calendarService = await createCalendarService(logger, directory, tokenProvider, INTAKE_CALENDAR_NAME);

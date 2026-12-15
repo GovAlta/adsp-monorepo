@@ -91,6 +91,13 @@ export {
   toTenantMetricLabel,
 } from './metrics';
 export { instrumentJob } from './jobs';
+export {
+  createDiagnosticsLoggerProvider,
+  DiagnosticAttributes,
+  DIAGNOSTICS_TENANT_HEADER,
+  TenantRoutingLogRecordProcessor,
+} from './diagnostics';
+export type { DiagnosticsLoggerProviderOptions } from './diagnostics';
 export type { InstrumentJobOptions } from './jobs';
 export { getContextTrace, instrumentAxios } from './trace';
 export { initializePlatform, initializeService } from './initialize';
