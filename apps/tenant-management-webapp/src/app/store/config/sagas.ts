@@ -127,10 +127,10 @@ const getKeycloakUrl = (data): string => {
   return process.env.NX_KEYCLOAK_URL ? process.env.NX_KEYCLOAK_URL : data.keycloakApi.url;
 };
 
-// Set NX_AGENT_SERVICE_PROXY=true in .local.env to use the local dev-server origin
-// (and proxy.conf.json routes) for agent socket traffic.
+// Set NX_PUBLIC_AGENT_SERVICE_PROXY=true in .local.env to use the local dev-server origin
+// (and proxy.conf.json routes) for agent socket traffic. Only NX_PUBLIC_ variables reach the browser bundle.
 const getAgentServiceUrl = (entryMapping): string => {
-  return process.env.NX_AGENT_SERVICE_PROXY === 'true' ? window.location.origin : entryMapping['agent-service'];
+  return process.env.NX_PUBLIC_AGENT_SERVICE_PROXY === 'true' ? window.location.origin : entryMapping['agent-service'];
 };
 
 // Set NX_PUBLIC_SHAREPOINT_SERVICE_URL in .local.env to point at a locally running SharePoint service.
