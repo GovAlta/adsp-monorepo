@@ -6,6 +6,7 @@ The proxy does these things:
 
 - It keeps the `Host` header, the end-to-end headers and the body.
 - It does not forward the headers that apply to one connection only, for example `Connection` and `Keep-Alive`. It also does not forward `Proxy-Authorization`, because it does no proxy authentication.
+- It removes `X-ADSP-Authorization-Mode` from every request and upgrade. Only the proxy sets this header (CS-6022).
 - It adds the caller address to `X-Forwarded-For`.
 - It sets `X-Forwarded-Proto` and `X-Forwarded-Port` only when the request does not have them.
 - It streams request and response bodies. It has no size limit.

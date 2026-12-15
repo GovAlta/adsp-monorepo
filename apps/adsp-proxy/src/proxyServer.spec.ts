@@ -46,6 +46,46 @@ describe('createProxyServer', () => {
     expect(seen.body).toBe('hello');
   });
 
+  it('strips the marker that a caller sends', async () => {
+    let seen: http.IncomingHttpHeaders;
+    const target = await upstream((req, res) => {
+      seen = req.headers;
+      res.end('ok');
+    });
+    const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+
+    await send(port, {
+      path: '/file/v1/files',
+      headers: { host: PUBLIC_HOST, authorization: 'Bearer t', 'X-ADSP-Authorization-Mode': 'registered' },
+    });
+
+    expect(seen['x-adsp-authorization-mode']).toBeUndefined();
+    expect(seen.authorization).toBe('Bearer t');
+  });
+
+  it('strips the marker sent twice in mixed case', async () => {
+    let seen: { headers: http.IncomingHttpHeaders; rawHeaders: string[] };
+    const target = await upstream((req, res) => {
+      seen = { headers: req.headers, rawHeaders: req.rawHeaders };
+      res.end('ok');
+    });
+    const { port } = await proxy([{ hosts: [PUBLIC_HOST], upstream: target.upstream }]);
+
+    await new Promise<void>((resolve) => {
+      const socket = net.connect(port, '127.0.0.1', () =>
+        socket.write(
+          `GET /file/v1/files HTTP/1.1\r\nHost: ${PUBLIC_HOST}\r\nx-adsp-authorization-mode: registered\r\n` +
+            'X-ADSP-Authorization-MODE: registered\r\nConnection: close\r\n\r\n',
+        ),
+      );
+      socket.on('data', () => undefined);
+      socket.on('end', () => resolve());
+    });
+
+    expect(seen.headers['x-adsp-authorization-mode']).toBeUndefined();
+    expect(seen.rawHeaders.map((name) => name.toLowerCase())).not.toContain('x-adsp-authorization-mode');
+  });
+
   it('returns the upstream status, headers and body unchanged', async () => {
     const target = await upstream((_req, res) => {
       res.writeHead(201, {
