@@ -43,18 +43,20 @@ Platform micro-services make requests under a non-tenant 'core' context. This is
    - `urn:ads:platform:tenant-service`
    - `urn:ads:platform:event-service`
    - `urn:ads:platform:value-service`
+   - `urn:ads:platform:adsp-proxy`
    - ...
 5. Create service _client roles_:
    - In `urn:ads:platform:value-service`, create `value-reader` and `value-writer` roles.
    - In `urn:ads:platform:event-service`, create `event-sender` role.
    - In `urn:ads:platform:configuration-service`, create `configured-service` role.
+   - In `urn:ads:platform:configuration-service`, create `configuration-reader` role.
    - In `urn:ads:platform:notification-service`, create `subscription-app` role.
    - In `urn:ads:platform:verify-service`, create `code-generator` and `code-verifier` roles.
    - In `urn:ads:platform:tenant-service`, create `platform-service` role, enable _composite roles_, and add `event-sender` and `configured-service` client roles from above.
    - In `urn:ads:platform:tenant-service`, create `application-registry-reader` role. Do not add it to a composite role.
 6. Assign roles to _clients_
    - Grant the service accounts the `platform-service` role.
-   - Grant the ADSP Proxy's service account the `application-registry-reader` role, so it can read the application registry.
+   - Grant the ADSP Proxy's service account the `application-registry-reader` role, so it can read the application registry, and the `configuration-reader` role, so it can read the permission catalogue. See [ADSP Proxy](../services/adsp-proxy.md).
    - Grant `urn:ads:platform:event-service` the `value-writer` role, so it can log events, and the `value-reader`
      role, so it can count events on behalf of event log API consumers.
    - Grant `urn:ads:platform:notification-service` the `code-generator` and `code-verifier` roles.
