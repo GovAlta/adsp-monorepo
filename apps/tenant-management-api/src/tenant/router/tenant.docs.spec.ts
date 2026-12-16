@@ -145,6 +145,7 @@ describe('tenant routers documented behaviour', () => {
     (!criteria.realmEquals || tenant.realm === criteria.realmEquals) &&
     (!criteria.statusEquals || tenant.status === criteria.statusEquals) &&
     (!criteria.statusIn || criteria.statusIn.includes(tenant.status || 'active')) &&
+    (!criteria.activeOnly || (tenant.status || 'active') === 'active') &&
     (!criteria.adminEmailEquals || tenant.adminEmail === criteria.adminEmailEquals);
 
   afterEach(async () => {
@@ -734,6 +735,16 @@ describe('tenant routers documented behaviour', () => {
         expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ activeOnly: true }));
       });
 
+      it('lets a core tenant-service-admin find tenants of every status without a status filter', async () => {
+        tenants[1].archive();
+        const res = await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants');
+        expect(res.status).toBe(200);
+        expect(res.body.results).toEqual([
+          expect.objectContaining({ name: 'Test', status: 'active' }),
+          expect.objectContaining({ name: 'Other', status: 'archived' }),
+        ]);
+      });
+
       it('lets a core tenant-service-admin find archived tenants', async () => {
         tenants[1].archive();
         const res = await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants?status=archived');
@@ -744,6 +755,12 @@ describe('tenant routers documented behaviour', () => {
       it('responds 401 for archived tenants without the tenant-service-admin role', async () => {
         const res = await request(createApp(core('core', []))).get('/api/tenant/v2/tenants?status=archived');
         expect(res.status).toBe(401);
+      });
+
+      it('excludes archived tenants for a core user without the tenant-service-admin role', async () => {
+        tenants[1].archive();
+        const res = await request(createApp(core('core', []))).get('/api/tenant/v2/tenants');
+        expect(res.body.results).toEqual([expect.objectContaining({ name: 'Test' })]);
       });
 
       it('lets a core tenant-service-admin find provisioning tenants', async () => {

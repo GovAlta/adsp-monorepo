@@ -95,12 +95,14 @@ export function getTenants(logger: Logger, repository: TenantRepository): Reques
         criteria.adminEmailEquals = `${adminEmail}`;
       }
 
+      const isServiceAdmin = !!user?.isCore && !!user.roles?.includes(TenantServiceRoles.TenantServiceAdmin);
       if (status !== undefined) {
-        if (!user?.isCore || !user.roles?.includes(TenantServiceRoles.TenantServiceAdmin)) {
+        if (!isServiceAdmin) {
           throw new UnauthorizedError('tenant-service-admin role needed!');
         }
         criteria.statusIn = parseStatusFilter(status);
-      } else {
+      } else if (!isServiceAdmin) {
+        // A core tenant-service-admin finds tenants of every status when no status filter is given.
         criteria.activeOnly = true;
       }
 

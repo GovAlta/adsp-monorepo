@@ -354,6 +354,36 @@ describe('createTenantV2Router', () => {
       expect(repositoryMock.find).toHaveBeenCalledWith(expect.not.objectContaining({ statusIn: expect.anything() }));
     });
 
+    it('can get tenants of every status for tenant-service-admin without a status filter', async () => {
+      const req = { query: {}, user: adminUser };
+      const res = { send: jest.fn() };
+      const handler = getTenants(loggerMock, repositoryMock);
+
+      repositoryMock.find.mockResolvedValueOnce([]);
+      await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.not.objectContaining({ activeOnly: expect.anything() }));
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.not.objectContaining({ statusIn: expect.anything() }));
+    });
+
+    it('can limit default results to active tenants for a tenant realm user with the tenant-service-admin role', async () => {
+      const req = {
+        query: {},
+        user: {
+          isCore: false,
+          roles: [TenantServiceRoles.TenantServiceAdmin],
+          tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/tenant-321`,
+        },
+      };
+      const res = { send: jest.fn() };
+      const handler = getTenants(loggerMock, repositoryMock);
+
+      repositoryMock.find.mockResolvedValueOnce([]);
+      await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+      expect(repositoryMock.find).toHaveBeenCalledWith(
+        expect.objectContaining({ activeOnly: true, idEquals: 'tenant-321' }),
+      );
+    });
+
     it('can call next for error', async () => {
       const req = {
         query: {},

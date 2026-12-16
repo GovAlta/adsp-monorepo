@@ -689,7 +689,8 @@ components:
       Search for tenants. Without a status filter, only active tenants are returned; tenants that are still
       provisioning or archived are not included, and tenants with no stored status count as active. No role is
       required for this default. Authenticated tenant users only find their own tenant; authenticated core users,
-      including service accounts, can find any active tenant.
+      including service accounts, can find any active tenant. A core realm tenant-service-admin without a status
+      filter finds tenants of every status.
 
 
       Use status to find tenants of one or more statuses, for example status=provisioning, status=active,provisioning,
@@ -741,7 +742,7 @@ components:
           Comma-separated statuses of the tenants to find; tenants with any of the statuses are returned. Whitespace
           around values is trimmed and duplicates are ignored. An unknown or empty value, or a repeated status
           parameter, is rejected with 400. Requires the core realm tenant-service-admin role. When left out, only
-          active tenants are returned.
+          active tenants are returned, or tenants of every status for a core realm tenant-service-admin.
         example: active,provisioning
     responses:
       200:
