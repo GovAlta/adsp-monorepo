@@ -14,7 +14,7 @@ which keeps their session and forwards their core realm token with each `/api` r
 ## Announcements and broadcasts
 
 Announcements are stored in the `unified-workspace-service:announcements` configuration, which anyone can read.
-A platform admin can also email an announcement to the admins of the tenants they pick, or of all tenants.
+A platform admin or operator can also email an announcement to the admins of the tenants they pick, or of all tenants.
 
 | Route                                         | Purpose                                                                                                                |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -22,7 +22,8 @@ A platform admin can also email an announcement to the admins of the tenants the
 | `POST /api/announcements/:id/broadcast`       | Email the announcement to `{ tenantIds: [...] }` or `{ tenantIds: 'all' }`; responds `409` if it was already broadcast |
 | `GET /api/announcements/:id/broadcast-status` | Per tenant: sent, failed, pending or no email on file                                                                  |
 
-All three need a platform role, and every call uses the signed-in admin's own token; there is no service account.
+All three need a platform role. The service checks the role, then makes every call with its own service account, so
+platform users need no extra roles of their own.
 
 - Each broadcast sends one `unified-workspace-service:announcement-broadcast` event per tenant that has an admin email,
   with the tenant as the event's tenant and `<announcementId>:<tenantId>` as the correlation ID. Tenants without an admin
@@ -35,14 +36,15 @@ All three need a platform role, and every call uses the signed-in admin's own to
   not publicly readable. Only platform users are told which announcements were broadcast.
 - Notification-service already audits each email sent and each final failure, so there is no separate audit entry.
 
-Each platform admin needs these roles in the core realm, granted separately in each environment. Being a platform admin
-in the workspace doesn't include them.
+The service account (`urn:ads:platform:unified-workspace-service` in the core realm) needs these roles, granted
+separately in each environment.
 
-| Action                              | Client                                   | Role                  |
-| ----------------------------------- | ---------------------------------------- | --------------------- |
-| Post, edit and delete announcements | `urn:ads:platform:configuration-service` | `configuration-admin` |
-| Send a broadcast                    | `urn:ads:platform:event-service`         | `event-sender`        |
-| View delivery status                | `urn:ads:platform:value-service`         | `value-reader`        |
+| Action                                   | Client                                   | Role                  |
+| ---------------------------------------- | ---------------------------------------- | --------------------- |
+| Save announcements and broadcast records | `urn:ads:platform:configuration-service` | `configuration-admin` |
+| Register the broadcast notification type | `urn:ads:platform:configuration-service` | `configuration-admin` |
+| Send a broadcast                         | `urn:ads:platform:event-service`         | `event-sender`        |
+| Read delivery status                     | `urn:ads:platform:value-service`         | `value-reader`        |
 
 ## Configuration
 

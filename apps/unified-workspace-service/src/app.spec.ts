@@ -91,12 +91,12 @@ describe('workspace API access', () => {
     expect(res.status).toBe(201);
   });
 
-  it("writes announcements with the platform user's own token", async () => {
+  it('writes announcements with the service account token', async () => {
     await request(createApp(signedInAs('operator'), jest.fn()))
       .post('/api/announcements')
       .send({ title: 'Maintenance', body: 'Tonight' });
 
-    expect(adspPatch).toHaveBeenCalledWith(expect.any(String), expect.anything(), 'user-token');
+    expect(adspPatch).toHaveBeenCalledWith(expect.any(String), expect.anything(), 'service-token');
   });
 
   it('rejects a title over 200 characters', async () => {

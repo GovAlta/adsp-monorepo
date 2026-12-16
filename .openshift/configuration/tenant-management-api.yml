@@ -31,6 +31,7 @@ items:
       TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS: ''
       TENANT_CREATION_LIMIT_PER_USER: '3'
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      TENANT_METRICS_GATEWAY_URL: https://tenant-metrics-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca
       LOG_LEVEL: info
   - apiVersion: v1
     kind: Secret

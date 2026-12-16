@@ -112,6 +112,12 @@ The `tenant-admin` role is a composite role. In a new realm it includes the clie
 3. **Apply to every realm** with `--apply`. A failed realm is reported with its reason and the others still run; the exit status is 1 if any failed. Fix the cause and re-run.
 4. **Verify.** Run the dry run again. Every realm should be reported as already matching.
 
+### Tenant metrics
+
+When `TENANT_METRICS_GATEWAY_URL` is set to the [tenant metrics gateway](tenant-metrics-gateway.md), creating a tenant also sets up its team and folder in tenant Grafana, where the tenant's users save their own copies of the shared dashboards. For a new realm this happens after the realm is created and before the tenant becomes `active`; for an existing realm, before the response. The response of `POST /api/tenant/v2/tenants` then includes `metricsUrl`, which opens the tenant's usage metrics once the tenant is `active`.
+
+Tenant service calls `PUT /gateway/tenants/{id}` on the gateway with its own service account token. A failure is logged and doesn't stop the tenant being created; the gateway sets up every active tenant it's missing within minutes. Without the setting, tenants are created as before and the response has no `metricsUrl`.
+
 ## Events
 
 Tenant service sends the following domain events under the `tenant-service` namespace. It doesn't consume events.

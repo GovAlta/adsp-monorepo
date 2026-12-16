@@ -15,6 +15,7 @@ import { DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
 import { FilterBar } from '../components/FilterBar';
 import { LoadState } from '../components/LoadState';
+import { MissingRoleState } from '../components/MissingRoleState';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { useLinks } from '../links';
@@ -487,7 +488,9 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
                     Couldn't load subscriptions for {failures.length} tenant{failures.length === 1 ? '' : 's'}.
                   </GoabCallout>
                 )}
-                {subscriptions.length === 0 ? (
+                {memberTenants.length === 0 ? (
+                  <MissingRoleState page="Subscriptions" />
+                ) : subscriptions.length === 0 ? (
                   <EmptyState
                     icon="notifications"
                     heading="You have no active subscriptions"
@@ -548,48 +551,54 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
                     {typeFailures.length === 1 ? '' : 's'}.
                   </GoabCallout>
                 )}
-                <div className="stat-summary">
-                  <GoabBadge type="information" emphasis="subtle" content={`${totalTypeCount} Total Types`} />
-                  <GoabBadge type="success" emphasis="subtle" content={`${activeTypeCount} Active`} />
-                  <GoabBadge type="archived" emphasis="subtle" content={`${inactiveTypeCount} Inactive`} />
-                </div>
-                <div className="tab-filter-bar">
-                  <FilterBar
-                    search={byTenantSearch}
-                    onSearch={setByTenantSearch}
-                    placeholder="Search by tenant or subscription type"
-                  >
-                    <GoabDropdown
-                      name="by-tenant-filter"
-                      ariaLabel="Select a tenant"
-                      value={byTenantFilter}
-                      width="14rem"
-                      onChange={(detail) => setByTenantFilter(detail.value ?? ALL_TENANTS)}
-                    >
-                      <GoabDropdownItem value={ALL_TENANTS} label={`All tenants (${memberTenants.length})`} />
-                      {byTenantOptions.map((tenant) => (
-                        <GoabDropdownItem key={tenant.id} value={tenant.id} label={tenant.name} />
-                      ))}
-                    </GoabDropdown>
-                  </FilterBar>
-                </div>
-                {typeRows.length === 0 ? (
-                  <EmptyState
-                    icon="notifications"
-                    heading="No subscription types available"
-                    description="Subscription types configured for your tenants appear here."
-                  />
-                ) : filteredTypeRows.length === 0 ? (
-                  <EmptyState
-                    icon="notifications"
-                    heading={
-                      byTenantSearch
-                        ? `No subscription types match "${byTenantSearch}"`
-                        : 'No subscription types available for this tenant'
-                    }
-                  />
+                {memberTenants.length === 0 ? (
+                  <MissingRoleState page="Subscriptions" />
                 ) : (
-                  <SubscriptionsTable rows={toTypeRows(filteredTypeRows)} showManage={false} />
+                  <>
+                    <div className="stat-summary">
+                      <GoabBadge type="information" emphasis="subtle" content={`${totalTypeCount} Total Types`} />
+                      <GoabBadge type="success" emphasis="subtle" content={`${activeTypeCount} Active`} />
+                      <GoabBadge type="archived" emphasis="subtle" content={`${inactiveTypeCount} Inactive`} />
+                    </div>
+                    <div className="tab-filter-bar">
+                      <FilterBar
+                        search={byTenantSearch}
+                        onSearch={setByTenantSearch}
+                        placeholder="Search by tenant or subscription type"
+                      >
+                        <GoabDropdown
+                          name="by-tenant-filter"
+                          ariaLabel="Select a tenant"
+                          value={byTenantFilter}
+                          width="14rem"
+                          onChange={(detail) => setByTenantFilter(detail.value ?? ALL_TENANTS)}
+                        >
+                          <GoabDropdownItem value={ALL_TENANTS} label={`All tenants (${memberTenants.length})`} />
+                          {byTenantOptions.map((tenant) => (
+                            <GoabDropdownItem key={tenant.id} value={tenant.id} label={tenant.name} />
+                          ))}
+                        </GoabDropdown>
+                      </FilterBar>
+                    </div>
+                    {typeRows.length === 0 ? (
+                      <EmptyState
+                        icon="notifications"
+                        heading="No subscription types available"
+                        description="Subscription types configured for your tenants appear here."
+                      />
+                    ) : filteredTypeRows.length === 0 ? (
+                      <EmptyState
+                        icon="notifications"
+                        heading={
+                          byTenantSearch
+                            ? `No subscription types match "${byTenantSearch}"`
+                            : 'No subscription types available for this tenant'
+                        }
+                      />
+                    ) : (
+                      <SubscriptionsTable rows={toTypeRows(filteredTypeRows)} showManage={false} />
+                    )}
+                  </>
                 )}
               </LoadState>
             </GoabTab>

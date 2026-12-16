@@ -29,6 +29,7 @@ describe('sendBroadcast when the notification type cannot be registered', () => 
     let send: typeof sendBroadcast = sendBroadcast;
     jest.isolateModules(() => {
       jest.doMock('../adsp/client', () => ({
+        getServiceToken: jest.fn().mockResolvedValue('token'),
         adspGet: jest.fn(),
         adspPost: jest.fn(),
         adspPatch: jest.fn().mockRejectedValue(new Error('returned HTTP 403')),
@@ -43,7 +44,6 @@ describe('sendBroadcast when the notification type cannot be registered', () => 
         { id: 'ann-1', title: 'Title', body: 'Body', priority: 'info' },
         [{ id: 'urn:t1', name: 'Alpha', adminEmail: 'a@gov.ab.ca' }],
         { name: 'Pat' },
-        'token',
       ),
     ).rejects.toThrow('returned HTTP 403');
 
