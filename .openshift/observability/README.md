@@ -311,13 +311,14 @@ data source.
   `X-Tenant-Metrics-Token` and the filter requires it. Both read it at startup, so restart both after
   changing it.
 - **Administration.** With no admin user, changes go through the auth proxy as well: a caller that
-  `tenant-grafana-ingress` lets in sends `X-WEBAUTH-ROLE: Admin` for an organization Admin. Teams and
-  folders per tenant (CS-6055) are made that way. Anyone who can `oc port-forward` or `oc exec` in the
-  namespace can do the same; they can already read its Secrets.
+  `tenant-grafana-ingress` lets in sends `X-WEBAUTH-ROLE: Admin` for an organization Admin. The tenant
+  metrics gateway administers each tenant's team and folder that way (CS-6055; see the gateway's
+  service page). Anyone who can `oc port-forward` or `oc exec` in the namespace can do the same; they can
+  already read its Secrets.
 - **Dashboards.** The tenant usage dashboards from `tenant-dashboards/` are the shared templates, read-only
   in the `ADSP Templates` folder (CS-6054); see [Dashboards](#dashboards). The gateway's `/gateway/open`
-  lands on the Tenant Usage Overview with the tenant selected. Tenants' own copies need a folder per
-  tenant (CS-6055).
+  lands on the Tenant Usage Overview with the tenant selected. A tenant's users save their own copies
+  in the tenant's folder, `tenant-<tenant ID>`, which only the tenant's team can see (CS-6055).
 - **Environments.** Dev and uat run it. Prod has `TENANT_GRAFANA_REPLICAS=0` until the gateway is
   deployed there.
 

@@ -3,7 +3,7 @@ import * as request from 'supertest';
 import { adspGet } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
 import { createApp } from '../app';
-import type { PlatformRole } from '../session/router';
+import type { PlatformRole } from '../access';
 import { testUser } from '../testing';
 import { buildCatalogue } from './entries';
 

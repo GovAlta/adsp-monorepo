@@ -1,9 +1,15 @@
 import { expectSaga } from 'redux-saga-test-plan';
 import { KeycloakApi } from '@store/access/api';
 import { ERROR_NOTIFICATION } from '@store/notifications/actions';
-import { CreateTenant, FetchRealmRolesFailed, FetchRealmRolesSuccess, TenantCreationLimitReached } from './actions';
+import {
+  CreateTenant,
+  FetchRealmRolesFailed,
+  FetchRealmRolesSuccess,
+  TENANT_CREATION_LIMIT_REACHED,
+  TenantCreationLimitReached,
+} from './actions';
 import { TenantApi, TenantRequestError } from './api';
-import { createTenant, fetchRealmRoles, getAccessToken } from './sagas';
+import { createTenant, fetchCreationLimit, fetchRealmRoles, getAccessToken } from './sagas';
 
 const state = {
   config: {
@@ -68,6 +74,41 @@ describe('fetchRealmRoles', () => {
 
     // Assert
     expect(getRoles).not.toHaveBeenCalled();
+  });
+});
+
+describe('fetchCreationLimit', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('reports the creation limit when no tenants remain', async () => {
+    jest.spyOn(TenantApi.prototype, 'getCreationAllowance').mockResolvedValue({ limit: 3, used: 3, remaining: 0 });
+
+    await expectSaga(fetchCreationLimit)
+      .withState(state)
+      .provide(provideToken)
+      .put.like({ action: { type: TENANT_CREATION_LIMIT_REACHED } })
+      .run();
+  });
+
+  it.each([
+    { limit: 3, used: 1, remaining: 2 },
+    { limit: null, used: 5, remaining: null },
+  ])('does not report the limit for %j', async (allowance) => {
+    jest.spyOn(TenantApi.prototype, 'getCreationAllowance').mockResolvedValue(allowance);
+
+    await expectSaga(fetchCreationLimit)
+      .withState(state)
+      .provide(provideToken)
+      .not.put.like({ action: { type: TENANT_CREATION_LIMIT_REACHED } })
+      .run();
+  });
+
+  it('ignores a failed lookup', async () => {
+    jest.spyOn(TenantApi.prototype, 'getCreationAllowance').mockRejectedValue(new Error('Network Error'));
+
+    const { effects } = await expectSaga(fetchCreationLimit).withState(state).provide(provideToken).run();
+
+    expect(effects.put).toBeUndefined();
   });
 });
 

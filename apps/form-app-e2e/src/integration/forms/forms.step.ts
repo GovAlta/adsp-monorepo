@@ -1189,6 +1189,7 @@ When('the approver user of {string} signs in to Form Admin', function (username:
 });
 
 When('the user filters form definitions by the {string} tag', function (tag: string) {
+  formsObj.formAdminTagFilter(30000).should('not.have.attr', 'disabled');
   selectDropdownOption(formsObj.formAdminTagFilter(), tag);
   formsObj.formAdminLoadDefinitionsButton().shadow().find('button').click({ force: true });
   formsObj.formAdminDefinitionRows().should('have.length.greaterThan', 0);

@@ -36,13 +36,11 @@ jest.mock('../views/PlatformAdmin', () => mockView('PlatformAdmin'));
 const baseSession: SessionResponse = {
   authenticated: true,
   user: { sub: 'user-1', email: 'najila.manzoor@gov.ab.ca', name: 'Najila Manzoor' },
-  platformRoles: [],
   tenants: [],
-  shell: 'authenticated',
   platformRole: 'none',
 };
 
-const adminSession: SessionResponse = { ...baseSession, shell: 'operator', platformRole: 'admin' };
+const adminSession: SessionResponse = { ...baseSession, platformRole: 'admin' };
 
 describe('AuthenticatedShell', () => {
   afterEach(() => {
@@ -136,6 +134,14 @@ describe('AuthenticatedShell', () => {
     window.location.hash = `#${hash}`;
 
     render(<AuthenticatedShell session={baseSession} />);
+
+    expect(screen.getByText('Page not found')).toBeTruthy();
+  });
+
+  test('shows not found for the platform admin page to a platform operator', () => {
+    window.location.hash = '#platform';
+
+    render(<AuthenticatedShell session={{ ...adminSession, platformRole: 'operator' }} />);
 
     expect(screen.getByText('Page not found')).toBeTruthy();
   });

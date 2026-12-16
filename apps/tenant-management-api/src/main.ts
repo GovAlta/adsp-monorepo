@@ -33,6 +33,7 @@ import {
   ProvisioningTracker,
   createWorkspaceClientRegistrar,
   createTenantInfoGauge,
+  createTenantMetricsProvisioner,
 } from './tenant';
 import {
   createKeycloakInitialAccessTokens,
@@ -43,8 +44,8 @@ import {
   ACCESS_PAGE_PATH,
   applyRotationMiddleware,
   ClientSecretRotationRoles,
-  CORE_CLIENT_SECRET_ROTATION_CRON,
   scheduleCoreClientSecretRotationJob,
+  getCoreClientSecretRotationRealmAllowlist,
   createCoreClientSecretRotationFactory,
   createRotationKeycloakFactory,
   createRealmSettingsStore,
@@ -201,6 +202,9 @@ async function initializeApp() {
           }),
         })
       : undefined;
+  const tenantMetrics = environment.TENANT_METRICS_GATEWAY_URL
+    ? createTenantMetricsProvisioner({ gatewayUrl: environment.TENANT_METRICS_GATEWAY_URL, tokenProvider })
+    : undefined;
   applyTenantMiddleware(app, {
     ...repositories,
     logger,
@@ -215,6 +219,7 @@ async function initializeApp() {
       .filter(Boolean),
     creationLimitPerUser: environment.TENANT_CREATION_LIMIT_PER_USER,
     workspaceRegistrar,
+    tenantMetrics,
   });
 
   const rotationLinks = {
@@ -287,7 +292,9 @@ async function initializeApp() {
         },
         logger,
       ),
-      cron: CORE_CLIENT_SECRET_ROTATION_CRON,
+      cron: environment.BROKER_SECRET_ROTATION_JOB_SCHEDULE,
+      maxAgeDays: environment.BROKER_SECRET_ROTATION_MAX_AGE_DAYS,
+      realmAllowlist: getCoreClientSecretRotationRealmAllowlist(environment.KEYCLOAK_ROOT_URL),
     });
   }
 

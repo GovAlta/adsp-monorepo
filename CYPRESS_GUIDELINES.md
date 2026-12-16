@@ -185,6 +185,7 @@ Scenario: As a tenant admin, I can add, edit and delete tags for a form definiti
 | `@smoke-test`     | Small, fast health check set.                                                                 |
 | `@accessibility`  | Runs axe accessibility checks.                                                                |
 | `@api`            | API-only scenario (no UI).                                                                    |
+| `@goa-network`    | Needs access to the internal GoA network (for example the audit or SharePoint service). Not run nightly; run it locally with `--env TAGS="@goa-network"`. |
 | `@ignore`         | Temporarily excluded (for example a known product bug). Add a comment with the reason/ticket. |
 | `@<feature-name>` | Feature-level tag on the `Feature:` line, for example `@form`.                                |
 
@@ -326,7 +327,11 @@ can run again.
 
 ## Running Tests
 
-Run the suite against an environment with a local config:
+Run Cypress in Chrome. Use `cypress.staging.config.local.js` when the test requires
+credentials from a local config; use `cypress.staging.config.js` when credentials are not
+needed. Do not inspect or print the contents of local config files.
+
+When credentials are required:
 
 ```bash
 npx cypress run \
@@ -337,10 +342,22 @@ npx cypress run \
   --browser chrome
 ```
 
+When credentials are not required, use the committed config instead:
+
+```bash
+npx cypress run \
+  --project apps/tenant-management-webapp-e2e \
+  --config-file cypress.staging.config.js \
+  --spec "<absolute path to>/apps/tenant-management-webapp-e2e/src/integration/form.feature" \
+  --env TAGS="@TEST_CS-3927" \
+  --browser chrome
+```
+
 - `--config-file` is resolved relative to `--project`. Pass `--spec` as an absolute path.
 - `TAGS` accepts a Cucumber tag expression, for example `"@regression and not @ignore"`.
 - Open the interactive runner with `npx cypress open --project apps/tenant-management-webapp-e2e --config-file
-cypress.staging.config.local.js`.
+cypress.staging.config.local.js --browser chrome` when credentials are required, or substitute
+`cypress.staging.config.js` when they are not.
 - Reports, screenshots and the cucumber HTML report are written to `dist/cypress/apps/<app>-e2e/`.
 - CI runs through `npx nx e2e <app>-e2e --dev-server-target='' --cypress-config=apps/<app>-e2e/cypress.<env>.config.js`
   with secrets passed as `cypress_*` variables.

@@ -1,5 +1,5 @@
 import { compile } from 'handlebars';
-import { broadcastNotificationType, toParagraphs } from './broadcast';
+import { broadcastNotificationType, sendBroadcast, toParagraphs } from './broadcast';
 
 describe('toParagraphs', () => {
   it('splits the message into paragraphs at blank lines', () => {
@@ -20,6 +20,34 @@ describe('toParagraphs', () => {
 
   it('has no paragraphs for an empty message', () => {
     expect(toParagraphs('  \n ')).toEqual([]);
+  });
+});
+
+describe('sendBroadcast when the notification type cannot be registered', () => {
+  it('logs why and fails the broadcast', async () => {
+    const warn = jest.fn();
+    let send: typeof sendBroadcast = sendBroadcast;
+    jest.isolateModules(() => {
+      jest.doMock('../adsp/client', () => ({
+        getServiceToken: jest.fn().mockResolvedValue('token'),
+        adspGet: jest.fn(),
+        adspPost: jest.fn(),
+        adspPatch: jest.fn().mockRejectedValue(new Error('returned HTTP 403')),
+      }));
+      jest.doMock('../adsp/directory', () => ({ serviceUrl: (service: string) => `https://${service}.example` }));
+      jest.doMock('../logger', () => ({ logger: { warn } }));
+      send = jest.requireActual('./broadcast').sendBroadcast;
+    });
+
+    await expect(
+      send(
+        { id: 'ann-1', title: 'Title', body: 'Body', priority: 'info' },
+        [{ id: 'urn:t1', name: 'Alpha', adminEmail: 'a@gov.ab.ca' }],
+        { name: 'Pat' },
+      ),
+    ).rejects.toThrow('returned HTTP 403');
+
+    expect(warn).toHaveBeenCalledWith('Failed to register the platform-broadcast notification type: returned HTTP 403');
   });
 });
 

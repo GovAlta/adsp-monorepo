@@ -1,4 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
+import { isPlatformAdmin } from '../access';
+import { isForbidden, responseFailure } from '../apiError';
+import { MissingRoleState } from '../components/MissingRoleState';
+import { AUDIT_READER_ROLE, fetchAuditRows, useReaderTenants } from '../tenantRecords';
 import type { SessionResponse } from '../types';
 
 interface AuditLogProps {
@@ -40,7 +44,9 @@ function formatTimestamp(iso: string): string {
   return new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export function AuditLog({ session: _session }: AuditLogProps) {
+export function AuditLog({ session }: AuditLogProps) {
+  const admin = isPlatformAdmin(session);
+  const reader = useReaderTenants(AUDIT_READER_ROLE, !admin);
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState<LevelFilter>('all');
   const [tenantFilter, setTenantFilter] = useState('all');
@@ -50,24 +56,46 @@ export function AuditLog({ session: _session }: AuditLogProps) {
 
   const [events, setEvents] = useState<AuditEventRow[]>([]);
   const [tenantOptions, setTenantOptions] = useState<TenantOption[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const loading = fetching || reader.loading;
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
 
   const fetchAuditData = useCallback(() => {
-    setLoading(true);
     setError(null);
+    setForbidden(false);
+    if (!admin) {
+      if (reader.loading) return;
+      setFetching(true);
+      const selected =
+        tenantFilter === 'all' ? reader.connected : reader.connected.filter((tenant) => tenant.realm === tenantFilter);
+      fetchAuditRows(selected, { top: 100, namespace: namespaceFilter || undefined })
+        .then(({ rows }) => {
+          const query = search.toLowerCase();
+          const matching = rows.filter(
+            (row) =>
+              (levelFilter === 'all' || row.level === levelFilter) &&
+              (!query ||
+                [row.action, row.actor, row.tenantName, row.service].some((value) => value.toLowerCase().includes(query))),
+          );
+          setEvents(matching);
+          setTotalCount(matching.length);
+          setTenantOptions(reader.tenants);
+        })
+        .catch((e: Error) => setError(e.message))
+        .finally(() => setFetching(false));
+      return;
+    }
+    setFetching(true);
     const params = new URLSearchParams({ source: 'real', top: '100' });
     if (search) params.set('search', search);
     if (levelFilter !== 'all') params.set('level', levelFilter);
     if (tenantFilter !== 'all') params.set('tenant', tenantFilter);
     if (namespaceFilter) params.set('namespace', namespaceFilter);
     fetch(`/api/audit?${params}`)
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw await responseFailure(r);
         return r.json();
       })
       .then((data: AuditApiResponse) => {
@@ -75,9 +103,12 @@ export function AuditLog({ session: _session }: AuditLogProps) {
         setTotalCount(data.total ?? 0);
         if (data.tenants?.length > 0) setTenantOptions(data.tenants);
       })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [search, levelFilter, tenantFilter, namespaceFilter]);
+      .catch((e: Error) => {
+        setForbidden(isForbidden(e));
+        setError(e.message);
+      })
+      .finally(() => setFetching(false));
+  }, [admin, reader.loading, reader.connected, reader.tenants, search, levelFilter, tenantFilter, namespaceFilter]);
 
   useEffect(() => {
     fetchAuditData();
@@ -88,6 +119,10 @@ export function AuditLog({ session: _session }: AuditLogProps) {
     if (dateTo && new Date(e.timestamp) > new Date(dateTo + 'T23:59:59')) return false;
     return true;
   });
+
+  if (forbidden || reader.missingRole) {
+    return <MissingRoleState page="Audit Log" roleName="audit-reader" />;
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>

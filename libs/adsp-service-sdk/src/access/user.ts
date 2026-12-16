@@ -7,6 +7,11 @@ export interface User {
   roles: string[];
   tenantId?: AdspId;
   isCore: boolean;
+  /**
+   * True when the ADSP proxy checked the endpoint permission of a registered application for this request.
+   * Waives only broad service-role checks (see hasServiceRole), never tenant or resource checks.
+   */
+  isProxyAuthorized?: boolean;
   token: {
     azp: string;
     aud: string;

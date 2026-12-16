@@ -116,7 +116,79 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
       'isAllowedUser(user: User, tenantId: AdspId, roles: string | string[], allowCore = false): boolean\n\n' +
       'Allowed if (allowCore and user.isCore) or the user has a tenantId matching tenantId (or no tenantId context ' +
       'given), AND the user has at least one of the roles.',
-    seeAlso: ['hasRequiredRole', 'AssertRole'],
+    seeAlso: ['hasRequiredRole', 'isAllowedTenant', 'hasServiceRole', 'AssertRole'],
+  },
+  {
+    name: 'isAllowedTenant',
+    kind: 'function',
+    module: 'access',
+    summary: 'Checks only the tenant half of isAllowedUser. The ADSP proxy authorization never changes this check.',
+    details:
+      'isAllowedTenant(user: User, tenantId: AdspId, allowCore = false): boolean\n\n' +
+      'Allowed if (allowCore and user.isCore) or the user has a tenantId that matches tenantId. ' +
+      'A user with a tenantId is also allowed when tenantId is not given.',
+    example:
+      'if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceRoles.PdfGenerator)) {\n' +
+      "  throw new UnauthorizedUserError('generate PDF', user);\n" +
+      '}',
+    seeAlso: ['hasServiceRole', 'isAllowedUser'],
+  },
+  {
+    name: 'hasServiceRole',
+    kind: 'function',
+    module: 'access',
+    summary:
+      'Checks a broad service role that gates an endpoint. A request that the ADSP proxy authorized for a ' +
+      'registered application passes without the role.',
+    details:
+      'hasServiceRole(user: User, roles: string | string[]): boolean\n\n' +
+      'Returns true when user.isProxyAuthorized is true, or when the user has at least one of the roles. ' +
+      'Use it only for a role that the permission catalogue replaces. Do not use it for a resource role, such as a ' +
+      'file type role or a stream role. For those, use hasRequiredRole or isAllowedUser. ' +
+      'Call isAllowedTenant separately, so the role check can be removed when the legacy path ends.',
+    example: 'const allowed = isAllowedTenant(user, tenantId) && hasServiceRole(user, ServiceRoles.Admin);',
+    seeAlso: ['isAllowedTenant', 'hasRequiredRole', 'User'],
+  },
+  {
+    name: 'AUTHORIZATION_MODE_HEADER',
+    kind: 'const',
+    module: 'access',
+    summary: 'Name of the header that the ADSP proxy adds to a request from a registered application that it authorized.',
+    details:
+      "const AUTHORIZATION_MODE_HEADER = 'x-adsp-authorization-mode';\n\n" +
+      'The proxy removes this header from every incoming request. The SDK Passport strategies read it only on a pod ' +
+      'with the adsp-proxy-lock: "on" label (see POD_LABELS_PATH). On other pods they ignore it.',
+    seeAlso: ['REGISTERED_AUTHORIZATION_MODE', 'POD_LABELS_PATH', 'InvalidAuthorizationModeError'],
+  },
+  {
+    name: 'REGISTERED_AUTHORIZATION_MODE',
+    kind: 'const',
+    module: 'access',
+    summary: 'The only valid value of AUTHORIZATION_MODE_HEADER.',
+    details: "const REGISTERED_AUTHORIZATION_MODE = 'registered';",
+    seeAlso: ['AUTHORIZATION_MODE_HEADER'],
+  },
+  {
+    name: 'POD_LABELS_PATH',
+    kind: 'const',
+    module: 'access',
+    summary: 'File that the SDK reads to find out if the pod is locked to the ADSP proxy.',
+    details:
+      "const POD_LABELS_PATH = '/etc/podinfo/labels';\n\n" +
+      'Mount the pod labels at this path with a Downward API volume (item path labels, fieldPath metadata.labels). ' +
+      'The pod is locked when the file has the line adsp-proxy-lock="on". When the file does not exist, the pod is ' +
+      'not locked. The SDK reads the file again after 5 seconds, so a label change takes effect without a restart.',
+    seeAlso: ['AUTHORIZATION_MODE_HEADER'],
+  },
+  {
+    name: 'InvalidAuthorizationModeError',
+    kind: 'class',
+    module: 'access',
+    summary:
+      'GoAError (HTTP 400). The SDK Passport strategies pass it when a locked pod gets AUTHORIZATION_MODE_HEADER ' +
+      'with a value other than REGISTERED_AUTHORIZATION_MODE.',
+    details: 'new InvalidAuthorizationModeError()',
+    seeAlso: ['AUTHORIZATION_MODE_HEADER', 'GoAError'],
   },
   {
     name: 'AssertRole',
@@ -162,9 +234,11 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
     details:
       'interface User {\n' +
       '  id: string; name: string; email: string; roles: string[];\n' +
-      '  tenantId?: AdspId; isCore: boolean;\n' +
+      '  tenantId?: AdspId; isCore: boolean; isProxyAuthorized?: boolean;\n' +
       '  token: { azp: string; aud: string; iss: string; bearer: string; email_verified: boolean; [x: string]: unknown };\n' +
-      '}',
+      '}\n\n' +
+      'isProxyAuthorized is true when the ADSP proxy checked the endpoint permission of a registered application for ' +
+      'the request. The strategies then also accept a token without the service audience.',
   },
 
   // utils
@@ -287,14 +361,30 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
   },
 
   {
+    name: 'createLogFormat',
+    kind: 'function',
+    module: 'utils',
+    summary: 'Shared Winston format for structured ADSP application logs and coloured local output.',
+    details:
+      'createLogFormat(): Format\n\n' +
+      'Writes timestamp, level, message and service as JSON, with trace_id, span_id and bare adsp_tenant_id ' +
+      'when known. Set defaultMeta.service on custom loggers. NODE_ENV=development or local selects ' +
+      'coloured text instead. Both formats include safeErrorFormat().',
+    example:
+      "import { createLogFormat } from '@abgov/adsp-service-sdk';\n" +
+      "import { createLogger, transports } from 'winston';\n\n" +
+      "const logger = createLogger({ defaultMeta: { service: 'case-service' }, format: createLogFormat(), transports: [new transports.Console()] });",
+    seeAlso: ['safeErrorFormat', 'addTraceFormat'],
+  },
+  {
     name: 'addTraceFormat',
     kind: 'function',
     module: 'utils',
-    summary: 'Winston log format that adds the active OpenTelemetry trace ID to log entries.',
+    summary: 'Winston format that adds the active W3C traceparent to local text log entries.',
     details:
       'addTraceFormat(): Format\n\n' +
-      "Adds a `trace` field (from getContextTrace()) to log info if not already set. Used internally by createLogger's default format chain.",
-    seeAlso: ['getContextTrace'],
+      'Adds a `trace` field (from getContextTrace()) if not already set. Use createLogFormat() for structured JSON.',
+    seeAlso: ['getContextTrace', 'createLogFormat'],
   },
   {
     name: 'safeErrorFormat',

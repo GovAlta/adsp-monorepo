@@ -43,22 +43,39 @@ Platform micro-services make requests under a non-tenant 'core' context. This is
    - `urn:ads:platform:tenant-service`
    - `urn:ads:platform:event-service`
    - `urn:ads:platform:value-service`
+   - `urn:ads:platform:adsp-proxy`
    - ...
 5. Create service _client roles_:
    - In `urn:ads:platform:value-service`, create `value-reader` and `value-writer` roles.
    - In `urn:ads:platform:event-service`, create `event-sender` role.
    - In `urn:ads:platform:configuration-service`, create `configured-service` role.
+   - In `urn:ads:platform:configuration-service`, create `configuration-reader` role.
    - In `urn:ads:platform:notification-service`, create `subscription-app` role.
    - In `urn:ads:platform:verify-service`, create `code-generator` and `code-verifier` roles.
    - In `urn:ads:platform:tenant-service`, create `platform-service` role, enable _composite roles_, and add `event-sender` and `configured-service` client roles from above.
    - In `urn:ads:platform:tenant-service`, create `application-registry-reader` role. Do not add it to a composite role.
 6. Assign roles to _clients_
    - Grant the service accounts the `platform-service` role.
-   - Grant the ADSP Proxy's service account the `application-registry-reader` role, so it can read the application registry.
+   - Grant the ADSP Proxy's service account the `application-registry-reader` role, so it can read the application registry, and the `configuration-reader` role, so it can read the permission catalogue. See [ADSP Proxy](../services/adsp-proxy.md).
    - Grant `urn:ads:platform:event-service` the `value-writer` role, so it can log events, and the `value-reader`
      role, so it can count events on behalf of event log API consumers.
    - Grant `urn:ads:platform:notification-service` the `code-generator` and `code-verifier` roles.
    - Grant `urn:ads:platform:subscriber-gateway` and `urn:ads:platform:form-service` the `subscription-app` role.
+
+### Platform app clients
+
+Each realm has a client for the Form App (`urn:ads:platform:form-app`) and a client for the Form Admin App (`urn:ads:platform:form-admin-app`). A core registration of one of these apps applies to its client in each tenant realm. The tenant service creates both clients in each new tenant realm. It uses the hosts in its `FORM_APP_HOST` and `FORM_ADMIN_APP_HOST` settings for the redirect URIs and web origins.
+
+1. Before you deploy the tenant service, set `FORM_APP_HOST` and `FORM_ADMIN_APP_HOST` in the `tenant-management-api` ConfigMap:
+
+   | Environment | `FORM_APP_HOST`                    | `FORM_ADMIN_APP_HOST`                    |
+   | ----------- | ---------------------------------- | ---------------------------------------- |
+   | dev         | `https://form.adsp-dev.gov.ab.ca`  | `https://form-admin.adsp-dev.gov.ab.ca`  |
+   | uat         | `https://form.adsp-uat.alberta.ca` | `https://form-admin.adsp-uat.alberta.ca` |
+   | prod        | `https://form.adsp.alberta.ca`     | `https://form-admin.adsp.alberta.ca`     |
+
+2. For the core realm and the realms that existed before, run `tools/keycloak/backfill-form-app-clients.mjs` without `--apply`. Run it with `--help` for its arguments. The output lists each client of each realm as `present` or `would add`.
+3. Read the output, then run the script again with `--apply`. The script adds only the missing clients. It does not change or delete a client that exists.
 
 ## RabbitMQ configuration
 

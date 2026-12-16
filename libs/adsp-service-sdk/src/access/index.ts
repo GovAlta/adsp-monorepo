@@ -18,7 +18,21 @@ declare global {
 export type { User } from './user';
 export { formatUserForLog } from './user';
 
-export { isAllowedUser, AssertRole, AssertCoreRole, UnauthorizedUserError, hasRequiredRole } from './assert';
+export {
+  isAllowedTenant,
+  isAllowedUser,
+  AssertRole,
+  AssertCoreRole,
+  UnauthorizedUserError,
+  hasRequiredRole,
+  hasServiceRole,
+} from './assert';
+export {
+  AUTHORIZATION_MODE_HEADER,
+  InvalidAuthorizationModeError,
+  POD_LABELS_PATH,
+  REGISTERED_AUTHORIZATION_MODE,
+} from './proxyAuthorization';
 export { authorize } from './middleware';
 export { createRealmStrategy } from './createRealmStrategy';
 export { createTenantStrategy } from './createTenantStrategy';

@@ -1,4 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
+import { isPlatformAdmin } from '../access';
+import { isForbidden, responseFailure } from '../apiError';
+import { MissingRoleState } from '../components/MissingRoleState';
+import { FEEDBACK_READER_ROLE, fetchTenantFeedback, useReaderTenants } from '../tenantRecords';
+import type { SessionResponse } from '../types';
 
 interface TenantOption {
   id: string;
@@ -59,7 +64,9 @@ const LABEL_STYLE: React.CSSProperties = {
   marginBottom: '6px',
 };
 
-export function Feedback() {
+export function Feedback({ session }: { session: SessionResponse }) {
+  const admin = isPlatformAdmin(session);
+  const reader = useReaderTenants(FEEDBACK_READER_ROLE, !admin);
   const [tenants, setTenants] = useState<TenantOption[]>([]);
   const [selectedTenantRealm, setSelectedTenantRealm] = useState('');
   const [availableSites, setAvailableSites] = useState<string[]>([]);
@@ -69,20 +76,35 @@ export function Feedback() {
   const [onlyTechnical, setOnlyTechnical] = useState(false);
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [avgRating, setAvgRating] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const loading = fetching || reader.loading;
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
 
   // Load tenant list once on mount
   useEffect(() => {
+    if (!admin) return;
     fetch('/api/feedback/tenants')
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw await responseFailure(r);
+        return r.json();
+      })
       .then((d: { tenants?: TenantOption[] }) => {
         const list = d.tenants ?? [];
         setTenants(list);
         if (list.length > 0) setSelectedTenantRealm(list[0].realm);
       })
-      .catch(() => {});
-  }, []);
+      .catch((e: Error) => {
+        setForbidden(isForbidden(e));
+        setError(e.message);
+      });
+  }, [admin]);
+
+  useEffect(() => {
+    if (admin || reader.loading) return;
+    setTenants(reader.tenants);
+    setSelectedTenantRealm((current) => current || (reader.tenants[0]?.realm ?? ''));
+  }, [admin, reader.loading, reader.tenants]);
 
   // Reset site selection when tenant changes
   useEffect(() => {
@@ -92,17 +114,36 @@ export function Feedback() {
 
   const fetchFeedback = useCallback(() => {
     if (!selectedTenantRealm) return;
-    setLoading(true);
+    const operatorTenant = reader.connected.find((tenant) => tenant.realm === selectedTenantRealm);
+    if (!admin && !operatorTenant) return;
+    setFetching(true);
     setError(null);
+    setForbidden(false);
+    if (!admin && operatorTenant) {
+      fetchTenantFeedback(operatorTenant, 200)
+        .then((all) => {
+          const filtered = all.filter(
+            (item) => (selectedSite === 'all' || item.site === selectedSite) && (minRating === 0 || item.rating >= minRating),
+          );
+          setItems(filtered);
+          setAvgRating(
+            filtered.length ? Number((filtered.reduce((sum, item) => sum + item.rating, 0) / filtered.length).toFixed(1)) : 0,
+          );
+          setAvailableSites([...new Set(all.map((item) => item.site).filter(Boolean))].sort());
+        })
+        .catch((e: Error) => {
+          setForbidden(isForbidden(e));
+          setError(e.message);
+        })
+        .finally(() => setFetching(false));
+      return;
+    }
     const params = new URLSearchParams({ source: 'real', top: '200', tenantRealm: selectedTenantRealm });
     if (selectedSite !== 'all') params.set('site', selectedSite);
     if (minRating > 0) params.set('minRating', String(minRating));
     fetch(`/api/feedback?${params}`)
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e: { error?: string }) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw await responseFailure(r);
         return r.json();
       })
       .then((data: FeedbackApiResponse) => {
@@ -110,9 +151,12 @@ export function Feedback() {
         setAvgRating(data.averageRating ?? 0);
         if (data.availableSites) setAvailableSites(data.availableSites);
       })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [selectedTenantRealm, selectedSite, minRating]);
+      .catch((e: Error) => {
+        setForbidden(isForbidden(e));
+        setError(e.message);
+      })
+      .finally(() => setFetching(false));
+  }, [admin, reader.connected, selectedTenantRealm, selectedSite, minRating]);
 
   useEffect(() => {
     fetchFeedback();
@@ -126,6 +170,10 @@ export function Feedback() {
   });
 
   const selectedTenantName = tenants.find((t) => t.realm === selectedTenantRealm)?.name ?? selectedTenantRealm;
+
+  if (forbidden || reader.missingRole) {
+    return <MissingRoleState page="Feedback" roleName="feedback-reader" />;
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>

@@ -16,17 +16,22 @@ items:
       TENANT_WEB_APP_CLIENT_ID: tenant-management-webapp
       TENANT_WEB_APP_HOST: 'https://tenant-management-webapp-core-services-dev.os99.gov.ab.ca'
       SUBSCRIBER_APP_HOST: 'https://subscriber-app-core-services-dev.os99.gov.ab.ca'
+      FORM_APP_HOST: 'https://form.adsp-dev.gov.ab.ca'
+      FORM_ADMIN_APP_HOST: 'https://form-admin.adsp-dev.gov.ab.ca'
       API_APP_HOST: 'https://api-core-services-dev.os99.gov.ab.ca'
       CLIENT_SECRET_ROTATION_RUNBOOK_URL: 'https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5230921156/Runbook+Client+secret+rotation+in+Keycloak+manual+steps'
       CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: tenant-client-secret-rotation-scope-admin
       CLIENT_SECRET_ROTATION_NOTICE_JOB_ENABLED: 'false'
       CLIENT_SECRET_ROTATION_NOTICE_JOB_SCHEDULE: '0 15 * * *'
       BROKER_SECRET_ROTATION_JOB_ENABLED: 'false'
+      BROKER_SECRET_ROTATION_JOB_SCHEDULE: '*/5 * * * *'
+      BROKER_SECRET_ROTATION_MAX_AGE_DAYS: '1'
       SECRET_ROTATION_CLIENT_ID: client-secret-rotation
       TOKEN_HANDLER_UNIFIED_WORKSPACE_CLIENT_ID: ''
       TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS: ''
       TENANT_CREATION_LIMIT_PER_USER: '3'
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      TENANT_METRICS_GATEWAY_URL: https://tenant-metrics-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca
       LOG_LEVEL: info
   - apiVersion: v1
     kind: Secret

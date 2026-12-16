@@ -4,3 +4,6 @@ export * from './validation';
 export * from './marker';
 export * from './caller';
 export * from './verifier';
+export * from './lookups';
+export * from './authorizer';
+export * from './mode';

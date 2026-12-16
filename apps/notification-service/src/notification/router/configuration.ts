@@ -1,4 +1,4 @@
-import { AdspId, isAllowedUser, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import { AdspId, hasServiceRole, isAllowedTenant, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError, NotFoundError } from '@core-services/core-common';
 import { RequestHandler } from 'express';
 import * as HttpStatusCodes from 'http-status-codes';
@@ -22,7 +22,10 @@ export const TYPE_DEFINITION_SOURCES = ['tenant', 'core'];
 export const CONTACT_FIELDS = ['contactEmail', 'phoneNumber', 'supportInstructions'];
 
 function assertNotificationAdmin(user: User, tenantId: AdspId, operation: string): void {
-  if (!isAllowedUser(user, tenantId, [ServiceUserRoles.SubscriptionAdmin, ConfigurationAdminRole], true)) {
+  if (
+    !isAllowedTenant(user, tenantId, true) ||
+    !hasServiceRole(user, [ServiceUserRoles.SubscriptionAdmin, ConfigurationAdminRole])
+  ) {
     throw new UnauthorizedUserError(operation, user);
   }
 }

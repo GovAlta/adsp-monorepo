@@ -15,9 +15,7 @@ jest.mock('../TenantConnectionsContext', () => ({
 const session: SessionResponse = {
   authenticated: true,
   user: { sub: 'user-1', email: 'pat@gov.ab.ca', name: 'Pat' },
-  platformRoles: [],
   tenants: [],
-  shell: 'authenticated',
   platformRole: 'none',
 };
 
@@ -61,7 +59,7 @@ describe('MyTenants', () => {
 
   test('shows platform users the tenants they are not a member of under Other Tenants', async () => {
     await renderMyTenants(
-      { platformRole: 'operator', shell: 'operator' },
+      { platformRole: 'operator' },
       {
         tenants: [
           { id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin },

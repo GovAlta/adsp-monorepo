@@ -12,17 +12,8 @@ const KEYCLOAK_BUILT_IN_CLIENTS = [
 ];
 const PLATFORM_CLIENT_PREFIX = 'urn:ads:platform:';
 
-/**
- * An app is registrable only if users sign in to it in a browser, so its tokens carry its own azp and its users'
- * client roles. A client with a service account also gets tokens for itself, which have no user. In a tenant realm,
- * the clients that ADSP creates in every realm, such as TMW's, are reserved: only a core registration covers them.
- * In the core realm, core admins register those platform apps.
- */
-export function isRegistrableClient(
-  { clientId, bearerOnly, protocol, standardFlowEnabled, implicitFlowEnabled, serviceAccountsEnabled }: RealmClient,
-  { inCore }: { inCore: boolean },
-): boolean {
-  // The environment can override the IDs of the TMW and subscriber app clients, as dev does.
+// The environment can override the IDs of the TMW and subscriber app clients, as dev does.
+function isReservedClientId(clientId: string): boolean {
   const platformClients = [
     'api-app-client',
     'adsp-cli',
@@ -30,12 +21,26 @@ export function isRegistrableClient(
     environment.TENANT_WEB_APP_CLIENT_ID,
     environment.SUBSCRIBER_APP_CLIENT_ID,
   ];
+  return clientId.startsWith(PLATFORM_CLIENT_PREFIX) || platformClients.includes(clientId);
+}
+
+/**
+ * An app is registrable only if users sign in to it in a browser, so its tokens carry its own azp and its users'
+ * client roles. A client with a service account also gets tokens for itself, which have no user. The clients that
+ * ADSP creates in every realm, such as TMW's, have reserved IDs. In the core realm, core admins register only those
+ * platform apps. In a tenant realm, tenant admins register only the other clients. So a core registration and a
+ * tenant registration never share a client ID.
+ */
+export function isRegistrableClient(
+  { clientId, bearerOnly, protocol, standardFlowEnabled, implicitFlowEnabled, serviceAccountsEnabled }: RealmClient,
+  { inCore }: { inCore: boolean },
+): boolean {
   return (
     !bearerOnly &&
     protocol === 'openid-connect' &&
     (standardFlowEnabled || implicitFlowEnabled) &&
     !serviceAccountsEnabled &&
     !KEYCLOAK_BUILT_IN_CLIENTS.includes(clientId) &&
-    (inCore || (!clientId.startsWith(PLATFORM_CLIENT_PREFIX) && !platformClients.includes(clientId)))
+    inCore === isReservedClientId(clientId)
   );
 }

@@ -117,7 +117,7 @@ export function Announcements({ session }: AnnouncementsProps) {
         const body = await r.json().catch(() => null);
         if (body?.detail?.includes('HTTP 403')) {
           throw new Error(
-            "Your account doesn't have write access to Announcements configuration yet. Ask the platform team to grant the configuration-admin role on configuration-service.",
+            "The workspace service account doesn't have write access to Announcements configuration yet. Ask the platform team to grant it the configuration-admin role on configuration-service.",
           );
         }
         throw new Error(errorMessage(r.status, body));
@@ -144,7 +144,7 @@ export function Announcements({ session }: AnnouncementsProps) {
     const body = await r.json().catch(() => null);
     if (!r.ok) {
       if (body?.detail?.includes('HTTP 403')) {
-        return "Your account doesn't have permission to send events yet. Ask the platform team to grant the event-sender role on event-service.";
+        return "The workspace service account doesn't have permission to send events yet. Ask the platform team to grant it the event-sender role on event-service.";
       }
       return errorMessage(r.status, body);
     }
@@ -154,9 +154,16 @@ export function Announcements({ session }: AnnouncementsProps) {
 
   const handleDelete = async () => {
     if (!pendingDeleteId) return;
-    await apiFetch(`/api/announcements/${pendingDeleteId}`, { method: 'DELETE' });
+    let failure: string | null = null;
+    try {
+      const r = await apiFetch(`/api/announcements/${pendingDeleteId}`, { method: 'DELETE' });
+      if (!r.ok) throw new Error(await responseError(r));
+    } catch (e: unknown) {
+      failure = (e as Error).message;
+    }
     setPendingDeleteId(null);
     fetchAll();
+    if (failure) setError(failure);
   };
 
   const titleTooLong = form.title.length > TITLE_MAX_LENGTH;

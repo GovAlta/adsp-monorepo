@@ -43,6 +43,10 @@ parameters:
     description: Set to on to let the adsp-proxy-lock NetworkPolicy isolate the API pods so only the ADSP proxy can reach them.
     displayName: Proxy Lock
     value: "off"
+  - name: REPLICAS
+    description: Number of API pods. uat and production run 3; dev overrides it in .openshift/environments/dev.
+    displayName: Replicas
+    value: '3'
 objects:
   # File AV Scanner Objects
 
@@ -306,7 +310,7 @@ objects:
             }
           ]
     spec:
-      replicas: 3
+      replicas: ${{REPLICAS}}
       selector:
         matchLabels:
           app: ${APP_NAME}
@@ -364,6 +368,10 @@ objects:
                 - containerPort: 3333
                   name: http
                   protocol: TCP
+              volumeMounts:
+                - name: pod-labels
+                  mountPath: /etc/podinfo
+                  readOnly: true
               resources:
                 limits:
                   cpu: 100m
@@ -393,6 +401,13 @@ objects:
                 periodSeconds: 60
                 successThreshold: 1
                 failureThreshold: 5
+          volumes:
+            - name: pod-labels
+              downwardAPI:
+                items:
+                  - path: labels
+                    fieldRef:
+                      fieldPath: metadata.labels
           dnsPolicy: ClusterFirst
           restartPolicy: Always
           schedulerName: default-scheduler

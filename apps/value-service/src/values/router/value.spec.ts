@@ -27,6 +27,7 @@ jest.mock('../jobs/serviceMetricRollupRun', () => ({
 
 describe('event router', () => {
   const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+  const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
 
   const loggerMock = {
     debug: jest.fn(),
@@ -222,6 +223,52 @@ describe('event router', () => {
         next
       );
     });
+
+    it('can pass for proxy-authorized tenant user without roles.', (done) => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const req = {
+        user: {
+          roles: [],
+          isCore: false,
+          tenantId,
+          isProxyAuthorized: true,
+        },
+        body: {},
+      } as Request;
+
+      const next = (err) => {
+        expect(err).toBeFalsy();
+        expect(req['tenantId']).toBe(tenantId);
+        done();
+      };
+
+      assertUserCanWrite(req, {} as Response, next);
+    });
+
+    it('can fail for proxy-authorized user of another tenant.', (done) => {
+      const next = (error) => {
+        try {
+          expect(error).toBeInstanceOf(UnauthorizedUserError);
+          done();
+        } catch (err) {
+          done(err);
+        }
+      };
+      assertUserCanWrite(
+        {
+          user: {
+            roles: [],
+            isCore: false,
+            tenantId: otherTenantId,
+            isProxyAuthorized: true,
+          },
+          tenant: { id: tenantId },
+          body: {},
+        } as Request,
+        {} as Response,
+        next
+      );
+    });
   });
 
   describe('can create router', () => {
@@ -324,6 +371,58 @@ describe('event router', () => {
       );
 
       expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(repository.countDistinct).not.toHaveBeenCalled();
+    });
+
+    it('counts for a proxy-authorized user without roles', async () => {
+      const repository = { countDistinct: jest.fn().mockResolvedValue(3) };
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId, id: 'test-app', roles: [], isProxyAuthorized: true },
+        query: {
+          namespace: 'test-service',
+          contextKey: 'testId',
+          intervalMin: '2026-10-01T00:00:00.000Z',
+          intervalMax: '2026-11-01T00:00:00.000Z',
+        },
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      await countDistinctEventResources(repository as never, sources)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(repository.countDistinct).toHaveBeenCalledWith(
+        expect.objectContaining({ namespace: 'test-service', names: ['test-created', 'test-updated'] }),
+      );
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ count: 3 }));
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      const repository = { countDistinct: jest.fn() };
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId: otherTenantId, id: 'test-app', roles: [], isProxyAuthorized: true },
+        query: {
+          namespace: 'test-service',
+          contextKey: 'testId',
+          intervalMin: '2026-10-01T00:00:00.000Z',
+          intervalMax: '2026-11-01T00:00:00.000Z',
+        },
+      };
+      const next = jest.fn();
+
+      await countDistinctEventResources(repository as never, sources)(
+        req as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
       expect(repository.countDistinct).not.toHaveBeenCalled();
     });
   });
@@ -480,6 +579,16 @@ describe('event router', () => {
       expect(jobRepositoryMock.create).not.toHaveBeenCalled();
     });
 
+    it('accepts a proxy-authorized tenant user without roles, scoped to their own tenant', async () => {
+      await handle(
+        { ...tenantWriter, roles: [], isProxyAuthorized: true },
+        { start: '2026-08-23', tenantId: 'urn:ads:platform:tenant-service:v2:/tenants/other' },
+      );
+
+      expect(jobRepositoryMock.create).toHaveBeenCalledWith(expect.objectContaining({ tenant: tenantId.toString() }));
+      expect(jobRepositoryMock.findActiveOverlap).toHaveBeenCalledWith(expect.anything(), tenantId.toString());
+    });
+
     it('rejects the current or a future day', async () => {
       const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       const { next } = await handle(coreWriter, { start: tomorrow, end: tomorrow });
@@ -576,6 +685,13 @@ describe('event router', () => {
       jobRepositoryMock.get.mockResolvedValueOnce(job);
       const { next } = await handle({ id: 'other', isCore: false, tenantId, roles: [ServiceUserRoles.Reader] });
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('rejects a proxy-authorized user without roles who did not create the job', async () => {
+      jobRepositoryMock.get.mockResolvedValueOnce(job);
+      const { res, next } = await handle({ id: 'other', isCore: false, tenantId, roles: [], isProxyAuthorized: true });
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(res.send).not.toHaveBeenCalled();
     });
 
     it('hides a job of another tenant as not found', async () => {
@@ -887,6 +1003,61 @@ describe('event router', () => {
       expect(res.send).not.toHaveBeenCalled();
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
+    it('can read value for proxy-authorized user without roles', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        params: { namespace: 'test-service', name: 'test-value' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+      const value = {};
+      repositoryMock.readValues.mockResolvedValueOnce({
+        results: [{ timestamp: new Date(), context: {}, correlationId: null, value }],
+      });
+      const handler = readValue(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          'test-service': expect.objectContaining({
+            'test-value': expect.arrayContaining([expect.objectContaining({ value })]),
+          }),
+        })
+      );
+    });
+    it('can call next with unauthorized for proxy-authorized user of another tenant', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId: otherTenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        params: { namespace: 'test-service', name: 'test-value' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+      const handler = readValue(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
   });
 
   describe('countValue', () => {
@@ -992,6 +1163,60 @@ describe('event router', () => {
           tenantId,
           id: 'test-reader',
           roles: [],
+        },
+        params: { namespace: 'test-service', name: 'test-value' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      const handler = countValue(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('can count value for proxy-authorized user without roles', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        params: { namespace: 'test-service', name: 'test-value' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      repositoryMock.countValues.mockResolvedValueOnce(12);
+      const handler = countValue(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          count: 12,
+        })
+      );
+    });
+
+    it('can call next with unauthorized for proxy-authorized user of another tenant', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId: otherTenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
         },
         params: { namespace: 'test-service', name: 'test-value' },
         query: {},
@@ -1422,6 +1647,57 @@ describe('event router', () => {
       expect(res.send).not.toHaveBeenCalled();
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
+
+    it('can read metrics for proxy-authorized user without roles', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        params: { namespace: 'test-service', name: 'test-value', metric: 'count' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      const metrics = { count: { name: 'count', values: [] } };
+      repositoryMock.readMetrics.mockResolvedValueOnce(metrics);
+      const handler = readMetrics(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(metrics);
+    });
+
+    it('can call next for proxy-authorized user of another tenant', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId: otherTenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        params: { namespace: 'test-service', name: 'test-value', metric: 'count' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      const handler = readMetrics(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
   });
 
   describe('readMetric', () => {
@@ -1522,6 +1798,57 @@ describe('event router', () => {
           tenantId,
           id: 'test-reader',
           roles: [],
+        },
+        params: { namespace: 'test-service', name: 'test-value', metric: 'count' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      const handler = readMetric(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('can read metric for proxy-authorized user without roles', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        params: { namespace: 'test-service', name: 'test-value', metric: 'count' },
+        query: {},
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      const metric = { name: 'count', values: [] };
+      repositoryMock.readMetric.mockResolvedValueOnce(metric);
+      const handler = readMetric(repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(metric);
+    });
+
+    it('can call next for proxy-authorized user of another tenant', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId: otherTenantId,
+          id: 'test-app',
+          roles: [],
+          isProxyAuthorized: true,
         },
         params: { namespace: 'test-service', name: 'test-value', metric: 'count' },
         query: {},

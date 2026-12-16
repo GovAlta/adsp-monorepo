@@ -4,7 +4,7 @@ import { Grant, GrantStore, toGrants } from './grants';
 import { MembershipsClient } from './memberships';
 import { CoreOidcClient } from './oidc';
 import { SESSION_COOKIE } from './session';
-import { TokenSet } from './types';
+import { GatewayUser, TokenSet } from './types';
 
 const LOG_CONTEXT = { context: 'GatewayAccess' };
 // The access token is refreshed when it has less than this left, so the memberships call doesn't use an expired one.
@@ -28,6 +28,8 @@ interface AccessHandlerProps {
   viewerRole: string;
   recheckMs: number;
   grantTtlMs: number;
+  // After each check: puts the user on the tenant Grafana teams of their grants (CS-6055). A failure is logged only.
+  onGrantsChecked?: (user: GatewayUser, grants: Grant[]) => Promise<void>;
 }
 
 // A browser opening a page, rather than a script call from Grafana.
@@ -82,6 +84,7 @@ export function createAccessHandler({
   viewerRole,
   recheckMs,
   grantTtlMs,
+  onGrantsChecked,
 }: AccessHandlerProps): RequestHandler {
   // Requests of the same session wait for one check instead of each calling Keycloak and tenant service.
   const checks = new Map<string, Promise<CheckResult>>();
@@ -117,15 +120,25 @@ export function createAccessHandler({
   }
 
   async function check(
-    login: string,
+    user: GatewayUser,
     sessionTokens: TokenSet,
     previous: Grant[],
     reloadTokens: () => Promise<TokenSet | undefined>,
   ): Promise<CheckResult> {
     const tokens = await freshTokens(sessionTokens, reloadTokens);
     const checkedAt = Date.now();
+    const { login } = user;
     const grants = toGrants(await memberships.findMemberships(tokens.accessToken), viewerRole, checkedAt, grantTtlMs);
     await grantStore.save(login, grants, grantTtlMs);
+    if (onGrantsChecked) {
+      // Folder access in tenant Grafana follows the grants; a Grafana outage doesn't hold up the request.
+      await onGrantsChecked(user, grants).catch((err) =>
+        logger.warn(`Failed to update the tenant Grafana teams of ${login}: ${err.message}`, {
+          ...LOG_CONTEXT,
+          user: login,
+        }),
+      );
+    }
 
     const before = new Set(previous.map(({ tenantId }) => tenantId));
     const after = new Set(grants.map(({ tenantId }) => tenantId));
@@ -152,7 +165,7 @@ export function createAccessHandler({
       try {
         let pending = checks.get(req.sessionID);
         if (!pending) {
-          pending = check(user.login, req.session.tokens, req.session.grants ?? [], () => storedTokens(req))
+          pending = check(user, req.session.tokens, req.session.grants ?? [], () => storedTokens(req))
             .then(async (result) => {
               // Saved before the check is let go, so the session's next request reads the new tokens instead of
               // refreshing the old ones again.

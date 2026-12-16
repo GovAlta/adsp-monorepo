@@ -97,7 +97,7 @@ const DOCUMENTATION: Array<Omit<CatalogueEntry, 'category' | 'access'>> = [
     id: 'docs-architecture',
     name: 'Architecture Docs',
     description: 'How the platform services fit together.',
-    url: 'https://govalta.github.io/adsp-monorepo/platform/',
+    url: 'https://govalta.github.io/adsp-monorepo/architecture.html',
   },
 ];
 

@@ -6,6 +6,7 @@ import {
   CORE_REGISTERING_TENANT,
   emptyCatalogue,
   TENANT_ADMIN_ROLE,
+  TenantScope,
 } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import * as express from 'express';
@@ -54,6 +55,7 @@ describe('application registration router', () => {
     { id: 'k6', clientId: 'urn:ads:platform:tenant-admin-app', bearerOnly: false, roles: [] },
     { id: 'k7', clientId: 'account', bearerOnly: false, roles: [] },
     { id: 'k8', clientId: 'intake-worker', serviceAccountsEnabled: true, roles: ['worker'] },
+    { id: 'k9', clientId: 'urn:ads:platform:form-admin-app', bearerOnly: false, roles: ['form-reviewer'] },
   ];
 
   // A tenant registration applies in its registering tenant, so the default scope follows registeringTenantId.
@@ -75,6 +77,14 @@ describe('application registration router', () => {
     enabled: true,
     roles: { 'form-reviewer': ['formDefinition.read'] },
     lastChange: { userId: 'u-0', userName: 'Earlier Admin', at: earlier },
+  });
+  // Only a reserved client ID can have a core registration.
+  const PLATFORM_FORM_ADMIN_APP = 'urn:ads:platform:form-admin-app';
+  const coreFormAdminApp = (tenantScope: TenantScope): ApplicationRegistration => ({
+    ...formAdminApp(),
+    clientId: PLATFORM_FORM_ADMIN_APP,
+    registeringTenantId: core,
+    tenantScope,
   });
 
   // An in-memory registry with the store's semantics: change applies to one registering tenant's client.
@@ -230,6 +240,11 @@ describe('application registration router', () => {
     it('returns the platform app clients of the core realm to a core adsp-admin', async () => {
       const res = await api(coreAdmin).get(`${REGISTRATION_API_PATH}/clients`).expect(200);
       expect(res.body.clients.map(({ clientId }) => clientId)).toContain('urn:ads:platform:tenant-admin-app');
+    });
+
+    it('returns no client whose ID is not reserved to a core adsp-admin', async () => {
+      const res = await api(coreAdmin).get(`${REGISTRATION_API_PATH}/clients`).expect(200);
+      expect(res.body.clients.map(({ clientId }) => clientId)).not.toContain('form-admin-app');
     });
   });
 
@@ -410,6 +425,15 @@ describe('application registration router', () => {
       expect(registry.map(({ registeringTenantId }) => registeringTenantId)).toEqual([core, acme]);
     });
 
+    it('responds 400 when a core admin registers a client whose ID is not reserved, and stores nothing', async () => {
+      const res = await api(coreAdmin)
+        .post(`${REGISTRATION_API_PATH}/registrations`)
+        .send({ clientId: 'form-admin-app', roles: {}, tenantScope: { type: 'all' } })
+        .expect(400);
+      expect(res.body.errorMessage).toContain("Client 'form-admin-app' cannot be registered.");
+      expect(stored(core, 'form-admin-app')).toBeUndefined();
+    });
+
     it('responds 409 when a core create applies in a tenant that registered the client', async () => {
       registry = [registrationOf('urn:ads:platform:tenant-admin-app', { registeringTenantId: beta })];
       await api(coreAdmin)
@@ -567,15 +591,12 @@ describe('application registration router', () => {
     });
 
     it('responds 409 when a core update widens the scope to a tenant that registered the client', async () => {
-      const coreRegistration = {
-        ...formAdminApp(),
-        registeringTenantId: core,
-        tenantScope: { type: 'selected' as const, tenantIds: [] },
-      };
-      const betaRegistration = registrationOf('form-admin-app', { registeringTenantId: beta });
+      // Data stored before the reserved-ID rule, or under other reserved IDs: the overlap check still applies.
+      const coreRegistration = coreFormAdminApp({ type: 'selected', tenantIds: [] });
+      const betaRegistration = registrationOf(PLATFORM_FORM_ADMIN_APP, { registeringTenantId: beta });
       registry = [coreRegistration, betaRegistration];
       await api(coreAdmin)
-        .put(`${REGISTRATION_API_PATH}/registrations/form-admin-app`)
+        .put(`${REGISTRATION_API_PATH}/registrations/${encodeURIComponent(PLATFORM_FORM_ADMIN_APP)}`)
         .send({
           enabled: true,
           roles: formAdminApp().roles,
@@ -587,9 +608,9 @@ describe('application registration router', () => {
     });
 
     it('accepts a core update that keeps the same scope, which is no overlap with itself', async () => {
-      registry = [{ ...formAdminApp(), registeringTenantId: core, tenantScope: { type: 'all' } }];
+      registry = [coreFormAdminApp({ type: 'all' })];
       await api(coreAdmin)
-        .put(`${REGISTRATION_API_PATH}/registrations/form-admin-app`)
+        .put(`${REGISTRATION_API_PATH}/registrations/${encodeURIComponent(PLATFORM_FORM_ADMIN_APP)}`)
         .send({
           enabled: true,
           roles: formAdminApp().roles,
@@ -600,9 +621,9 @@ describe('application registration router', () => {
     });
 
     it('stores the new scope of a core registration', async () => {
-      registry = [{ ...formAdminApp(), registeringTenantId: core, tenantScope: { type: 'selected', tenantIds: [] } }];
+      registry = [coreFormAdminApp({ type: 'selected', tenantIds: [] })];
       await api(coreAdmin)
-        .put(`${REGISTRATION_API_PATH}/registrations/form-admin-app`)
+        .put(`${REGISTRATION_API_PATH}/registrations/${encodeURIComponent(PLATFORM_FORM_ADMIN_APP)}`)
         .send({
           enabled: true,
           roles: formAdminApp().roles,
@@ -610,7 +631,7 @@ describe('application registration router', () => {
           tenantScope: { type: 'selected', tenantIds: [acme, beta] },
         })
         .expect(200);
-      expect(stored(core, 'form-admin-app').tenantScope).toEqual({ type: 'selected', tenantIds: [acme, beta] });
+      expect(stored(core, PLATFORM_FORM_ADMIN_APP).tenantScope).toEqual({ type: 'selected', tenantIds: [acme, beta] });
     });
 
     it('responds 409 when the registration changed after it was read', async () => {

@@ -1,17 +1,18 @@
 import type { Logger } from 'winston';
 import {
-  CORE_CLIENT_SECRET_ROTATION_MAX_AGE_DAYS,
-  CORE_CLIENT_SECRET_ROTATION_REALM_ALLOWLIST,
+  CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN,
   createCoreClientSecretRotationJob,
+  getCoreClientSecretRotationRealmAllowlist,
   scheduleCoreClientSecretRotationJob,
 } from './coreClientSecretRotation';
 
 describe('core client secret rotation job', () => {
+  const maxAgeDays = 30;
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } as unknown as Logger;
   const now = new Date('2026-12-10T18:00:00.000Z');
   const DAY_SECONDS = 24 * 60 * 60;
   const nowSeconds = Math.floor(now.getTime() / 1000);
-  const realm = CORE_CLIENT_SECRET_ROTATION_REALM_ALLOWLIST[0];
+  const realm = 'allowed-realm';
   const allowedTenant = { id: 'tenant-record-id', realm };
   const blockedTenant = { id: 'other-record-id', realm: 'other-realm' };
   const tenantRepository = { find: jest.fn() };
@@ -38,19 +39,24 @@ describe('core client secret rotation job', () => {
     attributes: { 'client.secret.creation.time': `${nowSeconds - secretAgeDays * DAY_SECONDS}` },
   });
 
-  const createJob = () =>
+  const createJob = (maxAge = maxAgeDays) =>
     createCoreClientSecretRotationJob({
       logger,
       tenantRepository,
       createKeycloak,
+      maxAgeDays: maxAge,
+      realmAllowlist: [realm],
       now: () => now,
     });
+
+  const createAllRealmsJob = () =>
+    createCoreClientSecretRotationJob({ logger, tenantRepository, createKeycloak, maxAgeDays, now: () => now });
 
   beforeEach(() => {
     jest.resetAllMocks();
     tenantRepository.find.mockResolvedValue([allowedTenant]);
     createKeycloak.mockResolvedValue(keycloak);
-    keycloak.findBrokerClient.mockResolvedValue(brokerClient(CORE_CLIENT_SECRET_ROTATION_MAX_AGE_DAYS + 2));
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(maxAgeDays + 2));
     keycloak.getCoreIdentityProvider.mockResolvedValue(idp());
     keycloak.getBrokerSecret.mockResolvedValue('new-secret');
   });
@@ -62,6 +68,56 @@ describe('core client secret rotation job', () => {
 
     expect(createKeycloak).toHaveBeenCalledTimes(1);
     expect(createKeycloak).toHaveBeenCalledWith(realm);
+  });
+
+  describe('realm selection', () => {
+    const tenants = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ id: `tenant-${i}`, realm: `realm-${i}` }));
+
+    it('processes every active realm without an allowlist', async () => {
+      tenantRepository.find.mockResolvedValue([blockedTenant, allowedTenant]);
+
+      await createAllRealmsJob()();
+
+      expect(createKeycloak.mock.calls).toEqual([['other-realm'], [realm]]);
+    });
+
+    it('rotates at most the per-run limit and leaves the rest for the next run', async () => {
+      tenantRepository.find.mockResolvedValue(tenants(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN + 2));
+
+      await createAllRealmsJob()();
+
+      expect(keycloak.rotateBrokerSecret).toHaveBeenCalledTimes(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
+      expect(createKeycloak).toHaveBeenCalledTimes(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('deferred=2.'), expect.anything());
+    });
+
+    it('does not count realms skipped as too young toward the limit', async () => {
+      const young = 3;
+      tenantRepository.find.mockResolvedValue(tenants(young + CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN + 1));
+      for (let i = 0; i < young; i++) {
+        keycloak.findBrokerClient.mockResolvedValueOnce(brokerClient(0));
+      }
+
+      await createAllRealmsJob()();
+
+      expect(keycloak.rotateBrokerSecret).toHaveBeenCalledTimes(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
+      expect(createKeycloak).toHaveBeenCalledTimes(young + CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.stringContaining(`rotated=${CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN}, skipped=${young}`),
+        expect.anything(),
+      );
+    });
+
+    it.each([
+      ['dev', 'https://access.adsp-dev.gov.ab.ca', undefined],
+      ['local', 'http://localhost:8080', undefined],
+      ['UAT', 'https://access-uat.alberta.ca', ['2ef492af-0a16-470b-9ea5-c8bfa7b08a7c']],
+      ['prod', 'https://access.alberta.ca', ['6b1dd8dc-fb74-4251-a5b8-7f0920dd4166']],
+      ['an unknown host', 'https://access.example.com', []],
+    ])('selects the realms for %s', (_name, keycloakUrl, expected) => {
+      expect(getCoreClientSecretRotationRealmAllowlist(keycloakUrl)).toEqual(expected);
+    });
   });
 
   it('does nothing when no tenant realm is allowlisted', async () => {
@@ -95,6 +151,30 @@ describe('core client secret rotation job', () => {
     await createJob()();
 
     expect(keycloak.rotateBrokerSecret).not.toHaveBeenCalled();
+  });
+
+  it('skips a secret one day younger than the configured maximum age', async () => {
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(maxAgeDays - 1));
+
+    await createJob()();
+
+    expect(keycloak.rotateBrokerSecret).not.toHaveBeenCalled();
+  });
+
+  it('rotates a secret exactly the configured maximum age', async () => {
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(maxAgeDays));
+
+    await createJob()();
+
+    expect(keycloak.rotateBrokerSecret).toHaveBeenCalledWith('broker-client-uuid');
+  });
+
+  it('rotates a new secret when the maximum age is 0', async () => {
+    keycloak.findBrokerClient.mockResolvedValue(brokerClient(0));
+
+    await createJob(0)();
+
+    expect(keycloak.rotateBrokerSecret).toHaveBeenCalledWith('broker-client-uuid');
   });
 
   it('rotates when the secret creation time is unknown', async () => {
@@ -233,7 +313,9 @@ describe('core client secret rotation job', () => {
 
       await createJob()();
 
-      expect(infoMessages().join('\n')).toContain('Not rotating: the secret is 0 day(s) old');
+      expect(infoMessages().join('\n')).toContain(
+        `Not rotating: the secret is 0 day(s) old and rotates at ${maxAgeDays}.`,
+      );
     });
 
     it.each([
@@ -283,12 +365,36 @@ describe('core client secret rotation job', () => {
     );
   });
 
+  it('schedules the job in Alberta time', () => {
+    // Assert the rule passed to node-schedule; the computed next run depends on the runner's time zone data.
+    const nodeSchedule = jest.requireActual<typeof import('node-schedule')>('node-schedule');
+    const scheduleJob = jest.spyOn(nodeSchedule, 'scheduleJob');
+
+    const job = scheduleCoreClientSecretRotationJob({
+      logger,
+      tenantRepository,
+      createKeycloak,
+      maxAgeDays,
+      cron: '0 5 * * *',
+    });
+    job.cancel();
+    const [scheduleArgs] = scheduleJob.mock.calls;
+    scheduleJob.mockRestore();
+
+    expect(scheduleArgs).toEqual([{ rule: '0 5 * * *', tz: 'America/Edmonton' }, expect.any(Function)]);
+    expect(logger.info).toHaveBeenCalledWith(
+      'BROKER-SECRET-ROTATION: scheduled job 0 5 * * * (America/Edmonton) for all active realms.',
+      expect.anything(),
+    );
+  });
+
   it('rejects an invalid cron expression', () => {
     expect(() =>
       scheduleCoreClientSecretRotationJob({
         logger,
         tenantRepository,
         createKeycloak,
+        maxAgeDays,
         cron: 'not a cron',
       }),
     ).toThrow('Invalid broker secret rotation schedule');

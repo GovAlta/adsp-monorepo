@@ -12,13 +12,13 @@ describe('AddRegistrationModal', () => {
   ];
 
   it('lets the admin search the client list', () => {
-    render(<AddRegistrationModal clients={clients} onCancel={jest.fn()} onContinue={jest.fn()} />);
+    render(<AddRegistrationModal mode="tenant" clients={clients} onCancel={jest.fn()} onContinue={jest.fn()} />);
 
     expect(goaElement('registration-add-client').getAttribute('filterable')).toBe('true');
   });
 
   it('tells the admin which Keycloak settings put a client in the list', () => {
-    render(<AddRegistrationModal clients={clients} onCancel={jest.fn()} onContinue={jest.fn()} />);
+    render(<AddRegistrationModal mode="tenant" clients={clients} onCancel={jest.fn()} onContinue={jest.fn()} />);
 
     expect(document.querySelector('goa-form-item').getAttribute('helptext')).toBe(
       'The list shows only clients that have Standard flow or Implicit flow on and Service accounts roles off in ' +
@@ -27,9 +27,31 @@ describe('AddRegistrationModal', () => {
     );
   });
 
+  it('tells a core admin that the list shows only clients with reserved IDs', () => {
+    render(<AddRegistrationModal mode="core" clients={clients} onCancel={jest.fn()} onContinue={jest.fn()} />);
+
+    expect(document.querySelector('goa-form-item').getAttribute('helptext')).toBe(
+      'The list shows only clients that have Standard flow or Implicit flow on and Service accounts roles off in ' +
+        'Keycloak, and that have a client ID reserved for ADSP platform apps, such as an ID that starts with ' +
+        "urn:ads:platform:. It does not show Keycloak's built-in clients or clients that have a registration.",
+    );
+  });
+
+  it('tells a core admin to create the client with its reserved ID when the list is empty', () => {
+    render(<AddRegistrationModal mode="core" clients={[]} onCancel={jest.fn()} onContinue={jest.fn()} />);
+
+    expect(
+      screen.getByText(
+        'No platform app client in the core realm can be registered. In Keycloak, create the client with its ' +
+          'reserved client ID, such as urn:ads:platform:form-app, with Standard flow on and Service accounts roles ' +
+          'off. Then create its client roles.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('continues with the selected client', () => {
     const onContinue = jest.fn();
-    render(<AddRegistrationModal clients={clients} onCancel={jest.fn()} onContinue={onContinue} />);
+    render(<AddRegistrationModal mode="tenant" clients={clients} onCancel={jest.fn()} onContinue={onContinue} />);
 
     fireEvent(
       goaElement('registration-add-client'),
@@ -41,7 +63,7 @@ describe('AddRegistrationModal', () => {
   });
 
   it('shows that the client list is loading', () => {
-    render(<AddRegistrationModal onCancel={jest.fn()} onContinue={jest.fn()} />);
+    render(<AddRegistrationModal mode="tenant" onCancel={jest.fn()} onContinue={jest.fn()} />);
 
     expect(goaElement('registration-add-loading')).toBeTruthy();
     expect(goaElement('registration-add-client')).toBeNull();
@@ -49,14 +71,21 @@ describe('AddRegistrationModal', () => {
   });
 
   it('shows why the client list could not load', () => {
-    render(<AddRegistrationModal error="Try again in a few minutes." onCancel={jest.fn()} onContinue={jest.fn()} />);
+    render(
+      <AddRegistrationModal
+        mode="tenant"
+        error="Try again in a few minutes."
+        onCancel={jest.fn()}
+        onContinue={jest.fn()}
+      />,
+    );
 
     expect(screen.getByText('Try again in a few minutes.')).toBeTruthy();
     expect(goaElement('registration-add-client')).toBeNull();
   });
 
   it('says that no client can be registered when the list is empty', () => {
-    render(<AddRegistrationModal clients={[]} onCancel={jest.fn()} onContinue={jest.fn()} />);
+    render(<AddRegistrationModal mode="tenant" clients={[]} onCancel={jest.fn()} onContinue={jest.fn()} />);
 
     expect(
       screen.getByText(

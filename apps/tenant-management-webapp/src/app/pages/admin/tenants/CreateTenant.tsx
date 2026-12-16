@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { selectSupportEmail } from '@store/config/selectors';
 
 import { GoabButton, GoabCallout, GoabInput, GoabFormItem, GoabButtonGroup } from '@abgov/react-components';
-import { CreateTenant } from '@store/tenant/actions';
+import { CreateTenant, FetchCreationLimit } from '@store/tenant/actions';
 import { RootState } from '@store/index';
 import GoALinkButton from '@components/LinkButton';
 import { Aside, Main, Page } from '@components/Html';
@@ -32,21 +31,27 @@ const CreateRealm = (): JSX.Element => {
     setIsLoaded((isLoaded) => !isLoaded);
   };
 
-  const { userInfo, isTenantCreated, tenantRealm, isInBeta, notifications, creationLimitMessage } = useSelector(
+  const { userInfo, isTenantCreated, tenantRealm, notifications, creationLimitMessage } = useSelector(
     (state: RootState) => ({
       userInfo: state.session.userInfo,
       isTenantCreated: state.tenant.isTenantCreated,
       tenantRealm: state.tenant.realm,
-      isInBeta: state.session.realmAccess?.roles?.includes('beta-tester'),
       notifications: state.notifications.notifications,
       creationLimitMessage: state.tenant.creationLimitMessage,
     }),
   );
-  const supportEmail = useSelector(selectSupportEmail);
+
+  const ready = userInfo !== undefined;
 
   useEffect(() => {
     dispatch(KeycloakCheckSSO('core'));
   }, [dispatch]);
+
+  useEffect(() => {
+    if (ready) {
+      dispatch(FetchCreationLimit());
+    }
+  }, [dispatch, ready]);
 
   useEffect(() => {
     setIsLoaded(true);
@@ -67,56 +72,56 @@ const CreateRealm = (): JSX.Element => {
     );
   };
 
+  const BackButton = () => (
+    <GoALinkButton
+      to=""
+      onClick={() => {
+        dispatch(TenantLogout());
+      }}
+      buttonType="secondary"
+    >
+      Back
+    </GoALinkButton>
+  );
+
   const TenantCreateView = () => {
     return (
       <>
-        <GoALinkButton
-          to=""
-          onClick={() => {
-            dispatch(TenantLogout());
-          }}
-          buttonType="secondary"
-        >
-          Back
-        </GoALinkButton>
-        <GoabButton
-          size="compact"
-          onClick={onCreateRealm}
-          disabled={name.length === 0 || !!creationLimitMessage}
-          testId="create-tenant-button"
-        >
+        <BackButton />
+        <GoabButton size="compact" onClick={onCreateRealm} disabled={name.length === 0} testId="create-tenant-button">
           Create tenant
         </GoabButton>
       </>
     );
   };
 
-  const ready = userInfo !== undefined;
-
   return (
     <Page ready={ready}>
-      {isInBeta ? (
-        <>
-          <Main>
-            {isTenantCreated ? (
-              <TenantCreated />
+      <Main>
+        {!ready ? null : isTenantCreated ? (
+          <TenantCreated />
+        ) : (
+          <>
+            <h2>Create tenant</h2>
+            <p>
+              Current user email: <b>{userInfo.email}</b>
+            </p>
+
+            {creationLimitMessage ? (
+              <>
+                <GoabCallout
+                  type="important"
+                  heading="Tenant creation limit reached"
+                  testId="tenant-creation-limit-callout"
+                >
+                  {creationLimitMessage}
+                </GoabCallout>
+                <GoabButtonGroup alignment="start">
+                  <BackButton />
+                </GoabButtonGroup>
+              </>
             ) : (
               <>
-                <h2>Create tenant</h2>
-                <p>
-                  Current user email: <b>{userInfo.email}</b>
-                </p>
-
-                {creationLimitMessage && (
-                  <GoabCallout
-                    type="important"
-                    heading="Tenant creation limit reached"
-                    testId="tenant-creation-limit-callout"
-                  >
-                    {creationLimitMessage}
-                  </GoabCallout>
-                )}
-
                 <GoabFormItem error={notifications[notifications.length - 1]?.message} label="Tenant name">
                   <GoabInput size="compact"
                     name="name"
@@ -137,28 +142,14 @@ const CreateRealm = (): JSX.Element => {
                 </GoabButtonGroup>
               </>
             )}
-          </Main>
-          <Aside>
-            <AsidePadding>
-              <SupportLinks />
-            </AsidePadding>
-          </Aside>
-        </>
-      ) : (
-        <Main>
-          <h1>Tenant creation failed</h1>
-          <p>
-            <b>{userInfo?.email}</b> does not have the "beta tester" role. You require the "beta-tester" role to create
-            a tenant.
-          </p>
-          <div style={{ marginBottom: '1.5rem' }}>
-            Please contact <a href={`mailto:${supportEmail}`}>{supportEmail}</a> for more information.
-          </div>
-          <GoALinkButton buttonType="primary" onClick={() => dispatch(TenantLogout())} to="">
-            Back to sign in page
-          </GoALinkButton>
-        </Main>
-      )}
+          </>
+        )}
+      </Main>
+      <Aside>
+        <AsidePadding>
+          <SupportLinks />
+        </AsidePadding>
+      </Aside>
     </Page>
   );
 };

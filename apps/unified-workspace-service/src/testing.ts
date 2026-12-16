@@ -1,4 +1,4 @@
-import type { PlatformRole } from './session/router';
+import type { PlatformRole } from './access';
 
 interface TestUserOptions {
   platformRole?: PlatformRole;
