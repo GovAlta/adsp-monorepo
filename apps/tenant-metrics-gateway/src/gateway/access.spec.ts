@@ -13,6 +13,7 @@ describe('access', () => {
   const oidcMock = { authorizationUrl: jest.fn(), exchangeCode: jest.fn(), refresh: jest.fn() };
   const membershipsMock = { findMemberships: jest.fn() };
   const grantStoreMock = { save: jest.fn(), find: jest.fn(), remove: jest.fn() };
+  const syncTeamsMock = jest.fn();
   const viewerRole = 'urn:ads:platform:tenant-metrics-gateway:tenant-metrics-viewer';
   const RECHECK_MS = 300000;
   const GRANT_TTL_MS = 600000;
@@ -51,6 +52,7 @@ describe('access', () => {
       viewerRole,
       recheckMs: RECHECK_MS,
       grantTtlMs: GRANT_TTL_MS,
+      onGrantsChecked: syncTeamsMock,
     });
     app.get('/gateway/status', access, getStatus);
     app.get('/d/usage', access, (_req, res) => res.send('dashboard'));
@@ -77,6 +79,7 @@ describe('access', () => {
     membershipsMock.findMemberships.mockReset();
     grantStoreMock.save.mockReset().mockResolvedValue(undefined);
     grantStoreMock.remove.mockReset().mockResolvedValue(undefined);
+    syncTeamsMock.mockReset().mockResolvedValue(undefined);
     slowResponse = Promise.resolve();
     slowReached = false;
   });
@@ -114,6 +117,30 @@ describe('access', () => {
         grants: [{ tenantId: 'a1', name: 'Tenant A', expiresInSeconds: 600 }],
       }),
     );
+  });
+
+  it("puts the user on their tenants' Grafana teams after each check, and off them when the role goes", async () => {
+    membershipsMock.findMemberships.mockResolvedValueOnce([asViewer]).mockResolvedValueOnce([withoutViewer]);
+    oidcMock.refresh.mockResolvedValueOnce({ accessToken: 'access-2', expiresAt: now + 2 * RECHECK_MS });
+    const agent = await signedIn();
+
+    await agent.get('/d/usage').set('Accept', 'text/html').expect(200);
+    now += RECHECK_MS;
+    await agent.get('/d/usage').set('Accept', 'text/html').expect(403);
+
+    const user = { sub: 'abc', login: 'core:abc', name: 'Tester' };
+    expect(syncTeamsMock).toHaveBeenNthCalledWith(1, user, [expect.objectContaining({ tenantId: 'a1' })]);
+    expect(syncTeamsMock).toHaveBeenNthCalledWith(2, user, []);
+  });
+
+  it("lets the user through when their Grafana teams can't be updated", async () => {
+    membershipsMock.findMemberships.mockResolvedValueOnce([asViewer]);
+    syncTeamsMock.mockRejectedValueOnce(new Error('Grafana unavailable'));
+    const agent = await signedIn();
+
+    await agent.get('/d/usage').set('Accept', 'text/html').expect(200, 'dashboard');
+
+    expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('Grafana unavailable'), expect.anything());
   });
 
   it('refuses a user without the viewer role in any tenant', async () => {
