@@ -8,8 +8,6 @@ import { TenantEntity } from '../models';
 import { TenantServiceRoles } from '../roles';
 import { createTenantRouter } from './tenant';
 
-jest.mock('../../keycloak', () => ({ createkcAdminClient: jest.fn() }));
-
 describe('createTenantRouter', () => {
   const repositoryMock = { find: jest.fn(), get: jest.fn() };
   const realmServiceMock = { findUserId: jest.fn(), deleteUserIdp: jest.fn() };

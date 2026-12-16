@@ -2,8 +2,14 @@ import type KcAdminClient from '@keycloak/keycloak-admin-client';
 import { Logger } from 'winston';
 import { environment } from '../environments/environment';
 import { MembershipReader, RealmService } from '../tenant';
-import { KeycloakRealmServiceImpl } from './keycloak';
+import {
+  createAllTenantRealmAdminScopes,
+  createTenantRealmAdminScopes,
+  TENANT_REALM_ADMIN_SETUP_SCOPE,
+} from './configuration';
+import { KeycloakRealmServiceImpl, TenantAdminScope } from './keycloak';
 import { createMembershipReader } from './membership';
+import { createScopedClientFactory, createScopeManager } from './realm-scope';
 import { createInitialAccessTokenFactory } from './registrar';
 
 interface Options {
@@ -96,6 +102,24 @@ interface RealmServiceProps {
   noticeJob?: { clientId: string; scopePrefix: string; scopeAdminClientId?: string; scopeAdminClientSecret?: string };
   membershipReader?: { clientId: string; scopePrefix: string };
   workspaceRegistrar?: { clientId: string; scopePrefix: string };
+  // Tenant realm admin tokens per realm; off, every token carries all the roles of the client.
+  realmAdminScoped?: boolean;
+}
+
+function createTenantAdminScope(logger: Logger): TenantAdminScope {
+  const clientId = environment.KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID;
+  const scopes = createScopeManager(logger, () =>
+    createkcAdminClient({ scopes: [TENANT_REALM_ADMIN_SETUP_SCOPE.name] }),
+  );
+  return {
+    clients: createScopedClientFactory({
+      manager: scopes,
+      createClient: (requested) => createkcAdminClient({ scopes: requested }),
+    }),
+    scopes,
+    definitionsFor: (scopeNames, realm) => createTenantRealmAdminScopes(scopeNames, realm, clientId),
+    allDefinitionsFor: (realm) => createAllTenantRealmAdminScopes(realm, clientId),
+  };
 }
 
 export function createKeycloakRealmService({
@@ -104,6 +128,7 @@ export function createKeycloakRealmService({
   noticeJob,
   membershipReader,
   workspaceRegistrar,
+  realmAdminScoped,
 }: RealmServiceProps): RealmService {
   const { scopeAdminClientId, scopeAdminClientSecret, ...job } = noticeJob ?? {};
   // Without its own client no scope is created: tenant-realm-admin can't create scopes in master.
@@ -122,5 +147,6 @@ export function createKeycloakRealmService({
     },
     membershipReader && { ...membershipReader, createAdminClient: createScopeAdminClient },
     workspaceRegistrar && { ...workspaceRegistrar, createAdminClient: createScopeAdminClient },
+    realmAdminScoped ? createTenantAdminScope(logger) : undefined,
   );
 }
