@@ -4,6 +4,9 @@ import * as util from 'util';
 
 dotenv.config();
 
+// An app host becomes redirect URIs (<host>/*) and a web origin, so a trailing slash would break both.
+const appHost = envalid.makeValidator<string>((value) => value.trim().replace(/\/+$/, ''));
+
 // Keycloak redirect URIs must be exact; plain http is only allowed for a server run on localhost.
 const callbackUrls = envalid.makeValidator<string[]>((value) => {
   const urls = value
@@ -46,6 +49,10 @@ export const environment = envalid.cleanEnv(
     SUBSCRIBER_APP_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:subscriber-app' }),
     TENANT_WEB_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     SUBSCRIBER_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
+    // Hosts of the Form App and Form Admin App, for the redirect URIs of their clients in new tenant realms. Without a
+    // host, a new realm gets no client for that app, because a default host would let another site get its tokens.
+    FORM_APP_HOST: appHost({ default: '', devDefault: 'http://localhost:4200' }),
+    FORM_ADMIN_APP_HOST: appHost({ default: '', devDefault: 'http://localhost:4200' }),
     API_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     // Comma separated. Production: only https://<public-url>/oauth/callback; dev and UAT also add the localhost one.
     // Deployed images set NODE_ENV=production, so there an unset value gives no redirect URIs, never a localhost one.
