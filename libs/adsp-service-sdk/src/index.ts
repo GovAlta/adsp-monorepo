@@ -3,6 +3,7 @@ import './trace/register';
 
 export {
   addTraceFormat,
+  createLogFormat,
   safeErrorFormat,
   adspId,
   AdspId,

@@ -37,7 +37,8 @@ objects:
                     {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="tenant-management-api"}
                       | json app_message="message"
                       | __error__=""
-                      | line_format "{{.app_message}}"
+                      | line_format `{{with fromJson .app_message}}{{if .message}}{{.level}}: {{.message}}{{end}}{{else}}{{.app_message}}{{end}}`
+                      | __error__=""
                       |~ `^(\x1b\[[0-9;]*m)?(critical|alert)(\x1b\[[0-9;]*m)?:[[:space:]]`
                       [1m]
                   )
@@ -58,7 +59,7 @@ objects:
                   operations may be unavailable or severely disrupted, potentially affecting
                   authentication and downstream tenant-scoped services.
                 first_steps: |
-                  1. Confirm the application message begins with critical: or alert: and identify whether the affected pod belongs to the API or job (purge, provisioning recovery and client secret rotation notices) deployment.
+                  1. Confirm the application level is critical or alert and identify whether the affected pod belongs to the API or job (purge, provisioning recovery and client secret rotation notices) deployment.
                   2. Check pod health and the dependency named in the log, especially MongoDB, Keycloak, Directory, Configuration, Event or Audit Service.
                   3. Do not retry provisioning or purge, or manually alter MongoDB or Keycloak, until partial-state and duplicate-resource risks are understood.
                 runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5234754912
@@ -69,7 +70,8 @@ objects:
                     {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="tenant-management-api"}
                       | json app_message="message"
                       | __error__=""
-                      | line_format "{{.app_message}}"
+                      | line_format `{{with fromJson .app_message}}{{if .message}}{{.level}}: {{.message}}{{end}}{{else}}{{.app_message}}{{end}}`
+                      | __error__=""
                       |~ `^(\x1b\[[0-9;]*m)?error(\x1b\[[0-9;]*m)?:[[:space:]]`
                       !~ `Failed to get tenants? with error: (Tenant with ID '[^']*' could not be found\.|Request must include (realm id or )?name criteria\.|tenant-service-admin role needed!)|Error creating new tenant Value not valid for Tenant name: This tenant name has already been used\.|Cannot find tenant associated with iss: https://[^ ]+/auth/realms/core( |$)`
                       [3m]
@@ -93,7 +95,7 @@ objects:
                   or a business outcome not yet excluded. An isolated Error does not establish an
                   after-hours outage.
                 first_steps: |
-                  1. Confirm the application message begins with error: and classify it as expected business validation, operational failure, dependency failure or tenant lifecycle partial failure.
+                  1. Confirm the application level is error and classify it as expected business validation, operational failure, dependency failure or tenant lifecycle partial failure.
                   2. Identify whether the affected pod belongs to the API or job (purge, provisioning recovery and client secret rotation notices) deployment, then check MongoDB, Keycloak and any named platform dependency.
                   3. For provisioning, archive, restore or purge failures, compare persisted tenant state with Keycloak state before any approved retry or recovery action.
                 runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5234492384

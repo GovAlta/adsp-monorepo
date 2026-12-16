@@ -1,9 +1,18 @@
-import { context as otelContext, trace as otelTrace } from '@opentelemetry/api';
+import { AsyncLocalStorage } from 'async_hooks';
+import type { Request } from 'express';
+import { context as otelContext, isSpanContextValid, trace as otelTrace } from '@opentelemetry/api';
+
 export const TRACE_PARENT_HEADER = 'traceparent';
 
+export const requestLogContext = new AsyncLocalStorage<{ request?: Request; traceId?: string }>();
+
+export function getActiveSpanContext() {
+  const span = otelTrace.getSpan(otelContext.active())?.spanContext();
+  return span && isSpanContextValid(span) ? span : undefined;
+}
+
 export function getContextTrace(): { toString(): string } | null {
-  const span = otelTrace.getSpan(otelContext.active());
-  const spanContext = span?.spanContext();
+  const spanContext = getActiveSpanContext();
   if (!spanContext) {
     return null;
   }

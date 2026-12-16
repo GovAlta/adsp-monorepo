@@ -1,16 +1,22 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import type { Logger } from 'winston';
 import { context as otelContext, trace as otelTrace, propagation, SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import type { Span, Tracer } from '@opentelemetry/api';
 import type { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
-import { TRACE_PARENT_HEADER } from './context';
+import { parseTraceParent } from '@opentelemetry/core';
+import { toTenantMetricLabel } from '../metrics/attributes';
+import { isLocalLogging } from '../utils/logger';
+import { getCapturedRouteLabel } from '../utils/route';
+import { getActiveSpanContext, requestLogContext, TRACE_PARENT_HEADER } from './context';
 import { createHttpServerTraceHandler } from './instrument';
 
 interface TraceHandlerOptions {
   logger: Logger;
   tracerProvider?: NodeTracerProvider;
 }
+
+const HEALTH_PROBE_PATHS = new Set(['/health', '/health/live', '/health/ready']);
 
 interface AxiosConfigWithSpan extends InternalAxiosRequestConfig {
   _otelClientSpan?: Span;
@@ -135,6 +141,36 @@ export function traceRequestInterceptor(config: InternalAxiosRequestConfig, trac
   return config;
 }
 
+function withRequestLogging(req: Request, res: Response, logger: Logger, next: () => void) {
+  const span = getActiveSpanContext();
+  const parent = req.headers[TRACE_PARENT_HEADER];
+  const traceId = span?.traceId ?? (typeof parent === 'string' ? parseTraceParent(parent)?.traceId : undefined);
+  const context = { request: req, traceId };
+  const isHealthProbe = req.method === 'GET' && HEALTH_PROBE_PATHS.has(req.path);
+
+  const complete = () => {
+    res.removeListener('finish', complete);
+    res.removeListener('close', complete);
+    context.request = undefined;
+    context.traceId = undefined;
+    const message = res.writableFinished ? 'HTTP request completed' : 'HTTP request aborted';
+    const metadata = {
+      method: req.method,
+      route: getCapturedRouteLabel(req),
+      statusCode: res.statusCode,
+      trace_id: traceId,
+      span_id: span?.spanId,
+      adsp_tenant_id: toTenantMetricLabel(req.tenant?.id ?? req.user?.tenantId),
+    };
+    const successfulProbe = isHealthProbe && res.writableFinished && res.statusCode >= 200 && res.statusCode < 300;
+    if (traceId && !successfulProbe) logger.info(message, metadata);
+    else logger.debug(message, metadata);
+  };
+  res.once('finish', complete);
+  res.once('close', complete);
+  requestLogContext.run(context, next);
+}
+
 export function createTraceHandler({ logger, tracerProvider }: TraceHandlerOptions): RequestHandler {
   const tracer = tracerProvider?.getTracer('adsp-service-sdk');
 
@@ -163,9 +199,13 @@ export function createTraceHandler({ logger, tracerProvider }: TraceHandlerOptio
   const requestMiddleware = tracerProvider
     ? createHttpServerTraceHandler(tracerProvider)
     : (_req, _res, next) => next();
+  const local = isLocalLogging();
 
   return function (req, res, next) {
     requestMiddleware(req, res, (err: unknown) => {
+      if (!err && !local) {
+        return withRequestLogging(req, res, logger, () => next(err));
+      }
       if (!err && req.originalUrl?.length > 1) {
         logger.debug(`${req.method}: ${req.originalUrl} from ${req.ip}`);
       }
