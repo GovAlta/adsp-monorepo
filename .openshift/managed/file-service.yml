@@ -368,6 +368,10 @@ objects:
                 - containerPort: 3333
                   name: http
                   protocol: TCP
+              volumeMounts:
+                - name: pod-labels
+                  mountPath: /etc/podinfo
+                  readOnly: true
               resources:
                 limits:
                   cpu: 100m
@@ -397,6 +401,13 @@ objects:
                 periodSeconds: 60
                 successThreshold: 1
                 failureThreshold: 5
+          volumes:
+            - name: pod-labels
+              downwardAPI:
+                items:
+                  - path: labels
+                    fieldRef:
+                      fieldPath: metadata.labels
           dnsPolicy: ClusterFirst
           restartPolicy: Always
           schedulerName: default-scheduler

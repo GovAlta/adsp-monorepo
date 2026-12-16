@@ -20,11 +20,17 @@ export {
 export {
   AssertCoreRole,
   AssertRole,
+  AUTHORIZATION_MODE_HEADER,
+  InvalidAuthorizationModeError,
+  isAllowedTenant,
   isAllowedUser,
   UnauthorizedUserError,
   hasRequiredRole,
+  hasServiceRole,
   authorize,
   formatUserForLog,
+  POD_LABELS_PATH,
+  REGISTERED_AUTHORIZATION_MODE,
 } from './access';
 export type { TokenProvider, User } from './access';
 export {
