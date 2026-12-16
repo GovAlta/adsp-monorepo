@@ -333,6 +333,41 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'X-WEBAUTH-USER: check:viewer' -H 'X
   http://localhost:3300/api/datasources                                                 # 403: a Viewer cannot add one
 ```
 
+## Platform trace links
+
+In platform Grafana, open a recent Tempo trace and expand a service span. The metric links open
+HTTP p95 latency and request rate by status for that service, from five minutes before the span to
+five minutes after it. They map `service.name` to `service_name` on `prometheus` (Thanos), not
+`cluster-prometheus`. These are service aggregates, not measurements of just that trace.
+
+**Logs are opt-in per environment.** All platform Grafana users who can query the datasource will
+have the same access to application logs. Do not enable it without approval for that audience.
+
+1. Confirm the OpenShift Loki gateway service name, its service CA and the application endpoint
+   `https://<service>.openshift-logging.svc:8080/api/logs/v1/application` with the logging team.
+2. Have the namespace admin arrange a dedicated log reader limited to `adsp-<env>` with
+   `cluster-logging-application-view` and supply its token in Secret `grafana-logs-token`, key `token`.
+   The stack grants no log permissions. Do not reuse the cluster metrics account or a personal token.
+3. Set `GRAFANA_LOKI_SERVICE=<service>` in that environment's `observability-stack.env` and deploy
+   via `render-stack.sh` as in the workflow. Restart Grafana after credential rotation. To disable,
+   remove the parameter, redeploy and revoke the log reader's access.
+
+With the SDK structured logging change deployed, use **Logs for this span** on a request that
+calls another service. The query searches the namespace for the trace ID within one minute either
+side of the span, including IDs inside the collector's `message` wrapper. Check that the returned
+logs have the same `trace_id` across services. No trace ID is indexed as a Loki label.
+
+**Latency to trace:** send several requests to an SDK service with tracing and metrics enabled.
+Allow for the SDK export interval (60s by default) and a collector scrape (30s). In **ADSP Service
+Overview → Top Routes by P95 Latency** or **Configuration Service Performance → P95 Latency by Method**,
+choose a recent time range and click an exemplar's `trace_id` to open that request in Tempo.
+The marker is an individual request, not the calculated p95. The panels use raw histogram buckets;
+recording rules do not carry exemplars. The collector exposes them via OpenMetrics and Prometheus
+stores them in a bounded buffer accessible through Thanos Query, not in historical Thanos blocks.
+For a missing marker check `/api/v1/query_exemplars` on Thanos Query with the raw bucket selector
+and the same time range. A retained exemplar cannot open a trace that was dropped or has expired.
+These links and data sources do not change tenant Grafana.
+
 ## Cluster metrics
 
 The `Cluster Prometheus` datasource (uid `cluster-prometheus`) reads pod, container and deployment

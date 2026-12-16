@@ -1,11 +1,18 @@
 import axios from 'axios';
 import { Request, Response } from 'express';
 import * as responseTime from 'response-time';
-import { context as otelContext, createContextKey } from '@opentelemetry/api';
+import { context as otelContext, createContextKey, trace, TraceFlags } from '@opentelemetry/api';
+import {
+  AggregationTemporality,
+  InMemoryMetricExporter,
+  MeterProvider,
+  PeriodicExportingMetricReader,
+} from '@opentelemetry/sdk-metrics';
 import { Logger } from 'winston';
 import { adspId } from '../utils';
 import { createMetricsHandler, writeMetrics } from './handler';
 import { benchmark } from './benchmark';
+import { HttpDurationExemplars, httpDurationExemplars } from './httpDurationExemplars';
 
 jest.mock('axios');
 const axiosMock = axios as jest.Mocked<typeof axios>;
@@ -204,6 +211,67 @@ describe('handler', () => {
           'http.response.status_code': 503,
         }),
       );
+    });
+
+    it('exports the slowest sampled request per HTTP series as an OTLP exemplar for one interval only', async () => {
+      const samples = new HttpDurationExemplars();
+      const reader = new PeriodicExportingMetricReader({
+        exporter: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE),
+      });
+      const provider = new MeterProvider({ readers: [reader] });
+      const collect = async () =>
+        new TextDecoder().decode(samples.serializeRequest((await reader.collect()).resourceMetrics));
+      httpDurationExemplars.set(provider, samples);
+      const active = jest.spyOn(trace, 'getActiveSpan');
+      const spanId = '0123456789abcdef';
+      const traceId = '0123456789abcdef0123456789abcdef';
+      let duration = 0;
+      responseTimeMock.mockImplementationOnce((fn) => (req, res) => fn(req, res, duration));
+
+      try {
+        const handler = await createMetricsHandler(
+          serviceId,
+          loggerMock,
+          tokenProviderMock,
+          directoryMock,
+          undefined,
+          provider,
+        );
+        function request(path: string, ms: number, id: string, traceFlags = TraceFlags.SAMPLED) {
+          duration = ms;
+          active.mockReturnValue(trace.wrapSpanContext({ traceId: id, spanId, traceFlags }));
+          const req = { method: 'GET', originalUrl: path, route: { path } };
+          const res: Partial<Response> = { statusCode: 200, on: jest.fn() };
+          handler(req as Request, res as Response, jest.fn());
+        }
+
+        const other = 'f'.repeat(32);
+        request('/items', 10, other);
+        request('/items', 420, traceId);
+        request('/items', 30, other);
+        request('/items', 500, other, TraceFlags.NONE);
+        request('/second', 50, other);
+        request('/health', 70, traceId);
+        request('/?ready=true', 90, traceId);
+        const payload = await collect();
+        const metrics = JSON.parse(payload).resourceMetrics[0].scopeMetrics[0].metrics;
+        const points = metrics.find((metric) => metric.name === 'http.server.request.duration').histogram.dataPoints;
+        expect(points).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              count: 4,
+              exemplars: [{ traceId, spanId, asDouble: 420, timeUnixNano: expect.stringMatching(/^\d{19}$/) }],
+            }),
+            expect.objectContaining({ exemplars: [expect.objectContaining({ traceId: other, asDouble: 50 })] }),
+          ]),
+        );
+        expect(points.filter((point) => point.exemplars)).toHaveLength(2);
+        expect(payload).not.toMatch(/"key":"(trace_id|span_id|traceId|spanId)"/);
+        expect(await collect()).not.toContain('exemplars');
+      } finally {
+        active.mockRestore();
+        await provider.shutdown();
+      }
     });
 
     it('schedules throttled writes in root context', async () => {

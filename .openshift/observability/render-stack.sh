@@ -45,4 +45,13 @@ jq '
     else empty end
 ' <<< "$rendered"
 
-echo "$rendered"
+jq -e '
+  first(.items[].spec.template.spec.containers[]?.env[]? | select(.name == "CLUSTER_LOKI_SERVICE") | .value) as $service
+  | if ($service // "") == "" then
+      del(.items[].spec.template.spec.containers[]?.env[]? | select(.name == "CLUSTER_LOKI_TOKEN"))
+      | (.items[] | select(.data["application-logs.yaml"]) | .data) |= (
+          del(.["application-logs.yaml"])
+          | .["tempo.yaml"] |= sub("datasourceUid: application-logs"; "datasourceUid: \"\""))
+    elif ($service | test("^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")) then .
+    else error("GRAFANA_LOKI_SERVICE must be a service name in openshift-logging") end
+' <<< "$rendered"

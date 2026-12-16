@@ -114,6 +114,12 @@ through amqp-connection-manager), with no service code.
 - Requests made with the default axios instance keep the SDK's own client spans; other HTTP clients get
   `<method> <host>` client spans, but only inside a trace.
 
+With both `metrics` and `tracing` configured, the SDK attaches the slowest sampled request per
+`http.server.request.duration` series in each export interval as an OTLP exemplar (up to 2,000 series
+per provider). The trace ID and span ID travel only on the exemplar, never as metric labels. Requests
+without a sampled local span and the collector-filtered `GET /` and `GET /health` still count towards
+the histogram but do not supply exemplars.
+
 Opt out of all auto-instrumentation, or of individual instrumentations (`http`, `express`, `mongoose`, `pg`,
 `redis`, `amqplib`):
 

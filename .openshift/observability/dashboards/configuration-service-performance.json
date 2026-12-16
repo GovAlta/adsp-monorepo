@@ -530,6 +530,7 @@
           "editorMode": "code",
           "expr": "histogram_quantile(0.95, sum by (http_request_method, le) (rate(http_server_request_duration_milliseconds_bucket{service_name=\"configuration-service\", adsp_tenant=~\"${tenant:pipe}\", http_route=~\"${route:pipe}\", http_request_method=~\"${method:pipe}\"}[5m])))",
           "legendFormat": "{{http_request_method}}",
+          "exemplar": true,
           "range": true,
           "refId": "A"
         }

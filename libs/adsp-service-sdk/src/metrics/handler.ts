@@ -12,6 +12,7 @@ import { RequestBenchmark, REQ_BENCHMARK } from './types';
 import { getContextTrace } from '../trace';
 import { captureRouteLabel, getCapturedRouteLabel } from '../utils/route';
 import { formatTenantAttribute, TENANT_METRIC_LABEL, toTenantMetricLabel } from './attributes';
+import { HTTP_DURATION, httpDurationExemplars } from './httpDurationExemplars';
 
 function resolveTenantId(req: Request, defaultTenantId?: AdspId): string | undefined {
   const tenantId = defaultTenantId || req.tenant?.id || req.user?.tenantId;
@@ -112,7 +113,8 @@ export async function createMetricsHandler(
   const requestCount = meter?.createCounter('http.server.request.count', {
     description: 'Total HTTP requests handled by the service.',
   });
-  const requestDuration = meter?.createHistogram('http.server.request.duration', {
+  const exemplars = httpDurationExemplars.get(meterProvider);
+  const requestDuration = meter?.createHistogram(HTTP_DURATION, {
     description: 'Duration of HTTP requests handled by the service.',
     unit: 'ms',
   });
@@ -127,6 +129,9 @@ export async function createMetricsHandler(
     const otelAttributes = getMetricAttributes(req, _res, defaultTenantId);
     requestCount?.add(1, otelAttributes);
     requestDuration?.record(time, otelAttributes);
+    if (exemplars && !(req.method === 'GET' && /^\/(?:health)?(?:\?|$)/.test(req.originalUrl))) {
+      exemplars.record(time, otelAttributes);
+    }
     errorCount?.add((_res.statusCode || 0) >= 500 ? 1 : 0, otelAttributes);
 
     // Write if there is a tenant context to the request.
