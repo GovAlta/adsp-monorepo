@@ -16,6 +16,7 @@ export interface RealmService {
   deleteRealm(tenant: Tenant): Promise<boolean>;
   createRealm(serviceClients: ServiceClient[], { name, realm, adminEmail }: Omit<Tenant, 'id'>): Promise<void>;
   findUserId(realm: string, email: string): Promise<string>;
+  findRealmRoles(realm: string): Promise<{ id?: string; name?: string }[]>;
   deleteUserIdp(userId: string, realm: string, idpName?: string): Promise<void>;
   checkUserDefaultIdpInCore(userId: string): Promise<boolean>;
 }

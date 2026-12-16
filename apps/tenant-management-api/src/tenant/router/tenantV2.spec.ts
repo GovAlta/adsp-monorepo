@@ -33,6 +33,7 @@ describe('createTenantV2Router', () => {
     deleteRealm: jest.fn(),
     deleteUserIdp: jest.fn(),
     findUserId: jest.fn(),
+    findRealmRoles: jest.fn(),
     checkUserDefaultIdpInCore: jest.fn(),
   };
 

@@ -6,15 +6,11 @@ import { Express, RequestHandler } from 'express';
 import { join } from 'path';
 import * as request from 'supertest';
 import { Logger } from 'winston';
-import { createkcAdminClient } from '../../keycloak';
 import { TenantEntity } from '../models';
 import { TenantServiceRoles } from '../roles';
 import { TenantCriteria } from '../types';
 import { createTenantRouter } from './tenant';
 import { createTenantV2Router } from './tenantV2';
-
-jest.mock('../../keycloak', () => ({ createkcAdminClient: jest.fn() }));
-const createkcAdminClientMock = createkcAdminClient as jest.MockedFunction<typeof createkcAdminClient>;
 
 // Requests allowed per 5 minutes by the rate limited routes.
 const RATE_LIMIT = 200;
@@ -39,6 +35,7 @@ describe('tenant routers documented behaviour', () => {
     enableRealm: jest.fn(),
     deleteRealm: jest.fn(),
     findUserId: jest.fn(),
+    findRealmRoles: jest.fn(),
     deleteUserIdp: jest.fn(),
     checkUserDefaultIdpInCore: jest.fn(),
   };
@@ -316,11 +313,10 @@ describe('tenant routers documented behaviour', () => {
 
     describe('GET /api/tenant/v1/realm/roles', () => {
       it('returns the realm roles of the tenant of a tenant-admin', async () => {
-        const find = jest.fn().mockResolvedValue([{ name: 'tenant-admin' }]);
-        createkcAdminClientMock.mockResolvedValue({ roles: { find } } as never);
+        realmServiceMock.findRealmRoles.mockResolvedValue([{ name: 'tenant-admin' }]);
         const res = await request(createApp(tenantAdmin)).get('/api/tenant/v1/realm/roles');
         expect(res.status).toBe(200);
-        expect(find).toHaveBeenCalledWith({ realm: 'test-realm' });
+        expect(realmServiceMock.findRealmRoles).toHaveBeenCalledWith('test-realm');
       });
 
       it('rejects a user without the tenant-admin role', async () => {
