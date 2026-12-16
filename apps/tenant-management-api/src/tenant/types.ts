@@ -17,6 +17,7 @@ export interface TenantCriteria {
   activeOnly?: boolean;
   excludeArchived?: boolean;
   statusEquals?: TenantStatus;
+  statusIn?: TenantStatus[];
   deletedBefore?: Date;
   createdBefore?: Date;
 }

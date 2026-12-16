@@ -686,13 +686,15 @@ components:
     tags:
       - Tenant service
     description: >
-      Search for active tenants; tenants that are still provisioning or archived are not included. No role is
-      required. Authenticated tenant users only find their own tenant; authenticated core users, including service
-      accounts, can find any tenant.
+      Search for tenants. Without a status filter, only active tenants are returned; tenants that are still
+      provisioning or archived are not included, and tenants with no stored status count as active. No role is
+      required for this default. Authenticated tenant users only find their own tenant; authenticated core users,
+      including service accounts, can find any active tenant.
 
 
-      Archived tenants are only returned when status is archived, which requires the core realm tenant-service-admin
-      role.
+      Use status to find tenants of one or more statuses, for example status=provisioning, status=active,provisioning,
+      or status=provisioning,active,archived for all tenants. Any status filter requires the core realm
+      tenant-service-admin role.
 
 
       Anonymous requests (without a valid bearer token) are allowed if they include the name or realm criteria, and
@@ -726,10 +728,21 @@ components:
         example: test.admin@gov.ab.ca
       - in: query
         name: status
+        style: form
+        explode: false
         schema:
-          type: string
-          enum: [active, archived]
-        description: Status of the tenants to find. Archived requires the core realm tenant-service-admin role.
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [provisioning, active, archived]
+        description: >
+          Comma-separated statuses of the tenants to find; tenants with any of the statuses are returned. Whitespace
+          around values is trimmed and duplicates are ignored. An unknown or empty value, or a repeated status
+          parameter, is rejected with 400. Requires the core realm tenant-service-admin role. When left out, only
+          active tenants are returned.
+        example: active,provisioning
     responses:
       200:
         description: Matching tenants.
@@ -773,8 +786,8 @@ components:
         $ref: '#/components/responses/TenantBadRequest'
       401:
         description: >
-          Anonymous request does not include name or realm criteria, or the request for archived tenants is not from
-          a core tenant-service-admin.
+          Anonymous request does not include name or realm criteria, or a request with a status filter is not from a
+          core tenant-service-admin.
         content:
           application/json:
             schema:

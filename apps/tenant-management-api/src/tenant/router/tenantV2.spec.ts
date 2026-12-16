@@ -232,7 +232,8 @@ describe('createTenantV2Router', () => {
 
       repositoryMock.find.mockResolvedValueOnce([new TenantEntity(repositoryMock, archivedTenant)]);
       await handler(req as unknown as Request, res as unknown as Response, next);
-      expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ statusEquals: 'archived' }));
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ statusIn: ['archived'] }));
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.not.objectContaining({ activeOnly: true }));
       expect(res.send).toHaveBeenCalledWith(
         expect.objectContaining({
           results: [expect.objectContaining({ status: 'archived', deletedAt: archivedTenant.deletedAt })],
@@ -269,7 +270,7 @@ describe('createTenantV2Router', () => {
 
       repositoryMock.find.mockResolvedValueOnce([new TenantEntity(repositoryMock, tenant)]);
       await handler(req as unknown as Request, res as unknown as Response, next);
-      expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ statusEquals: 'active' }));
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ statusIn: ['active'] }));
       expect(res.send).toHaveBeenCalledWith(
         expect.objectContaining({ results: [expect.objectContaining({ name: tenant.name })] }),
       );
@@ -297,6 +298,48 @@ describe('createTenantV2Router', () => {
       expect(repositoryMock.find).not.toHaveBeenCalled();
     });
 
+    it('can get tenants of several statuses as tenant-service-admin', async () => {
+      const req = { query: { status: 'active,provisioning' }, user: adminUser };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+      const handler = getTenants(loggerMock, repositoryMock);
+
+      repositoryMock.find.mockResolvedValueOnce([]);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(repositoryMock.find).toHaveBeenCalledWith(
+        expect.objectContaining({ statusIn: ['active', 'provisioning'] }),
+      );
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.not.objectContaining({ activeOnly: true }));
+    });
+
+    it('can trim and de-duplicate statuses', async () => {
+      const req = { query: { status: ' active , active' }, user: adminUser };
+      const res = { send: jest.fn() };
+      const handler = getTenants(loggerMock, repositoryMock);
+
+      repositoryMock.find.mockResolvedValueOnce([]);
+      await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ statusIn: ['active'] }));
+    });
+
+    it('can reject a status filter for a tenant realm user', async () => {
+      const req = {
+        query: { status: 'provisioning' },
+        user: {
+          isCore: false,
+          roles: [TenantServiceRoles.TenantServiceAdmin],
+          tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/tenant-321`,
+        },
+      };
+      const next = jest.fn();
+      const handler = getTenants(loggerMock, repositoryMock);
+
+      await handler(req as unknown as Request, { send: jest.fn() } as unknown as Response, next);
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedError));
+      expect(repositoryMock.find).not.toHaveBeenCalled();
+    });
+
     it('can limit default results to active tenants', async () => {
       const req = { query: {}, user: { isCore: true } };
       const res = { send: jest.fn() };
@@ -308,6 +351,7 @@ describe('createTenantV2Router', () => {
       expect(repositoryMock.find).toHaveBeenCalledWith(
         expect.not.objectContaining({ statusEquals: expect.anything() }),
       );
+      expect(repositoryMock.find).toHaveBeenCalledWith(expect.not.objectContaining({ statusIn: expect.anything() }));
     });
 
     it('can call next for error', async () => {
