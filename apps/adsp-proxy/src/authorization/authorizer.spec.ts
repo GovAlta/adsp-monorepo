@@ -56,7 +56,6 @@ describe('createAuthorizer', () => {
       keycloakRootUrl: ROOT_URL,
       current,
       verifier: { verify } as TokenVerifier,
-      isTrustedClient: () => false,
       verifyTimeoutMs,
     });
 
@@ -162,13 +161,23 @@ describe('createAuthorizer', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
-  it('rejects an untrusted core client in scope', async () => {
+  it('applies a core registration that has the tenant in its scope', async () => {
     current.mockReturnValue(snapshotOf([coreRegistration()]));
 
     expect(await authorize(tenantToken(), 'GET', '/form/v1/forms')).toMatchObject({
-      action: 'reject',
-      status: 403,
-      reason: 'untrusted-client',
+      action: 'forward',
+      marker: true,
+    });
+    expect(verify).toHaveBeenCalled();
+  });
+
+  it('forwards a core registration that is off, with no marker', async () => {
+    current.mockReturnValue(snapshotOf([coreRegistration({ enabled: false })]));
+
+    expect(await authorize(tenantToken(), 'GET', '/form/v1/forms')).toMatchObject({
+      action: 'forward',
+      marker: false,
+      reason: 'registration-off',
     });
   });
 

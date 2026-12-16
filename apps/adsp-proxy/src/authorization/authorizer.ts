@@ -19,7 +19,6 @@ export interface AuthorizerOptions {
   keycloakRootUrl: URL;
   current: () => AuthorizationSnapshot | undefined;
   verifier: TokenVerifier;
-  isTrustedClient: (tenantId: string, clientId: string) => boolean;
   verifyTimeoutMs: number;
 }
 
@@ -47,7 +46,6 @@ export function createAuthorizer({
   keycloakRootUrl,
   current,
   verifier,
-  isTrustedClient,
   verifyTimeoutMs,
 }: AuthorizerOptions): Authorize {
   // The registration that applies to the caller, or the decision when none can apply.
@@ -67,9 +65,6 @@ export function createAuthorizer({
     }
     if (!coreInScope.length) {
       return { decision: reject(403, 'outside-scope', details) };
-    }
-    if (!isTrustedClient(tenantId, clientId)) {
-      return { decision: reject(403, 'untrusted-client', details) };
     }
     return { registration: coreInScope[0] };
   }

@@ -22,7 +22,7 @@ For a request with an access token from a tenant realm, the proxy does these ste
 4. It finds the permission of the endpoint (the method and the path) in the catalogue.
 5. When one of the user's roles of the client (`resource_access[azp].roles`) maps to that permission, it forwards the request. Otherwise, it rejects the request.
 
-A tenant registration that is off counts as no registration. A core registration that is off does not. See [Core registrations](#core-registrations).
+A registration that is off counts as no registration in the tenants of its scope. Outside its scope, a core registration that is off still causes 403. See [Core registrations](#core-registrations).
 
 The proxy forwards these requests as before, with no authorization of its own:
 
@@ -40,13 +40,13 @@ The proxy rejects a request with a JSON body: `{ "errorMessage": "..." }`.
 
 ### Core registrations
 
-A core registration applies in the tenants of its scope, and only to the platform's own client in each tenant realm. The proxy cannot yet confirm that a client in a tenant realm is the platform's client. Until it can, it rejects with 403 the requests of a client that has a core registration, in every tenant realm. This includes a tenant's own client that has the same client ID.
+A core registration applies in the tenants of its scope, to the client with the same client ID in each tenant realm. This includes a client that a tenant admin created by hand with that ID. Core registrations take only reserved platform client IDs, such as `urn:ads:platform:form-app`, and tenant registrations cannot use these IDs. The tenant service applies this rule when it saves a registration. So nobody can create a core registration and a tenant registration of the same client ID.
+
+In a tenant that is not in the scope, the proxy rejects the client's requests with 403. A new core registration has no tenants in its scope. So until a core admin sets the scope, the proxy rejects the client's requests in every tenant realm.
 
 One case is different: the tenant has its own registration of the client, and the core registration's scope does not include the tenant. Then the proxy uses the tenant's registration.
 
-The on/off switch does not change these rules. A core registration that is off also causes these 403 responses.
-
-Do not create core registrations until this page says that the proxy can confirm platform clients.
+The on/off switch does not change the 403 outside the scope. A core registration that is off also causes it.
 
 ## For service developers
 
