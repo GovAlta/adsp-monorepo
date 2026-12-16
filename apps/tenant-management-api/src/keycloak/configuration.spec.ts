@@ -36,4 +36,56 @@ describe('configuration', () => {
       expect(presetRoles('unified-workspace-registrar')).toEqual(WORKSPACE_REGISTRAR_REALM_ROLES);
     });
   });
+
+  describe('createFormAppClientConfigs', () => {
+    const hosts = { FORM_APP_HOST: process.env.FORM_APP_HOST, FORM_ADMIN_APP_HOST: process.env.FORM_ADMIN_APP_HOST };
+    // The environment is read once when the module loads, so each case loads the module again.
+    const load = (env: Record<string, string>): typeof import('./configuration') => {
+      let loaded: typeof import('./configuration');
+      jest.isolateModules(() => {
+        Object.assign(process.env, env);
+        loaded = jest.requireActual('./configuration');
+      });
+      return loaded;
+    };
+
+    afterEach(() => {
+      Object.assign(process.env, hosts);
+    });
+
+    it('creates both clients when both hosts are set', () => {
+      const { clients, missingHosts } = load({}).createFormAppClientConfigs();
+
+      expect(clients.map(({ clientId }) => clientId)).toEqual([
+        'urn:ads:platform:form-app',
+        'urn:ads:platform:form-admin-app',
+      ]);
+      expect(missingHosts).toEqual([]);
+    });
+
+    it('strips a trailing slash from a host, so the redirect URIs and web origins match the app', () => {
+      const { clients } = load({
+        FORM_APP_HOST: 'https://form.example.test/',
+        FORM_ADMIN_APP_HOST: 'https://form-admin.example.test//',
+      }).createFormAppClientConfigs();
+
+      expect(clients.map(({ redirectUris, webOrigins }) => ({ redirectUris, webOrigins }))).toEqual([
+        { redirectUris: ['https://form.example.test/*'], webOrigins: ['https://form.example.test'] },
+        {
+          redirectUris: [
+            'https://form-admin.example.test/auth/callback*',
+            'https://form-admin.example.test/silent-check-sso.html',
+          ],
+          webOrigins: ['https://form-admin.example.test'],
+        },
+      ]);
+    });
+
+    it('leaves out the client of an app whose host is not set, so no client redirects to a default host', () => {
+      const { clients, missingHosts } = load({ FORM_APP_HOST: '' }).createFormAppClientConfigs();
+
+      expect(clients.map(({ clientId }) => clientId)).toEqual(['urn:ads:platform:form-admin-app']);
+      expect(missingHosts).toEqual(['FORM_APP_HOST']);
+    });
+  });
 });

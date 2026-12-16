@@ -62,6 +62,21 @@ Platform micro-services make requests under a non-tenant 'core' context. This is
    - Grant `urn:ads:platform:notification-service` the `code-generator` and `code-verifier` roles.
    - Grant `urn:ads:platform:subscriber-gateway` and `urn:ads:platform:form-service` the `subscription-app` role.
 
+### Platform app clients
+
+Each realm has a client for the Form App (`urn:ads:platform:form-app`) and a client for the Form Admin App (`urn:ads:platform:form-admin-app`). A core registration of one of these apps applies to its client in each tenant realm. The tenant service creates both clients in each new tenant realm. It uses the hosts in its `FORM_APP_HOST` and `FORM_ADMIN_APP_HOST` settings for the redirect URIs and web origins.
+
+1. Before you deploy the tenant service, set `FORM_APP_HOST` and `FORM_ADMIN_APP_HOST` in the `tenant-management-api` ConfigMap:
+
+   | Environment | `FORM_APP_HOST`                    | `FORM_ADMIN_APP_HOST`                    |
+   | ----------- | ---------------------------------- | ---------------------------------------- |
+   | dev         | `https://form.adsp-dev.gov.ab.ca`  | `https://form-admin.adsp-dev.gov.ab.ca`  |
+   | uat         | `https://form.adsp-uat.alberta.ca` | `https://form-admin.adsp-uat.alberta.ca` |
+   | prod        | `https://form.adsp.alberta.ca`     | `https://form-admin.adsp.alberta.ca`     |
+
+2. For the core realm and the realms that existed before, run `tools/keycloak/backfill-form-app-clients.mjs` without `--apply`. Run it with `--help` for its arguments. The output lists each client of each realm as `present` or `would add`.
+3. Read the output, then run the script again with `--apply`. The script adds only the missing clients. It does not change or delete a client that exists.
+
 ## RabbitMQ configuration
 
 Some platform services communicate over RabbitMQ. The exchange and queue configuration required is contained in the code, but manual configuration is necessary to create the accounts. All accounts should access a common vhost in RabbitMQ.
