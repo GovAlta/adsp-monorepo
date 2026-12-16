@@ -71,6 +71,14 @@ parameters:
     description: Number of API pods. uat and production run 3; dev overrides it in .openshift/environments/dev.
     displayName: Replicas
     value: '3'
+  - name: SERVICE_TARGET
+    description: App label the notification-service Service selects. Set to adsp-proxy to send all notification-service traffic through the ADSP proxy.
+    displayName: Service Target
+    value: notification-service
+  - name: PROXY_LOCK
+    description: Set to on to let the adsp-proxy-lock NetworkPolicy isolate the API pods so only the ADSP proxy can reach them.
+    displayName: Proxy Lock
+    value: "off"
 objects:
   # Notification Service Objects
 
@@ -131,6 +139,7 @@ objects:
           labels:
             app: ${APP_NAME}
             component: api
+            adsp-proxy-lock: ${PROXY_LOCK}
         spec:
           containers:
             - image: >-
@@ -189,6 +198,9 @@ objects:
                 - name: cert-volume
                   mountPath: /etc/certs
                   readOnly: true
+                - name: pod-labels
+                  mountPath: /etc/podinfo
+                  readOnly: true
               terminationMessagePath: /dev/termination-log
               terminationMessagePolicy: File
               readinessProbe:
@@ -218,6 +230,12 @@ objects:
                     path: notify.pem
                 secretName: ab-notify-cert
               name: cert-volume
+            - name: pod-labels
+              downwardAPI:
+                items:
+                  - path: labels
+                    fieldRef:
+                      fieldPath: metadata.labels
           dnsPolicy: ClusterFirst
           restartPolicy: Always
           schedulerName: default-scheduler
@@ -241,6 +259,30 @@ objects:
         apply-uat: "true"
         apply-prod: "true"
       name: ${APP_NAME}
+      namespace: ${NAMESPACE}
+    spec:
+      ports:
+        - name: http
+          port: 3333
+          protocol: TCP
+          targetPort: 3333
+      selector:
+        app: ${SERVICE_TARGET}
+        component: api
+      sessionAffinity: None
+      type: ClusterIP
+  # The ADSP proxy forwards to this Service; it always selects the notification-service API pods.
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-dev: "true"
+        apply-test: "true"
+        apply-uat: "true"
+        apply-prod: "true"
+      name: ${APP_NAME}-direct
       namespace: ${NAMESPACE}
     spec:
       ports:
