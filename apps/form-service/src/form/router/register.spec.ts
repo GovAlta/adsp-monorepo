@@ -393,11 +393,14 @@ describe('register router', () => {
   });
 
   describe('request validation', () => {
-    const buildApp = (roles: string[] = [FormServiceRoles.Admin]): express.Express => {
+    const buildApp = (
+      roles: string[] = [FormServiceRoles.Admin],
+      userProps: Record<string, unknown> = {},
+    ): express.Express => {
       const app = express();
       app.use(express.json());
       app.use((req, _res, next) => {
-        req.user = { id: 'admin', name: 'Admin', tenantId, roles, isCore: false } as never;
+        req.user = { id: 'admin', name: 'Admin', tenantId, roles, isCore: false, ...userProps } as never;
         req.isAuthenticated = (() => true) as never;
         req.tenant = { id: tenantId } as never;
         next();
@@ -542,6 +545,24 @@ describe('register router', () => {
 
       it.each(routes)('%s rejects a user with neither role', async (_route, send, method) => {
         const res = await send(buildApp([FormServiceRoles.Applicant]));
+
+        expect(res.status).toBe(HttpStatusCodes.FORBIDDEN);
+        expect(clientMock[method]).not.toHaveBeenCalled();
+      });
+
+      it.each(routes)('%s allows a proxy-authorized user with neither role', async (_route, send, _method, status) => {
+        const res = await send(buildApp([], { isProxyAuthorized: true }));
+
+        expect(res.status).toBe(status);
+      });
+
+      it.each(routes)('%s rejects a proxy-authorized user of another tenant', async (_route, send, method) => {
+        const res = await send(
+          buildApp([], {
+            tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+            isProxyAuthorized: true,
+          }),
+        );
 
         expect(res.status).toBe(HttpStatusCodes.FORBIDDEN);
         expect(clientMock[method]).not.toHaveBeenCalled();
