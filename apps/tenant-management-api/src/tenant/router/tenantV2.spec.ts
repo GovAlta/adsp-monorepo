@@ -1,4 +1,4 @@
-import { adspId, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import { AdspId, adspId, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError, InvalidValueError, NotFoundError, UnauthorizedError } from '@core-services/core-common';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
@@ -1070,6 +1070,107 @@ describe('createTenantV2Router', () => {
           expect.stringContaining('Token handler unavailable'),
           expect.anything(),
         );
+      });
+    });
+
+    describe('with tenant metrics', () => {
+      const tenantMetricsMock = {
+        provision: jest.fn(),
+        dashboardUrl: jest.fn((id: AdspId) => `https://metrics.example/gateway/open?tenant=${id.resource.slice(9)}`),
+      };
+      const metricsUrl = `https://metrics.example/gateway/open?tenant=${tenant.id}`;
+
+      const createNewTenant = async () => {
+        const req = {
+          body: { name: tenant.name },
+          user: { isCore: true, roles: [], email: 'core-user@test.co' },
+          getConfiguration: jest.fn().mockResolvedValueOnce([[], []]),
+        };
+        const res = { send: jest.fn(), status: jest.fn().mockReturnThis() };
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.save.mockResolvedValueOnce(
+          new TenantEntity(repositoryMock, { ...tenant, status: 'provisioning' }),
+        );
+        realmServiceMock.createRealm.mockResolvedValueOnce(undefined);
+        repositoryMock.save.mockResolvedValueOnce(new TenantEntity(repositoryMock, { ...tenant, status: 'active' }));
+
+        const handler = createTenant(
+          loggerMock,
+          repositoryMock,
+          realmServiceMock,
+          eventServiceMock,
+          auditServiceMock,
+          undefined,
+          undefined,
+          undefined,
+          tenantMetricsMock,
+        );
+        await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+        await new Promise((resolve) => setImmediate(resolve));
+        return res;
+      };
+
+      beforeEach(() => {
+        tenantMetricsMock.provision.mockReset();
+      });
+
+      it("can set up the tenant's team and folder before the tenant is active, and answer with its metrics link", async () => {
+        tenantMetricsMock.provision.mockResolvedValueOnce(undefined);
+
+        const res = await createNewTenant();
+
+        expect(res.status).toHaveBeenCalledWith(202);
+        expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ status: 'provisioning', metricsUrl }));
+        expect(tenantMetricsMock.provision).toHaveBeenCalledWith({
+          id: expect.objectContaining({ resource: `/tenants/${tenant.id}` }),
+          name: tenant.name,
+        });
+        // Saved provisioning, then set up, then saved active.
+        const [provisioned] = tenantMetricsMock.provision.mock.invocationCallOrder;
+        const [, activated] = repositoryMock.save.mock.invocationCallOrder;
+        expect(provisioned).toBeLessThan(activated);
+        expect(repositoryMock.save).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'active' }));
+      });
+
+      it('can make the tenant active when setting up its team and folder fails', async () => {
+        tenantMetricsMock.provision.mockRejectedValueOnce(new Error('Request failed with status code 502'));
+
+        await createNewTenant();
+
+        expect(repositoryMock.save).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'active' }));
+        expect(realmServiceMock.deleteRealm).not.toHaveBeenCalled();
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('status code 502'), expect.anything());
+      });
+
+      it("can set up an existing realm tenant's team and folder before answering with its metrics link", async () => {
+        tenantMetricsMock.provision.mockResolvedValueOnce(undefined);
+        const req = {
+          body: { name: tenant.name, adminEmail: 'tester@test.co', realm: 'test-realm' },
+          user: { isCore: true, roles: [TenantServiceRoles.TenantServiceAdmin] },
+          getConfiguration: jest.fn(),
+        };
+        const res = { send: jest.fn() };
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.find.mockResolvedValueOnce([]);
+        repositoryMock.save.mockResolvedValueOnce(new TenantEntity(repositoryMock, tenant));
+
+        const handler = createTenant(
+          loggerMock,
+          repositoryMock,
+          realmServiceMock,
+          eventServiceMock,
+          auditServiceMock,
+          undefined,
+          undefined,
+          undefined,
+          tenantMetricsMock,
+        );
+        await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+
+        expect(tenantMetricsMock.provision).toHaveBeenCalledWith(expect.objectContaining({ name: tenant.name }));
+        expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ metricsUrl }));
       });
     });
 

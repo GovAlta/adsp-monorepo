@@ -115,6 +115,9 @@ export const environment = envalid.cleanEnv(
     TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID: envalid.str({ default: 'tenant-unified-workspace-registrar' }),
     TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_SECRET: envalid.str({ default: '' }),
     TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX: envalid.str({ default: 'unified-workspace-registrar-' }),
+    // The tenant metrics gateway. When set, a new tenant's team and folder in tenant Grafana are set up before it's
+    // ready, and creating a tenant answers with its metrics link (metricsUrl).
+    TENANT_METRICS_GATEWAY_URL: envalid.str({ default: '' }),
   },
   {
     reporter: ({ errors }) => {
