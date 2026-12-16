@@ -10,6 +10,7 @@ const TENANT_SERVICES = [
   'event-service',
   'status-service',
   'feedback-service',
+  'audit-service',
 ];
 
 /**

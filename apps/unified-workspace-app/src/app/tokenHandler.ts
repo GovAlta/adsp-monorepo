@@ -34,7 +34,11 @@ export function apiFetch(input: string, init: RequestInit = {}): Promise<Respons
 export const tenantFetch = (tenantId: string, target: string, path: string, init?: RequestInit) =>
   apiFetch(`${TOKEN_HANDLER_PATH}/tenants/${encodeURIComponent(tenantId)}/targets/${target}${path}`, init);
 
-export async function getTokenHandlerSession(): Promise<{ tenants: Array<{ tenantId: string }> } | null> {
+export interface TokenHandlerSession {
+  tenants: Array<{ tenantId: string; roles: string[] }>;
+}
+
+export async function getTokenHandlerSession(): Promise<TokenHandlerSession | null> {
   const res = await fetch(`${TOKEN_HANDLER_PATH}/session`);
   return res.ok ? res.json() : null;
 }

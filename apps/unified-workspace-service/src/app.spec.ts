@@ -47,7 +47,6 @@ const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', 
 
 const platformRoutes = [
   '/api/metrics/platform',
-  '/api/audit',
   '/api/feedback',
   '/api/forms',
   '/api/events',

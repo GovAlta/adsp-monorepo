@@ -4,7 +4,7 @@ import * as compression from 'compression';
 import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import { requirePlatformAdmin, requirePlatformRole, requireSignIn } from './access';
-import { requirePlatformRoleAudited, type RecordTenantAccess } from './audit';
+import { requirePlatformAdminAudited, requirePlatformRoleAudited, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
 import { createMetricsRouter } from './metrics/router';
@@ -58,11 +58,7 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
 
   // Cross-tenant data stays with platform users until the owning services can scope it per user.
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
-  app.use(
-    '/api/audit',
-    requirePlatformRoleAudited(recordAccess, 'audit-log', 'tenant'),
-    createAuditRouter(recordAccess),
-  );
+  app.use('/api/audit', requirePlatformAdminAudited(recordAccess, 'audit-log'), createAuditRouter(recordAccess));
   app.use(
     '/api/feedback',
     requirePlatformRoleAudited(recordAccess, 'feedback', 'tenantRealm'),

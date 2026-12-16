@@ -1,6 +1,6 @@
 import { AdspId, AuditCategories, AuditSeverities, type AuditAction, type AuditService } from '@abgov/adsp-service-sdk';
 import type { RequestHandler } from 'express';
-import { isPlatformRole, requirePlatformRole } from './access';
+import { isPlatformRole, requirePlatformAdmin, requirePlatformRole } from './access';
 import { findTenant } from './adsp/tenants';
 import { logger } from './logger';
 
@@ -65,5 +65,25 @@ export function requirePlatformRoleAudited(
       }
     }
     requirePlatformRole(req, res, next);
+  };
+}
+
+function firstNamedTenantId(body: unknown): string | undefined {
+  const tenants = (body as { tenants?: unknown } | undefined)?.tenants;
+  const id = Array.isArray(tenants) ? tenants[0]?.id : undefined;
+  return typeof id === 'string' && id ? id : undefined;
+}
+
+// As on the single-tenant routes, a refused request is recorded once, in the first tenant it names.
+export function requirePlatformAdminAudited(recordAccess: RecordTenantAccess, page: AuditedPage): RequestHandler {
+  return async (req, res, next) => {
+    const named = firstNamedTenantId(req.body);
+    if (req.user && req.user.platformRole !== 'admin' && named) {
+      const tenant = await findTenant(named).catch(() => undefined);
+      if (tenant) {
+        recordAccess(req.user, { tenantId: tenant.id, page, status: 'failure' });
+      }
+    }
+    requirePlatformAdmin(req, res, next);
   };
 }
