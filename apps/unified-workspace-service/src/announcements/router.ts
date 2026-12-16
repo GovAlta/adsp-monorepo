@@ -1,6 +1,6 @@
 import * as express from 'express';
 import { requirePlatformRole } from '../access';
-import { adspGet, adspPatch } from '../adsp/client';
+import { adspGet, adspPatch, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 import { logger } from '../logger';
 import {
@@ -33,7 +33,7 @@ const BODY_MAX_LENGTH = 5000;
 
 let anonymousReadEnsured = false;
 
-async function ensureAnonymousRead(token?: string): Promise<void> {
+async function ensureAnonymousRead(token: string): Promise<void> {
   if (anonymousReadEnsured) return;
   try {
     await adspPatch(
@@ -49,7 +49,6 @@ async function ensureAnonymousRead(token?: string): Promise<void> {
     anonymousReadEnsured = true;
   } catch (err) {
     logger.warn(`Failed to register announcements for anonymous read: ${(err as Error).message}`);
-    return;
   }
 }
 
@@ -65,7 +64,8 @@ async function readAnnouncements(): Promise<Announcement[]> {
   }
 }
 
-async function writeAnnouncements(items: Announcement[], token?: string): Promise<void> {
+async function writeAnnouncements(items: Announcement[]): Promise<void> {
+  const token = await getServiceToken();
   await ensureAnonymousRead(token);
   await adspPatch(
     `${serviceUrl('configuration-service:v2')}/configuration/${NAMESPACE}/${NAME}`,
@@ -93,7 +93,7 @@ export function createAnnouncementsRouter(): express.Router {
         res.json({ announcements: items, total: items.length });
         return;
       }
-      const broadcast = await broadcastAnnouncementIds(req.user?.token?.bearer ?? '').catch((err: Error) => {
+      const broadcast = await broadcastAnnouncementIds().catch((err: Error) => {
         logger.warn(`Failed to read broadcast records: ${err.message}`);
         return new Set<string>();
       });
@@ -108,7 +108,7 @@ export function createAnnouncementsRouter(): express.Router {
 
   router.get('/broadcast-tenants', requirePlatformRole, async (req, res) => {
     try {
-      const tenants = await listTenants(req.user?.token?.bearer ?? '');
+      const tenants = await listTenants();
       res.set('Cache-Control', 'no-store');
       res.json({
         tenants: tenants.map(({ id, name, adminEmail }) => ({ id, name, adminEmail: adminEmail || null })),
@@ -148,7 +148,7 @@ export function createAnnouncementsRouter(): express.Router {
     try {
       const items = await readAnnouncements();
       items.unshift(item);
-      await writeAnnouncements(items, req.user?.token?.bearer);
+      await writeAnnouncements(items);
       res.status(201).json(item);
     } catch (err) {
       res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
@@ -178,7 +178,7 @@ export function createAnnouncementsRouter(): express.Router {
         return;
       }
       items[idx] = { ...items[idx], title, body, priority: priority ?? items[idx].priority };
-      await writeAnnouncements(items, req.user?.token?.bearer);
+      await writeAnnouncements(items);
       res.json(items[idx]);
     } catch (err) {
       res.status(502).json({ error: 'Failed to save announcement', detail: (err as Error).message });
@@ -194,13 +194,13 @@ export function createAnnouncementsRouter(): express.Router {
         return;
       }
       items.splice(idx, 1);
-      await writeAnnouncements(items, req.user?.token?.bearer);
+      await writeAnnouncements(items);
     } catch (err) {
       res.status(502).json({ error: 'Failed to delete announcement', detail: (err as Error).message });
       return;
     }
     try {
-      await removeBroadcast(req.params.id, req.user?.token?.bearer ?? '');
+      await removeBroadcast(req.params.id);
     } catch (err) {
       logger.warn(`Failed to remove broadcast record for ${req.params.id}: ${(err as Error).message}`);
     }
@@ -208,7 +208,6 @@ export function createAnnouncementsRouter(): express.Router {
   });
 
   router.post('/:id/broadcast', requirePlatformRole, async (req, res) => {
-    const token = req.user?.token?.bearer ?? '';
     const { tenantIds } = req.body as { tenantIds?: string[] | 'all' };
     if (tenantIds !== 'all' && (!Array.isArray(tenantIds) || tenantIds.length === 0)) {
       res.status(400).json({ error: "tenantIds must be 'all' or a non-empty list of tenant ids" });
@@ -220,22 +219,17 @@ export function createAnnouncementsRouter(): express.Router {
         res.status(404).json({ error: 'Not found' });
         return;
       }
-      if (await hasBroadcast(announcement.id, token)) {
+      if (await hasBroadcast(announcement.id)) {
         res.status(409).json({ error: 'This announcement has already been broadcast' });
         return;
       }
-      const allTenants = await listTenants(token);
+      const allTenants = await listTenants();
       const tenants = tenantIds === 'all' ? allTenants : allTenants.filter((t) => tenantIds?.includes(t.id));
       if (tenantIds !== 'all' && tenants.length !== new Set(tenantIds).size) {
         res.status(400).json({ error: 'tenantIds includes an unknown tenant' });
         return;
       }
-      const result = await sendBroadcast(
-        announcement,
-        tenants,
-        { name: req.user?.name, email: req.user?.email },
-        token,
-      );
+      const result = await sendBroadcast(announcement, tenants, { name: req.user?.name, email: req.user?.email });
       res.status(201).json(result);
     } catch (err) {
       res.status(502).json({ error: 'Failed to send broadcast', detail: (err as Error).message });
@@ -244,7 +238,7 @@ export function createAnnouncementsRouter(): express.Router {
 
   router.get('/:id/broadcast-status', requirePlatformRole, async (req, res) => {
     try {
-      const status = await readBroadcastStatus(req.params.id, req.user?.token?.bearer ?? '');
+      const status = await readBroadcastStatus(req.params.id);
       if (!status) {
         res.status(404).json({ error: 'This announcement has not been broadcast' });
         return;
@@ -255,7 +249,7 @@ export function createAnnouncementsRouter(): express.Router {
       if (detail.includes('/value/v1/') && /HTTP (401|403)/.test(detail)) {
         res.status(403).json({
           error:
-            "Your account doesn't have permission to read delivery status yet. Ask the platform team to grant the value-reader role on value-service.",
+            "The workspace service account doesn't have permission to read delivery status yet. Ask the platform team to grant it the value-reader role on value-service.",
           detail,
         });
         return;

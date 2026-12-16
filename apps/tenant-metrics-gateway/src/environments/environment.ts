@@ -60,6 +60,10 @@ export const createEnvironment = (
       // Tenant Grafana, reachable only through the gateway, and where /gateway/open lands in it.
       GRAFANA_URL: envalid.url({ default: 'http://localhost:3000' }),
       DASHBOARD_PATH: envalid.str({ default: '/d/adsp-tenant-usage-overview' }),
+      // The gateway administers tenant Grafana's tenant teams and folders through the auth proxy as this org Admin
+      // (CS-6055), and reconciles them every TENANT_RECONCILE_SECONDS; 0 turns the reconcile off.
+      GRAFANA_ADMIN_LOGIN: envalid.str({ default: 'adsp:tenant-metrics-gateway' }),
+      TENANT_RECONCILE_SECONDS: envalid.num({ default: 300 }),
       REDIS_HOST: envalid.str({ default: 'tenant-metrics-gateway-redis' }),
       REDIS_PORT: envalid.num({ default: 6379 }),
       REDIS_PASSWORD: envalid.str({ default: '' }),

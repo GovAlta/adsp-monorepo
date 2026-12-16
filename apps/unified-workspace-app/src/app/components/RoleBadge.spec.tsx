@@ -8,9 +8,6 @@ const badgeOf = (role: string) => {
 
 describe('RoleBadge', () => {
   test.each([
-    ['platform:admin', 'Platform Admin'],
-    ['platform:operator', 'Operator'],
-    ['platform:audit-reader', 'Audit Reader'],
     ['tenant:admin', 'Admin'],
     ['tenant:member', 'Member'],
   ])('labels %s as %s', (role, label) => {
@@ -22,16 +19,16 @@ describe('RoleBadge', () => {
   });
 
   test.each([
-    ['platform:admin', 'emergency'],
-    ['platform:operator', 'emergency'],
     ['tenant:admin', 'information'],
-    ['platform:metrics-reader', 'important'],
+    ['urn:ads:platform:audit-service:audit-reader', 'important'],
     ['tenant:member', 'default'],
   ])('shows %s as a %s badge', (role, type) => {
     expect(badgeOf(role).getAttribute('type')).toBe(type);
   });
 
   test('keeps the raw role name for assistive technology', () => {
-    expect(badgeOf('platform:audit-reader').getAttribute('arialabel')).toBe('platform:audit-reader');
+    expect(badgeOf('urn:ads:platform:audit-service:audit-reader').getAttribute('arialabel')).toBe(
+      'urn:ads:platform:audit-service:audit-reader',
+    );
   });
 });

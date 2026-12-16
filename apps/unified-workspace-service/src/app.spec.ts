@@ -3,7 +3,7 @@ import * as request from 'supertest';
 import { adspGet, adspPatch, getServiceToken } from './adsp/client';
 import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
-import type { PlatformRole } from './session/router';
+import type { PlatformRole } from './access';
 import { testUser } from './testing';
 
 jest.mock('./adsp/client', () => ({
@@ -45,16 +45,9 @@ beforeAll(async () => {
 
 const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links', '/api/catalogue'];
 
-const platformRoutes = [
-  '/api/metrics/platform',
-  '/api/feedback',
-  '/api/forms',
-  '/api/events',
-  '/api/services/adoption',
-  '/api/reports/tenants',
-];
+const platformRoutes = ['/api/metrics/platform', '/api/services/adoption', '/api/reports/tenants'];
 
-const adminRoutes = ['/api/admin/platform-users'];
+const adminRoutes = ['/api/audit/actions', '/api/feedback', '/api/forms', '/api/events'];
 
 describe('workspace API access', () => {
   it.each([...signedInRoutes, ...platformRoutes, ...adminRoutes, '/api/a-route-added-later'])(
@@ -76,13 +69,6 @@ describe('workspace API access', () => {
     const res = await request(createApp(signedInAs('operator'), jest.fn())).get(path);
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toBe('Platform admin role required.');
-  });
-
-  it.each(adminRoutes)('allows %s for a platform admin', async (path) => {
-    const res = await request(createApp(signedInAs('admin'), jest.fn())).get(path);
-
-    expect(res.status).toBe(200);
   });
 
   it.each([
@@ -105,12 +91,12 @@ describe('workspace API access', () => {
     expect(res.status).toBe(201);
   });
 
-  it("writes announcements with the platform user's own token", async () => {
+  it('writes announcements with the service account token', async () => {
     await request(createApp(signedInAs('operator'), jest.fn()))
       .post('/api/announcements')
       .send({ title: 'Maintenance', body: 'Tonight' });
 
-    expect(adspPatch).toHaveBeenCalledWith(expect.any(String), expect.anything(), 'user-token');
+    expect(adspPatch).toHaveBeenCalledWith(expect.any(String), expect.anything(), 'service-token');
   });
 
   it('rejects a title over 200 characters', async () => {

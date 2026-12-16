@@ -3,9 +3,7 @@ import type { SessionResponse } from './types';
 
 const session: SessionResponse = {
   authenticated: true,
-  platformRoles: [],
   tenants: [],
-  shell: 'authenticated',
 };
 
 describe('isPlatformUser', () => {

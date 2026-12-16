@@ -278,6 +278,23 @@ describe('Subscriptions', () => {
     expect(allSubscriptionsTab(container).getByText('You have no active subscriptions')).toBeTruthy();
   });
 
+  test('says the user has no access, not that there are no subscriptions, when they belong to no tenant', async () => {
+    const { container } = await renderSubscriptions({ memberTenants: [], states: {} });
+
+    const tab = allSubscriptionsTab(container);
+    expect(tab.getByText("You don't have access to Subscriptions")).toBeTruthy();
+    expect(tab.queryByText('You have no active subscriptions')).toBeNull();
+  });
+
+  test('says the user has no access in the All Subscriptions tab when they belong to no tenant', async () => {
+    const { container } = await renderSubscriptions({ memberTenants: [], states: {} });
+    await goToTab(container, 2, 1);
+
+    const tab = byTenantTab(container);
+    expect(tab.getByText("You don't have access to Subscriptions")).toBeTruthy();
+    expect(tab.queryByText('No subscription types available')).toBeNull();
+  });
+
   test('warns when tenant memberships are unavailable, instead of saying there are no subscriptions', async () => {
     await renderSubscriptions({ membershipsAvailable: false, memberTenants: [], states: {} });
 

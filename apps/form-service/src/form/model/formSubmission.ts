@@ -1,4 +1,4 @@
-import { AdspId, isAllowedUser, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import { AdspId, hasServiceRole, isAllowedTenant, isAllowedUser, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { InvalidValueError, NotFoundError } from '@core-services/core-common';
 import { v4 as uuidv4 } from 'uuid';
 import { FormSubmissionRepository } from '../repository';
@@ -110,7 +110,7 @@ export class FormSubmissionEntity implements FormSubmission {
   }
 
   async delete(user: User): Promise<boolean> {
-    if (!isAllowedUser(user, this.tenantId, FormServiceRoles.Admin, true)) {
+    if (!isAllowedTenant(user, this.tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
       throw new UnauthorizedUserError('delete form', user);
     }
 

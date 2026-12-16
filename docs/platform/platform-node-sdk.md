@@ -422,13 +422,25 @@ Include platform service checks in the service health check endpoint:
 ```
 
 ### Logging
-Import a standard logger for platform services:
+Use the SDK logger and mount the trace handler before authentication and routes:
 ```typescript
-  const {
-    logger,
-    ...sdkCapabilities,
-  } = await initializePlatform(parameters);
+  const { logger, traceHandler } = await initializePlatform(parameters, { logLevel: 'info' });
+  app.use(traceHandler);
 ```
+
+The SDK and Core Common loggers write one JSON object per line with `timestamp`, `level`, `message`
+and `service`. `NODE_ENV=development` or `local` keeps the coloured console format. For an injected
+Winston logger, use `createLogFormat()` from `@abgov/adsp-service-sdk` and set `defaultMeta.service`.
+
+JSON entries include `trace_id` and `span_id` from the active OpenTelemetry span. With no local
+span, a valid incoming `traceparent` supplies only `trace_id`. The handler logs each traced request
+once on completion or disconnect, including the method, route template and status code but not the
+query string. Completed 2xx GETs to `/health`, `/health/live` and `/health/ready` log at `debug`.
+Other traced requests, including failed or aborted probes, log at `info`.
+
+`adsp_tenant_id` comes from explicit `adsp_tenant_id`, `tenantId` or `tenant` metadata, then the
+resolved request tenant or authenticated user's tenant. Pass a tenant ID explicitly for background
+work. Unknown IDs are omitted.
 
 ### Caches
 The SDK's own caches -- configuration, directory entries, tenants, issuers and JWKS clients -- report
@@ -457,7 +469,7 @@ The tenant is recorded in three formats, each chosen for where it is read:
 | Tenant business (usage) metrics    | `adsp_tenant_id`                   | Bare tenant id, e.g. `64d4eef5abc788a358dece8c`                             | Tenant usage reports, rollups and the tenant filter select on it.                                            |
 | HTTP request and benchmark metrics | `adsp_tenant_id` and `adsp.tenant` | Bare tenant id, and `<name> <id>`, e.g. `Wildfire 64d4eef5abc788a358dece8c` | The tenant filter selects on `adsp_tenant_id`; `adsp.tenant` gives readable Grafana legends. Set by the SDK. |
 | Spans                              | `adsp.tenant.id`                   | Full tenant URN                                                             | Exact-match filtering; span attributes are not aggregated, so the length costs nothing.                      |
-| Log entries (current)              | `tenant`                           | Full tenant URN                                                             | Existing log metadata; structured JSON logs (CS-6059) will use `adsp_tenant_id` instead.                     |
+| Structured logs                    | `adsp_tenant_id`                   | Bare tenant id                                                              | Join with tenant metrics without parsing a URN.                                                              |
 
 `adsp_tenant_id` always holds the bare tenant id from `toTenantMetricLabel`, in every signal, including the
 structured JSON logs, so logs and metrics join on the same value.

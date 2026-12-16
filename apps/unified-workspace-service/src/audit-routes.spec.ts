@@ -3,7 +3,7 @@ import * as request from 'supertest';
 import { adspGet } from './adsp/client';
 import { loadDirectory } from './adsp/directory';
 import { createApp } from './app';
-import type { PlatformRole } from './session/router';
+import type { PlatformRole } from './access';
 import { testUser } from './testing';
 
 jest.mock('./adsp/client', () => ({
@@ -55,13 +55,20 @@ beforeEach(() => {
 });
 
 describe('denied reads of tenant data', () => {
-  it.each([
+  const deniedReads = [
     ['/api/events?tenant=r1', 'event-logs'],
     ['/api/feedback?source=real&tenantRealm=r1', 'feedback'],
-  ])('records a failure in the named tenant for %s', async (path, page) => {
+  ];
+
+  it.each(
+    deniedReads.flatMap(([path, page]) => [
+      ['none', path, page],
+      ['operator', path, page],
+    ]),
+  )('records a failure in the named tenant for a %s user on %s', async (role, path, page) => {
     const recordAccess = jest.fn();
 
-    const res = await request(createApp(signedInAs('none'), recordAccess)).get(path);
+    const res = await request(createApp(signedInAs(role as PlatformRole), recordAccess)).get(path);
 
     expect(res.status).toBe(403);
     expect(recordAccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {

@@ -659,6 +659,14 @@ describe('form router', () => {
           expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
         });
 
+        it('rejects a proxy-authorized user without form-admin', () => {
+          const next = runMiddleware({
+            ...latestRequest([]),
+            user: { tenantId, id: 'tester', roles: [], isProxyAuthorized: true },
+          });
+          expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+        });
+
         it('does not check roles for other versions', () => {
           const next = runMiddleware({ ...latestRequest(['test-applicant']), query: { version: '2' } });
           expect(next).toHaveBeenCalledWith();
@@ -2384,6 +2392,58 @@ describe('form router', () => {
         tenantId,
         id: 'tester',
         roles: [],
+      };
+      const req = {
+        user,
+        tenant: {
+          id: tenantId,
+        },
+        body: { dispositionStatus: 'invalid status', dispositionReason: 'invalid data' },
+        params: { formId: 'test-form', submissionId: 'submissionId' },
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = deleteFormSubmission(apiId, eventServiceMock, formSubmissionMock, logger, auditServiceMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('can delete form submission by id for a proxy-authorized user without the admin role', async () => {
+      const user = {
+        tenantId,
+        id: 'tester',
+        roles: [],
+        isProxyAuthorized: true,
+      };
+      const req = {
+        user,
+        tenant: {
+          id: tenantId,
+        },
+        body: { dispositionStatus: 'invalid status', dispositionReason: 'invalid data' },
+        params: { formId: 'test-form', submissionId: 'submissionId' },
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+      formSubmissionMock.get.mockResolvedValueOnce(formSubmissionEntity);
+      formSubmissionMock.delete.mockResolvedValueOnce(true);
+
+      const handler = deleteFormSubmission(apiId, eventServiceMock, formSubmissionMock, logger, auditServiceMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ deleted: true }));
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('can call next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const user = {
+        tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+        id: 'tester',
+        roles: [],
+        isProxyAuthorized: true,
       };
       const req = {
         user,

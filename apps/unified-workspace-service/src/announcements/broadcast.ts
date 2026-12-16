@@ -1,4 +1,4 @@
-import { adspGet, adspPatch, adspPost } from '../adsp/client';
+import { adspGet, adspPatch, adspPost, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 import { logger } from '../logger';
 
@@ -93,7 +93,8 @@ async function ensureNotificationType(token: string): Promise<void> {
   notificationTypeEnsured = true;
 }
 
-export async function listTenants(token: string): Promise<BroadcastTenant[]> {
+export async function listTenants(): Promise<BroadcastTenant[]> {
+  const token = await getServiceToken();
   const { results } = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
   return results;
 }
@@ -111,15 +112,16 @@ async function writeRecords(broadcasts: Record<string, BroadcastRecord>, token: 
   await adspPatch(recordsUrl(), { operation: 'REPLACE', configuration: { broadcasts } }, token);
 }
 
-export async function broadcastAnnouncementIds(token: string): Promise<Set<string>> {
-  return new Set(Object.keys(await readRecords(token)));
+export async function broadcastAnnouncementIds(): Promise<Set<string>> {
+  return new Set(Object.keys(await readRecords(await getServiceToken())));
 }
 
-export async function hasBroadcast(announcementId: string, token: string): Promise<boolean> {
-  return announcementId in (await readRecords(token));
+export async function hasBroadcast(announcementId: string): Promise<boolean> {
+  return announcementId in (await readRecords(await getServiceToken()));
 }
 
-export async function removeBroadcast(announcementId: string, token: string): Promise<void> {
+export async function removeBroadcast(announcementId: string): Promise<void> {
+  const token = await getServiceToken();
   const records = await readRecords(token);
   if (!(announcementId in records)) return;
   delete records[announcementId];
@@ -171,8 +173,8 @@ export async function sendBroadcast(
   announcement: BroadcastAnnouncement,
   tenants: BroadcastTenant[],
   sender: BroadcastSender,
-  token: string,
 ): Promise<BroadcastResult> {
+  const token = await getServiceToken();
   const withEmail = tenants.filter((tenant) => tenant.adminEmail);
   const skipped = tenants.filter((tenant) => !tenant.adminEmail);
 
@@ -245,7 +247,8 @@ export interface BroadcastStatus {
   tenants: Array<{ id: string; name: string; status: DeliveryStatus }>;
 }
 
-export async function readBroadcastStatus(announcementId: string, token: string): Promise<BroadcastStatus | null> {
+export async function readBroadcastStatus(announcementId: string): Promise<BroadcastStatus | null> {
+  const token = await getServiceToken();
   const record = (await readRecords(token))[announcementId];
   if (!record) return null;
 

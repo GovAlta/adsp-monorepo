@@ -6,7 +6,7 @@ import { ProvisioningTracker } from './provisioning';
 import { TenantRepository } from './repository';
 import { createTenantRouter, createTenantV2Router } from './router';
 import { RealmService } from './services';
-import { MembershipReader, WorkspaceClientRegistrar } from './types';
+import { MembershipReader, TenantMetricsProvisioner, WorkspaceClientRegistrar } from './types';
 export * from './audit';
 export * from './configuration';
 export * from './events';
@@ -17,6 +17,7 @@ export * from './provisioning';
 export * from './repository';
 export * from './roles';
 export * from './services';
+export * from './tenantMetrics';
 export * from './types';
 export * from './workspaceClient';
 
@@ -32,6 +33,7 @@ interface TenantMiddlewareProps {
   membershipCacheSkipClients?: string[];
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
+  tenantMetrics?: TenantMetricsProvisioner;
 }
 
 export function applyTenantMiddleware(
@@ -48,6 +50,7 @@ export function applyTenantMiddleware(
     membershipCacheSkipClients,
     creationLimitPerUser,
     workspaceRegistrar,
+    tenantMetrics,
   }: TenantMiddlewareProps,
 ): Application {
   const tenantRouter = createTenantRouter({
@@ -58,6 +61,7 @@ export function applyTenantMiddleware(
     provisioning,
     creationLimitPerUser,
     workspaceRegistrar,
+    tenantMetrics,
   });
   const tenantV2Router = createTenantV2Router({
     logger,
@@ -70,6 +74,7 @@ export function applyTenantMiddleware(
     membershipCacheSkipClients,
     creationLimitPerUser,
     workspaceRegistrar,
+    tenantMetrics,
   });
 
   app.use(

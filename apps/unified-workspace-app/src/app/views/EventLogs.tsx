@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { GoabButton, GoabTable } from '@abgov/react-components';
+import { isPlatformAdmin } from '../access';
 import { isForbidden, responseFailure } from '../apiError';
 import { MissingRoleState } from '../components/MissingRoleState';
+import { VALUE_READER_ROLE, fetchTenantEvents, useReaderTenants } from '../tenantRecords';
+import type { SessionResponse } from '../types';
 
 interface TenantOption {
   id: string;
@@ -41,12 +44,15 @@ function truncate(s: string | null | undefined, len = 32): string {
   return s.length > len ? s.slice(0, len) + '…' : s;
 }
 
-export function EventLogs() {
+export function EventLogs({ session }: { session: SessionResponse }) {
+  const admin = isPlatformAdmin(session);
+  const reader = useReaderTenants(VALUE_READER_ROLE, !admin);
   const [tenants, setTenants] = useState<TenantOption[]>([]);
   const [selectedTenant, setSelectedTenant] = useState('');
   const [events, setEvents] = useState<EventRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const loading = fetching || reader.loading;
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
@@ -56,7 +62,8 @@ export function EventLogs() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/tenants?source=real')
+    if (!admin) return;
+    fetch('/api/events/tenants')
       .then(async (r) => {
         if (!r.ok) throw await responseFailure(r);
         return r.json();
@@ -71,15 +78,23 @@ export function EventLogs() {
         if (list.length > 0) setSelectedTenant(list[0].realm);
       })
       .catch((e: Error) => setError(e.message));
-  }, []);
+  }, [admin]);
+
+  useEffect(() => {
+    if (admin || reader.loading) return;
+    setTenants(reader.tenants);
+    setSelectedTenant((current) => current || (reader.tenants[0]?.realm ?? ''));
+  }, [admin, reader.loading, reader.tenants]);
 
   const fetchEvents = useCallback(
     (cursor?: string) => {
       if (!selectedTenant) return;
+      const operatorTenant = reader.connected.find((tenant) => tenant.realm === selectedTenant);
+      if (!admin && !operatorTenant) return;
       const isMore = !!cursor;
       if (isMore) setLoadingMore(true);
       else {
-        setLoading(true);
+        setFetching(true);
         setEvents([]);
         setNextCursor(null);
       }
@@ -91,11 +106,20 @@ export function EventLogs() {
       if (toDate) params.set('to', new Date(toDate).toISOString());
       if (cursor) params.set('after', cursor);
 
-      fetch(`/api/events?${params}`)
-        .then(async (r) => {
-          if (!r.ok) throw await responseFailure(r);
-          return r.json();
-        })
+      const request: Promise<EventsApiResponse> =
+        admin || !operatorTenant
+          ? fetch(`/api/events?${params}`).then(async (r) => {
+              if (!r.ok) throw await responseFailure(r);
+              return r.json();
+            })
+          : fetchTenantEvents(operatorTenant, {
+              from: fromDate ? new Date(fromDate).toISOString() : undefined,
+              to: toDate ? new Date(toDate).toISOString() : undefined,
+              top,
+              after: cursor,
+            }).then((data) => ({ ...data, total: data.events.length }));
+
+      request
         .then((data: EventsApiResponse) => {
           const rows = data.events ?? [];
           setEvents((prev) => (isMore ? [...prev, ...rows] : rows));
@@ -106,11 +130,11 @@ export function EventLogs() {
           setError(e.message);
         })
         .finally(() => {
-          setLoading(false);
+          setFetching(false);
           setLoadingMore(false);
         });
     },
-    [selectedTenant, top, fromDate, toDate],
+    [admin, reader.connected, selectedTenant, top, fromDate, toDate],
   );
 
   useEffect(() => {
@@ -119,7 +143,7 @@ export function EventLogs() {
 
   const selectedTenantName = tenants.find((t) => t.realm === selectedTenant)?.name ?? selectedTenant;
 
-  if (forbidden) {
+  if (forbidden || reader.missingRole) {
     return <MissingRoleState page="Event Logs" roleName="value-reader" />;
   }
 

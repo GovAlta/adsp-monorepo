@@ -4,7 +4,7 @@ import * as compression from 'compression';
 import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import { requirePlatformAdmin, requirePlatformRole, requireSignIn } from './access';
-import { requirePlatformAdminAudited, requirePlatformRoleAudited, type RecordTenantAccess } from './audit';
+import { firstTenantInBody, requirePlatformAdminAudited, tenantInQuery, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
 import { createMetricsRouter } from './metrics/router';
@@ -15,7 +15,6 @@ import { createAnnouncementsRouter } from './announcements/router';
 import { createFormsRouter } from './forms/router';
 import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
-import { createAdminRouter } from './admin/router';
 import { createReportsRouter } from './reports/router';
 import { createLinksRouter } from './links/router';
 import { createCatalogueRouter } from './catalogue/router';
@@ -56,23 +55,25 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   app.use('/api/links', createLinksRouter());
   app.use('/api/catalogue', createCatalogueRouter());
 
-  // Cross-tenant data stays with platform users until the owning services can scope it per user.
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
-  app.use('/api/audit', requirePlatformAdminAudited(recordAccess, 'audit-log'), createAuditRouter(recordAccess));
+  app.use(
+    '/api/audit',
+    requirePlatformAdminAudited(recordAccess, 'audit-log', firstTenantInBody),
+    createAuditRouter(recordAccess),
+  );
   app.use(
     '/api/feedback',
-    requirePlatformRoleAudited(recordAccess, 'feedback', 'tenantRealm'),
+    requirePlatformAdminAudited(recordAccess, 'feedback', tenantInQuery('tenantRealm')),
     createFeedbackRouter(recordAccess),
   );
-  app.use('/api/forms', requirePlatformRole, createFormsRouter());
+  app.use('/api/forms', requirePlatformAdmin, createFormsRouter());
   app.use(
     '/api/events',
-    requirePlatformRoleAudited(recordAccess, 'event-logs', 'tenant'),
+    requirePlatformAdminAudited(recordAccess, 'event-logs', tenantInQuery('tenant')),
     createEventsRouter(recordAccess),
   );
   app.use('/api/services/adoption', adoptionScanRateLimit);
   app.use('/api/services', requirePlatformRole, createServicesRouter());
-  app.use('/api/admin', requirePlatformAdmin, createAdminRouter());
   app.use('/api/reports', requirePlatformRole, createReportsRouter());
 
   app.get('/health', (_req, res) => {

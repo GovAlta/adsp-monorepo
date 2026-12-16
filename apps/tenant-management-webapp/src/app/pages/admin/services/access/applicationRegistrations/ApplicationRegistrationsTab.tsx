@@ -225,6 +225,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
       )}
       {adding && (
         <AddRegistrationModal
+          mode={mode}
           clients={clients}
           error={clientsError}
           onCancel={() => setAdding(false)}

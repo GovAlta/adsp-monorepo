@@ -2,9 +2,10 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { assertApplicationPipeline, evaluateFixture, testStructuredLogs } = require('./log-alert-fixtures');
 
 const rulePath = join(__dirname, '..', 'rules', 'event-service.yaml');
-const template = readFileSync(rulePath, 'utf8');
+const template = readFileSync(rulePath, 'utf8').replaceAll('\r\n', '\n');
 
 function getRuleBlock(alertName) {
   const startMarker = `            - alert: ${alertName}\n`;
@@ -32,22 +33,10 @@ function getPrefixRegex(alertName) {
   return new RegExp(match[1].replaceAll('[[:space:]]', '\\s'));
 }
 
-function evaluateFixture(serialized, regex) {
-  let parsed;
-  try {
-    parsed = JSON.parse(serialized);
-  } catch (_err) {
-    return { jsonError: true, matches: false };
-  }
-
-  return {
-    jsonError: false,
-    matches: typeof parsed.message === 'string' && regex.test(parsed.message),
-  };
-}
-
 const errorRegex = getPrefixRegex('ADSPLogError');
 const criticalRegex = getPrefixRegex('ADSPLogCritical');
+
+testStructuredLogs(errorRegex, criticalRegex);
 
 const fixtures = [
   {
@@ -145,9 +134,7 @@ test('expressions preserve the reviewed LogQL pipeline and aggregation', () => {
     assert.match(expression, /sum by \(kubernetes_pod_name, kubernetes_container_name\)/);
     assert.match(expression, /kubernetes_namespace_name="\$\{NAMESPACE\}"/);
     assert.match(expression, /kubernetes_container_name="event-service"/);
-    assert.match(expression, /\| json app_message="message"/);
-    assert.match(expression, /\| __error__=""/);
-    assert.match(expression, /\| line_format "\{\{\.app_message\}\}"/);
+    assertApplicationPipeline(expression);
     assert.match(expression, /\) > 0/);
   }
 

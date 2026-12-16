@@ -52,6 +52,21 @@ A resolved alert shows the same details with its end time instead of the impact 
 Log-based alerts are counts, so they cannot carry the log line itself: put what happened and
 `{{ $value }}` in the description, and use the log links for the details.
 
+Deploy the log rules before or alongside the service images. The collector's `message` contains
+the application line. The rules use `fromJson` to reconstruct `level: message` from structured
+logs and keep plain or ANSI-prefixed Winston text unchanged during rollout and rollback.
+The collector's own `level` is not authoritative. Tenant Management exclusions apply to the
+application message, not other JSON fields.
+
+To find all services for a trace in Dev, substitute its 32-character trace ID:
+
+```logql
+{kubernetes_namespace_name="adsp-dev"} |= "4bf92f3577b34da6a3ce929d0e0e4736"
+  | json app_message="message" | __error__=""
+  | line_format "{{.app_message}}" | json trace_id="trace_id", service="service", span_id="span_id"
+  | __error__="" | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"
+```
+
 ## Paging
 
 Paging follows the

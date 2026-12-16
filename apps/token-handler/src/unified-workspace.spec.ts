@@ -29,6 +29,7 @@ describe('createUnifiedWorkspaceClient', () => {
       'notification-service',
       'status-service',
       'unified-workspace-service',
+      'value-service',
     ]);
     expect(client.targets['form-service']).toEqual({
       id: 'form-service',

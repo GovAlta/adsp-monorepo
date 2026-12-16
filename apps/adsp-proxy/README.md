@@ -133,13 +133,15 @@ In `on` mode, the proxy decides each request with an ADSP tenant token in this o
 
 1. It finds the tenant from the realm of the token's issuer. The realm must match exactly. An unknown realm is forwarded.
 2. It finds the registration of the token's client (`azp`) for that tenant: the tenant's own registration, or a core registration whose scope has the tenant. No registration: forwarded. More than one: 403.
-3. A core registration outside its scope, or of a client that is not trusted, is rejected with 403. No platform client is trusted until CS-6107.
+3. When the client has only a core registration and its scope does not have the tenant, the request is rejected with 403.
 4. It verifies the token with the SDK, within 5 seconds. A token that is not valid: 401. An error or no answer: 503.
 5. A registration that is turned off is forwarded with no marker.
 6. It finds the permission of the endpoint in the catalogue. Not in the catalogue, or in more than one permission: 403.
 7. When a role in `resource_access[azp].roles` of the token maps to that permission, it forwards the request with the marker. Otherwise: 403.
 
 When the configuration is not loaded or is stale, a request with an ADSP tenant token gets 503.
+
+A service trusts the marker only on a locked pod. There, it accepts the token without the service audience and skips its broad service-role check. Its tenant and resource checks still apply. See ADSP proxy authorization in `libs/adsp-service-sdk/README.md`.
 
 To change an environment from `off` to `on`:
 
@@ -404,10 +406,11 @@ Do this only after file-service runs through the proxy without errors for the so
 
 Rollback is for a problem, so it changes the cluster first and records the change after. Make sure that no file-service deploy runs while you roll back. Do the steps in this order. If a file-service pod has the lock label and the Service selects it directly, the router cannot reach that pod.
 
-1. If the pods have the lock label, set the label to `off` on the running pods. This takes effect immediately:
+1. If the pods have the lock label, set the label to `off` on the running pods. The NetworkPolicy change takes effect immediately:
    ```sh
    oc label pods -l app=file-service,component=api adsp-proxy-lock=off --overwrite
    ```
+   file-service ignores the marker after the kubelet updates the pod labels file in the pod, usually within 2 minutes. Do step 3 only after step 2 is complete, so that no unlocked pod that still trusts the marker gets public traffic.
 2. If the pod template has the lock label, set it to `off`. New pods then also start without the lock:
    ```sh
    oc patch deployment file-service --type merge -p '{"spec":{"template":{"metadata":{"labels":{"adsp-proxy-lock":"off"}}}}}'

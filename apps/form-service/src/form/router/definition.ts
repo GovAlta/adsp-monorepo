@@ -3,6 +3,8 @@ import {
   AuditService,
   ConfigurationService,
   EventService,
+  hasServiceRole,
+  isAllowedTenant,
   isAllowedUser,
   TenantService,
   TokenProvider,
@@ -123,7 +125,7 @@ export function getFormDefinitions(directory: ServiceDirectory, tokenProvider: T
       const tenantId = req.tenant?.id;
       const { top: topValue, after, name, createDateAfter, createDateBefore } = req.query;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin)) {
+      if (!isAllowedTenant(user, tenantId) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('access definitions', user);
       }
 
@@ -303,7 +305,7 @@ export function createFormDefinition(
       const user = req.user;
       const tenantId = req.tenant?.id;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('create form definition', user);
       }
 
@@ -367,7 +369,7 @@ export function updateFormDefinition(directory: ServiceDirectory, tokenProvider:
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update form definition', user);
       }
 
@@ -397,7 +399,7 @@ export function patchFormDefinition(directory: ServiceDirectory, tokenProvider: 
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('patch form definition', user);
       }
 
@@ -449,7 +451,7 @@ export function deleteFormDefinition(directory: ServiceDirectory, tokenProvider:
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('delete form definition', user);
       }
 
@@ -487,7 +489,7 @@ export function updateFormDefinitionSchemas(directory: ServiceDirectory, tokenPr
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update form definition schemas', user);
       }
 
@@ -535,7 +537,7 @@ export function updateFormDefinitionRoles(directory: ServiceDirectory, tokenProv
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update form definition roles', user);
       }
 
@@ -585,7 +587,7 @@ export function patchFormDefinitionLifecycle(
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('patch form definition lifecycle', user);
       }
 
@@ -684,7 +686,7 @@ export function updateIntakeSchedule(calendarService: CalendarService): RequestH
       const { start, end, name, calendarEventId } = req.body;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update schedule intake', user);
       }
 
@@ -721,7 +723,7 @@ export function patchFormDefinitionSubmissionActions(
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('patch form definition submission actions', user);
       }
 
@@ -791,7 +793,7 @@ const hasOnlyProperties = (allowed: string[]) => (value: unknown) => {
 };
 
 const assertAllowed = (user: User, tenantId: AdspId, roles: string | string[], operation: string): void => {
-  if (!isAllowedUser(user, tenantId, roles, true)) {
+  if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, roles)) {
     throw new UnauthorizedUserError(operation, user);
   }
 };
