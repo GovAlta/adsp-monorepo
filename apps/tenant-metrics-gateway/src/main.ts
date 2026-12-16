@@ -4,6 +4,7 @@ import * as compression from 'compression';
 import * as express from 'express';
 import * as helmet from 'helmet';
 import { Server } from 'http';
+import { hostname } from 'os';
 import { createClient } from 'redis';
 import { environment } from './environments/environment';
 import {
@@ -11,14 +12,18 @@ import {
   createAuthRouter,
   createCsrfOriginCheck,
   createCoreOidcClient,
+  createGrafanaAdminClient,
   createGrafanaProxy,
   createMembershipsClient,
   createOpenHandler,
   createRedisGrantStore,
   createSessionMiddleware,
   createSessionStore,
+  createTenantGrafanaLifecycle,
+  createTenantLookup,
   getStatus,
   GrafanaProxy,
+  scheduleReconcile,
   TENANT_METRICS_VIEWER_ROLE,
 } from './gateway';
 
@@ -38,7 +43,7 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
 
   const serviceId = AdspId.parse(environment.CLIENT_ID);
   const accessServiceUrl = new URL(environment.KEYCLOAK_ROOT_URL);
-  const { directory, healthCheck, traceHandler } = await initializePlatform(
+  const { directory, healthCheck, tenantService, tokenProvider, traceHandler } = await initializePlatform(
     {
       serviceId,
       displayName: 'Tenant metrics gateway',
@@ -76,6 +81,26 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
   });
 
   const grantStore = createRedisGrantStore(redisClient);
+  const lifecycle = createTenantGrafanaLifecycle({
+    logger,
+    grafana: createGrafanaAdminClient({
+      grafanaUrl: environment.GRAFANA_URL,
+      adminLogin: environment.GRAFANA_ADMIN_LOGIN,
+    }),
+    grantStore,
+    tenants: createTenantLookup({ tenantService, directory, tokenProvider }),
+    gatewayUrl: environment.GATEWAY_URL,
+    adminLogin: environment.GRAFANA_ADMIN_LOGIN,
+  });
+  if (environment.TENANT_RECONCILE_SECONDS > 0) {
+    scheduleReconcile({
+      logger,
+      lifecycle,
+      redisClient,
+      intervalMs: environment.TENANT_RECONCILE_SECONDS * 1000,
+      owner: hostname(),
+    });
+  }
   const accessHandler = createAccessHandler({
     logger,
     oidc,
@@ -84,6 +109,7 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
     viewerRole: `${environment.CLIENT_ID}:${TENANT_METRICS_VIEWER_ROLE}`,
     recheckMs: environment.RECHECK_SECONDS * 1000,
     grantTtlMs: environment.GRANT_TTL_SECONDS * 1000,
+    onGrantsChecked: lifecycle.syncUser,
   });
   const sessionMiddleware = createSessionMiddleware({
     store: createSessionStore({
