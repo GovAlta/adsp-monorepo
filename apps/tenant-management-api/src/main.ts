@@ -244,7 +244,7 @@ async function initializeApp() {
       context: 'tenant-management-api',
     });
   }
-  applyCatalogueMiddleware(app, { logger, directory, tokenProvider });
+  applyCatalogueMiddleware(app, { logger, directory, tokenProvider, tenantRepository: repositories.tenantRepository });
   applyRegistrationMiddleware(app, {
     logger,
     directory,
