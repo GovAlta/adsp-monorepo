@@ -138,6 +138,7 @@ Rules:
   - Clients that do not use OpenID Connect.
   - Keycloak's built-in clients.
   - In a tenant realm, the clients that ADSP creates in every realm. Only a core registration covers them.
+  - In the core realm, the clients whose ID is not reserved. A reserved ID starts with `urn:ads:platform:`, or is `api-app-client`, `adsp-cli`, `adsp-cli-ci`, or the client ID of the tenant admin web application or the subscriber app. So a core registration and a tenant registration cannot have the same client ID.
 - A new registration is off. While it is off, the proxy treats the application as unregistered, and its users keep their current authorization. Turn it on when the users have their application roles.
 - A registration can be on only when at least one role has a permission.
 - If another admin saved the registration after you opened it, the save fails, and you must reload the registration first.
