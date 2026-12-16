@@ -1,8 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import {
-  AUDIT_READER_ROLE,
+  FEEDBACK_READER_ROLE,
   FORM_ADMIN_ROLE,
-  fetchAuditRows,
   fetchTenantEvents,
   fetchTenantFeedback,
   fetchTenantForms,
@@ -16,7 +15,7 @@ jest.mock('./tokenHandler', () => ({ tenantFetch: jest.fn() }));
 jest.mock('./useApi', () => ({ useApi: jest.fn() }));
 jest.mock('./TenantConnectionsContext', () => ({ useTenantConnections: jest.fn() }));
 
-const alpha = { id: 'urn:t1', name: 'Alpha', realm: 'alpha', roles: [AUDIT_READER_ROLE, FORM_ADMIN_ROLE] };
+const alpha = { id: 'urn:t1', name: 'Alpha', realm: 'alpha', roles: [FEEDBACK_READER_ROLE, FORM_ADMIN_ROLE] };
 const beta = { id: 'urn:t2', name: 'Beta', realm: 'beta', roles: [FORM_ADMIN_ROLE] };
 const gamma = { id: 'urn:t3', name: 'Gamma', realm: 'gamma', roles: null };
 
@@ -39,7 +38,7 @@ describe('useReaderTenants', () => {
   it('lists only the tenants where the user holds the role', () => {
     connections({ [alpha.id]: 'connected', [beta.id]: 'connected' });
 
-    const { result } = renderHook(() => useReaderTenants(AUDIT_READER_ROLE, true));
+    const { result } = renderHook(() => useReaderTenants(FEEDBACK_READER_ROLE, true));
 
     expect(result.current.tenants.map((t) => t.realm)).toEqual(['alpha']);
   });
@@ -65,7 +64,7 @@ describe('useReaderTenants', () => {
   it('does nothing for an admin', () => {
     connections({});
 
-    renderHook(() => useReaderTenants(AUDIT_READER_ROLE, false));
+    renderHook(() => useReaderTenants(FEEDBACK_READER_ROLE, false));
 
     expect(useApi).toHaveBeenCalledWith(null);
   });
@@ -74,50 +73,17 @@ describe('useReaderTenants', () => {
 describe('reading a tenant with its own token', () => {
   beforeEach(() => jest.mocked(tenantFetch).mockReset());
 
-  it('maps audit events to rows and sorts them newest first', async () => {
-    jest.mocked(tenantFetch).mockImplementation((tenantId) =>
-      respond({
-        results: [
-          {
-            id: tenantId === alpha.id ? 'old' : 'new',
-            namespace: 'form-service',
-            occurredAt: tenantId === alpha.id ? '2026-12-01T00:00:00Z' : '2026-12-02T00:00:00Z',
-            action: 'form.created',
-            category: 'x',
-            status: tenantId === alpha.id ? 'success' : 'failure',
-            severity: 'info',
-            actor: { id: 'pat' },
-          },
-        ],
-      }),
-    );
-
-    const { rows } = await fetchAuditRows([alpha, beta], { top: 100, namespace: 'form-service' });
-
-    expect(rows.map((r) => [r.id, r.level, r.tenantName])).toEqual([
-      ['new', 'error', 'Beta'],
-      ['old', 'info', 'Alpha'],
-    ]);
-    expect(tenantFetch).toHaveBeenCalledWith(alpha.id, 'audit-service', '/audit/v1/events?top=100&namespace=form-service');
-  });
-
-  it('skips a tenant that refuses the read and reports one that fails', async () => {
-    jest.mocked(tenantFetch).mockImplementation((tenantId) =>
-      tenantId === alpha.id ? respond({}, 403) : respond({}, 500),
-    );
-
-    const { rows, failures } = await fetchAuditRows([alpha, beta], { top: 10 });
-
-    expect(rows).toEqual([]);
-    expect(failures.map((f) => f.tenantName)).toEqual(['Beta']);
-  });
-
   it('reads events from value-service with the time range and maps them', async () => {
     jest.mocked(tenantFetch).mockReturnValue(
       respond({
         'event-service': {
           event: [
-            { timestamp: 't', correlationId: 'c1', context: { name: 'n', namespace: 'ns' }, value: { payload: { a: 1 } } },
+            {
+              timestamp: 't',
+              correlationId: 'c1',
+              context: { name: 'n', namespace: 'ns' },
+              value: { payload: { a: 1 } },
+            },
           ],
         },
       }),
@@ -165,9 +131,11 @@ describe('reading a tenant with its own token', () => {
   });
 
   it('maps forms to definitions with the tenant they belong to', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(
-      respond({ results: [{ id: 'f1', name: 'Intake', status: 'draft', submissionCount: 3, created: 'c' }] }),
-    );
+    jest
+      .mocked(tenantFetch)
+      .mockReturnValue(
+        respond({ results: [{ id: 'f1', name: 'Intake', status: 'draft', submissionCount: 3, created: 'c' }] }),
+      );
 
     const { forms } = await fetchTenantForms([beta]);
 
