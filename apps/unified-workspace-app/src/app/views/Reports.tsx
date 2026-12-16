@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
+import { isPlatformUser } from '../access';
+import { responseError } from '../apiError';
 import type { SessionResponse } from '../types';
 import { MOCK_PLATFORM_SERVICES, MOCK_TENANTS } from '../mockData';
 
@@ -67,11 +69,7 @@ export function Reports({ session }: ReportsProps) {
   const [activeTab, setActiveTab] = useState<'tenant' | 'platform' | 'pdf'>('tenant');
   const [selectedTenant, setSelectedTenant] = useState(MOCK_TENANTS[0]?.id ?? '');
   const [timeRange, setTimeRange] = useState<TimeRange>('30d');
-  const isOperator =
-    session.platformRoles.includes('platform:operator') ||
-    session.platformRoles.includes('platform:metrics-reader') ||
-    session.platformRole === 'admin' ||
-    session.platformRole === 'operator';
+  const isOperator = isPlatformUser(session);
 
   // PDF Reports state
   const [pdfPreset, setPdfPreset] = useState<Preset>('last30Days');
@@ -132,8 +130,8 @@ export function Reports({ session }: ReportsProps) {
         params.set('tenantIds', Array.from(selectedTenantIds).join(','));
       }
       const res = await fetch(`/api/reports/pdf?${params}`);
+      if (!res.ok) throw new Error(await responseError(res));
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setPdfRows(data.rows ?? []);
       setPdfPeriod(data.period ?? null);
     } catch (err: unknown) {

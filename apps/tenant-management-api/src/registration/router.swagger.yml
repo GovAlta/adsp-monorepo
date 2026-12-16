@@ -309,11 +309,13 @@ paths:
       tags:
         - Application registration
       description: >
-        Retrieves the clients of the tenant's realm that the user can register and that have no registration, each with
+        Retrieves the clients of the user's realm that the user can register and that have no registration, each with
         its client roles. The list includes only clients that sign users in with the standard flow or the implicit flow.
         It does not include clients that have a service account or bearer-only clients. It also does not include clients
-        that do not use OpenID Connect, Keycloak's built-in clients, or the clients that ADSP creates in every realm.
-        The API reads Keycloak with the user's own token. Requires a tenant user with the
+        that do not use OpenID Connect or Keycloak's built-in clients. In a tenant realm, the list does not include
+        clients with a reserved ID. In the core realm, it includes only clients with a reserved ID. A reserved ID starts
+        with urn:ads:platform:, or is api-app-client, adsp-cli, adsp-cli-ci, or the client ID of the tenant admin web
+        application or the subscriber app. The API reads Keycloak with the user's own token. Requires a tenant user with the
         urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm role.
       x-adsp-roles:
         anyOf:
@@ -382,8 +384,10 @@ paths:
         - Application registration
       description: >
         Creates the registration of a client of the user's realm. The registration is off when created. A tenant
-        registration applies in its tenant only. A core admin can set tenantScope. Each role must be a client role of
-        the client, and each permission ID must be in the active catalogue. Requires a tenant user with the
+        registration applies in its tenant only. A core admin can set tenantScope. A tenant admin can register only a
+        client whose ID is not reserved. A core admin can register only a client whose ID is reserved, as GET
+        /clients describes. Each role must be a client role of the client, and each permission ID must be in the active
+        catalogue. Requires a tenant user with the
         urn:ads:platform:tenant-service:tenant-admin role, or a core user with the adsp-admin realm role.
       x-adsp-roles:
         anyOf:

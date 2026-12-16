@@ -1,9 +1,7 @@
 export interface SessionResponse {
   authenticated: boolean;
   user?: { sub: string; email: string; name: string };
-  platformRoles: string[];
   tenants: TenantSummary[];
-  shell: 'public' | 'authenticated' | 'operator';
   platformRole?: 'admin' | 'operator' | 'none';
   cookieCheckUrl?: string;
 }

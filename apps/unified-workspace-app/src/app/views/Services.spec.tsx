@@ -5,9 +5,7 @@ import { Services } from './Services';
 const session: SessionResponse = {
   authenticated: true,
   user: { sub: 'user-1', email: 'pat@gov.ab.ca', name: 'Pat' },
-  platformRoles: [],
   tenants: [],
-  shell: 'authenticated',
   platformRole: 'none',
 };
 

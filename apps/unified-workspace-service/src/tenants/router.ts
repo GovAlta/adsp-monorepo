@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { isPlatformRole } from '../access';
 import { adspGet } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
-import { logger } from '../logger';
+import { getMemberships } from '../adsp/memberships';
 
 interface TenantServiceResult {
   id: string;
@@ -15,30 +15,6 @@ interface TenantServiceResponse {
   results: TenantServiceResult[];
   page?: { size: number };
 }
-interface Membership {
-  id: string;
-  name: string;
-  realm: string;
-  roles: string[];
-}
-
-// Read with the user's own token, so tenant-service returns only that user's memberships (CS-5975).
-async function getMemberships(accessToken?: string): Promise<Membership[] | null> {
-  if (!accessToken) {
-    return null;
-  }
-  try {
-    const { results } = await adspGet<{ results: Membership[] }>(
-      `${serviceUrl('tenant-service:v2')}/memberships`,
-      accessToken,
-    );
-    return results;
-  } catch (err) {
-    logger.warn(`Tenant memberships unavailable: ${(err as Error).message}`);
-    return null;
-  }
-}
-
 export function createTenantsRouter(): Router {
   const router = Router();
 

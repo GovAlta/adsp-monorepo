@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { responseError } from '../apiError';
 import { MOCK_PLATFORM_SERVICES, MOCK_TENANTS } from '../mockData';
 import { apiFetch } from '../tokenHandler';
 import type { SessionResponse } from '../types';
@@ -35,26 +36,7 @@ interface PlatformAdminProps {
   session: SessionResponse;
 }
 
-interface PlatformUsers {
-  admins: string[];
-  operators: string[];
-}
-
 export function PlatformAdmin({ session }: PlatformAdminProps) {
-  const [platformUsers, setPlatformUsers] = useState<PlatformUsers | null>(null);
-  const [usersLoading, setUsersLoading] = useState(false);
-
-  useEffect(() => {
-    if (session.platformRole === 'admin' || session.platformRole === 'operator') {
-      setUsersLoading(true);
-      fetch('/api/admin/platform-users')
-        .then((r) => r.json())
-        .then((d) => setPlatformUsers(d as PlatformUsers))
-        .catch(() => setPlatformUsers({ admins: [], operators: [] }))
-        .finally(() => setUsersLoading(false));
-    }
-  }, [session.platformRole]);
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div>
@@ -317,154 +299,6 @@ export function PlatformAdmin({ session }: PlatformAdminProps) {
         </div>
       </div>
 
-      {/* Platform Team — admins and operators from OpenShift RBAC */}
-      <div
-        style={{
-          background: '#fff',
-          borderRadius: '8px',
-          border: '1px solid #e5e7eb',
-          padding: '20px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#111827' }}>Platform Team</h3>
-          <span style={{ fontSize: '12px', color: '#9CA3AF' }}>OpenShift RBAC</span>
-        </div>
-
-        {usersLoading ? (
-          <div style={{ color: '#9CA3AF', fontSize: '13px' }}>Loading platform users…</div>
-        ) : !platformUsers ? (
-          <div style={{ color: '#9CA3AF', fontSize: '13px' }}>
-            Unavailable — requires Platform Admin or Operator access
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            {/* Platform Admins */}
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                <span
-                  style={{
-                    padding: '2px 8px',
-                    borderRadius: '10px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    background: '#DBEAFE',
-                    color: '#1D4ED8',
-                  }}
-                >
-                  Platform Admin
-                </span>
-                <span style={{ fontSize: '12px', color: '#9CA3AF' }}>ClusterRole: admin</span>
-              </div>
-              {platformUsers.admins.length === 0 ? (
-                <div style={{ fontSize: '13px', color: '#9CA3AF' }}>None found</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {platformUsers.admins.map((email) => (
-                    <div
-                      key={email}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 12px',
-                        background: '#F8FAFC',
-                        borderRadius: '6px',
-                        border: '1px solid #e5e7eb',
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: '28px',
-                          height: '28px',
-                          borderRadius: '50%',
-                          background: '#DBEAFE',
-                          color: '#1D4ED8',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {email[0].toUpperCase()}
-                      </span>
-                      <span style={{ fontSize: '13px', color: '#374151' }}>{email}</span>
-                      {email.toLowerCase() === session.user?.email?.toLowerCase() && (
-                        <span style={{ fontSize: '11px', color: '#6B7280', marginLeft: 'auto' }}>you</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Platform Operators */}
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                <span
-                  style={{
-                    padding: '2px 8px',
-                    borderRadius: '10px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    background: '#FEF3C7',
-                    color: '#92400E',
-                  }}
-                >
-                  Platform Operator
-                </span>
-                <span style={{ fontSize: '12px', color: '#9CA3AF' }}>ClusterRole: edit / view</span>
-              </div>
-              {platformUsers.operators.length === 0 ? (
-                <div style={{ fontSize: '13px', color: '#9CA3AF' }}>None found</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {platformUsers.operators.map((email) => (
-                    <div
-                      key={email}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 12px',
-                        background: '#F8FAFC',
-                        borderRadius: '6px',
-                        border: '1px solid #e5e7eb',
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: '28px',
-                          height: '28px',
-                          borderRadius: '50%',
-                          background: '#FEF3C7',
-                          color: '#92400E',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {email[0].toUpperCase()}
-                      </span>
-                      <span style={{ fontSize: '13px', color: '#374151' }}>{email}</span>
-                      {email.toLowerCase() === session.user?.email?.toLowerCase() && (
-                        <span style={{ fontSize: '11px', color: '#6B7280', marginLeft: 'auto' }}>you</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Announcements Management — CRUD visible to Platform Admin / Operator */}
       {(session.platformRole === 'admin' || session.platformRole === 'operator') && <AnnouncementsManager />}
     </div>
@@ -499,9 +333,12 @@ function AnnouncementsManager() {
   const load = () => {
     setLoading(true);
     fetch('/api/announcements')
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await responseError(r));
+        return r.json();
+      })
       .then((d) => setItems(d.announcements ?? []))
-      .catch(() => setError('Failed to load announcements'))
+      .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   };
 
@@ -544,8 +381,7 @@ function AnnouncementsManager() {
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        const e = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error((e as { error?: string }).error ?? `HTTP ${res.status}`);
+        throw new Error(await responseError(res));
       }
       cancel();
       load();
@@ -558,7 +394,13 @@ function AnnouncementsManager() {
 
   const remove = async (id: string) => {
     if (!window.confirm('Delete this announcement?')) return;
-    await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await responseError(res));
+    } catch (e) {
+      setError((e as Error).message);
+    }
     load();
   };
 
@@ -609,6 +451,8 @@ function AnnouncementsManager() {
           </button>
         )}
       </div>
+
+      {!creating && error && <div style={{ color: '#991B1B', fontSize: '12px', marginBottom: '12px' }}>{error}</div>}
 
       {/* Create / Edit form */}
       {creating && (

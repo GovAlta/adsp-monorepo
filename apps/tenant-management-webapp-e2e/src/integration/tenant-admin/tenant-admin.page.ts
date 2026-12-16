@@ -141,6 +141,39 @@ class TenantAdminPage {
     return cy.get('goa-button[testid="event-log-filter-reset"]');
   }
 
+  auditLogFiltersBtn() {
+    return cy.get('goa-button[testid="audit-filters-toggle"]');
+  }
+
+  // The namespace and action filters are plain inputs until the audit catalog loads, then become dropdowns.
+  auditLogNamespaceFilter() {
+    return cy.get('goa-dropdown[name="audit-namespace"]');
+  }
+
+  auditLogActionFilter() {
+    return cy.get('goa-dropdown[name="audit-action"]');
+  }
+
+  auditLogFromFilter() {
+    return cy.get('goa-input[name="audit-from"]').shadow().find('input');
+  }
+
+  auditLogToFilter() {
+    return cy.get('goa-input[name="audit-to"]').shadow().find('input');
+  }
+
+  auditLogSearchBtn() {
+    return cy.get('goa-button[testid="audit-search"]');
+  }
+
+  auditLogContent() {
+    return cy.get('main');
+  }
+
+  signedInUserName() {
+    return cy.get('.desktop goa-button[testid="sign-out-btn"]').prev();
+  }
+
   eventTableBody() {
     return cy.get('tbody');
   }

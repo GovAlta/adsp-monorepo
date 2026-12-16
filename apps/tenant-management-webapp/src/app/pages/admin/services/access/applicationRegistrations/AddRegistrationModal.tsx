@@ -12,8 +12,32 @@ import {
 import type { GoabDropdownOnChangeDetail } from '@abgov/ui-components-common';
 import type { RegistrableClient } from '@core-services/permission-catalogue';
 import styled from 'styled-components';
+import type { RegistrationApiMode } from './registrationHttpApi';
+
+// Core admins register only reserved platform client IDs, and tenant admins only the other IDs.
+const LIST_HELP: Record<RegistrationApiMode, string> = {
+  tenant:
+    'The list shows only clients that have Standard flow or Implicit flow on and Service accounts roles off in ' +
+    "Keycloak. It does not show Keycloak's built-in clients, clients that ADSP creates or clients that have a " +
+    'registration.',
+  core:
+    'The list shows only clients that have Standard flow or Implicit flow on and Service accounts roles off in ' +
+    'Keycloak, and that have a client ID reserved for ADSP platform apps, such as an ID that starts with ' +
+    "urn:ads:platform:. It does not show Keycloak's built-in clients or clients that have a registration.",
+};
+
+const NO_CLIENT: Record<RegistrationApiMode, string> = {
+  tenant:
+    'No client in this realm can be registered. In Keycloak, create a client with Standard flow on and Service ' +
+    'accounts roles off. Then create its client roles.',
+  core:
+    'No platform app client in the core realm can be registered. In Keycloak, create the client with its reserved ' +
+    'client ID, such as urn:ads:platform:form-app, with Standard flow on and Service accounts roles off. Then ' +
+    'create its client roles.',
+};
 
 interface AddRegistrationModalProps {
+  mode: RegistrationApiMode;
   /** Not set while the list loads. */
   clients?: RegistrableClient[];
   error?: string;
@@ -22,6 +46,7 @@ interface AddRegistrationModalProps {
 }
 
 export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> = ({
+  mode,
   clients,
   error,
   onCancel,
@@ -66,11 +91,7 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
           <GoabCircularProgress variant="inline" size="small" visible={true} message="Loading clients" />
         </Loading>
       ) : clients.length ? (
-        <GoabFormItem
-          label="Application (Keycloak client)"
-          mt="xl"
-          helpText="The list shows only clients that have Standard flow or Implicit flow on and Service accounts roles off in Keycloak. It does not show Keycloak's built-in clients, clients that ADSP creates or clients that have a registration."
-        >
+        <GoabFormItem label="Application (Keycloak client)" mt="xl" helpText={LIST_HELP[mode]}>
           <GoabDropdown
             name="client"
             value={clientId}
@@ -87,8 +108,7 @@ export const AddRegistrationModal: FunctionComponent<AddRegistrationModalProps> 
         </GoabFormItem>
       ) : (
         <GoabCallout type="information" size="medium" mt="xl" testId="registration-add-none">
-          No client in this realm can be registered. In Keycloak, create a client with Standard flow on and Service
-          accounts roles off. Then create its client roles.
+          {NO_CLIENT[mode]}
         </GoabCallout>
       )}
     </GoabModal>

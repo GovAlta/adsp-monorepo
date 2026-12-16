@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import { refuseMissingRole, resolveTenantScope, VALUE_READER } from '../access';
 import { serviceUrl } from '../adsp/directory';
-import { findTenant } from '../adsp/tenants';
+import { findTenant, listTenants } from '../adsp/tenants';
 import type { RecordTenantAccess } from '../audit';
 
 interface ValueEventRecord {
@@ -31,6 +32,19 @@ interface ValueServiceResponse {
 export function createEventsRouter(recordAccess: RecordTenantAccess): Router {
   const router = Router();
 
+  router.get('/tenants', async (req, res) => {
+    try {
+      const scope = await resolveTenantScope(req.user, VALUE_READER);
+      const tenants = (await listTenants()).filter((tenant) => scope.allows(tenant));
+      if (tenants.length === 0) {
+        return refuseMissingRole(res, VALUE_READER);
+      }
+      return res.json({ tenants: tenants.map(({ id, name, realm }) => ({ id, name, realm })) });
+    } catch (err) {
+      return res.status(502).json({ error: 'Failed to load tenants', detail: (err as Error).message });
+    }
+  });
+
   router.get('/', async (req, res) => {
     const { tenant, from, to, top = '50', after } = req.query;
 
@@ -50,6 +64,10 @@ export function createEventsRouter(recordAccess: RecordTenantAccess): Router {
       const t = await findTenant(String(tenant));
       if (!t) {
         return res.status(404).json({ error: 'Tenant not found' });
+      }
+      const scope = await resolveTenantScope(req.user, VALUE_READER);
+      if (!scope.allows(t)) {
+        return refuseMissingRole(res, VALUE_READER);
       }
 
       const now = new Date();

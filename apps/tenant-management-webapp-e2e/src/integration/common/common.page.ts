@@ -114,7 +114,16 @@ class Common {
   }
 
   formAppFormSubmitButton() {
-    return cy.xpath('//goa-button[text()="Submit" and not(@disabled)]');
+    // Forms with steps submit from the Review step, whose button is the stepper's submit button.
+    return cy.xpath('//goa-button[(text()="Submit" or @testid="stepper-submit-btn") and not(@disabled)]');
+  }
+
+  formAppRadioGroup(label) {
+    return cy.xpath(`//goa-form-item[@label="${label}"]//goa-radio-group`);
+  }
+
+  formAppNextButton() {
+    return cy.xpath('//goa-button[@testid="next-button"]');
   }
 
   //Status app page objects
