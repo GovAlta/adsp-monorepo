@@ -168,6 +168,20 @@ describe('SubscriberEntity', () => {
       const canUpdate = entity.canUpdate({ id: 'test-user', tenantId, roles: [] } as User);
       expect(canUpdate).toBe(true);
     });
+
+    it('can return false for proxy-authorized user who is not the subscriber', () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const entity = new SubscriberEntity(repositoryMock as SubscriptionRepository, {
+        tenantId,
+        id: 'test',
+        userId: 'test-user',
+        addressAs: 'Testy McTester',
+        channels: [],
+      });
+
+      const canUpdate = entity.canUpdate({ id: 'proxy-app', tenantId, roles: [], isProxyAuthorized: true } as User);
+      expect(canUpdate).toBe(false);
+    });
   });
 
   describe('update', () => {

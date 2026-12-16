@@ -4,6 +4,8 @@ import {
   AuditService,
   DomainEvent,
   EventService,
+  hasServiceRole,
+  isAllowedTenant,
   isAllowedUser,
   startBenchmark,
   UnauthorizedUserError,
@@ -557,7 +559,7 @@ export function deleteFormSubmission(
       const user = req.user;
       const tenantId = getRequiredTenantId(req);
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('delete form submission', user);
       }
 

@@ -566,6 +566,59 @@ describe('calendar definition routes', () => {
       }
     );
 
+    test.each([
+      { method: 'post', path: collectionPath, existing: {}, body: definition, status: 201 },
+      {
+        method: 'put',
+        path: `${collectionPath}/${definition.name}`,
+        existing: { [definition.name]: definition },
+        body: definition,
+        status: 200,
+      },
+      {
+        method: 'delete',
+        path: `${collectionPath}/${definition.name}`,
+        existing: { [definition.name]: definition },
+        body: {},
+        status: 204,
+      },
+    ] as const)(
+      'allows a $method from a proxy-authorized user without calendar-admin in the same tenant',
+      async ({ method, path, existing, body, status }) => {
+        // Arrange
+        axiosMock.get.mockResolvedValue({ data: existing });
+        const app = createApp({ ...adminUser, roles: [], isProxyAuthorized: true });
+
+        // Act
+        const response = await request(app)[method](path).send(body);
+
+        // Assert
+        expect(response.status).toBe(status);
+        expect(axiosMock.patch).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    test.each(protectedRoutes)(
+      'returns 403 for a $method from a proxy-authorized user in another tenant',
+      async ({ method, path, body }) => {
+        // Arrange
+        const app = createApp({
+          ...adminUser,
+          tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+          roles: [],
+          isProxyAuthorized: true,
+        });
+
+        // Act
+        const response = await request(app)[method](path).send(body);
+
+        // Assert
+        expect(response.status).toBe(403);
+        expect(axiosMock.get).not.toHaveBeenCalled();
+        expect(axiosMock.patch).not.toHaveBeenCalled();
+      }
+    );
+
     test('returns 403 when a calendar-admin targets another tenant', async () => {
       // Arrange
       const app = createApp({ ...adminUser, tenantId: otherTenantId });

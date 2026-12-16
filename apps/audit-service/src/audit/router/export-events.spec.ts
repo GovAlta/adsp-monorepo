@@ -116,6 +116,19 @@ describe('export events', () => {
     );
   });
 
+  it('returns a CSV without actor name and email for a proxy-authorized caller without audit-admin', async () => {
+    const res = await request(createApp({ ...user, roles: [], isProxyAuthorized: true })).get(
+      '/audit/v1/events/export',
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    const [header] = res.text.trim().split('\r\n');
+    expect(header).not.toContain('actorName');
+    expect(header).not.toContain('actorEmail');
+    expect(res.text).not.toContain('Jane Doe');
+    expect(res.text).not.toContain('jane@example.test');
+  });
+
   it('pages through every event with keyset cursors and records the total', async () => {
     const firstPage = Array.from({ length: 1000 }, (_, i) => makeEvent(i));
     const secondPage = [makeEvent(1000), makeEvent(1001)];
