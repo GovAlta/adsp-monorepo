@@ -4,7 +4,8 @@ import {
   AuditService,
   ConfigurationService,
   EventService,
-  isAllowedUser,
+  hasServiceRole,
+  isAllowedTenant,
   ServiceDirectory,
   TokenProvider,
   UnauthorizedUserError,
@@ -154,7 +155,7 @@ async function requireTenantDefinition(
 
 const requireCalendarAdmin: RequestHandler = (req, _res, next) => {
   try {
-    if (!isAllowedUser(req.user, req.tenant?.id, CalendarServiceRoles.Admin, true)) {
+    if (!isAllowedTenant(req.user, req.tenant?.id, true) || !hasServiceRole(req.user, CalendarServiceRoles.Admin)) {
       throw new UnauthorizedUserError('manage calendar definitions', req.user);
     }
     if (!req.tenant?.id) {

@@ -1,4 +1,10 @@
-import { AuditCategories, AuditSeverities, isAllowedUser, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import {
+  AuditCategories,
+  AuditSeverities,
+  hasServiceRole,
+  isAllowedTenant,
+  UnauthorizedUserError,
+} from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError, Results } from '@core-services/core-common';
 import { RequestHandler } from 'express';
 import { query, param } from 'express-validator';
@@ -65,7 +71,7 @@ export function assertCanReadEvents(req: Parameters<RequestHandler>[0]) {
   if (!tenantId) {
     throw new InvalidOperationError('Tenant context is required to read audit events.');
   }
-  if (!isAllowedUser(req.user, tenantId, AuditServiceRoles.Reader, true)) {
+  if (!isAllowedTenant(req.user, tenantId, true) || !hasServiceRole(req.user, AuditServiceRoles.Reader)) {
     throw new UnauthorizedUserError('read audit events', req.user);
   }
   return tenantId.toString();
