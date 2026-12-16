@@ -856,4 +856,156 @@ describe('KeycloakRealmService', () => {
       expect(await service.checkUserDefaultIdpInCore('mock-user-id')).toBe(true);
     });
   });
+
+  describe('with a tenant admin scope', () => {
+    const baseClient = {
+      accessToken: 'base-token',
+      clients: { find: jest.fn(), del: jest.fn(), update: jest.fn() },
+      realms: { del: jest.fn(), update: jest.fn() },
+    };
+    const realmClient = {
+      accessToken: 'realm-token',
+      clients: { find: jest.fn(), update: jest.fn() },
+      realms: { del: jest.fn(), update: jest.fn() },
+      roles: { find: jest.fn() },
+    };
+    const createAdminClient = jest.fn();
+    const scopeFor = (realm: string) => ({
+      name: `realm-${realm}-all`,
+      attachTo: 'tenant-realm-admin',
+      clientRoles: [{ client: `${realm}-realm`, roles: '*' as const }],
+    });
+    const tenantAdminScope = {
+      clients: { base: jest.fn(), withScopes: jest.fn() },
+      scopes: { ensure: jest.fn(), remove: jest.fn() },
+      definitionsFor: jest.fn((_scopeNames: string[], realm: string) => [scopeFor(realm)]),
+      allDefinitionsFor: (realm: string) => [scopeFor(realm)],
+    };
+    const service = new KeycloakRealmServiceImpl(
+      loggerMock,
+      'https://access-service',
+      'core',
+      createAdminClient,
+      undefined,
+      undefined,
+      undefined,
+      tenantAdminScope,
+    );
+    const scope = scopeFor(tenant.realm);
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      createAdminClient.mockResolvedValue(baseClient);
+      tenantAdminScope.clients.withScopes.mockResolvedValue(realmClient);
+      baseClient.clients.find.mockResolvedValue([{ id: 'broker-123', clientId: brokerClientId }]);
+      realmClient.clients.find.mockResolvedValue([{ id: 'broker-123', clientId: brokerClientId }]);
+    });
+
+    describe('deleteRealm', () => {
+      it('deletes the broker with the base token and the realm with the realm token, then deletes the scopes', async () => {
+        await expect(service.deleteRealm(tenant)).resolves.toBe(true);
+
+        expect(baseClient.clients.del).toHaveBeenCalledWith({ realm: 'core', id: 'broker-123' });
+        expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scope);
+        expect(realmClient.realms.del).toHaveBeenCalledWith({ realm: tenant.realm });
+        expect(baseClient.realms.del).not.toHaveBeenCalled();
+        expect(tenantAdminScope.scopes.remove).toHaveBeenCalledWith(scope);
+      });
+
+      it('keeps the scopes when the realm delete fails', async () => {
+        realmClient.realms.del.mockRejectedValueOnce(
+          Object.assign(new Error('Server error.'), { response: { status: 500 } }),
+        );
+
+        await expect(service.deleteRealm(tenant)).resolves.toBe(false);
+        expect(tenantAdminScope.scopes.remove).not.toHaveBeenCalled();
+      });
+
+      it('falls back to the base token when there is no realm token, so a removed realm still counts as deleted', async () => {
+        tenantAdminScope.clients.withScopes.mockRejectedValueOnce(new Error('Client abc-realm not found.'));
+        baseClient.realms.del.mockRejectedValueOnce(
+          Object.assign(new Error('Realm not found.'), { response: { status: 404 } }),
+        );
+
+        await expect(service.deleteRealm(tenant)).resolves.toBe(true);
+        expect(baseClient.realms.del).toHaveBeenCalledWith({ realm: tenant.realm });
+        expect(tenantAdminScope.scopes.remove).toHaveBeenCalledWith(scope);
+      });
+
+      it('still succeeds when deleting the scopes fails', async () => {
+        tenantAdminScope.scopes.remove.mockRejectedValueOnce(new Error('forbidden'));
+
+        await expect(service.deleteRealm(tenant)).resolves.toBe(true);
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('forbidden'), expect.anything());
+      });
+    });
+
+    describe('createRealm', () => {
+      const newRealm = { realm: 'my-tenant-realm', adminEmail: 'test-admin@gov.ab.ca', name: 'My tenant' };
+      const baseCreateClient = {
+        ...baseClient,
+        clients: { ...baseClient.clients, create: jest.fn() },
+        realms: { create: jest.fn() },
+      };
+
+      it('creates the realm scope after the realm and continues with the realm token', async () => {
+        createAdminClient.mockResolvedValue(baseCreateClient);
+        tenantAdminScope.clients.withScopes.mockRejectedValueOnce(new Error('stop'));
+
+        await expect(service.createRealm([], newRealm)).rejects.toThrow('stop');
+
+        expect(baseCreateClient.realms.create).toHaveBeenCalled();
+        expect(tenantAdminScope.definitionsFor).toHaveBeenCalledWith(['realm-{realm}-all'], newRealm.realm);
+        expect(tenantAdminScope.scopes.ensure).toHaveBeenCalledWith(scopeFor(newRealm.realm));
+        expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scopeFor(newRealm.realm));
+        expect(createAdminClient).toHaveBeenCalledTimes(1);
+        expect(tenantAdminScope.scopes.ensure.mock.invocationCallOrder[0]).toBeLessThan(
+          tenantAdminScope.clients.withScopes.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('fails when the realm scope cannot be created', async () => {
+        createAdminClient.mockResolvedValue(baseCreateClient);
+        tenantAdminScope.scopes.ensure.mockRejectedValueOnce(new Error('forbidden'));
+
+        await expect(service.createRealm([], newRealm)).rejects.toThrow('forbidden');
+        expect(tenantAdminScope.clients.withScopes).not.toHaveBeenCalled();
+      });
+    });
+
+    it('enables a realm with the realm token', async () => {
+      await service.enableRealm(tenant);
+
+      expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scope);
+      expect(realmClient.realms.update).toHaveBeenCalledWith({ realm: tenant.realm }, { enabled: true });
+      expect(realmClient.clients.update).toHaveBeenCalledWith({ realm: 'core', id: 'broker-123' }, { enabled: true });
+      expect(createAdminClient).not.toHaveBeenCalled();
+    });
+
+    it('finds realm roles with the realm token', async () => {
+      realmClient.roles.find.mockResolvedValueOnce([{ name: 'tenant-admin' }]);
+
+      await expect(service.findRealmRoles(tenant.realm)).resolves.toEqual([{ name: 'tenant-admin' }]);
+      expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scope);
+    });
+
+    it('uses the base token for the management realm', async () => {
+      axiosMock.get.mockResolvedValueOnce({ data: [] });
+
+      await service.findUserId('core', 'mock-test@gov.ab.ca');
+
+      expect(createAdminClient).toHaveBeenCalledTimes(1);
+      expect(tenantAdminScope.clients.withScopes).not.toHaveBeenCalled();
+    });
+
+    it('looks up a tenant realm user with the realm token', async () => {
+      axiosMock.get.mockResolvedValueOnce({ data: [{ id: 'user-123' }] });
+
+      await expect(service.findUserId(tenant.realm, 'mock-test@gov.ab.ca')).resolves.toBe('user-123');
+      expect(axiosMock.get).toHaveBeenCalledWith(
+        expect.stringContaining(`/realms/${tenant.realm}/users`),
+        expect.objectContaining({ headers: { Authorization: 'Bearer realm-token' } }),
+      );
+    });
+  });
 });

@@ -5,6 +5,8 @@ import type ClientScopeRepresentation from '@keycloak/keycloak-admin-client/lib/
 import type RoleRepresentation from '@keycloak/keycloak-admin-client/lib/defs/roleRepresentation';
 import { v4 as uuidv4 } from 'uuid';
 import { environment } from '../environments/environment';
+import type { ScopeDefinition } from './realm-scope/types';
+import { scopes, ScopeTemplate, setupScope } from './tenant-realm-admin-scopes';
 
 export const createPlatformServiceConfig = (
   serviceId: AdspId,
@@ -335,6 +337,39 @@ export const MEMBERSHIP_READER_REALM_ROLES = ['view-users', 'view-clients'];
  * holds: enough to create an initial access token for registering a client in the realm.
  */
 export const WORKSPACE_REGISTRAR_REALM_ROLES = ['manage-clients'];
+
+export const TENANT_REALM_ADMIN_SETUP_SCOPE = setupScope;
+
+const forRealm = (template: string, realm: string) => template.replace(/\{realm\}/g, realm);
+
+const instantiate = (
+  { name, clientRoles, realmRoles }: ScopeTemplate,
+  realm: string,
+  clientId: string,
+): ScopeDefinition => ({
+  name: forRealm(name, realm),
+  attachTo: clientId,
+  clientRoles: clientRoles.map(({ client, roles }) => ({ client: forRealm(client, realm), roles })),
+  realmRoles,
+});
+
+// The named predefined scopes for one realm, so a token carries that realm's roles only.
+export const createTenantRealmAdminScopes = (
+  scopeNames: string[],
+  realm: string,
+  clientId: string,
+): ScopeDefinition[] =>
+  scopeNames.map((scopeName) => {
+    const scope = scopes.find(({ name }) => name === scopeName);
+    if (!scope) {
+      throw new Error(`Scope '${scopeName}' isn't defined.`);
+    }
+    return instantiate(scope, realm, clientId);
+  });
+
+// Every predefined scope of one realm, e.g. to delete them all when the realm is deleted.
+export const createAllTenantRealmAdminScopes = (realm: string, clientId: string): ScopeDefinition[] =>
+  scopes.map((scope) => instantiate(scope, realm, clientId));
 
 export const createRealmScopeConfig = (name: string) => ({
   name,

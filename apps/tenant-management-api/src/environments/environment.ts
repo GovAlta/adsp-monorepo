@@ -45,6 +45,9 @@ export const environment = envalid.cleanEnv(
     KEYCLOAK_ROOT_URL: envalid.str({ default: 'https://access.adsp-dev.gov.ab.ca' }),
     KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID: envalid.str({ default: 'tenant-realm-admin' }),
     KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
+    // Request per-realm scopes for the tenant realm admin, so its tokens don't grow with every realm. Needs the setup
+    // scope and the realm scopes in master before "Full scope allowed" is turned off on the client.
+    KEYCLOAK_TENANT_REALM_ADMIN_SCOPED_ENABLED: envalid.bool({ default: false }),
     TENANT_WEB_APP_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:tenant-admin-app' }),
     SUBSCRIBER_APP_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:subscriber-app' }),
     TENANT_WEB_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),

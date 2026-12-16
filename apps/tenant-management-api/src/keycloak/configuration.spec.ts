@@ -1,7 +1,12 @@
 import { execFileSync } from 'child_process';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
-import { MEMBERSHIP_READER_REALM_ROLES, WORKSPACE_REGISTRAR_REALM_ROLES } from './configuration';
+import {
+  createAllTenantRealmAdminScopes,
+  createTenantRealmAdminScopes,
+  MEMBERSHIP_READER_REALM_ROLES,
+  WORKSPACE_REGISTRAR_REALM_ROLES,
+} from './configuration';
 
 // tools/keycloak/setup-realm-scopes.mjs keeps its own copy of the roles for realms that already exist. It's plain ESM
 // run by node, so it's read in a child process instead of through Jest's transform.
@@ -34,6 +39,28 @@ describe('configuration', () => {
   describe('WORKSPACE_REGISTRAR_REALM_ROLES', () => {
     it('matches the unified-workspace-registrar preset of setup-realm-scopes.mjs', () => {
       expect(presetRoles('unified-workspace-registrar')).toEqual(WORKSPACE_REGISTRAR_REALM_ROLES);
+    });
+  });
+
+  describe('createTenantRealmAdminScopes', () => {
+    const realmScope = {
+      name: 'realm-abc-all',
+      attachTo: 'tenant-realm-admin',
+      clientRoles: [{ client: 'abc-realm', roles: '*' }],
+    };
+
+    it('fills in the realm in the named scopes', () => {
+      expect(createTenantRealmAdminScopes(['realm-{realm}-all'], 'abc', 'tenant-realm-admin')).toEqual([realmScope]);
+    });
+
+    it('throws for a scope that is not defined', () => {
+      expect(() => createTenantRealmAdminScopes(['missing-{realm}'], 'abc', 'tenant-realm-admin')).toThrow(
+        "Scope 'missing-{realm}' isn't defined.",
+      );
+    });
+
+    it('lists every predefined scope of a realm', () => {
+      expect(createAllTenantRealmAdminScopes('abc', 'tenant-realm-admin')).toEqual([realmScope]);
     });
   });
 

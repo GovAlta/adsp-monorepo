@@ -11,7 +11,6 @@ import { TenantCriteria, WorkspaceClientRegistrar } from '../types';
 import { NotFoundError } from '@core-services/core-common';
 import { mapTenant } from './mappers';
 import { RealmService } from '../services/realm';
-import { createkcAdminClient } from '../../keycloak';
 import { createTenant, archiveTenant } from './tenantV2';
 import { rateLimit } from 'express-rate-limit';
 
@@ -214,8 +213,7 @@ export const createTenantRouter = ({
 
     try {
       logger.info(`Start to fetch ${realm} realm roles`);
-      const client = await createkcAdminClient();
-      const roles = await client.roles.find({ realm });
+      const roles = await realmService.findRealmRoles(realm);
       res.json({
         roles: roles,
       });
