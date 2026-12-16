@@ -261,6 +261,33 @@ describe('NotificationTypeEntity', () => {
         ),
       ).toBe(true);
     });
+
+    it('can return false for proxy-authorized user subscribing for another user', () => {
+      const tenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/test`;
+      const entity = new NotificationTypeEntity(
+        logger,
+        templateServiceMock,
+        attachmentServiceMock,
+        {
+          id: 'test-type',
+          name: 'test type',
+          description: null,
+          publicSubscribe: true,
+          manageSubscribe: true,
+          subscriberRoles: [],
+          channels: [],
+          events: [],
+        },
+        tenantId,
+      );
+
+      expect(
+        entity.canSubscribe(
+          { id: 'test', tenantId, roles: [], isProxyAuthorized: true } as User,
+          { userId: 'another' } as Subscriber,
+        ),
+      ).toBe(false);
+    });
   });
 
   describe('subscribe', () => {
