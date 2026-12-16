@@ -170,10 +170,14 @@ parameters:
     required: true
     value: grafana
   - name: GRAFANA_LOKI_SERVICE
-    description: Approved application log gateway service in openshift-logging. Leave empty to disable log access.
+    description: Approved application log gateway service in openshift-logging. Leave empty for console access only.
     displayName: Platform Grafana Loki Service
     required: false
     value: ''
+  - name: CONSOLE_URL
+    description: OpenShift console used for application log links with the viewer's own permissions.
+    required: true
+    value: https://console-openshift-console.apps.aro-01.int.gov.ab.ca
   - name: GRAFANA_OAUTH_ENABLED
     description: Enable Grafana Generic OAuth authentication.
     displayName: Grafana OAuth Enabled
@@ -2444,6 +2448,14 @@ objects:
             url: http://${TEMPO_NAME}:3200
             isDefault: true
             editable: false
+            correlations:
+              - type: external
+                label: OpenShift logs for this trace
+                description: Open application logs using your OpenShift permissions.
+                config:
+                  field: traceID
+                  target:
+                    url: '${CONSOLE_URL}/monitoring/logs?tenant=application&start=$$__from&end=$$__to&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%7D%20%7C%3D%20%22$$traceID%22'
             jsonData:
               httpMethod: GET
               serviceMap:
@@ -2466,6 +2478,8 @@ objects:
                     query: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_milliseconds_bucket{$$__tags}[5m])))'
                   - name: HTTP requests per second by status
                     query: 'sum by (http_response_status_code) (rate(http_server_request_count_total{$$__tags}[5m]))'
+                  - name: Cumulative HTTP requests by status
+                    query: 'sum by (http_response_status_code) (max without (instance) (http_server_request_count_total{$$__tags}))'
               nodeGraph:
                 enabled: true
       prometheus.yaml: |
@@ -2524,6 +2538,48 @@ objects:
             secureJsonData:
               tlsCACert: $CLUSTER_METRICS_CA_CERT
               httpHeaderValue1: Bearer $CLUSTER_METRICS_TOKEN
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: ${GRAFANA_NAME}-logs
+      namespace: ${NAMESPACE}
+      labels:
+        app: ${GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+        app.kubernetes.io/component: grafana-logs
+    automountServiceAccountToken: false
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: ${GRAFANA_NAME}-logs-view
+      namespace: ${NAMESPACE}
+      labels:
+        app: ${GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+        app.kubernetes.io/component: grafana-logs
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: cluster-logging-application-view
+    subjects:
+      - kind: ServiceAccount
+        name: ${GRAFANA_NAME}-logs
+        namespace: ${NAMESPACE}
+  - apiVersion: v1
+    kind: Secret
+    type: kubernetes.io/service-account-token
+    metadata:
+      name: ${GRAFANA_NAME}-logs-token
+      namespace: ${NAMESPACE}
+      annotations:
+        kubernetes.io/service-account.name: ${GRAFANA_NAME}-logs
+      labels:
+        app: ${GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+        app.kubernetes.io/component: grafana-logs
   # Identity Grafana uses to query cluster monitoring. Separate from the pod's own service account
   # so the pod gains no API access. These three carry an explicit namespace so the RoleBinding and
   # the account it grants to are always in the same namespace, whatever project is current.

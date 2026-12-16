@@ -48,7 +48,8 @@ jq '
 jq -e '
   first(.items[].spec.template.spec.containers[]?.env[]? | select(.name == "CLUSTER_LOKI_SERVICE") | .value) as $service
   | if ($service // "") == "" then
-      del(.items[].spec.template.spec.containers[]?.env[]? | select(.name == "CLUSTER_LOKI_TOKEN"))
+      del(.items[] | select(.metadata.labels["app.kubernetes.io/component"] == "grafana-logs"))
+      | del(.items[].spec.template.spec.containers[]?.env[]? | select(.name == "CLUSTER_LOKI_TOKEN" or .name == "CLUSTER_LOKI_SERVICE"))
       | (.items[] | select(.data["application-logs.yaml"]) | .data) |= (
           del(.["application-logs.yaml"])
           | .["tempo.yaml"] |= sub("datasourceUid: application-logs"; "datasourceUid: \"\""))

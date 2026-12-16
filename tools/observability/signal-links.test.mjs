@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -27,21 +27,66 @@ function render(t, service) {
   const config = items.find((item) => item.metadata.name === 'grafana-datasources').data;
   const grafana = items.find((item) => item.kind === 'Deployment' && item.metadata.name === 'grafana');
   const token = grafana.spec.template.spec.containers[0].env.find((entry) => entry.name === 'CLUSTER_LOKI_TOKEN');
-  return { config, token };
+  const logAccess = items.filter((item) => item.metadata.name.startsWith('grafana-logs'));
+  const tenant = items.filter((item) => item.metadata.name.startsWith('tenant-grafana'));
+  assert.doesNotMatch(JSON.stringify(tenant), /CLUSTER_LOKI|application-logs|grafana-logs|exemplarTraceIdDestinations/);
+  return { config, token, logAccess };
 }
 
-test('without log approval Grafana needs no log token and retains service-scoped metrics links', (t) => {
-  const { config, token } = render(t);
+test('without log approval the link uses the OpenShift session and no Grafana log reader', (t) => {
+  const { config, token, logAccess } = render(t);
+  assert.deepEqual(logAccess, []);
   assert.equal(token, undefined);
   assert.equal(config['application-logs.yaml'], undefined);
   assert.doesNotMatch(config['tempo.yaml'], /datasourceUid: application-logs/);
-  assert.match(config['tempo.yaml'], /http_server_request_duration_milliseconds_bucket\{\$\$__tags\}/);
-  assert.match(config['tempo.yaml'], /http_server_request_count_total\{\$\$__tags\}/);
+  const [, link] = config['tempo.yaml'].match(/url: '(https:[^']+\/monitoring\/logs\?[^']+)'/);
+  const url = new URL(link);
+  assert.equal(url.searchParams.get('tenant'), 'application');
+  assert.equal(url.searchParams.get('q'), '{kubernetes_namespace_name="adsp-dev"} |= "$$traceID"');
+  assert.equal(url.searchParams.get('start'), '$$__from');
+  assert.equal(url.searchParams.get('end'), '$$__to');
 });
 
-test('approved Loki uses the namespace and literal trace variable, never the cluster metrics identity', (t) => {
-  const { config, token } = render(t, 'logging-loki-gateway');
-  assert.equal(token.valueFrom.secretKeyRef.name, 'grafana-logs-token');
+test('a span links to the raw cumulative request count even when the five-minute rate is zero', (t) => {
+  const { config } = render(t);
+  assert.match(config['tempo.yaml'], /key: service\.name\s+value: service_name/);
+  assert.match(config['tempo.yaml'], /http_server_request_duration_milliseconds_bucket\{\$\$__tags\}/);
+  assert.match(config['tempo.yaml'], /rate\(http_server_request_count_total\{\$\$__tags\}\[5m\]\)/);
+  assert.match(config['tempo.yaml'], /max without \(instance\) \(http_server_request_count_total\{\$\$__tags\}\)/);
+});
+
+test('latency panels use the histogram datasource that routes trace_id exemplars to Tempo', (t) => {
+  const { config } = render(t);
+  const prometheus = config['prometheus.yaml'];
+  const [, metricsUid] = prometheus.match(/uid: ([\w-]+)/);
+  const [, tempoUid] = config['tempo.yaml'].match(/uid: ([\w-]+)/);
+  const [, destination] = prometheus.match(/exemplarTraceIdDestinations:\s+- name: trace_id\s+datasourceUid: ([\w-]+)/);
+  assert.equal(destination, tempoUid);
+  for (const name of ['adsp-service-overview', 'configuration-service-performance']) {
+    const dashboard = JSON.parse(readFileSync(join(stack, 'dashboards', `${name}.json`), 'utf8'));
+    const targets = dashboard.panels.filter((panel) => panel.type === 'timeseries').flatMap((panel) => panel.targets);
+    assert.ok(
+      targets.some(
+        (target) =>
+          target.exemplar &&
+          target.datasource.uid === metricsUid &&
+          target.expr.includes('http_server_request_duration_milliseconds_bucket{'),
+      ),
+      `${name} needs an exemplar-enabled query on raw HTTP duration buckets`,
+    );
+  }
+});
+
+test('approved Loki uses only its own namespace-scoped application log reader', (t) => {
+  const { config, token, logAccess } = render(t, 'logging-loki-gateway-http');
+  const account = logAccess.find((item) => item.kind === 'ServiceAccount');
+  const binding = logAccess.find((item) => item.kind === 'RoleBinding');
+  const secret = logAccess.find((item) => item.kind === 'Secret');
+  assert.equal(binding.roleRef.name, 'cluster-logging-application-view');
+  assert.equal(binding.metadata.namespace, 'adsp-dev');
+  assert.deepEqual(binding.subjects, [{ kind: 'ServiceAccount', name: account.metadata.name, namespace: 'adsp-dev' }]);
+  assert.equal(secret.metadata.annotations['kubernetes.io/service-account.name'], account.metadata.name);
+  assert.equal(token.valueFrom.secretKeyRef.name, secret.metadata.name);
   assert.match(config['application-logs.yaml'], /Bearer \$CLUSTER_LOKI_TOKEN/);
   assert.match(config['tempo.yaml'], /datasourceUid: application-logs/);
   assert.ok(config['tempo.yaml'].includes('{kubernetes_namespace_name="adsp-dev"} |= "$${__span.traceId}"'));

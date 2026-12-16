@@ -1,9 +1,10 @@
-import { isSpanContextValid, trace, TraceFlags } from '@opentelemetry/api';
+import { TraceFlags } from '@opentelemetry/api';
 import { OTLPMetricExporterBase } from '@opentelemetry/exporter-metrics-otlp-http';
 import type { OTLPExporterNodeConfigBase } from '@opentelemetry/otlp-exporter-base';
 import { convertLegacyHttpOptions, createOtlpHttpExportDelegate } from '@opentelemetry/otlp-exporter-base/node-http';
 import { JsonMetricsSerializer, MetricsExporterMetricsHelper } from '@opentelemetry/otlp-transformer';
 import type { MeterProvider, ResourceMetrics } from '@opentelemetry/sdk-metrics';
+import { getActiveSpanContext } from '../trace/context';
 
 export const HTTP_DURATION = 'http.server.request.duration';
 const MAX_SERIES = 2000;
@@ -35,8 +36,8 @@ export class HttpDurationExemplars {
   private readonly samples = new Map<string, Exemplar>();
 
   record(duration: number, attributes: Record<string, string | number>) {
-    const span = trace.getActiveSpan()?.spanContext();
-    if (!span || span.isRemote || !isSpanContextValid(span) || !(span.traceFlags & TraceFlags.SAMPLED)) {
+    const span = getActiveSpanContext();
+    if (!span || span.isRemote || !(span.traceFlags & TraceFlags.SAMPLED)) {
       return;
     }
 

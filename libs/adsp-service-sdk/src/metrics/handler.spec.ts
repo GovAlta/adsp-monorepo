@@ -222,7 +222,7 @@ describe('handler', () => {
       const collect = async () =>
         new TextDecoder().decode(samples.serializeRequest((await reader.collect()).resourceMetrics));
       httpDurationExemplars.set(provider, samples);
-      const active = jest.spyOn(trace, 'getActiveSpan');
+      const active = jest.spyOn(trace, 'getSpan');
       const spanId = '0123456789abcdef';
       const traceId = '0123456789abcdef0123456789abcdef';
       let duration = 0;
