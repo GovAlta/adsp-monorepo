@@ -44,6 +44,7 @@ import {
   applyRotationMiddleware,
   ClientSecretRotationRoles,
   scheduleCoreClientSecretRotationJob,
+  getCoreClientSecretRotationRealmAllowlist,
   createCoreClientSecretRotationFactory,
   createRotationKeycloakFactory,
   createRealmSettingsStore,
@@ -288,6 +289,7 @@ async function initializeApp() {
       ),
       cron: environment.BROKER_SECRET_ROTATION_JOB_SCHEDULE,
       maxAgeDays: environment.BROKER_SECRET_ROTATION_MAX_AGE_DAYS,
+      realmAllowlist: getCoreClientSecretRotationRealmAllowlist(environment.KEYCLOAK_ROOT_URL),
     });
   }
 

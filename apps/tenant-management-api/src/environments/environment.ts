@@ -88,8 +88,8 @@ export const environment = envalid.cleanEnv(
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX: envalid.str({ default: 'rotation-notice-' }),
     BROKER_SECRET_ROTATION_JOB_ENABLED: envalid.bool({ default: false }),
-    // Monthly, at 00:00 UTC on the 1st.
-    BROKER_SECRET_ROTATION_JOB_SCHEDULE: envalid.str({ default: '0 0 1 * *' }),
+    // Daily at 05:00 Alberta time (America/Edmonton).
+    BROKER_SECRET_ROTATION_JOB_SCHEDULE: envalid.str({ default: '0 5 * * *' }),
     // A broker secret this many days old or older is rotated; 0 rotates on every run.
     BROKER_SECRET_ROTATION_MAX_AGE_DAYS: wholeNumber({ default: 180 }),
     // Master client with "Full scope allowed" off that rotates the broker secrets. Its per-realm scopes are created by
