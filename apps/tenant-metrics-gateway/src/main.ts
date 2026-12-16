@@ -5,6 +5,7 @@ import * as express from 'express';
 import * as helmet from 'helmet';
 import { Server } from 'http';
 import { hostname } from 'os';
+import * as passport from 'passport';
 import { createClient } from 'redis';
 import { environment } from './environments/environment';
 import {
@@ -21,6 +22,7 @@ import {
   createSessionStore,
   createTenantGrafanaLifecycle,
   createTenantLookup,
+  createTenantProvisionRouter,
   getStatus,
   GrafanaProxy,
   scheduleReconcile,
@@ -43,7 +45,7 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
 
   const serviceId = AdspId.parse(environment.CLIENT_ID);
   const accessServiceUrl = new URL(environment.KEYCLOAK_ROOT_URL);
-  const { directory, healthCheck, tenantService, tokenProvider, traceHandler } = await initializePlatform(
+  const { coreStrategy, directory, healthCheck, tenantService, tokenProvider, traceHandler } = await initializePlatform(
     {
       serviceId,
       displayName: 'Tenant metrics gateway',
@@ -59,6 +61,9 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
       clientSecret: environment.CLIENT_SECRET,
       accessServiceUrl,
       directoryUrl: new URL(environment.DIRECTORY_URL),
+      // Bearer tokens are only taken on /gateway/tenants, from tenant service, which holds no role of the gateway: the
+      // router accepts only tokens issued to tenant service's client.
+      ignoreServiceAud: true,
     },
     { logger },
   );
@@ -133,6 +138,19 @@ const initializeApp = async (): Promise<{ app: express.Application; grafanaProxy
     const platform = await healthCheck();
     res.json(platform);
   });
+
+  // Tenant service's calls, with its service account token rather than a session, so ahead of the CSRF check.
+  passport.use('core', coreStrategy);
+  app.use(
+    '/gateway/tenants',
+    passport.initialize(),
+    createTenantProvisionRouter({
+      logger,
+      lifecycle,
+      gatewayUrl: environment.GATEWAY_URL,
+      authenticate: passport.authenticate('core', { session: false }),
+    }),
+  );
 
   app.use(createCsrfOriginCheck(logger, environment.GATEWAY_URL));
   app.use(sessionMiddleware);

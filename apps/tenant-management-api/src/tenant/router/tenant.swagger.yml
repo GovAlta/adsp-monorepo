@@ -154,6 +154,20 @@ components:
         realm: 2f6c8f1e-3b7a-4d5c-9e8f-1a2b3c4d5e6f
         status: active
         adminEmail: test.admin@gov.ab.ca
+    CreatedTenant:
+      allOf:
+        - $ref: '#/components/schemas/Tenant'
+        - type: object
+          properties:
+            metricsUrl:
+              type: string
+              format: uri
+              readOnly: true
+              description: >
+                Opens the tenant's usage metrics in tenant Grafana, once the tenant is active. Only included when tenant
+                service is set up with the tenant metrics gateway, which gets the tenant's team and folder in tenant
+                Grafana before the tenant is active.
+              example: https://tenant-metrics-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca/gateway/open?tenant=61f2e3a8c9b1d2e3f4a5b6c7
     TenantResult:
       type: object
       properties:
@@ -263,13 +277,13 @@ components:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
       202:
         description: Tenant is created and its realm is being provisioned.
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
             example:
               id: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
               name: Test Tenant
@@ -838,13 +852,13 @@ components:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
       202:
         description: Tenant created and its realm is being provisioned.
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
             example:
               id: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
               name: Test Tenant

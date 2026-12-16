@@ -7,7 +7,7 @@ import { adspId, AuditService, EventService, UnauthorizedUserError, User } from 
 import { TenantRepository } from '../repository';
 import { TenantEntity } from '../models';
 import { ProvisioningTracker } from '../provisioning';
-import { TenantCriteria, WorkspaceClientRegistrar } from '../types';
+import { TenantCriteria, TenantMetricsProvisioner, WorkspaceClientRegistrar } from '../types';
 import { NotFoundError } from '@core-services/core-common';
 import { mapTenant } from './mappers';
 import { RealmService } from '../services/realm';
@@ -86,6 +86,7 @@ interface TenantRouterProps {
   provisioning?: ProvisioningTracker;
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
+  tenantMetrics?: TenantMetricsProvisioner;
 }
 
 const rateLimitHandler = rateLimit({
@@ -136,6 +137,7 @@ export const createTenantRouter = ({
   provisioning,
   creationLimitPerUser,
   workspaceRegistrar,
+  tenantMetrics,
 }: TenantRouterProps): Router => {
   const tenantRouter = Router();
 
@@ -292,6 +294,7 @@ export const createTenantRouter = ({
       provisioning,
       creationLimitPerUser,
       workspaceRegistrar,
+      tenantMetrics,
     ),
   );
   tenantRouter.get('/:id', [validationMiddleware(GetTenantDto)], getTenant);

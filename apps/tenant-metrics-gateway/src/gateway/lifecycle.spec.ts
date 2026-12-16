@@ -237,6 +237,10 @@ describe('tenant Grafana lifecycle', () => {
       tenants.exists.mockResolvedValue(undefined);
 
       expect((await subject.reconcile()).removedTenants).toBe(0);
+      // A failed address or token lookup, even a 404 from Keycloak, is logged and the next run tries again.
+      tenants.exists.mockRejectedValue(Object.assign(new Error('Not Found'), { response: { status: 404 } }));
+      expect((await subject.reconcile()).removedTenants).toBe(0);
+      expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('Not Found'), expect.anything());
       tenants.activeTenants.mockRejectedValue(new Error('tenant service unavailable'));
       await expect(subject.reconcile()).rejects.toThrow('tenant service unavailable');
 
@@ -380,5 +384,15 @@ describe('tenant lookup', () => {
     expect(await lookup().exists('b2')).toBe(false);
     expect(await lookup().exists('c3')).toBeUndefined();
     expect(mock.history.get[0].headers.Authorization).toBe('Bearer service-token');
+  });
+
+  it("doesn't take a 404 from the token or directory lookup for a purged tenant", async () => {
+    const notFound = Object.assign(new Error('Request failed with status code 404'), { response: { status: 404 } });
+    tokenProvider.getAccessToken.mockRejectedValueOnce(notFound);
+    await expect(lookup().exists('a1')).rejects.toBe(notFound);
+    directory.getServiceUrl.mockRejectedValueOnce(notFound);
+    await expect(lookup().exists('a1')).rejects.toBe(notFound);
+
+    expect(mock.history.get).toHaveLength(0);
   });
 });

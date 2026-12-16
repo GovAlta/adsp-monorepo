@@ -7,6 +7,7 @@ export * from './lifecycle';
 export * from './memberships';
 export * from './oidc';
 export * from './proxy';
+export * from './provision';
 export * from './session';
 export * from './types';
 

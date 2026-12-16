@@ -59,12 +59,13 @@ The tenant metrics filter reads the grants from the gateway's Redis for every Gr
 Each tenant has a team and a folder in tenant Grafana, where its users save their own copies of the shared templates (CS-6055). The gateway administers them through Grafana's auth proxy as an organization Admin, `GRAFANA_ADMIN_LOGIN`:
 
 - **Team and folder.** Team `tenant-<tenant ID>` and folder `tenant-<tenant ID>`, titled with the tenant's name. The folder's only permission is the team's Edit, so other tenants' users can't see it, and members can save dashboards there although they are Viewers.
+- **New tenants.** Tenant service sets up a new tenant's team and folder before the tenant becomes active, when its `TENANT_METRICS_GATEWAY_URL` is set (see [tenant metrics](tenant-service.md#tenant-metrics)), and answers the tenant's creator with the metrics link. It calls `PUT /gateway/tenants/{tenant ID}` with `{ "name": "<tenant name>" }` and its own service account token; the gateway refuses any other client's token with 403. The call answers `{ tenantId, folderUrl, dashboardUrl }`, or 502 when tenant Grafana couldn't be updated. Setting up a tenant that has its team and folder changes nothing.
 - **Members.** After each grant check, the gateway puts the user on the teams of their granted tenants and takes them off any other tenant's team.
 - **Reconcile.** Every `TENANT_RECONCILE_SECONDS`, and at startup, one replica (a Redis lock, `tmg:lifecycle:lock`):
-  - sets up the team and folder of every active tenant, so a new tenant has them before anyone signs in, and existing tenants are backfilled;
+  - sets up the team and folder of every active tenant that's missing them: existing tenants, and a new tenant whose set-up failed;
   - removes members whose grants no longer include the tenant: the role was removed, or the user stopped using Grafana and their grants expired. They are added back when they next sign in with the role;
   - removes users' own permissions from the dashboards in tenant folders. Grafana gives a dashboard's creator Admin on it, which would let them keep opening it after leaving the tenant, so the team's folder permission is the only way in;
-  - removes the team and folder of a tenant that tenant service no longer has (a 404 for that tenant), with the dashboards in the folder. An archived tenant keeps them, and nothing is removed when the tenants can't be read.
+  - removes the team and folder of a tenant that tenant service no longer has (a 404 from tenant service for that tenant), with the dashboards in the folder. An archived tenant keeps them, and nothing is removed when the tenants can't be read, or when the tenant service address or the gateway's token can't be had.
 
 A failure to update teams is logged and doesn't stop the user's request; the next check or reconcile tries again.
 

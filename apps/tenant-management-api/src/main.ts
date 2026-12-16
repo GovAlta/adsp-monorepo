@@ -33,6 +33,7 @@ import {
   ProvisioningTracker,
   createWorkspaceClientRegistrar,
   createTenantInfoGauge,
+  createTenantMetricsProvisioner,
 } from './tenant';
 import {
   createKeycloakInitialAccessTokens,
@@ -201,6 +202,9 @@ async function initializeApp() {
           }),
         })
       : undefined;
+  const tenantMetrics = environment.TENANT_METRICS_GATEWAY_URL
+    ? createTenantMetricsProvisioner({ gatewayUrl: environment.TENANT_METRICS_GATEWAY_URL, tokenProvider })
+    : undefined;
   applyTenantMiddleware(app, {
     ...repositories,
     logger,
@@ -215,6 +219,7 @@ async function initializeApp() {
       .filter(Boolean),
     creationLimitPerUser: environment.TENANT_CREATION_LIMIT_PER_USER,
     workspaceRegistrar,
+    tenantMetrics,
   });
 
   const rotationLinks = {

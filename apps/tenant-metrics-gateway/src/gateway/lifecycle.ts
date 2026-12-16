@@ -24,7 +24,8 @@ export interface TenantInfo {
 export interface TenantLookup {
   // Active tenants. Throws when they can't be read, so nothing is removed on a partial answer.
   activeTenants(): Promise<TenantInfo[]>;
-  // Whether tenant service still has the tenant (archived counts); undefined when that can't be told.
+  // Whether tenant service still has the tenant (archived counts); undefined when its answer can't be read. Throws when
+  // the tenant service address or a token can't be had, so only tenant service's own 404 says the tenant is gone.
   exists(tenantId: string): Promise<boolean | undefined>;
 }
 
@@ -41,9 +42,9 @@ export function createTenantLookup({ tenantService, directory, tokenProvider }: 
       return tenants.map(({ id, name }) => ({ tenantId: toTenantMetricLabel(id), name }));
     },
     async exists(tenantId) {
+      const tenantServiceUrl = await directory.getServiceUrl(adspId`urn:ads:platform:tenant-service:v2`);
+      const token = await tokenProvider.getAccessToken();
       try {
-        const tenantServiceUrl = await directory.getServiceUrl(adspId`urn:ads:platform:tenant-service:v2`);
-        const token = await tokenProvider.getAccessToken();
         // The gateway's service account is a core user, which tenant service still answers for an archived tenant.
         await axios.get(`${tenantServiceUrl.href.replace(/\/$/, '')}/tenants/${encodeURIComponent(tenantId)}`, {
           headers: { Authorization: `Bearer ${token}` },
