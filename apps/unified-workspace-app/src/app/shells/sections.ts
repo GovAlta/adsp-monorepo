@@ -1,8 +1,8 @@
 import type { GoabIconType } from '@abgov/ui-components-common';
-import { isPlatformUser } from '../access';
+import { isPlatformAdmin, isPlatformUser } from '../access';
 import type { SessionResponse } from '../types';
 
-export type SectionAccess = 'user' | 'platform';
+export type SectionAccess = 'user' | 'platform' | 'admin';
 export type SectionGroupId = 'workspace' | 'operations' | 'admin';
 
 export interface WorkspaceSection {
@@ -31,7 +31,7 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   { hash: 'audit', label: 'Audit Log', icon: 'clipboard', group: 'operations', access: 'platform' },
   { hash: 'reports', label: 'Reports', icon: 'bar-chart', group: 'operations', access: 'platform' },
   { hash: 'feedback', label: 'Feedback', icon: 'chatbubbles', group: 'operations', access: 'platform' },
-  { hash: 'platform', label: 'Platform Admin', icon: 'shield-checkmark', group: 'admin', access: 'platform' },
+  { hash: 'platform', label: 'Platform Admin', icon: 'shield-checkmark', group: 'admin', access: 'admin' },
 ];
 
 export function visibleSections(
@@ -39,8 +39,9 @@ export function visibleSections(
   sections: WorkspaceSection[] = WORKSPACE_SECTIONS,
 ): WorkspaceSection[] {
   const isPlatform = isPlatformUser(session);
+  const isAdmin = isPlatformAdmin(session);
   return sections
-    .filter((section) => section.access === 'user' || isPlatform)
+    .filter((section) => section.access === 'user' || (section.access === 'platform' ? isPlatform : isAdmin))
     .map((section) =>
       section.hash === 'subscriptions' && isPlatform ? { ...section, label: 'Subscriptions & Notifications' } : section,
     );

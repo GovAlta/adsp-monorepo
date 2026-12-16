@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { AUDIT_READER, refuseMissingRole, resolveTenantScope } from '../access';
 import { adspGet, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 import type { RecordTenantAccess } from '../audit';
@@ -99,7 +100,11 @@ export function createAuditRouter(recordAccess: RecordTenantAccess): Router {
       try {
         const token = await getServiceToken();
         const tenantsData = await adspGet<TenantsResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, token);
-        const allTenants = tenantsData.results;
+        const scope = await resolveTenantScope(req.user, AUDIT_READER);
+        const allTenants = tenantsData.results.filter((t) => scope.allows(t));
+        if (allTenants.length === 0) {
+          return refuseMissingRole(res, AUDIT_READER);
+        }
 
         const targetTenants =
           tenant && tenant !== 'all'

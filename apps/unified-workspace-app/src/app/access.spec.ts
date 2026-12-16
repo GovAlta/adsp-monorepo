@@ -1,4 +1,4 @@
-import { isPlatformUser } from './access';
+import { isPlatformAdmin, isPlatformUser } from './access';
 import type { SessionResponse } from './types';
 
 const session: SessionResponse = {
@@ -17,5 +17,14 @@ describe('isPlatformUser', () => {
 
   test('is false when the role is missing', () => {
     expect(isPlatformUser(session)).toBe(false);
+  });
+});
+
+describe('isPlatformAdmin', () => {
+  test('is true for a platform admin only', () => {
+    expect(isPlatformAdmin({ ...session, platformRole: 'admin' })).toBe(true);
+    expect(isPlatformAdmin({ ...session, platformRole: 'operator' })).toBe(false);
+    expect(isPlatformAdmin({ ...session, platformRole: 'none' })).toBe(false);
+    expect(isPlatformAdmin(session)).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { isPlatformUser } from '../access';
+import { responseError } from '../apiError';
 import { BackLink } from '../components/BackLink';
 import type { SessionResponse } from '../types';
 
@@ -82,11 +83,8 @@ export function Services({ session }: ServicesProps) {
     setLoading(true);
     setError(null);
     fetch('/api/discovery?source=real')
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e: { error?: string }) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await responseError(r));
         return r.json();
       })
       .then((data: { services?: RealService[] }) => setServices(data.services ?? []))
@@ -98,11 +96,8 @@ export function Services({ session }: ServicesProps) {
     setAdoptionLoading(true);
     setAdoptionError(null);
     fetch(`/api/services/adoption${force ? '?force=true' : ''}`)
-      .then((r) => {
-        if (!r.ok)
-          return r.json().then((e: { error?: string }) => {
-            throw new Error(e.error || `HTTP ${r.status}`);
-          });
+      .then(async (r) => {
+        if (!r.ok) throw new Error(await responseError(r));
         return r.json();
       })
       .then((data: AdoptionResponse) => {

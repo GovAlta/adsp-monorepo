@@ -31,6 +31,8 @@ beforeAll(async () => {
     },
     { service: 'tenant-service', url: 'https://tenant.example', urn: 'urn:ads:platform:tenant-service' },
     { service: 'tenant-app', url: 'https://tmw.example', urn: 'urn:ads:platform:tenant-app' },
+    { service: 'form-admin-app', url: 'https://form-admin.example', urn: 'urn:ads:platform:form-admin-app' },
+    { service: 'task-app', url: 'https://task.example', urn: 'urn:ads:platform:task-app' },
     { service: 'access-service', url: 'https://access.example', urn: 'urn:ads:platform:access-service' },
     {
       service: 'configuration-service:v2',
@@ -43,18 +45,12 @@ beforeAll(async () => {
 
 const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links', '/api/catalogue'];
 
-const platformRoutes = [
-  '/api/metrics/platform',
-  '/api/audit',
-  '/api/feedback',
-  '/api/forms',
-  '/api/events',
-  '/api/services/adoption',
-  '/api/reports/tenants',
-];
+const platformRoutes = ['/api/metrics/platform', '/api/services/adoption', '/api/reports/tenants'];
+
+const adminRoutes = ['/api/audit', '/api/feedback', '/api/forms', '/api/events'];
 
 describe('workspace API access', () => {
-  it.each([...signedInRoutes, ...platformRoutes, '/api/a-route-added-later'])(
+  it.each([...signedInRoutes, ...platformRoutes, ...adminRoutes, '/api/a-route-added-later'])(
     'rejects %s without a signed-in user',
     async (path) => {
       const res = await request(createApp(signedInAs(), jest.fn())).get(path);
@@ -63,8 +59,14 @@ describe('workspace API access', () => {
     },
   );
 
-  it.each(platformRoutes)('rejects %s for a user without a platform role', async (path) => {
+  it.each([...platformRoutes, ...adminRoutes])('rejects %s for a user without a platform role', async (path) => {
     const res = await request(createApp(signedInAs('none'), jest.fn())).get(path);
+
+    expect(res.status).toBe(403);
+  });
+
+  it.each(adminRoutes)('rejects %s for a platform operator', async (path) => {
+    const res = await request(createApp(signedInAs('operator'), jest.fn())).get(path);
 
     expect(res.status).toBe(403);
   });
@@ -196,8 +198,11 @@ describe('GET /api/tenants', () => {
 describe('GET /api/links', () => {
   const groupIds = (body: { groups: Array<{ id: string }> }) => body.groups.map((group) => group.id);
 
+  const appLabels = (body: { groups: Array<{ id: string; links: Array<{ label: string }> }> }) =>
+    body.groups.find((group) => group.id === 'apps')?.links.map((link) => link.label);
+
   it('builds app and service links from the directory', async () => {
-    const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
+    const res = await request(createApp(signedInAs('admin'), jest.fn())).get('/api/links');
 
     expect(res.body.tenantAdminUrl).toBe('https://tmw.example');
     const apps = res.body.groups.find((group: { id: string }) => group.id === 'apps');
@@ -215,6 +220,42 @@ describe('GET /api/links', () => {
 
     expect(groupIds(user.body)).not.toContain('infra');
     expect(groupIds(operator.body)).toContain('infra');
+  });
+
+  describe('app links by role', () => {
+    const membershipsUrl = 'https://tenant.example/api/tenant/v2/memberships';
+
+    function memberOf(...roles: string[]) {
+      jest
+        .mocked(adspGet)
+        .mockImplementation((url) =>
+          url === membershipsUrl
+            ? Promise.resolve({ results: [{ id: 'urn:t1', name: 'Tenant 1', realm: 'r1', roles }] })
+            : Promise.resolve({ results: [] }),
+        );
+    }
+
+    it('shows every app to platform users', async () => {
+      const res = await request(createApp(signedInAs('operator'), jest.fn())).get('/api/links');
+
+      expect(appLabels(res.body)).toEqual(['Tenant Management', 'Form Admin', 'Task']);
+    });
+
+    it('hides the admin apps from a user who holds none of their roles', async () => {
+      memberOf();
+
+      const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
+
+      expect(appLabels(res.body)).toEqual([]);
+    });
+
+    it('shows an admin app to a user who holds its role in a tenant', async () => {
+      memberOf('urn:ads:platform:tenant-service:tenant-admin', 'urn:ads:platform:form-service:form-admin');
+
+      const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
+
+      expect(appLabels(res.body)).toEqual(['Tenant Management', 'Form Admin']);
+    });
   });
 });
 
