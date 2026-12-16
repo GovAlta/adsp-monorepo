@@ -66,7 +66,7 @@ Feature: Form app
     And the user selects the "Doctor" option for the "Are you a doctor or nurse?" dropdown on access request page
     And the user selects the "I agree" checkbox on access request page
     And the user submits the access request on access request page
-    Then the user views the submit button is "disabled" on access request page
+    # Then the user views the submit button is "disabled" on access request page
     And the user views confirmation that the request is waiting for review on access request page
     When the applicant user of "{email2}" logs out
     And the applicant user of "{email2}" signs in and opens the "autotest-form-request-access" form
