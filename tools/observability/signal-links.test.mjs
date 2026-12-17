@@ -89,5 +89,12 @@ test('approved Loki uses only its own namespace-scoped application log reader', 
   assert.equal(token.valueFrom.secretKeyRef.name, secret.metadata.name);
   assert.match(config['application-logs.yaml'], /Bearer \$CLUSTER_LOKI_TOKEN/);
   assert.match(config['tempo.yaml'], /datasourceUid: application-logs/);
-  assert.ok(config['tempo.yaml'].includes('{kubernetes_namespace_name="adsp-dev"} |= "$${__span.traceId}"'));
+});
+
+test('Related logs filters by trace before unwrapping OpenShift messages and preserves unwrapped lines', (t) => {
+  const { config } = render(t, 'logging-loki-gateway-http');
+  const [, query] = config['tempo.yaml'].match(/tracesToLogsV2:([\s\S]*?)tracesToMetrics:/);
+  assert.match(query, /\{kubernetes_namespace_name="adsp-dev"\} \|= "\$\$\{__span\.traceId\}"\s+\| line_format/);
+  assert.ok(query.includes('{{with fromJson (__line__)}}{{if and .kubernetes .message}}{{.message}}'));
+  assert.ok(query.includes('{{else}}{{__line__}}{{end}}{{else}}{{__line__}}{{end}}'));
 });
