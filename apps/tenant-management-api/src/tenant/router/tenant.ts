@@ -233,7 +233,7 @@ export const createTenantRouter = ({
       if (!entity) {
         throw new NotFoundError('tenant', `realm: ${realm}`);
       }
-      const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService);
+      const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService, logger);
       res.send(mapTenant(archived));
     } catch (err) {
       next(err);
