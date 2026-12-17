@@ -9,6 +9,7 @@ import { createTenantsRouter } from './router';
 jest.mock('../adsp/client', () => ({
   ...jest.requireActual('../adsp/client'),
   adspGet: jest.fn(),
+  getServiceToken: jest.fn().mockResolvedValue('service-token'),
 }));
 
 type TestUser = { platformRole?: 'admin' | 'operator' | 'none'; accessToken?: string };
@@ -117,6 +118,42 @@ describe('tenants router', () => {
 
       const gamma = res.body.tenants.find((t: { name: string }) => t.name === 'Gamma');
       expect(gamma.roles).toBeNull();
+    });
+
+    it('includes archived tenants as deleted for a platform admin, read with the service account', async () => {
+      jest
+        .mocked(adspGet)
+        .mockResolvedValueOnce(memberships)
+        .mockResolvedValueOnce(allTenants)
+        .mockResolvedValueOnce({ results: [{ id: 't4', name: 'Delta', realm: 'delta', status: 'archived' }] });
+
+      const res = await request(createApp({ platformRole: 'admin', accessToken: 'user-token' })).get('/api/tenants');
+
+      const delta = res.body.tenants.find((t: { name: string }) => t.name === 'Delta');
+      expect(delta.status).toBe('deleted');
+      expect(adspGet).toHaveBeenCalledWith('https://tenant.example/v2/tenants?status=archived', 'service-token');
+    });
+
+    it('does not list archived tenants for a platform operator', async () => {
+      jest.mocked(adspGet).mockResolvedValueOnce(memberships).mockResolvedValueOnce(allTenants);
+
+      const res = await request(createApp({ platformRole: 'operator', accessToken: 'user-token' })).get('/api/tenants');
+
+      expect(res.body.tenants.map((t: { name: string }) => t.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
+      expect(adspGet).not.toHaveBeenCalledWith(expect.stringContaining('status=archived'), expect.anything());
+    });
+
+    it('still lists the other tenants when the archived tenants cannot be read', async () => {
+      jest
+        .mocked(adspGet)
+        .mockResolvedValueOnce(memberships)
+        .mockResolvedValueOnce(allTenants)
+        .mockRejectedValueOnce(new Error('HTTP 401'));
+
+      const res = await request(createApp({ platformRole: 'admin', accessToken: 'user-token' })).get('/api/tenants');
+
+      expect(res.status).toBe(200);
+      expect(res.body.tenants.map((t: { name: string }) => t.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
     });
   });
 

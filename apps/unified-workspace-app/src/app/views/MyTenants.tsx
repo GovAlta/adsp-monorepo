@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   GoabBadge,
   GoabButton,
+  GoabButtonGroup,
   GoabCallout,
-  GoabContainer,
   GoabDetails,
   GoabTab,
   GoabTabs,
@@ -11,6 +11,7 @@ import {
 } from '@abgov/react-components';
 import type { GoabTabsOnChangeDetail } from '@abgov/ui-components-common';
 import { isPlatformUser } from '../access';
+import { DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
 import { FilterBar } from '../components/FilterBar';
 import { LoadState } from '../components/LoadState';
@@ -33,6 +34,21 @@ interface TenantRow {
   realm: string;
   status: string;
   roles: string[] | null;
+}
+
+type Ownership = 'mine' | 'other';
+type Lifecycle = 'active' | 'inactive' | 'deleted';
+
+const LIFECYCLES: Array<{ id: Lifecycle; label: string }> = [
+  { id: 'active', label: 'Active' },
+  { id: 'inactive', label: 'Inactive' },
+  { id: 'deleted', label: 'Deleted' },
+];
+
+function lifecycleOf(tenant: TenantRow): Lifecycle {
+  const status = (tenant.status || '').toLowerCase().trim();
+  if (status === 'active' || status === '') return 'active';
+  return status === 'deleted' ? 'deleted' : 'inactive';
 }
 
 function OpenButton({ realm }: { realm: string }) {
@@ -172,89 +188,93 @@ function TenantConnection({ tenantId }: { tenantId: string }) {
   );
 }
 
-function TenantListItem({ tenant, showRoles }: { tenant: TenantRow; showRoles: boolean }) {
+function TenantsTable({ tenants, showMembership }: { tenants: TenantRow[]; showMembership: boolean }) {
   return (
-    <GoabContainer type="non-interactive" padding="compact">
-      <div className="tenants-list__item">
-        <div className="tenants-list__header">
-          <GoabText tag="h3" size="heading-xs" mt="none" mb="none">
-            {tenant.name}
-          </GoabText>
-          <StatusBadge status={tenant.status} />
-        </div>
-        <div className="tenants-list__fields">
-          <div className="tenants-list__field">
-            <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-              Realm ID
-            </GoabText>
-            <GoabText tag="span" size="body-s" mt="none" mb="none">
-              {tenant.realm}
-            </GoabText>
-          </div>
-          {showRoles && (
-            <div className="tenants-list__field">
-              <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                Your Role
-              </GoabText>
-              <strong>{roleLabel(tenant.roles ?? [])}</strong>
-            </div>
+    <DataTable>
+      <thead>
+        <tr>
+          <th>Tenant</th>
+          <th>Realm ID</th>
+          <th>Status</th>
+          {showMembership && (
+            <>
+              <th>Your Role</th>
+              <th>Services</th>
+            </>
           )}
-        </div>
-        <div className="tenants-list__actions">
-          <OpenButton realm={tenant.realm} />
-        </div>
-      </div>
-      {showRoles && <TenantConnection tenantId={tenant.id} />}
-      {showRoles && <TenantRoleDetails roles={tenant.roles ?? []} />}
-    </GoabContainer>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {tenants.map((tenant) => (
+          <tr key={tenant.id}>
+            <td>
+              <strong>{tenant.name}</strong>
+            </td>
+            <td>{tenant.realm}</td>
+            <td>
+              <StatusBadge status={tenant.status} />
+            </td>
+            {showMembership && (
+              <>
+                <td>
+                  <strong>{roleLabel(tenant.roles ?? [])}</strong>
+                  <TenantRoleDetails roles={tenant.roles ?? []} />
+                </td>
+                <td>
+                  <TenantConnection tenantId={tenant.id} />
+                </td>
+              </>
+            )}
+            <td>
+              <OpenButton realm={tenant.realm} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </DataTable>
   );
 }
 
-function TenantsList({ tenants, showRoles }: { tenants: TenantRow[]; showRoles: boolean }) {
-  return (
-    <div className="tenants-list">
-      {tenants.map((t) => (
-        <TenantListItem key={t.id} tenant={t} showRoles={showRoles} />
-      ))}
-    </div>
-  );
+function emptyHeading(ownership: Ownership, lifecycle: Lifecycle, search: string): string {
+  if (search) return `No tenants match "${search}"`;
+  if (ownership === 'other') return `No ${lifecycle} tenants found`;
+  return lifecycle === 'active' ? "You aren't a member of any active tenant" : `No ${lifecycle} tenants found`;
 }
 
 export function MyTenants({ session }: MyTenantsProps) {
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState(1);
+  const [ownershipChoice, setOwnershipChoice] = useState<Ownership>('mine');
+  const selectOwnership = (next: Ownership) => {
+    setOwnershipChoice(next);
+    setActiveTab(1);
+  };
   const platformUser = isPlatformUser(session);
   const api = useApi<{ tenants?: TenantRow[]; membershipsAvailable?: boolean }>('/api/tenants?pageSize=1000');
   const tenants = api.data?.tenants ?? [];
   const membershipsAvailable = api.data?.membershipsAvailable !== false;
+
+  const ownership: Ownership = platformUser ? ownershipChoice : 'mine';
+  const myTenants = tenants.filter((t) => t.roles);
+  const otherTenants = tenants.filter((t) => !t.roles);
+  const group = ownership === 'mine' ? myTenants : otherTenants;
+  const countOf = (lifecycle: Lifecycle, rows: TenantRow[] = tenants) =>
+    rows.filter((t) => lifecycleOf(t) === lifecycle).length;
 
   const matchSearch = (t: TenantRow) =>
     !search ||
     t.name.toLowerCase().includes(search.toLowerCase()) ||
     t.realm.toLowerCase().includes(search.toLowerCase());
 
-  const activeTenants = tenants.filter((t) => {
-    const s = (t.status || '').toLowerCase().trim();
-    return (s === 'active' || s === '') && matchSearch(t);
-  });
-  const inactiveTenants = tenants.filter((t) => {
-    const s = (t.status || '').toLowerCase().trim();
-    return s !== 'active' && s !== '' && matchSearch(t);
-  });
-  const totalActive = tenants.filter((t) => {
-    const s = (t.status || '').toLowerCase().trim();
-    return s === 'active' || s === '';
-  }).length;
-  const totalInactive = tenants.length - totalActive;
-  const myTenants = activeTenants.filter((t) => t.roles);
-  const otherTenants = activeTenants.filter((t) => !t.roles);
-
   return (
     <div className="page">
       <PageHeader
-        title="My Tenants"
+        title={platformUser ? 'Tenants' : 'My Tenants'}
         description={
-          api.loading ? 'Loading…' : `${tenants.length} tenants · ${totalActive} active · ${totalInactive} inactive`
+          api.loading
+            ? 'Loading…'
+            : `${tenants.length} tenants · ${countOf('active')} active · ${countOf('inactive')} inactive · ${countOf('deleted')} deleted`
         }
         actions={
           tenants.length > 0 ? (
@@ -279,44 +299,49 @@ export function MyTenants({ session }: MyTenantsProps) {
           />
         ) : (
           tenants.length > 0 && (
-            <GoabTabs
-              navigation="none"
-              initialTab={activeTab}
-              onChange={(detail: GoabTabsOnChangeDetail) => setActiveTab(detail.tab)}
-            >
-              <GoabTab heading={`Active (${totalActive})`}>
-                {myTenants.length === 0 ? (
-                  <EmptyState
-                    icon="business"
-                    heading={search ? `No tenants match "${search}"` : "You aren't a member of any active tenant"}
-                  />
-                ) : (
-                  <TenantsList tenants={myTenants} showRoles />
-                )}
-
-                {platformUser && otherTenants.length > 0 && (
-                  <section className="tenants-other">
-                    <div className="section-header">
-                      <GoabText tag="h2" size="heading-s" mt="none" mb="none">
-                        Other Tenants
-                      </GoabText>
-                      <GoabBadge type="information" content={String(otherTenants.length)} />
-                    </div>
-                    <TenantsList tenants={otherTenants} showRoles={false} />
-                  </section>
-                )}
-              </GoabTab>
-              <GoabTab heading={`Inactive (${totalInactive})`}>
-                {inactiveTenants.length === 0 ? (
-                  <EmptyState
-                    icon="business"
-                    heading={search ? `No inactive tenants match "${search}"` : 'No inactive tenants found'}
-                  />
-                ) : (
-                  <TenantsList tenants={inactiveTenants} showRoles={false} />
-                )}
-              </GoabTab>
-            </GoabTabs>
+            <>
+              {platformUser && (
+                <div className="tenants-ownership">
+                  <GoabButtonGroup alignment="start" gap="compact">
+                    <GoabButton
+                      type={ownership === 'mine' ? 'primary' : 'secondary'}
+                      size="compact"
+                      leadingIcon="person"
+                      onClick={() => selectOwnership('mine')}
+                    >
+                      {`My Tenants (${myTenants.length})`}
+                    </GoabButton>
+                    <GoabButton
+                      type={ownership === 'other' ? 'primary' : 'secondary'}
+                      size="compact"
+                      leadingIcon="business"
+                      onClick={() => selectOwnership('other')}
+                    >
+                      {`Other Tenants (${otherTenants.length})`}
+                    </GoabButton>
+                  </GoabButtonGroup>
+                </div>
+              )}
+              <GoabTabs
+                key={ownership}
+                navigation="none"
+                initialTab={activeTab}
+                onChange={(detail: GoabTabsOnChangeDetail) => setActiveTab(detail.tab)}
+              >
+                {LIFECYCLES.map(({ id, label }, index) => {
+                  const rows = group.filter((t) => lifecycleOf(t) === id && matchSearch(t));
+                  return (
+                    <GoabTab key={id} heading={`${label} (${countOf(id, group)})`}>
+                      {activeTab !== index + 1 ? null : rows.length === 0 ? (
+                        <EmptyState icon="business" heading={emptyHeading(ownership, id, search)} />
+                      ) : (
+                        <TenantsTable tenants={rows} showMembership={ownership === 'mine'} />
+                      )}
+                    </GoabTab>
+                  );
+                })}
+              </GoabTabs>
+            </>
           )
         )}
       </LoadState>

@@ -1,7 +1,6 @@
-import axios from 'axios';
 import { serviceUrl } from '../adsp/directory';
+import { failureOf, getTenantData, readEachTenant } from '../adsp/tenantReads';
 import { logger } from '../logger';
-import { mapWithLimit } from '../mapWithLimit';
 import type { AuditQuery, TenantPageRequest } from './pagesRequest';
 
 interface StoredAuditEvent {
@@ -66,35 +65,17 @@ function eventsUrl({ id, after }: TenantPageRequest, { namespace, ...filters }: 
   return `${serviceUrl('audit-service:v1')}${path}?${params}`;
 }
 
-const RETRY_DELAY_MS = 1000;
-
-const failureOf = (err: unknown) => {
-  const { response, code, message } = err as { response?: { status?: number }; code?: string; message?: string };
-  return response?.status ?? code ?? message;
-};
-
-const getEvents = (url: string, token: string) =>
-  axios.get<{ results?: StoredAuditEvent[]; page?: { next?: string } }>(url, {
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-    timeout: 10_000,
-  });
-
-// Reads with axios (node:https), not the built-in fetch: undici before 7.30.4 (Node < 24.24) can crash the process
-// when a server closes a response it has paused, and this route reads many large responses at once.
 export async function readTenantPage(
   token: string,
   tenant: TenantPageRequest,
   query: AuditQuery,
   top: number,
 ): Promise<TenantPage> {
-  const url = eventsUrl(tenant, query, top);
   try {
-    // A 503 means audit-service is briefly not ready, so it gets one more try.
-    const { data } = await getEvents(url, token).catch(async (err) => {
-      if (failureOf(err) !== 503) throw err;
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-      return getEvents(url, token);
-    });
+    const data = await getTenantData<{ results?: StoredAuditEvent[]; page?: { next?: string } }>(
+      eventsUrl(tenant, query, top),
+      token,
+    );
     return { tenantId: tenant.id, status: 'ok', events: (data.results ?? []).map(toAuditRow), next: data.page?.next };
   } catch (err) {
     logger.warn(`Audit events for ${tenant.id} unavailable: ${failureOf(err)}`);
@@ -102,10 +83,6 @@ export async function readTenantPage(
   }
 }
 
-const CONCURRENT_TENANT_READS = 4;
-
-// Four at a time keeps a full load from overwhelming audit-service; reads not yet started are skipped once the
-// caller has gone, so a replaced load doesn't keep reading every tenant.
 export function readPages(
   token: string,
   tenants: TenantPageRequest[],
@@ -113,9 +90,10 @@ export function readPages(
   top: number,
   callerGone: () => boolean,
 ): Promise<TenantPage[]> {
-  return mapWithLimit(tenants, CONCURRENT_TENANT_READS, (tenant) =>
-    callerGone()
-      ? Promise.resolve<TenantPage>({ tenantId: tenant.id, status: 'error' })
-      : readTenantPage(token, tenant, query, top),
+  return readEachTenant(
+    tenants,
+    (tenant) => readTenantPage(token, tenant, query, top),
+    (tenant): TenantPage => ({ tenantId: tenant.id, status: 'error' }),
+    callerGone,
   );
 }

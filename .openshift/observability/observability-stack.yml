@@ -2465,7 +2465,9 @@ objects:
                 spanStartTimeShift: '-1m'
                 spanEndTimeShift: '1m'
                 customQuery: true
-                query: '{kubernetes_namespace_name="${NAMESPACE}"} |= "$${__span.traceId}"'
+                query: >-
+                  {kubernetes_namespace_name="${NAMESPACE}"} |= "$${__span.traceId}"
+                  | line_format `{{with fromJson (__line__)}}{{if and .kubernetes .message}}{{.message}}{{else}}{{__line__}}{{end}}{{else}}{{__line__}}{{end}}`
               tracesToMetrics:
                 datasourceUid: prometheus
                 spanStartTimeShift: '-5m'

@@ -531,6 +531,8 @@ thing a duration alone will not tell you:
 ```
 
 ### Tracing
+For a complete setup covering traces, metrics, logs, dashboards and alerts, follow [Observability onboarding](observability.md).
+
 Pass the OTLP collector endpoint as `tracing` to export spans:
 ```typescript
   const capabilities = await initializePlatform(

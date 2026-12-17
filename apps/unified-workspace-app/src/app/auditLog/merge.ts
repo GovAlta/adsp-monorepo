@@ -1,23 +1,23 @@
-import type { AuditQuery, AuditRow, AuditSource, AuditTenant } from './types';
+import type { AuditRow, AuditTenant, LogRow, LogSource } from './types';
 
 const TENANT_PAGE_SIZE = 25;
 const SINGLE_TENANT_PAGE_SIZE = 50;
 
-export interface AuditBatch {
-  rows: AuditRow[];
+export interface AuditBatch<R extends LogRow = AuditRow> {
+  rows: R[];
   hasMore: boolean;
   failedTenantIds: string[];
 }
 
-interface TenantState {
+interface TenantState<R> {
   tenant: AuditTenant;
-  buffer: AuditRow[];
+  buffer: R[];
   next?: string;
   started: boolean;
   failed: boolean;
 }
 
-const newerFirst = (a: AuditRow, b: AuditRow) =>
+const newerFirst = (a: LogRow, b: LogRow) =>
   Date.parse(b.occurredAt) - Date.parse(a.occurredAt) ||
   a.tenantId.localeCompare(b.tenantId) ||
   a.id.localeCompare(b.id);
@@ -27,13 +27,18 @@ export interface AuditMergeOptions {
 }
 
 // Before each row is taken, every tenant that could still hold a newer row has one buffered, so the order is exact.
-export function createAuditMerge(
+export function createAuditMerge<R extends LogRow, Q>(
   tenants: AuditTenant[],
-  source: AuditSource,
-  query: AuditQuery,
+  source: LogSource<R, Q>,
+  query: Q,
   { signal }: AuditMergeOptions = {},
 ) {
-  const states: TenantState[] = tenants.map((tenant) => ({ tenant, buffer: [], started: false, failed: false }));
+  const states: Array<TenantState<R>> = tenants.map((tenant) => ({
+    tenant,
+    buffer: [],
+    started: false,
+    failed: false,
+  }));
   const pageSize = tenants.length === 1 ? SINGLE_TENANT_PAGE_SIZE : TENANT_PAGE_SIZE;
 
   async function refill(top: number): Promise<void> {
@@ -54,15 +59,15 @@ export function createAuditMerge(
     }
   }
 
-  async function take(count: number): Promise<AuditBatch> {
-    const rows: AuditRow[] = [];
+  async function take(count: number): Promise<AuditBatch<R>> {
+    const rows: R[] = [];
     while (rows.length < count) {
       // A tenant can contribute at most `count` rows, so a short list (Overview) asks for less.
       await refill(Math.min(pageSize, count));
       const candidates = states.filter((s) => s.buffer.length > 0);
       if (candidates.length === 0) break;
       const newest = candidates.reduce((a, b) => (newerFirst(a.buffer[0], b.buffer[0]) <= 0 ? a : b));
-      rows.push(newest.buffer.shift() as AuditRow);
+      rows.push(newest.buffer.shift() as R);
     }
     return {
       rows,

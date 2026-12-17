@@ -3,7 +3,8 @@
     "docs/services/services.md",
     "apps/project-planner-service/src/planner/specialists.ts",
     "apps/project-planner-service/src/planner/patterns.ts",
-    "libs/adsp-service-sdk/src/registration/registration.ts"
+    "libs/adsp-service-sdk/src/registration/registration.ts",
+    "docs/platform/observability.md"
   ],
   "services": [
     {
@@ -1759,5 +1760,22 @@
       ],
       "unsupported": []
     }
-  ]
+  ],
+  "observability": {
+    "doc": "platform/observability.md",
+    "agentInstructions": [
+      "Use OpenTelemetry only. Do not provision another collector or backend. Use `initializePlatform` for ADSP platform services, `initializeService` for tenant Node services or `OTEL_*` for other runtimes. Never point tenant applications at the internal collector.",
+      "Enable auto-instrumentation first. Propagate W3C trace context and name server spans by method and route template.",
+      "Record real outcomes only: counters for events, histograms for durations, gauges for state. Use a unique `service.instance.id` and derive `adsp_tenant_id` from verified context per measurement.",
+      "Bound labels to 1,000 series per metric per service. Exclude personal data, tokens, request bodies and statement values from telemetry. Write JSON logs with trace and span IDs when present.",
+      "Deliver the dashboard, actionable alerts, runbooks and service documentation. Keep tenant access limited to approved, grant-filtered usage metrics."
+    ],
+    "reviewChecklist": [
+      "Does Tempo show the new service span under its caller, with a templated name and the same trace ID in JSON logs and any emitted event?",
+      "Do known successes, retries and failures produce the expected metric changes for two tenants across replicas, without fabricated values or duplicate spans?",
+      "Are label combinations within budget, sensitive data absent and tenant IDs taken from verified context rather than user input?",
+      "Can the owner see availability, latency, errors and dependencies, verify alert delivery and recovery, and follow each runbook?",
+      "Are tenant views restricted to approved metrics and granted tenants, and does the requested reporting period fit actual retention?"
+    ]
+  }
 }

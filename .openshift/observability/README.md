@@ -370,8 +370,10 @@ Only dev is enabled. Do not enable it elsewhere without approval for that enviro
 
 With the SDK structured logging change deployed, use **Related logs** on a request that
 calls another service. The query searches the namespace for the trace ID within one minute either
-side of the span, including IDs inside the collector's `message` wrapper. Check that the returned
-logs have the same `trace_id` across services. No trace ID is indexed as a Loki label.
+side of the span, then displays the OpenShift collector's `message` as the original application
+JSON or plain text. Unwrapped lines are shown as received. This changes only the Grafana display,
+not the stored logs or the OpenShift console link. Check that the returned logs have the same
+`trace_id` across services. No trace ID is indexed as a Loki label.
 
 **Latency to trace:** send several requests to an SDK service with tracing and metrics enabled.
 Allow for the SDK export interval (60s by default) and a collector scrape (30s). In **ADSP Service

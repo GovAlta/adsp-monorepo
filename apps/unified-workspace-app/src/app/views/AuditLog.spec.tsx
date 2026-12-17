@@ -325,4 +325,14 @@ describe('AuditLog', () => {
     expect(lastOptions().query).toBeNull();
     expect(container.querySelector('goa-form-item[error="Choose a range of 31 days or less."]')).not.toBeNull();
   });
+
+  it('asks for dates instead of saying nothing happened while a custom range is incomplete', () => {
+    const { container } = renderPage({ logState: { rows: [], hasMore: false } });
+
+    change(container, 'audit-range', { value: 'custom' });
+    change(container, 'audit-from', { valueStr: '2026-12-01' });
+
+    expect(screen.getByText('Choose a start and an end date')).toBeTruthy();
+    expect(screen.queryByText('No audit events in this period')).toBeNull();
+  });
 });
