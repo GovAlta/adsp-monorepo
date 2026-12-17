@@ -112,7 +112,7 @@ describe('core client secret rotation job', () => {
     it.each([
       ['dev', 'https://access.adsp-dev.gov.ab.ca', undefined],
       ['local', 'http://localhost:8080', undefined],
-      ['UAT', 'https://access-uat.alberta.ca', ['2ef492af-0a16-470b-9ea5-c8bfa7b08a7c']],
+      ['UAT', 'https://access-uat.alberta.ca', undefined],
       ['prod', 'https://access.alberta.ca', ['6b1dd8dc-fb74-4251-a5b8-7f0920dd4166']],
       ['an unknown host', 'https://access.example.com', []],
     ])('selects the realms for %s', (_name, keycloakUrl, expected) => {

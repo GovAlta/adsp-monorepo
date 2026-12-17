@@ -16,12 +16,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Alberta time, so a daily run stays at the same local hour across daylight saving changes.
 const SCHEDULE_TIME_ZONE = 'America/Edmonton';
 
-// Until the feature is signed off, outside dev only each environment's autotest realm is rotated. Replace with real
-// selection logic before enabling the job for every realm. An unknown Keycloak host rotates nothing.
+// Until the feature is signed off, prod only rotates its autotest realm. Replace with real selection logic before
+// enabling the job for every realm. An unknown Keycloak host rotates nothing.
 const REALM_SELECTION: Record<KeycloakEnvironment, 'all' | string[]> = {
   local: 'all',
   dev: 'all',
-  uat: ['2ef492af-0a16-470b-9ea5-c8bfa7b08a7c'], // UAT autotest
+  uat: 'all',
   prod: ['6b1dd8dc-fb74-4251-a5b8-7f0920dd4166'], // Prod autotest
 };
 // Rotated realms per run; realms skipped as too young don't count.
