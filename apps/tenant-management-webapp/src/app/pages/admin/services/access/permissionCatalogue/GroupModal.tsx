@@ -39,7 +39,7 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
       }
     >
       <SaveErrorCallout error={error} onSignIn={onSignIn} />
-      <GoabFormItem mb="s" label="Name">
+      <GoabFormItem mb="s" label="Name" requirement="required">
         <GoabInput
           name="group-name"
           value={form.name}
@@ -53,7 +53,12 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
       <GoabFormItem mb="s" label="ID">
         <GoabInput name="group-id" value={form.id} disabled={true} width="100%" onChange={() => {}} testId="group-id" />
       </GoabFormItem>
-      <GoabFormItem mb="s" label="Service" helpText="Service URN, for example urn:ads:platform:file-service.">
+      <GoabFormItem
+        mb="s"
+        label="Service"
+        requirement="required"
+        helpText="Service URN, for example urn:ads:platform:file-service."
+      >
         <GoabInput
           name="group-service"
           value={form.service}
