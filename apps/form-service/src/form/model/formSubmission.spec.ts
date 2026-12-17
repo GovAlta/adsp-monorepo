@@ -143,6 +143,29 @@ describe('FormSubmission', () => {
     await expect(entity.delete({ tenantId, id: 'tester', roles: [] } as User)).rejects.toThrow(UnauthorizedUserError);
   });
 
+  it('can delete form submission for a proxy-authorized user without the admin role', async () => {
+    const user = { tenantId, id: 'tester', roles: [], isProxyAuthorized: true } as User;
+
+    const entity = new FormSubmissionEntity(repositoryMock, tenantId, formSubmissionInfo);
+
+    repositoryMock.delete.mockResolvedValueOnce(true);
+    await expect(entity.delete(user)).resolves.toBe(true);
+    expect(repositoryMock.delete).toHaveBeenCalledWith(entity);
+  });
+
+  it('form submission cannot delete - proxy-authorized user of another tenant', async () => {
+    const user = {
+      tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+      id: 'tester',
+      roles: [],
+      isProxyAuthorized: true,
+    } as User;
+
+    const entity = new FormSubmissionEntity(repositoryMock, tenantId, formSubmissionInfo);
+    await expect(entity.delete(user)).rejects.toThrow(UnauthorizedUserError);
+    expect(repositoryMock.delete).not.toHaveBeenCalled();
+  });
+
   it('form submission can update disposition', async () => {
     const before = new Date();
     const entity = new FormSubmissionEntity(repositoryMock, tenantId, formSubmissionInfo, aDefinition, {

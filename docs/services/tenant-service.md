@@ -24,7 +24,7 @@ Tenant service also checks two core realm roles. They are realm roles of the `co
 
 | name                 | description                                                                                                                                                                     |
 | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| tenant-service-admin | Platform administrator role. Allows creating tenants for any administrator or with an existing realm, renaming tenants, and archiving, restoring, and listing archived tenants. |
+| tenant-service-admin | Platform administrator role. Allows creating tenants for any administrator or with an existing realm, renaming tenants, archiving and restoring tenants, and searching tenants by status. |
 | tenant-purge         | Allows a `tenant-service-admin` to permanently delete (purge) an archived tenant.                                                                                               |
 
 No API operation checks the `platform-service` role: any authenticated core user or service account can read tenants. Services usually read tenants through the `tenantService` of the [Node.js SDK](../platform/platform-node-sdk.md) instead of calling the API.
@@ -38,7 +38,9 @@ Tenant service manages the tenants themselves, so it doesn't use the `tenantId` 
 - **Anonymous requests** can search `GET /api/tenant/v2/tenants` by `name` or `realm`. Results don't include the administrator email. This is how applications resolve a tenant name to its realm before a user signs in.
 - **Deprecated v1 lookups** (`GET /api/tenant/v1/{id}`, `GET /api/tenant/v1/realm/{realm}`, `POST /api/tenant/v1/email`, `POST /api/tenant/v1/name`) follow the same rule: tenant users only find their own tenant and get `404` for any other. Use the v2 endpoints instead.
 
-Search results only include `active` tenants. A tenant that is still `provisioning` can be retrieved by ID, but isn't found by search.
+Search results only include `active` tenants, unless a `status` filter is given or the user is a core `tenant-service-admin`, who finds tenants of every status without a filter. A tenant that is still `provisioning` can be retrieved by ID, but other users don't find it by search.
+
+`status` takes one or more comma-separated statuses (`provisioning`, `active`, `archived`) and returns tenants with any of them, for example `status=active,provisioning`, or `status=provisioning,active,archived` for all tenants. Whitespace around values is trimmed and duplicates are ignored; an unknown or empty value, or a repeated `status` parameter, responds `400`. Any `status` filter requires a core `tenant-service-admin`. Tenants created before status was stored count as `active`.
 
 ## API overview
 
@@ -46,7 +48,7 @@ All endpoints are under `https://tenant-service.adsp.alberta.ca`. See the [API d
 
 | Endpoint                                   | Purpose                                                                                                          | Required role                                                                 |
 | :----------------------------------------- | :--------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------- |
-| `GET /api/tenant/v2/tenants`               | Search for tenants by name, realm, or administrator email. `status=archived` finds archived tenants.             | None; anonymous with `name` or `realm`. Archived: core `tenant-service-admin` |
+| `GET /api/tenant/v2/tenants`               | Search for active tenants by name, realm, or administrator email; a core `tenant-service-admin` finds tenants of every status. `status` finds tenants of one or more comma-separated statuses, e.g. `status=active,provisioning`. | None; anonymous with `name` or `realm`. `status`: core `tenant-service-admin` |
 | `POST /api/tenant/v2/tenants`              | Create a tenant.                                                                                                 | Any core user                                                                 |
 | `GET /api/tenant/v2/tenants/{id}`          | Retrieve a tenant.                                                                                               | Any authenticated user; tenant users only their own tenant                    |
 | `PATCH /api/tenant/v2/tenants/{id}/name`   | Rename a tenant. Rate limited.                                                                                   | core `tenant-service-admin`                                                   |
@@ -82,7 +84,7 @@ A tenant represents a team or program area using ADSP. Its ID is a URN, for exam
 
 - `provisioning`: the tenant was created and its realm is still being set up. `POST /api/tenant/v2/tenants` responds `202` with this status. If provisioning fails, the tenant is removed. If it stops part way, for example because the service restarted, a recovery job removes the tenant and any partly created realm once it has been `provisioning` for 30 minutes, so the name can be used again. The same job removes a tenant whose provisioning failed but whose partly created realm couldn't be removed at the time.
 - `active`: the tenant and its realm are ready.
-- `archived`: the tenant was deleted with `DELETE /api/tenant/v2/tenants/{id}`. Its realm is disabled and it is excluded from searches (unless `status=archived` is requested). The tenant is retained until an archived tenant is purged with `DELETE /api/tenant/v2/tenants/{id}?purge=true`, or it can be restored. If the realm can't be deleted during a purge, the tenant stays archived so the purge can be tried again.
+- `archived`: the tenant was deleted with `DELETE /api/tenant/v2/tenants/{id}`. Its realm is disabled and it is excluded from searches, unless `status` includes `archived` or the search is by a core `tenant-service-admin`. The tenant is retained until an archived tenant is purged with `DELETE /api/tenant/v2/tenants/{id}?purge=true`, or it can be restored. If the realm can't be deleted during a purge, the tenant stays archived so the purge can be tried again.
 
 A user can create tenants up to the per-user creation limit (`TENANT_CREATION_LIMIT_PER_USER`, three by default), unless they have `tenant-service-admin`.
 
@@ -109,6 +111,12 @@ The `tenant-admin` role is a composite role. In a new realm it includes the clie
 2. **Try one realm** with `--realms <realm> --apply`. Sign in to that realm as a tenant administrator and check that the access token lists the role under `resource_access`, for example `resource_access["urn:ads:platform:tenant-metrics-gateway"].roles`.
 3. **Apply to every realm** with `--apply`. A failed realm is reported with its reason and the others still run; the exit status is 1 if any failed. Fix the cause and re-run.
 4. **Verify.** Run the dry run again. Every realm should be reported as already matching.
+
+### Tenant metrics
+
+When `TENANT_METRICS_GATEWAY_URL` is set to the [tenant metrics gateway](tenant-metrics-gateway.md), creating a tenant also sets up its team and folder in tenant Grafana, where the tenant's users save their own copies of the shared dashboards. For a new realm this happens after the realm is created and before the tenant becomes `active`; for an existing realm, before the response. The response of `POST /api/tenant/v2/tenants` then includes `metricsUrl`, which opens the tenant's usage metrics once the tenant is `active`.
+
+Tenant service calls `PUT /gateway/tenants/{id}` on the gateway with its own service account token. A failure is logged and doesn't stop the tenant being created; the gateway sets up every active tenant it's missing within minutes. Without the setting, tenants are created as before and the response has no `metricsUrl`.
 
 ## Events
 

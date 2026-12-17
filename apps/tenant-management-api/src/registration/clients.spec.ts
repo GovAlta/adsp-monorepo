@@ -72,10 +72,21 @@ describe('isRegistrableClient', () => {
     expect(isRegistrableClient(client(id), inTenant)).toBe(false);
   });
 
-  it.each(['urn:ads:platform:tenant-admin-app', 'tenant-management-webapp', 'adsp-cli'])(
-    'accepts the platform client %s in the core realm, so core admins can register platform apps',
+  it.each([
+    'urn:ads:platform:tenant-admin-app',
+    'urn:ads:platform:form-app',
+    'tenant-management-webapp',
+    'adsp-cli',
+    'adsp-cli-ci',
+    'api-app-client',
+  ])('accepts the platform client %s in the core realm, so core admins can register platform apps', (id) => {
+    expect(isRegistrableClient(client(id), inCore)).toBe(true);
+  });
+
+  it.each(['form-admin-app', 'urn:ads:acme:intake-app', 'team/app'])(
+    'rejects the client %s in the core realm, so a core registration cannot apply to a tenant client',
     (id) => {
-      expect(isRegistrableClient(client(id), inCore)).toBe(true);
+      expect(isRegistrableClient(client(id), inCore)).toBe(false);
     },
   );
 

@@ -1,403 +1,320 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  GoabButton,
+  GoabCallout,
+  GoabDatePicker,
+  GoabDropdown,
+  GoabDropdownItem,
+  GoabFormItem,
+  GoabInput,
+  GoabText,
+} from '@abgov/react-components';
 import { isPlatformAdmin } from '../access';
-import { isForbidden, responseFailure } from '../apiError';
+import { customRange, DEFAULT_PRESET, presetRange, RANGE_PRESETS } from '../auditLog/timeRange';
+import type { RangePreset } from '../auditLog/timeRange';
+import { CATEGORIES, SEVERITIES } from '../auditLog/types';
+import type { AuditCatalog, AuditQuery, AuditTimeRange } from '../auditLog/types';
+import { useAuditLog } from '../auditLog/useAuditLog';
+import { useAuditTenants } from '../auditLog/useAuditTenants';
+import { DataTable } from '../components/DataTable';
+import { EmptyState } from '../components/EmptyState';
+import { LevelBadge } from '../components/LevelBadge';
+import { LoadState } from '../components/LoadState';
 import { MissingRoleState } from '../components/MissingRoleState';
-import { AUDIT_READER_ROLE, fetchAuditRows, useReaderTenants } from '../tenantRecords';
+import { PageHeader } from '../components/PageHeader';
 import type { SessionResponse } from '../types';
+import { useApi } from '../useApi';
 
 interface AuditLogProps {
   session: SessionResponse;
 }
 
-type LevelFilter = 'all' | 'info' | 'warn' | 'error';
-
-interface AuditEventRow {
-  id: string;
-  tenant: string;
-  tenantName: string;
-  actor: string;
-  service: string;
-  action: string;
-  level: string;
-  timestamp: string;
+interface Option {
+  value: string;
+  label: string;
 }
 
-interface TenantOption {
-  id: string;
-  realm: string;
+const ALL = '';
+// Each tenant is asked for 25 events, so a page of 25 always comes from one request.
+const PAGE_SIZE = 25;
+const TYPING_DELAY_MS = 400;
+const COLUMNS = ['Timestamp', 'Tenant', 'Actor', 'Service', 'Action', 'Severity'];
+
+const anyOf = (label: string, values: readonly string[]): Option[] => [
+  { value: ALL, label },
+  ...values.map((value) => ({ value, label: value })),
+];
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-CA', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+// A custom range's error shows only once both dates are entered.
+function selectRange(
+  preset: RangePreset,
+  rangeEnd: number,
+  from: string,
+  to: string,
+): { range?: AuditTimeRange; error?: string } {
+  if (preset !== 'custom') return { range: presetRange(preset, new Date(rangeEnd)) };
+  const custom = customRange(from, to);
+  return 'range' in custom ? custom : { error: from && to ? custom.error : undefined };
+}
+
+interface FilterDropdownProps {
   name: string;
+  label: string;
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
 }
 
-interface AuditApiResponse {
-  events: AuditEventRow[];
-  total: number;
-  tenants: TenantOption[];
+function FilterDropdown({ name, label, value, options, onChange }: FilterDropdownProps) {
+  return (
+    <GoabFormItem label={label}>
+      <GoabDropdown
+        name={name}
+        ariaLabel={label}
+        value={value}
+        width="12rem"
+        onChange={(detail) => onChange(detail.value ?? ALL)}
+      >
+        {options.map((option) => (
+          <GoabDropdownItem key={option.value} value={option.value} label={option.label} />
+        ))}
+      </GoabDropdown>
+    </GoabFormItem>
+  );
 }
 
-const LEVEL_STYLES: Record<string, { bg: string; color: string }> = {
-  info: { bg: '#DBEAFE', color: '#1D4ED8' },
-  warn: { bg: '#FEF3C7', color: '#92400E' },
-  error: { bg: '#FEE2E2', color: '#991B1B' },
-};
-
-function formatTimestamp(iso: string): string {
-  return new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+// audit-service matches exactly, so a typed name is looked up in its action catalog to know which filter it is.
+function resolveSearch(catalog: AuditCatalog, text: string): { namespace?: string; action?: string; error?: string } {
+  const term = text.trim().toLowerCase();
+  if (!term) return {};
+  if (catalog.length === 0) return { action: text.trim() };
+  const service = catalog.find(({ namespace }) => namespace.toLowerCase() === term);
+  if (service) return { namespace: service.namespace };
+  const owners = catalog.filter(({ actions }) => actions.some((action) => action.toLowerCase() === term));
+  if (owners.length === 0) return { error: `No service or action called \u201c${text.trim()}\u201d.` };
+  const action = owners[0].actions.find((name) => name.toLowerCase() === term);
+  return owners.length === 1 ? { namespace: owners[0].namespace, action } : { action };
 }
 
 export function AuditLog({ session }: AuditLogProps) {
   const admin = isPlatformAdmin(session);
-  const reader = useReaderTenants(AUDIT_READER_ROLE, !admin);
+  const audit = useAuditTenants(session, useApi('/api/tenants?pageSize=1000'));
+  const [preset, setPreset] = useState<RangePreset>(DEFAULT_PRESET);
+  // When a preset range ends; it moves to now whenever the log is reloaded, so a page left open doesn't go stale.
+  const [rangeEnd, setRangeEnd] = useState(() => Date.now());
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [tenantId, setTenantId] = useState(ALL);
+  const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
-  const [levelFilter, setLevelFilter] = useState<LevelFilter>('all');
-  const [tenantFilter, setTenantFilter] = useState('all');
-  const [namespaceFilter, setNamespaceFilter] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [catalog, setCatalog] = useState<AuditCatalog>([]);
+  const [severity, setSeverity] = useState(ALL);
+  const [category, setCategory] = useState(ALL);
+  const restartRange = () => setRangeEnd(Date.now());
+  const andRestartRange = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    restartRange();
+  };
 
-  const [events, setEvents] = useState<AuditEventRow[]>([]);
-  const [tenantOptions, setTenantOptions] = useState<TenantOption[]>([]);
-  const [fetching, setFetching] = useState(false);
-  const loading = fetching || reader.loading;
-  const [error, setError] = useState<string | null>(null);
-  const [forbidden, setForbidden] = useState(false);
-  const [totalCount, setTotalCount] = useState(0);
-
-  const fetchAuditData = useCallback(() => {
-    setError(null);
-    setForbidden(false);
-    if (!admin) {
-      if (reader.loading) return;
-      setFetching(true);
-      const selected =
-        tenantFilter === 'all' ? reader.connected : reader.connected.filter((tenant) => tenant.realm === tenantFilter);
-      fetchAuditRows(selected, { top: 100, namespace: namespaceFilter || undefined })
-        .then(({ rows }) => {
-          const query = search.toLowerCase();
-          const matching = rows.filter(
-            (row) =>
-              (levelFilter === 'all' || row.level === levelFilter) &&
-              (!query ||
-                [row.action, row.actor, row.tenantName, row.service].some((value) => value.toLowerCase().includes(query))),
-          );
-          setEvents(matching);
-          setTotalCount(matching.length);
-          setTenantOptions(reader.tenants);
-        })
-        .catch((e: Error) => setError(e.message))
-        .finally(() => setFetching(false));
-      return;
-    }
-    setFetching(true);
-    const params = new URLSearchParams({ source: 'real', top: '100' });
-    if (search) params.set('search', search);
-    if (levelFilter !== 'all') params.set('level', levelFilter);
-    if (tenantFilter !== 'all') params.set('tenant', tenantFilter);
-    if (namespaceFilter) params.set('namespace', namespaceFilter);
-    fetch(`/api/audit?${params}`)
-      .then(async (r) => {
-        if (!r.ok) throw await responseFailure(r);
-        return r.json();
-      })
-      .then((data: AuditApiResponse) => {
-        setEvents(data.events ?? []);
-        setTotalCount(data.total ?? 0);
-        if (data.tenants?.length > 0) setTenantOptions(data.tenants);
-      })
-      .catch((e: Error) => {
-        setForbidden(isForbidden(e));
-        setError(e.message);
-      })
-      .finally(() => setFetching(false));
-  }, [admin, reader.loading, reader.connected, reader.tenants, search, levelFilter, tenantFilter, namespaceFilter]);
-
+  // Each reload reads every tenant, so the search applies once typing pauses rather than on every key.
   useEffect(() => {
-    fetchAuditData();
-  }, [fetchAuditData]);
+    if (searchDraft.trim() === search) return;
+    const timer = setTimeout(() => {
+      setSearch(searchDraft.trim());
+      setRangeEnd(Date.now());
+    }, TYPING_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchDraft, search]);
 
-  const filtered = events.filter((e) => {
-    if (dateFrom && new Date(e.timestamp) < new Date(dateFrom)) return false;
-    if (dateTo && new Date(e.timestamp) > new Date(dateTo + 'T23:59:59')) return false;
-    return true;
+  const selected = useMemo(
+    () => (tenantId === ALL ? audit.tenants : audit.tenants.filter((t) => t.id === tenantId)),
+    [audit.tenants, tenantId],
+  );
+  const { loading: tenantsLoading, catalog: readCatalog } = audit;
+  useEffect(() => {
+    if (tenantsLoading) return;
+    let active = true;
+    readCatalog(selected).then((services) => active && setCatalog(services));
+    return () => {
+      active = false;
+    };
+  }, [tenantsLoading, readCatalog, selected]);
+
+  const { range, error: customError } = selectRange(preset, rangeEnd, customFrom, customTo);
+  const from = range?.occurredFrom;
+  const to = range?.occurredTo;
+  const { namespace = '', action = '', error: searchError } = resolveSearch(catalog, search);
+  const query = useMemo((): AuditQuery | null => {
+    if (!from || !to) return null;
+    const filters = { namespace, action, severity, category };
+    return {
+      occurredFrom: from,
+      occurredTo: to,
+      ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)),
+    };
+  }, [from, to, namespace, action, severity, category]);
+
+  const log = useAuditLog({
+    tenants: selected,
+    source: audit.source,
+    query: audit.loading ? null : query,
+    pageSize: PAGE_SIZE,
   });
+  const tenantNames = new Map(audit.tenants.map((t) => [t.id, t.name]));
+  const failedNames = log.failedTenantIds.map((id) => tenantNames.get(id) ?? id);
+  const tenantOptions: Option[] = [
+    { value: ALL, label: admin ? 'All tenants' : 'All my tenants' },
+    ...audit.tenants.map((t) => ({ value: t.id, label: t.name })),
+  ];
 
-  if (forbidden || reader.missingRole) {
+  const choosePreset = (value: string) => {
+    setPreset((value || DEFAULT_PRESET) as RangePreset);
+    restartRange();
+  };
+  const retry = () => {
+    restartRange();
+    log.reload();
+  };
+
+  if (!audit.loading && !audit.error && !admin && audit.tenants.length === 0) {
     return <MissingRoleState page="Audit Log" roleName="audit-reader" />;
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: '#111827' }}>Audit Log</h2>
-          <p style={{ margin: '4px 0 0', color: '#6B7280', fontSize: '14px' }}>
-            {loading ? 'Loading…' : error ? 'Error loading' : `${filtered.length} of ${totalCount} events`}
-          </p>
-        </div>
-        <button
-          onClick={fetchAuditData}
-          disabled={loading}
-          style={{
-            padding: '6px 14px',
-            background: '#0070C4',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '6px',
-            fontSize: '12px',
-            cursor: loading ? 'not-allowed' : 'pointer',
-            opacity: loading ? 0.6 : 1,
-          }}
-        >
-          {loading ? 'Loading…' : '↺ Refresh'}
-        </button>
-      </div>
+    <div className="page">
+      <PageHeader
+        title="Audit Log"
+        description={
+          admin ? 'Audit events from every tenant, newest first.' : 'Audit events from your tenants, newest first.'
+        }
+      />
 
-      {error && (
-        <div
-          style={{
-            padding: '12px 16px',
-            background: '#FEF2F2',
-            border: '1px solid #FECACA',
-            borderRadius: '8px',
-            color: '#991B1B',
-            fontSize: '13px',
-          }}
-        >
-          Failed to load audit data: {error}
-        </div>
-      )}
-
-      {/* Filters */}
-      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <input
-          type="text"
-          placeholder="Search events, actors, tenants..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && fetchAuditData()}
-          style={{
-            flex: '1',
-            minWidth: '220px',
-            padding: '7px 12px',
-            border: '1px solid #d1d5db',
-            borderRadius: '8px',
-            fontSize: '13px',
-            outline: 'none',
-          }}
-        />
-
-        <div style={{ display: 'flex', border: '1px solid #d1d5db', borderRadius: '8px', overflow: 'hidden' }}>
-          {(['all', 'info', 'warn', 'error'] as LevelFilter[]).map((l, i, arr) => (
-            <button
-              key={l}
-              onClick={() => setLevelFilter(l)}
-              style={{
-                padding: '7px 12px',
-                background: levelFilter === l ? '#0070C4' : '#fff',
-                color: levelFilter === l ? '#fff' : '#374151',
-                border: 'none',
-                borderRight: i < arr.length - 1 ? '1px solid #d1d5db' : 'none',
-                fontSize: '12px',
-                fontWeight: 500,
-                cursor: 'pointer',
-              }}
-            >
-              {l.charAt(0).toUpperCase() + l.slice(1)}
-            </button>
-          ))}
-        </div>
-
-        <select
-          value={tenantFilter}
-          onChange={(e) => setTenantFilter(e.target.value)}
-          style={{
-            padding: '7px 10px',
-            border: '1px solid #d1d5db',
-            borderRadius: '8px',
-            fontSize: '13px',
-            background: '#fff',
-            color: '#374151',
-            cursor: 'pointer',
-          }}
-        >
-          <option value="all">All Tenants</option>
-          {tenantOptions.map((t) => (
-            <option key={t.realm} value={t.realm}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-
-        <input
-          type="text"
-          placeholder="Namespace/service…"
-          value={namespaceFilter}
-          onChange={(e) => setNamespaceFilter(e.target.value)}
-          style={{
-            width: '160px',
-            padding: '7px 12px',
-            border: '1px solid #d1d5db',
-            borderRadius: '8px',
-            fontSize: '13px',
-            outline: 'none',
-          }}
-        />
-
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            style={{ padding: '6px 8px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '12px' }}
+      <LoadState loading={audit.loading} error={audit.error} onRetry={audit.reload}>
+        <div className="filter-bar">
+          <FilterDropdown
+            name="audit-tenant"
+            label="Tenant"
+            value={tenantId}
+            options={tenantOptions}
+            onChange={andRestartRange(setTenantId)}
           />
-          <span style={{ fontSize: '12px', color: '#9CA3AF' }}>–</span>
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            style={{ padding: '6px 8px', border: '1px solid #d1d5db', borderRadius: '8px', fontSize: '12px' }}
+          <GoabFormItem label="Service or action" error={searchError}>
+            <GoabInput
+              name="audit-search"
+              type="search"
+              leadingIcon="search"
+              placeholder="For example user.login"
+              value={searchDraft}
+              width="22rem"
+              onChange={(detail) => setSearchDraft(detail.value)}
+            />
+          </GoabFormItem>
+          <FilterDropdown
+            name="audit-range"
+            label="Time range"
+            value={preset}
+            options={RANGE_PRESETS}
+            onChange={choosePreset}
+          />
+          {preset === 'custom' && (
+            <>
+              <GoabFormItem label="From">
+                <GoabDatePicker
+                  name="audit-from"
+                  value={customFrom}
+                  onChange={(detail) => setCustomFrom(detail.valueStr)}
+                />
+              </GoabFormItem>
+              <GoabFormItem label="To" error={customError}>
+                <GoabDatePicker name="audit-to" value={customTo} onChange={(detail) => setCustomTo(detail.valueStr)} />
+              </GoabFormItem>
+            </>
+          )}
+        </div>
+        <div className="filter-bar">
+          <FilterDropdown
+            name="audit-severity"
+            label="Severity"
+            value={severity}
+            options={anyOf('Any severity', SEVERITIES)}
+            onChange={andRestartRange(setSeverity)}
+          />
+          <FilterDropdown
+            name="audit-category"
+            label="Category"
+            value={category}
+            options={anyOf('Any category', CATEGORIES)}
+            onChange={andRestartRange(setCategory)}
           />
         </div>
 
-        <button
-          onClick={fetchAuditData}
-          style={{
-            padding: '7px 14px',
-            background: '#374151',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '8px',
-            fontSize: '12px',
-            cursor: 'pointer',
-          }}
-        >
-          Apply
-        </button>
-      </div>
+        {failedNames.length > 0 && (
+          <GoabCallout type="important" heading="Some audit events couldn't be loaded">
+            Couldn't load audit events from {failedNames.join(', ')}.
+            <div className="load-state__retry">
+              <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={retry}>
+                Try again
+              </GoabButton>
+            </div>
+          </GoabCallout>
+        )}
 
-      {/* Table */}
-      <div
-        style={{
-          background: '#fff',
-          borderRadius: '8px',
-          border: '1px solid #e5e7eb',
-          overflow: 'auto',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-        }}
-      >
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-          <thead>
-            <tr style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
-              {['Timestamp', 'Tenant', 'Actor', 'Service', 'Action', 'Level'].map((h) => (
-                <th
-                  key={h}
-                  style={{
-                    padding: '12px 16px',
-                    textAlign: 'left',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    color: '#6B7280',
-                    letterSpacing: '0.04em',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: '#6B7280' }}>
-                  Loading live audit events…
-                </td>
-              </tr>
-            ) : (
-              filtered.map((event, i) => {
-                const lvl = LEVEL_STYLES[event.level] ?? LEVEL_STYLES['info'];
-                return (
-                  <tr key={event.id} style={{ borderBottom: i < filtered.length - 1 ? '1px solid #f3f4f6' : 'none' }}>
-                    <td style={{ padding: '12px 16px', color: '#6B7280', whiteSpace: 'nowrap' }}>
-                      {formatTimestamp(event.timestamp)}
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span
-                        style={{
-                          padding: '2px 8px',
-                          background: '#E8F2FA',
-                          color: '#00305A',
-                          borderRadius: '12px',
-                          fontSize: '12px',
-                          fontWeight: 500,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {event.tenantName}
-                      </span>
-                    </td>
-                    <td
-                      style={{
-                        padding: '12px 16px',
-                        color: '#374151',
-                        whiteSpace: 'nowrap',
-                        maxWidth: '180px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {event.actor}
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <code
-                        style={{
-                          fontSize: '12px',
-                          background: '#f3f4f6',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
-                          color: '#374151',
-                        }}
-                      >
-                        {event.service}
-                      </code>
-                    </td>
-                    <td style={{ padding: '12px 16px', color: '#111827', fontWeight: 500 }}>{event.action}</td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span
-                        style={{
-                          padding: '2px 7px',
-                          borderRadius: '4px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          background: lvl.bg,
-                          color: lvl.color,
-                        }}
-                      >
-                        {event.level.toUpperCase()}
-                      </span>
-                    </td>
+        <LoadState loading={log.loading}>
+          {log.rows.length === 0 ? (
+            <EmptyState icon="clipboard" heading="No audit events in this period" />
+          ) : (
+            <>
+              <GoabText tag="div" size="body-s" color="secondary" mt="none" mb="xs">
+                {`Showing ${log.rows.length} event${log.rows.length === 1 ? '' : 's'}${
+                  log.hasMore ? ' · More available' : ''
+                }`}
+              </GoabText>
+              <DataTable>
+                <thead>
+                  <tr>
+                    {COLUMNS.map((column) => (
+                      <th key={column}>{column}</th>
+                    ))}
                   </tr>
-                );
-              })
-            )}
-            {!loading && filtered.length === 0 && (
-              <tr>
-                <td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: '#6B7280' }}>
-                  No events match your filters
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {!loading && events.length > 0 && (
-        <div style={{ fontSize: '11px', color: '#9CA3AF', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span
-            style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10B981', display: 'inline-block' }}
-          />
-          Live data
-        </div>
-      )}
+                </thead>
+                <tbody>
+                  {log.rows.map((row) => (
+                    <tr key={`${row.tenantId}:${row.id}`}>
+                      <td>{formatTime(row.occurredAt)}</td>
+                      <td>{tenantNames.get(row.tenantId) ?? row.tenantId}</td>
+                      <td>{row.actor ?? '–'}</td>
+                      <td>{row.namespace}</td>
+                      <td>{row.action}</td>
+                      <td>
+                        <LevelBadge level={row.severity} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </DataTable>
+              {log.hasMore ? (
+                <GoabButton type="secondary" disabled={log.loadingMore} onClick={log.loadMore} mt="m">
+                  Load {PAGE_SIZE} more
+                </GoabButton>
+              ) : (
+                <GoabText tag="div" size="body-s" color="secondary" mt="m" mb="none">
+                  No more events in this period
+                </GoabText>
+              )}
+            </>
+          )}
+        </LoadState>
+      </LoadState>
     </div>
   );
 }

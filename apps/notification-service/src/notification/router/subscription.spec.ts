@@ -435,6 +435,83 @@ describe('subscription router', () => {
       expect(res.send).not.toHaveBeenCalled();
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
+
+    it('can get subscriptions for a proxy-authorized user without the subscription roles', async () => {
+      const req = {
+        user: {
+          id: 'tester',
+          tenantId,
+          name: 'Tester',
+          email: 'tester@test.co',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        tenant: {
+          id: tenantId,
+        },
+        query: {},
+        notificationType: new NotificationTypeEntity(
+          loggerMock,
+          templateServiceMock,
+          attachmentServiceMock,
+          notificationType,
+          tenantId
+        ),
+        getConfiguration: jest.fn(),
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      req.getConfiguration.mockResolvedValueOnce(
+        new NotificationConfiguration(
+          loggerMock,
+          templateServiceMock,
+          attachmentServiceMock,
+          { test: notificationType },
+          {},
+          tenantId
+        )
+      );
+      const result = { results: [], page: {} };
+      repositoryMock.getSubscriptions.mockResolvedValueOnce(result);
+
+      const handler = getTypeSubscriptions(apiId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ page: result.page }));
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('can call next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const req = {
+        user: {
+          id: 'tester',
+          tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+          name: 'Tester',
+          email: 'tester@test.co',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        tenant: {
+          id: tenantId,
+        },
+        query: {},
+        notificationType: new NotificationTypeEntity(
+          loggerMock,
+          templateServiceMock,
+          attachmentServiceMock,
+          notificationType,
+          tenantId
+        ),
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = getTypeSubscriptions(apiId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(repositoryMock.getSubscriptions).not.toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
   });
 
   describe('createTypeSubscription', () => {
@@ -962,6 +1039,89 @@ describe('subscription router', () => {
       expect(res.send).not.toHaveBeenCalled();
       expect(next).toHaveBeenLastCalledWith(expect.any(UnauthorizedUserError));
     });
+
+    it('can get subscription for a proxy-authorized user without the subscription admin role', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          id: 'tester',
+          tenantId,
+          name: 'Tester',
+          email: 'tester@test.co',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        query: {},
+        params: { subscriber: 'subscriber' },
+        notificationType: new NotificationTypeEntity(
+          loggerMock,
+          templateServiceMock,
+          attachmentServiceMock,
+          notificationType,
+          tenantId
+        ),
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const subscriber = new SubscriberEntity(repositoryMock, {
+        id: 'subscriber',
+        tenantId,
+        addressAs: 'tester',
+        channels: [],
+      });
+      const subscription = new SubscriptionEntity(
+        repositoryMock,
+        { tenantId, typeId: 'test', subscriberId: 'subscriber', criteria: {} },
+        req.notificationType,
+        subscriber
+      );
+
+      repositoryMock.getSubscription.mockResolvedValueOnce(subscription);
+
+      const handler = getTypeSubscription(apiId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(repositoryMock.getSubscription).toHaveBeenCalledWith(req.notificationType, 'subscriber');
+      expect(res.send).toHaveBeenCalledWith(
+        expect.objectContaining({ typeId: 'test', subscriber: expect.objectContaining({ id: 'subscriber' }) })
+      );
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('can call next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          id: 'tester',
+          tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+          name: 'Tester',
+          email: 'tester@test.co',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        query: {},
+        params: { subscriber: 'subscriber' },
+        notificationType: new NotificationTypeEntity(
+          loggerMock,
+          templateServiceMock,
+          attachmentServiceMock,
+          notificationType,
+          tenantId
+        ),
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = getTypeSubscription(apiId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(repositoryMock.getSubscription).not.toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenLastCalledWith(expect.any(UnauthorizedUserError));
+    });
   });
 
   describe('deleteTypeSubscription', () => {
@@ -1398,6 +1558,73 @@ describe('subscription router', () => {
 
       const handler = getSubscribers(apiId, repositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('can get subscribers for a proxy-authorized user without the subscription admin role', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          id: 'tester',
+          tenantId,
+          name: 'Tester',
+          email: 'tester@test.co',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        query: {},
+        params: { subscriber: 'subscriber' },
+        notificationType: new NotificationTypeEntity(
+          loggerMock,
+          templateServiceMock,
+          attachmentServiceMock,
+          notificationType,
+          tenantId
+        ),
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const result = { results: [], page: {} };
+      repositoryMock.findSubscribers.mockResolvedValueOnce(result);
+
+      const handler = getSubscribers(apiId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ page: result.page }));
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('can call next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          id: 'tester',
+          tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+          name: 'Tester',
+          email: 'tester@test.co',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        query: {},
+        params: { subscriber: 'subscriber' },
+        notificationType: new NotificationTypeEntity(
+          loggerMock,
+          templateServiceMock,
+          attachmentServiceMock,
+          notificationType,
+          tenantId
+        ),
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = getSubscribers(apiId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(repositoryMock.findSubscribers).not.toHaveBeenCalled();
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
   });

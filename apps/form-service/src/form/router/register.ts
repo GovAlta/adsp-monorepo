@@ -1,7 +1,8 @@
 import {
   AdspId,
   AuditService,
-  isAllowedUser,
+  hasServiceRole,
+  isAllowedTenant,
   UnauthorizedUserError,
   User,
   formatUserForLog,
@@ -28,7 +29,10 @@ import { DataRegisterCreateRequest, DataRegisterUpdateRequest } from '../types/r
 export const REGISTER_NAME_PATTERN = /^[a-zA-Z0-9-_](?:[a-zA-Z0-9-_ ]{0,48}[a-zA-Z0-9-_])?$/;
 
 const assertCanManageRegisters = (user: User, tenantId: AdspId, operation: string): void => {
-  if (!isAllowedUser(user, tenantId, [FormServiceRoles.Admin, ConfigurationServiceRoles.ConfigurationAdmin], true)) {
+  if (
+    !isAllowedTenant(user, tenantId, true) ||
+    !hasServiceRole(user, [FormServiceRoles.Admin, ConfigurationServiceRoles.ConfigurationAdmin])
+  ) {
     throw new UnauthorizedUserError(operation, user);
   }
 };

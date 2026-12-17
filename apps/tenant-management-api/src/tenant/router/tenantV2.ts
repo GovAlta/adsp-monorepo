@@ -22,12 +22,12 @@ import {
   toTenantCreatedAuditDetails,
 } from '../audit';
 import { tenantArchived, tenantCreated, tenantDeleted, tenantNameUpdated, tenantRestored } from '../events';
-import { Tenant, TenantEntity } from '../models';
+import { Tenant, TenantEntity, TenantStatus } from '../models';
 import { TenantRepository } from '../repository';
 import { TenantServiceRoles } from '../roles';
 import { RealmService } from '../services/realm';
 import { ProvisioningTracker } from '../provisioning';
-import { MembershipReader, ServiceClient, TenantCriteria, WorkspaceClientRegistrar } from '../types';
+import { MembershipReader, ServiceClient, TenantCriteria, TenantMetricsProvisioner, WorkspaceClientRegistrar } from '../types';
 import { mapTenant } from './mappers';
 import { getMemberships } from './memberships';
 import { DEFAULT_CREATION_LIMIT_PER_USER, getCreationAllowance, validateCreationLimit } from './creationLimit';
@@ -46,6 +46,7 @@ interface TenantRouterProps {
   membershipCacheSkipClients?: string[];
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
+  tenantMetrics?: TenantMetricsProvisioner;
 }
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
@@ -56,6 +57,26 @@ const rateLimitHandler = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
 });
+
+const TENANT_STATUSES: TenantStatus[] = ['provisioning', 'active', 'archived'];
+
+/**
+ * Parses a comma-separated status filter, trimming values and dropping duplicates.
+ * A repeated query parameter arrives as an array and is rejected along with empty and unknown values.
+ */
+export function parseStatusFilter(value: unknown): TenantStatus[] {
+  if (typeof value !== 'string') {
+    throw new Error('Status must be a single comma-separated list of statuses.');
+  }
+
+  const statuses = value.split(',').map((status) => status.trim());
+  const invalid = statuses.find((status) => !TENANT_STATUSES.includes(status as TenantStatus));
+  if (invalid !== undefined) {
+    throw new Error(`Status '${invalid}' is not one of: ${TENANT_STATUSES.join(', ')}.`);
+  }
+
+  return [...new Set(statuses as TenantStatus[])];
+}
 
 export function getTenants(logger: Logger, repository: TenantRepository): RequestHandler {
   return async (req, res, next) => {
@@ -75,16 +96,15 @@ export function getTenants(logger: Logger, repository: TenantRepository): Reques
         criteria.adminEmailEquals = `${adminEmail}`;
       }
 
-      if (status === 'archived') {
-        if (!user?.isCore || !user.roles.includes(TenantServiceRoles.TenantServiceAdmin)) {
+      const isServiceAdmin = !!user?.isCore && !!user.roles?.includes(TenantServiceRoles.TenantServiceAdmin);
+      if (status !== undefined) {
+        if (!isServiceAdmin) {
           throw new UnauthorizedError('tenant-service-admin role needed!');
         }
-        criteria.statusEquals = 'archived';
-      } else if (status === 'active') {
-        if (!user?.isCore || !user.roles.includes(TenantServiceRoles.TenantServiceAdmin)) {
-          throw new UnauthorizedError('tenant-service-admin role needed!');
-        }
-        criteria.statusEquals = 'active';
+        criteria.statusIn = parseStatusFilter(status);
+      } else if (!isServiceAdmin) {
+        // A core tenant-service-admin finds tenants of every status when no status filter is given.
+        criteria.activeOnly = true;
       }
 
       if (user?.tenantId) {
@@ -97,7 +117,7 @@ export function getTenants(logger: Logger, repository: TenantRepository): Reques
       }
 
       // FIXME: accessing a non-injected dependency makes this hard to test
-      const tenants = await repository.find({ ...criteria, activeOnly: true });
+      const tenants = await repository.find(criteria);
 
       res.send({
         results: tenants.map((tenant) => mapTenant(tenant, !user)),
@@ -366,6 +386,29 @@ async function registerWorkspaceClient(
   }
 }
 
+// Best effort: the tenant is usable without its team and folder in tenant Grafana, and the tenant metrics gateway's
+// reconcile sets them up within minutes.
+async function provisionTenantMetrics(
+  tenantMetrics: TenantMetricsProvisioner | undefined,
+  tenant: { id: AdspId; name: string },
+  logger: Logger,
+): Promise<void> {
+  if (!tenantMetrics) {
+    return;
+  }
+  try {
+    await tenantMetrics.provision(tenant);
+    logger.info(`Set up tenant metrics for tenant '${tenant.name}'.`, LOG_CONTEXT);
+  } catch (err) {
+    logger.warn(`Failed to set up tenant metrics for tenant '${tenant.name}': ${err.message}`, LOG_CONTEXT);
+  }
+}
+
+// The created tenant, with its metrics link when tenant metrics are set up.
+function toCreatedTenant<T extends { id: string }>(tenant: T, tenantMetrics: TenantMetricsProvisioner | undefined) {
+  return tenantMetrics ? { ...tenant, metricsUrl: tenantMetrics.dashboardUrl(AdspId.parse(tenant.id)) } : tenant;
+}
+
 async function provisionRealm(
   entity: TenantEntity,
   clients: ServiceClient[],
@@ -375,9 +418,12 @@ async function provisionRealm(
   user: User,
   logger: Logger,
   workspaceRegistrar?: WorkspaceClientRegistrar,
+  tenantMetrics?: TenantMetricsProvisioner,
 ): Promise<void> {
   try {
     await realmService.createRealm(clients, { realm: entity.realm, adminEmail: entity.adminEmail, name: entity.name });
+    // Before the tenant is ready, so its team and folder exist before anyone can sign in.
+    await provisionTenantMetrics(tenantMetrics, { id: AdspId.parse(mapTenant(entity).id), name: entity.name }, logger);
     entity.status = 'active';
     await entity.save();
     const tenant = mapTenant(entity);
@@ -431,6 +477,7 @@ export function createTenant(
   provisioning = new ProvisioningTracker(),
   creationLimitPerUser = DEFAULT_CREATION_LIMIT_PER_USER,
   workspaceRegistrar?: WorkspaceClientRegistrar,
+  tenantMetrics?: TenantMetricsProvisioner,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -465,6 +512,7 @@ export function createTenant(
 
         const entity = await TenantEntity.create(tenantRepository, name, existingRealm, email);
         const tenant = mapTenant(entity);
+        await provisionTenantMetrics(tenantMetrics, { id: AdspId.parse(tenant.id), name: entity.name }, logger);
         eventService.send(tenantCreated(user, { ...tenant, id: AdspId.parse(tenant.id) }));
         void auditService.record(
           TenantCreatedAuditAction,
@@ -473,7 +521,7 @@ export function createTenant(
           }),
         );
         logger.info(`Created tenant '${name}' with existing realm '${existingRealm}'.`, LOG_CONTEXT);
-        res.send(tenant);
+        res.send(toCreatedTenant(tenant, tenantMetrics));
       } else {
         logger.info(`Creating tenant '${name}' with new realm...`, LOG_CONTEXT);
 
@@ -483,7 +531,8 @@ export function createTenant(
         const entity = await TenantEntity.create(tenantRepository, name, realm, email, 'provisioning');
         const tenant = mapTenant(entity);
 
-        res.status(202).send(tenant);
+        // The metrics link opens once the tenant is ready; its team and folder are set up before then.
+        res.status(202).send(toCreatedTenant(tenant, tenantMetrics));
 
         provisioning
           .track(
@@ -496,6 +545,7 @@ export function createTenant(
               user,
               logger,
               workspaceRegistrar,
+              tenantMetrics,
             ),
           )
           .catch((err) => {
@@ -537,6 +587,7 @@ export const createTenantV2Router = ({
   membershipCacheSkipClients,
   creationLimitPerUser,
   workspaceRegistrar,
+  tenantMetrics,
 }: TenantRouterProps): Router => {
   const router: Router = Router();
 
@@ -579,7 +630,12 @@ export const createTenantV2Router = ({
           },
           status: {
             optional: true,
-            isIn: { options: [['active', 'archived']] },
+            custom: {
+              options: (value: unknown) => {
+                parseStatusFilter(value);
+                return true;
+              },
+            },
           },
         },
         ['query'],
@@ -622,6 +678,7 @@ export const createTenantV2Router = ({
       provisioning,
       creationLimitPerUser,
       workspaceRegistrar,
+      tenantMetrics,
     ),
   );
   router.get(

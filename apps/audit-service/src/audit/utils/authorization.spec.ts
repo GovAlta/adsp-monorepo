@@ -59,6 +59,40 @@ describe.each(Object.values(AuditServiceRoles))('requireAuditRole(%s)', (role) =
     expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
   });
 
+  it('permits a proxy-authorized tenant caller in its resolved tenant without the role', () => {
+    const req = { user: { ...user, roles: [], isProxyAuthorized: true }, tenant: tenantA } as Request;
+    const next = jest.fn();
+
+    requireAuditRole(role)(req, response, next);
+
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it.each([
+    [
+      'proxy-authorized caller of another tenant',
+      {
+        ...user,
+        roles: [],
+        isProxyAuthorized: true,
+        tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+      },
+      tenantA,
+    ],
+    [
+      'proxy-authorized tenant caller without a resolved tenant',
+      { ...user, roles: [], isProxyAuthorized: true },
+      undefined,
+    ],
+  ])('refuses a %s', (_label, caller, tenant) => {
+    const req = { user: caller, tenant } as Request;
+    const next = jest.fn();
+
+    requireAuditRole(role)(req, response, next);
+
+    expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+  });
+
   it('does not treat other audit roles as the required role', () => {
     const caller = { ...user, roles: Object.values(AuditServiceRoles).filter((candidate) => candidate !== role) };
     const req = { user: caller, tenant: tenantA } as Request;

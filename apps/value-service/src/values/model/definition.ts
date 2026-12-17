@@ -1,4 +1,4 @@
-import { AdspId, AssertRole } from '@abgov/adsp-service-sdk';
+import { AdspId, hasServiceRole, isAllowedTenant, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
 import type { User } from '@abgov/adsp-service-sdk';
 import { Results } from '@core-services/core-common';
 import { ServiceUserRoles } from '../types';
@@ -55,14 +55,17 @@ export class ValueDefinitionEntity implements ValueDefinition {
     return valueRecord;
   }
 
-  @AssertRole('read value', ServiceUserRoles.Reader, null, true)
   public readValues(
-    _user: User,
+    user: User,
     tenantId?: AdspId,
     top?: number,
     after?: string,
     criteria?: ValueCriteria
   ): Promise<Results<Value>> {
+    if (!isAllowedTenant(user, null, true) || !hasServiceRole(user, ServiceUserRoles.Reader)) {
+      throw new UnauthorizedUserError('read value', user);
+    }
+
     return this.namespace.repository.readValues(top, after, {
       ...criteria,
       namespace: this.namespace.name,

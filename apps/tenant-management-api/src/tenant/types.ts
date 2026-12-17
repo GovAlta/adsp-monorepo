@@ -17,6 +17,7 @@ export interface TenantCriteria {
   activeOnly?: boolean;
   excludeArchived?: boolean;
   statusEquals?: TenantStatus;
+  statusIn?: TenantStatus[];
   deletedBefore?: Date;
   createdBefore?: Date;
 }
@@ -37,4 +38,11 @@ export interface WorkspaceClientRegistrar {
   // Registers the workspace's token handler client in the tenant's realm.
   register(tenant: { id: AdspId; realm: string }): Promise<void>;
   isRegistered(tenant: { id: AdspId; realm: string }): Promise<boolean>;
+}
+
+export interface TenantMetricsProvisioner {
+  // Sets up the tenant's team and folder in tenant Grafana, through the tenant metrics gateway.
+  provision(tenant: { id: AdspId; name: string }): Promise<void>;
+  // Opens the tenant's usage metrics in tenant Grafana.
+  dashboardUrl(tenantId: AdspId): string;
 }

@@ -1,6 +1,11 @@
 import { ConflictError, createErrorHandler } from '@core-services/core-common';
 import { createDocumentedResponseRecorder } from '@core-services/core-common/testing';
-import { emptyCatalogue, PermissionCatalogue, StoredCatalogue } from '@core-services/permission-catalogue';
+import {
+  ApplicationRegistration,
+  emptyCatalogue,
+  PermissionCatalogue,
+  StoredCatalogue,
+} from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import * as express from 'express';
 import { join } from 'path';
@@ -21,9 +26,12 @@ describe('permission catalogue router', () => {
     isCore: false,
     roles: ['tenant-admin', 'configuration-admin', 'adsp-admin'],
   };
+  const acme = 'urn:ads:platform:tenant-service:v2:/tenants/acme';
   const coreUser = { id: 'core-1', name: 'Core User', isCore: true, roles: ['configuration-admin'] };
 
   const store: jest.Mocked<CatalogueStore> = { get: jest.fn(), create: jest.fn(), activate: jest.fn() };
+  const readRegistrations = jest.fn<Promise<ApplicationRegistration[]>, []>();
+  const readTenantNames = jest.fn<Promise<Map<string, string>>, []>();
   const stored = (overrides: Partial<StoredCatalogue> = {}): StoredCatalogue => ({
     revision: 4,
     lastUpdated,
@@ -41,7 +49,7 @@ describe('permission catalogue router', () => {
       req.user = user as never;
       next();
     });
-    app.use(CATALOGUE_API_PATH, createCatalogueRouter({ logger: logger as never, store, now: () => now }));
+    app.use(CATALOGUE_API_PATH, createCatalogueRouter({ logger: logger as never, store, readRegistrations, readTenantNames, now: () => now }));
     app.use(createErrorHandler(logger as never));
     return app;
   }
@@ -53,6 +61,8 @@ describe('permission catalogue router', () => {
     jest.resetAllMocks();
     store.get.mockResolvedValue(stored());
     store.create.mockResolvedValue({ revision: 5, lastUpdated: '2026-12-10T16:20:00.500Z' });
+    readRegistrations.mockResolvedValue([]);
+    readTenantNames.mockResolvedValue(new Map([[acme, 'Acme']]));
   });
 
   afterEach(async () => {
@@ -215,6 +225,118 @@ describe('permission catalogue router', () => {
       catalogue.permissions[0].description = 'x'.repeat(300 * 1024);
 
       await put({ expectedRevision: 4, expectedLastUpdated: lastUpdated, catalogue }).expect(200);
+    });
+  });
+
+  describe('PUT /catalogue delete guard', () => {
+    const without = (...ids: string[]): PermissionCatalogue => {
+      const catalogue = formCatalogue();
+      catalogue.permissions = catalogue.permissions.filter(({ id }) => !ids.includes(id));
+      return catalogue;
+    };
+    const grantee = (overrides: Partial<ApplicationRegistration> = {}): ApplicationRegistration => ({
+      registeringTenantId: acme,
+      tenantScope: { type: 'selected', tenantIds: [acme] },
+      clientId: 'my-app',
+      enabled: true,
+      roles: { reviewer: ['form.read'] },
+      ...overrides,
+    });
+    const save = (catalogue: PermissionCatalogue) =>
+      put({ expectedRevision: 4, expectedLastUpdated: lastUpdated, catalogue });
+
+    it('responds 400 and saves nothing when a registration grants a removed permission', async () => {
+      readRegistrations.mockResolvedValueOnce([grantee()]);
+
+      const res = await save(without('form.read')).expect(400);
+
+      expect(res.body).toEqual({
+        errorMessage:
+          'A registration grants a permission that this save deletes. Remove the permission from the registration first.',
+        errors: [{ path: 'permissions', message: 'The registration of my-app in Acme grants form.read.' }],
+      });
+      expect(store.create).not.toHaveBeenCalled();
+    });
+
+    it('responds 400 when the registration that grants the permission is turned off', async () => {
+      readRegistrations.mockResolvedValueOnce([grantee({ enabled: false })]);
+
+      await save(without('form.read')).expect(400);
+
+      expect(store.create).not.toHaveBeenCalled();
+    });
+
+    it('lists every grant of every removed permission', async () => {
+      readRegistrations.mockResolvedValueOnce([
+        grantee(),
+        grantee({
+          registeringTenantId: 'core',
+          tenantScope: { type: 'all' },
+          clientId: 'urn:ads:platform:form-app',
+          roles: { applicant: ['formSubmission.read'] },
+        }),
+        grantee({ registeringTenantId: 'urn:ads:platform:tenant-service:v2:/tenants/gone', clientId: 'old-app' }),
+      ]);
+
+      const res = await save(without('form.read', 'formSubmission.read')).expect(400);
+
+      expect(res.body.errors.map(({ message }) => message)).toEqual([
+        'The registration of my-app in Acme grants form.read.',
+        'The registration of old-app in urn:ads:platform:tenant-service:v2:/tenants/gone grants form.read.',
+        'The registration of urn:ads:platform:form-app in Core grants formSubmission.read.',
+      ]);
+      expect(store.create).not.toHaveBeenCalled();
+    });
+
+    it('saves the catalogue without the permission when no registration grants it', async () => {
+      readRegistrations.mockResolvedValueOnce([grantee({ roles: { reviewer: ['file.download'] } })]);
+
+      await save(without('form.read')).expect(200);
+
+      expect(store.create.mock.calls[0][0].permissions.map(({ id }) => id)).not.toContain('form.read');
+    });
+
+    it('does not read the registry when the save removes no permission', async () => {
+      const catalogue = formCatalogue();
+      catalogue.permissions[0].description = 'Retrieve form definitions.';
+
+      await save(catalogue).expect(200);
+
+      expect(readRegistrations).not.toHaveBeenCalled();
+    });
+
+    it('keeps the 409 of a save from an older revision and does not read the registry', async () => {
+      readRegistrations.mockResolvedValueOnce([grantee()]);
+      store.create.mockRejectedValueOnce(new ConflictError('Revision 3 is not the latest revision.'));
+
+      await put({ expectedRevision: 3, expectedLastUpdated: lastUpdated, catalogue: without('form.read') }).expect(409);
+
+      expect(readRegistrations).not.toHaveBeenCalled();
+    });
+
+    it('checks the registry when the expected revision is ahead of the latest revision', async () => {
+      readRegistrations.mockResolvedValueOnce([grantee()]);
+
+      await put({ expectedRevision: 5, expectedLastUpdated: lastUpdated, catalogue: without('form.read') }).expect(400);
+
+      expect(store.create).not.toHaveBeenCalled();
+    });
+
+    it('responds 500 and saves nothing when the registry cannot be read', async () => {
+      readRegistrations.mockRejectedValueOnce(new Error('configuration-service is down'));
+
+      await save(without('form.read')).expect(500);
+
+      expect(store.create).not.toHaveBeenCalled();
+    });
+
+    it('responds 500 and saves nothing when the tenants cannot be read', async () => {
+      readRegistrations.mockResolvedValueOnce([grantee()]);
+      readTenantNames.mockRejectedValueOnce(new Error('mongo is down'));
+
+      await save(without('form.read')).expect(500);
+
+      expect(store.create).not.toHaveBeenCalled();
     });
   });
 });

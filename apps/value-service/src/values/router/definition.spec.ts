@@ -25,6 +25,11 @@ describe('definition router', () => {
   const admin = { id: 'admin', tenantId, roles: [ServiceUserRoles.Writer], isCore: false };
   const reader = { id: 'reader', tenantId, roles: [ServiceUserRoles.Reader], isCore: false };
   const noRoles = { id: 'none', tenantId, roles: [], isCore: false };
+  const proxyApp = { id: 'proxy-app', tenantId, roles: [], isCore: false, isProxyAuthorized: true };
+  const otherTenantProxyApp = {
+    ...proxyApp,
+    tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+  };
 
   const definition = { name: 'test-value', description: 'Test value', jsonSchema: { type: 'object' } };
   const tenantConfiguration = {
@@ -152,6 +157,16 @@ describe('definition router', () => {
 
     it('rejects user without role', async () => {
       await findDefinitions(client)(createRequest({ user: noRoles }), res as unknown as Response, next);
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('returns tenant and core definitions to a proxy-authorized user without roles', async () => {
+      await findDefinitions(client)(createRequest({ user: proxyApp }), res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith({ tenant: tenantConfiguration, core: coreConfiguration });
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      await findDefinitions(client)(createRequest({ user: otherTenantProxyApp }), res as unknown as Response, next);
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
   });
@@ -314,6 +329,45 @@ describe('definition router', () => {
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
 
+    it('creates definition for a proxy-authorized user without roles', async () => {
+      const created = { ...definition, name: 'new-value' };
+      clientMock.updateEntry.mockImplementationOnce((_tenantId, _key, namespace) =>
+        Promise.resolve({ [namespace.name]: namespace }),
+      );
+
+      await handler(
+        createRequest({ user: proxyApp, body: { namespace: 'test', ...created } }),
+        res as unknown as Response,
+        next,
+      );
+
+      expect(clientMock.updateEntry).toHaveBeenCalledWith(tenantId, 'test', {
+        name: 'test',
+        definitions: { 'test-value': definition, 'new-value': created },
+      });
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.send).toHaveBeenCalledWith({ ...created, namespace: 'test', isCore: false });
+      expect(auditServiceMock.record).toHaveBeenCalledWith(
+        ValueDefinitionCreatedAuditAction,
+        expect.objectContaining({
+          tenantId,
+          actor: expect.objectContaining({ id: 'proxy-app' }),
+          resource: { type: 'value-definition', id: 'test:new-value' },
+          metadata: { namespace: 'test', name: 'new-value', sendWriteEvent: false },
+        }),
+      );
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      await handler(
+        createRequest({ user: otherTenantProxyApp, body: { namespace: 'test', ...definition, name: 'new-value' } }),
+        res as unknown as Response,
+        next,
+      );
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(clientMock.updateEntry).not.toHaveBeenCalled();
+    });
+
     it('requires tenant context', async () => {
       await handler(
         createRequest({
@@ -406,6 +460,51 @@ describe('definition router', () => {
       );
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
+
+    it('updates definition for a proxy-authorized user without roles', async () => {
+      clientMock.updateEntry.mockImplementationOnce((_tenantId, _key, namespace) =>
+        Promise.resolve({ [namespace.name]: namespace }),
+      );
+
+      await handler(
+        createRequest({
+          user: proxyApp,
+          params: { namespace: 'test', name: 'test-value' },
+          body: { description: 'Updated', name: 'ignored' },
+        }),
+        res as unknown as Response,
+        next,
+      );
+
+      expect(clientMock.updateEntry).toHaveBeenCalledWith(tenantId, 'test', {
+        name: 'test',
+        definitions: { 'test-value': { ...definition, description: 'Updated' } },
+      });
+      expect(res.send).toHaveBeenCalledWith({
+        ...definition,
+        description: 'Updated',
+        namespace: 'test',
+        isCore: false,
+      });
+      expect(auditServiceMock.record).toHaveBeenCalledWith(
+        ValueDefinitionUpdatedAuditAction,
+        expect.objectContaining({
+          tenantId,
+          resource: { type: 'value-definition', id: 'test:test-value' },
+          metadata: { namespace: 'test', name: 'test-value', changedFields: ['description'] },
+        }),
+      );
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      await handler(
+        createRequest({ user: otherTenantProxyApp, params: { namespace: 'test', name: 'test-value' }, body: {} }),
+        res as unknown as Response,
+        next,
+      );
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(clientMock.updateEntry).not.toHaveBeenCalled();
+    });
   });
 
   describe('deleteDefinition', () => {
@@ -462,6 +561,35 @@ describe('definition router', () => {
         next,
       );
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('deletes definition for a proxy-authorized user without roles', async () => {
+      await handler(
+        createRequest({ user: proxyApp, params: { namespace: 'test', name: 'test-value' } }),
+        res as unknown as Response,
+        next,
+      );
+      expect(clientMock.deleteEntry).toHaveBeenCalledWith(tenantId, 'test');
+      expect(clientMock.updateEntry).not.toHaveBeenCalled();
+      expect(res.send).toHaveBeenCalledWith({ deleted: true });
+      expect(auditServiceMock.record).toHaveBeenCalledWith(
+        ValueDefinitionDeletedAuditAction,
+        expect.objectContaining({
+          tenantId,
+          resource: { type: 'value-definition', id: 'test:test-value' },
+          metadata: { namespace: 'test', name: 'test-value' },
+        }),
+      );
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      await handler(
+        createRequest({ user: otherTenantProxyApp, params: { namespace: 'test', name: 'test-value' } }),
+        res as unknown as Response,
+        next,
+      );
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(clientMock.deleteEntry).not.toHaveBeenCalled();
     });
   });
 });

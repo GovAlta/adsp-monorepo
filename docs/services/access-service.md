@@ -48,6 +48,7 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | client-scope.changed | warning | client-scope | A client scope or one of its protocol mappers is created, updated or deleted; the operation is in `metadata.operationType`. |
 | user.login | info | user | A user signs in (`LOGIN`, including brokered logins). |
 | user.logout | info | user | A user signs out (`LOGOUT`). |
+| user.locked-out | warning | user | A user is disabled by brute force protection (`USER_DISABLED_BY_TEMPORARY_LOCKOUT`, `USER_DISABLED_BY_PERMANENT_LOCKOUT`). |
 | user.impersonated | warning | user | An administrator impersonates a user (`IMPERSONATE`). The impersonator is recorded by username as the actor name, with actor ID `unknown`, because Keycloak does not record its ID. |
 | user.password-changed | warning | user | A user updates or resets their own password (`UPDATE_PASSWORD`, `RESET_PASSWORD`). |
 | user.password-reset | warning | user | An administrator resets the password of a user. |
@@ -110,6 +111,8 @@ The catalogue is platform configuration (`platform:permission-catalogue`) that t
 
 Each save makes a new configuration revision and makes it the active revision. If another admin saved a change after you loaded the catalogue, the save fails, and you must reload the catalogue first.
 
+A save cannot delete a permission that an application registration grants. This includes a registration that an admin turned off, because it uses the permission again when an admin turns it on. The save fails and lists the client ID and tenant of each registration that grants the permission. Remove the permission from those registrations first. If the API cannot read the registration registry, a save that deletes a permission fails.
+
 The tenant service hosts the API of the catalogue:
 
 | Method and path                                   | Description                                                      |
@@ -127,7 +130,7 @@ Core admins manage the core registrations of ADSP platform applications, such as
 
 Each registration has a tenant scope: the tenants where it applies. A tenant registration applies in its tenant only. A core admin sets the scope of a core registration: all tenants, or selected tenants. A core registration without a scope applies in no tenant. A tenant admin can name only the own tenant as the scope, and each tenant of a core scope must exist. Two registrations of the same client from different tenants cannot apply in the same tenant, because the proxy cannot choose between them. A save that would cause this fails.
 
-**Do not create core registrations yet.** The ADSP Proxy cannot yet confirm that a client in a tenant realm is the platform's client. Until it can, it rejects with 403 the requests of a client that has a core registration, in every tenant realm, whatever the scope. See [Core registrations](adsp-proxy.md#core-registrations).
+**Set the scope when you create a core registration.** In each tenant that is not in the scope, the ADSP Proxy rejects the client's requests with 403. It does this also while the registration is off. A new core registration has no tenants in its scope, so the client's requests fail in every tenant realm until you set it. See [Core registrations](adsp-proxy.md#core-registrations).
 
 Rules:
 
@@ -138,6 +141,7 @@ Rules:
   - Clients that do not use OpenID Connect.
   - Keycloak's built-in clients.
   - In a tenant realm, the clients that ADSP creates in every realm. Only a core registration covers them.
+  - In the core realm, the clients whose ID is not reserved. A reserved ID starts with `urn:ads:platform:`, or is `api-app-client`, `adsp-cli`, `adsp-cli-ci`, or the client ID of the tenant admin web application or the subscriber app. So a core registration and a tenant registration cannot have the same client ID.
 - A new registration is off. While it is off, the proxy treats the application as unregistered, and its users keep their current authorization. Turn it on when the users have their application roles.
 - A registration can be on only when at least one role has a permission.
 - If another admin saved the registration after you opened it, the save fails, and you must reload the registration first.

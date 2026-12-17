@@ -154,6 +154,20 @@ components:
         realm: 2f6c8f1e-3b7a-4d5c-9e8f-1a2b3c4d5e6f
         status: active
         adminEmail: test.admin@gov.ab.ca
+    CreatedTenant:
+      allOf:
+        - $ref: '#/components/schemas/Tenant'
+        - type: object
+          properties:
+            metricsUrl:
+              type: string
+              format: uri
+              readOnly: true
+              description: >
+                Opens the tenant's usage metrics in tenant Grafana, once the tenant is active. Only included when tenant
+                service is set up with the tenant metrics gateway, which gets the tenant's team and folder in tenant
+                Grafana before the tenant is active.
+              example: https://tenant-metrics-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca/gateway/open?tenant=61f2e3a8c9b1d2e3f4a5b6c7
     TenantResult:
       type: object
       properties:
@@ -263,13 +277,13 @@ components:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
       202:
         description: Tenant is created and its realm is being provisioned.
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
             example:
               id: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
               name: Test Tenant
@@ -686,13 +700,16 @@ components:
     tags:
       - Tenant service
     description: >
-      Search for active tenants; tenants that are still provisioning or archived are not included. No role is
-      required. Authenticated tenant users only find their own tenant; authenticated core users, including service
-      accounts, can find any tenant.
+      Search for tenants. Without a status filter, only active tenants are returned; tenants that are still
+      provisioning or archived are not included, and tenants with no stored status count as active. No role is
+      required for this default. Authenticated tenant users only find their own tenant; authenticated core users,
+      including service accounts, can find any active tenant. A core realm tenant-service-admin without a status
+      filter finds tenants of every status.
 
 
-      Archived tenants are only returned when status is archived, which requires the core realm tenant-service-admin
-      role.
+      Use status to find tenants of one or more statuses, for example status=provisioning, status=active,provisioning,
+      or status=provisioning,active,archived for all tenants. Any status filter requires the core realm
+      tenant-service-admin role.
 
 
       Anonymous requests (without a valid bearer token) are allowed if they include the name or realm criteria, and
@@ -726,10 +743,21 @@ components:
         example: test.admin@gov.ab.ca
       - in: query
         name: status
+        style: form
+        explode: false
         schema:
-          type: string
-          enum: [active, archived]
-        description: Status of the tenants to find. Archived requires the core realm tenant-service-admin role.
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [provisioning, active, archived]
+        description: >
+          Comma-separated statuses of the tenants to find; tenants with any of the statuses are returned. Whitespace
+          around values is trimmed and duplicates are ignored. An unknown or empty value, or a repeated status
+          parameter, is rejected with 400. Requires the core realm tenant-service-admin role. When left out, only
+          active tenants are returned, or tenants of every status for a core realm tenant-service-admin.
+        example: active,provisioning
     responses:
       200:
         description: Matching tenants.
@@ -773,8 +801,8 @@ components:
         $ref: '#/components/responses/TenantBadRequest'
       401:
         description: >
-          Anonymous request does not include name or realm criteria, or the request for archived tenants is not from
-          a core tenant-service-admin.
+          Anonymous request does not include name or realm criteria, or a request with a status filter is not from a
+          core tenant-service-admin.
         content:
           application/json:
             schema:
@@ -838,13 +866,13 @@ components:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
       202:
         description: Tenant created and its realm is being provisioned.
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Tenant'
+              $ref: '#/components/schemas/CreatedTenant'
             example:
               id: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
               name: Test Tenant

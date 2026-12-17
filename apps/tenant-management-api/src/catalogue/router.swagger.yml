@@ -187,7 +187,9 @@ paths:
                 lastUpdated: '2026-12-10T16:25:00.456Z'
                 changed: true
         400:
-          description: The request is not valid, or the catalogue breaks a rule. errors lists each rule that failed.
+          description: >
+            The request is not valid, the catalogue breaks a rule, or the save deletes a permission that an application
+            registration grants. errors lists each problem.
           content:
             application/json:
               schema:
@@ -204,11 +206,21 @@ paths:
                           type: string
                         message:
                           type: string
-              example:
-                errorMessage: The permission catalogue is not valid.
-                errors:
-                  - path: permissions[5].endpoints[0]
-                    message: "GET /form/v1/forms on urn:ads:platform:form-service is in both 'form.read' and 'form.create'."
+              examples:
+                invalid:
+                  summary: The catalogue breaks a rule.
+                  value:
+                    errorMessage: The permission catalogue is not valid.
+                    errors:
+                      - path: permissions[5].endpoints[0]
+                        message: "GET /form/v1/forms on urn:ads:platform:form-service is in both 'form.read' and 'form.create'."
+                granted:
+                  summary: A registration grants a deleted permission.
+                  value:
+                    errorMessage: A registration grants a permission that this save deletes. Remove the permission from the registration first.
+                    errors:
+                      - path: permissions
+                        message: The registration of my-app in Acme grants form.read.
         401:
           $ref: '#/components/responses/CatalogueUnauthorized'
         403:
@@ -223,6 +235,12 @@ paths:
                 errorMessage: Revision 4 is not the latest revision of platform:permission-catalogue. The latest revision is 5.
         413:
           description: The request body is larger than 1 MB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogueError'
+        500:
+          description: The application registry or the tenants could not be read, or the catalogue could not be saved.
           content:
             application/json:
               schema:

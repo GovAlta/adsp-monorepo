@@ -5,6 +5,8 @@ import type ClientScopeRepresentation from '@keycloak/keycloak-admin-client/lib/
 import type RoleRepresentation from '@keycloak/keycloak-admin-client/lib/defs/roleRepresentation';
 import { v4 as uuidv4 } from 'uuid';
 import { environment } from '../environments/environment';
+import type { ScopeDefinition } from './realm-scope/types';
+import { scopes, ScopeTemplate, setupScope } from './tenant-realm-admin-scopes';
 
 export const createPlatformServiceConfig = (
   serviceId: AdspId,
@@ -56,6 +58,106 @@ export const createWebappClientConfig = (id: string): ClientRepresentation => {
   };
 
   return config;
+};
+
+const audienceMapper = (serviceId: string) => ({
+  name: `${serviceId.replace(/^urn:ads:platform:/, '')}-aud`,
+  protocol: 'openid-connect',
+  protocolMapper: 'oidc-audience-mapper',
+  config: {
+    'included.client.audience': serviceId,
+    'id.token.claim': 'false',
+    'access.token.claim': 'true',
+  },
+});
+
+export const FORM_APP_CLIENT_ID = 'urn:ads:platform:form-app';
+export const FORM_APP_AUDIENCES = [
+  'urn:ads:platform:form-service',
+  'urn:ads:platform:comment-service',
+  'urn:ads:platform:push-service',
+  'urn:ads:platform:form-gateway',
+  'urn:ads:platform:file-service',
+];
+
+// Each user who signs in through the Form App can apply, and gets the applicant's form updates.
+const FORM_APPLICANT_ROLE_MAPPER = {
+  name: 'form-applicant-role',
+  protocol: 'openid-connect',
+  protocolMapper: 'oidc-hardcoded-role-mapper',
+  config: { role: 'urn:ads:platform:form-service.form-applicant' },
+};
+
+export const createFormAppPublicClientConfig = (id: string): ClientRepresentation => ({
+  id,
+  clientId: FORM_APP_CLIENT_ID,
+  name: 'ADSP Form App',
+  enabled: true,
+  publicClient: true,
+  standardFlowEnabled: true,
+  implicitFlowEnabled: false,
+  directAccessGrantsEnabled: false,
+  serviceAccountsEnabled: false,
+  attributes: {
+    'pkce.code.challenge.method': 'S256',
+    'post.logout.redirect.uris': `${environment.FORM_APP_HOST}/*`,
+  },
+  redirectUris: [`${environment.FORM_APP_HOST}/*`],
+  webOrigins: [environment.FORM_APP_HOST],
+  description: 'Client created by the platform team for the Form App. Please do not delete it.',
+  protocolMappers: [...FORM_APP_AUDIENCES.map(audienceMapper), FORM_APPLICANT_ROLE_MAPPER],
+});
+
+export const FORM_ADMIN_APP_CLIENT_ID = 'urn:ads:platform:form-admin-app';
+const FORM_ADMIN_APP_AUDIENCES = [
+  'urn:ads:platform:form-service',
+  'urn:ads:platform:cache-service',
+  'urn:ads:platform:directory-service',
+  'urn:ads:platform:comment-service',
+  'urn:ads:platform:file-service',
+  'urn:ads:platform:push-service',
+  'urn:ads:platform:export-service',
+  'urn:ads:platform:calendar-service',
+  'urn:ads:platform:notification-service',
+];
+
+export const createFormAdminAppPublicClientConfig = (id: string): ClientRepresentation => ({
+  id,
+  clientId: FORM_ADMIN_APP_CLIENT_ID,
+  name: 'ADSP Form Admin App',
+  enabled: true,
+  publicClient: true,
+  standardFlowEnabled: true,
+  implicitFlowEnabled: false,
+  directAccessGrantsEnabled: false,
+  serviceAccountsEnabled: false,
+  attributes: {
+    'pkce.code.challenge.method': 'S256',
+    'post.logout.redirect.uris': `${environment.FORM_ADMIN_APP_HOST}/auth/callback*`,
+  },
+  redirectUris: [
+    `${environment.FORM_ADMIN_APP_HOST}/auth/callback*`,
+    `${environment.FORM_ADMIN_APP_HOST}/silent-check-sso.html`,
+  ],
+  webOrigins: [environment.FORM_ADMIN_APP_HOST],
+  description: 'Client created by the platform team for the Form Admin App. Please do not delete it.',
+  protocolMappers: FORM_ADMIN_APP_AUDIENCES.map(audienceMapper),
+});
+
+// The Form App and Form Admin App clients of a new realm. An app whose host setting is empty gets no client.
+export const createFormAppClientConfigs = (): { clients: ClientRepresentation[]; missingHosts: string[] } => {
+  const apps = [
+    { setting: 'FORM_APP_HOST', host: environment.FORM_APP_HOST, create: createFormAppPublicClientConfig },
+    {
+      setting: 'FORM_ADMIN_APP_HOST',
+      host: environment.FORM_ADMIN_APP_HOST,
+      create: createFormAdminAppPublicClientConfig,
+    },
+  ];
+  return {
+    clients: apps.filter(({ host }) => host).map(({ create }) => create(uuidv4())),
+    missingHosts: apps.filter(({ host }) => !host).map(({ setting }) => setting),
+  };
 };
 
 export const createSubscriberAppPublicClientConfig = (id: string): ClientRepresentation => {
@@ -235,6 +337,39 @@ export const MEMBERSHIP_READER_REALM_ROLES = ['view-users', 'view-clients'];
  * holds: enough to create an initial access token for registering a client in the realm.
  */
 export const WORKSPACE_REGISTRAR_REALM_ROLES = ['manage-clients'];
+
+export const TENANT_REALM_ADMIN_SETUP_SCOPE = setupScope;
+
+const forRealm = (template: string, realm: string) => template.replace(/\{realm\}/g, realm);
+
+const instantiate = (
+  { name, clientRoles, realmRoles }: ScopeTemplate,
+  realm: string,
+  clientId: string,
+): ScopeDefinition => ({
+  name: forRealm(name, realm),
+  attachTo: clientId,
+  clientRoles: clientRoles.map(({ client, roles }) => ({ client: forRealm(client, realm), roles })),
+  realmRoles,
+});
+
+// The named predefined scopes for one realm, so a token carries that realm's roles only.
+export const createTenantRealmAdminScopes = (
+  scopeNames: string[],
+  realm: string,
+  clientId: string,
+): ScopeDefinition[] =>
+  scopeNames.map((scopeName) => {
+    const scope = scopes.find(({ name }) => name === scopeName);
+    if (!scope) {
+      throw new Error(`Scope '${scopeName}' isn't defined.`);
+    }
+    return instantiate(scope, realm, clientId);
+  });
+
+// Every predefined scope of one realm, e.g. to delete them all when the realm is deleted.
+export const createAllTenantRealmAdminScopes = (realm: string, clientId: string): ScopeDefinition[] =>
+  scopes.map((scope) => instantiate(scope, realm, clientId));
 
 export const createRealmScopeConfig = (name: string) => ({
   name,

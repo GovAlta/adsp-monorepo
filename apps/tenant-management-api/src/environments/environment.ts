@@ -4,6 +4,9 @@ import * as util from 'util';
 
 dotenv.config();
 
+// An app host becomes redirect URIs (<host>/*) and a web origin, so a trailing slash would break both.
+const appHost = envalid.makeValidator<string>((value) => value.trim().replace(/\/+$/, ''));
+
 // Keycloak redirect URIs must be exact; plain http is only allowed for a server run on localhost.
 const callbackUrls = envalid.makeValidator<string[]>((value) => {
   const urls = value
@@ -42,10 +45,17 @@ export const environment = envalid.cleanEnv(
     KEYCLOAK_ROOT_URL: envalid.str({ default: 'https://access.adsp-dev.gov.ab.ca' }),
     KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID: envalid.str({ default: 'tenant-realm-admin' }),
     KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
+    // Request per-realm scopes for the tenant realm admin, so its tokens don't grow with every realm. Needs the setup
+    // scope and the realm scopes in master before "Full scope allowed" is turned off on the client.
+    KEYCLOAK_TENANT_REALM_ADMIN_SCOPED_ENABLED: envalid.bool({ default: false }),
     TENANT_WEB_APP_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:tenant-admin-app' }),
     SUBSCRIBER_APP_CLIENT_ID: envalid.str({ default: 'urn:ads:platform:subscriber-app' }),
     TENANT_WEB_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     SUBSCRIBER_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
+    // Hosts of the Form App and Form Admin App, for the redirect URIs of their clients in new tenant realms. Without a
+    // host, a new realm gets no client for that app, because a default host would let another site get its tokens.
+    FORM_APP_HOST: appHost({ default: '', devDefault: 'http://localhost:4200' }),
+    FORM_ADMIN_APP_HOST: appHost({ default: '', devDefault: 'http://localhost:4200' }),
     API_APP_HOST: envalid.str({ default: 'http://localhost:4200' }),
     // Comma separated. Production: only https://<public-url>/oauth/callback; dev and UAT also add the localhost one.
     // Deployed images set NODE_ENV=production, so there an unset value gives no redirect URIs, never a localhost one.
@@ -81,8 +91,8 @@ export const environment = envalid.cleanEnv(
     CLIENT_SECRET_ROTATION_NOTICE_JOB_CLIENT_SECRET: envalid.str({ default: '' }),
     CLIENT_SECRET_ROTATION_NOTICE_JOB_SCOPE_PREFIX: envalid.str({ default: 'rotation-notice-' }),
     BROKER_SECRET_ROTATION_JOB_ENABLED: envalid.bool({ default: false }),
-    // Monthly, at 00:00 UTC on the 1st.
-    BROKER_SECRET_ROTATION_JOB_SCHEDULE: envalid.str({ default: '0 0 1 * *' }),
+    // Daily at 05:00 Alberta time (America/Edmonton).
+    BROKER_SECRET_ROTATION_JOB_SCHEDULE: envalid.str({ default: '0 5 * * *' }),
     // A broker secret this many days old or older is rotated; 0 rotates on every run.
     BROKER_SECRET_ROTATION_MAX_AGE_DAYS: wholeNumber({ default: 180 }),
     // Master client with "Full scope allowed" off that rotates the broker secrets. Its per-realm scopes are created by
@@ -108,6 +118,9 @@ export const environment = envalid.cleanEnv(
     TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID: envalid.str({ default: 'tenant-unified-workspace-registrar' }),
     TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_SECRET: envalid.str({ default: '' }),
     TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX: envalid.str({ default: 'unified-workspace-registrar-' }),
+    // The tenant metrics gateway. When set, a new tenant's team and folder in tenant Grafana are set up before it's
+    // ready, and creating a tenant answers with its metrics link (metricsUrl).
+    TENANT_METRICS_GATEWAY_URL: envalid.str({ default: '' }),
   },
   {
     reporter: ({ errors }) => {

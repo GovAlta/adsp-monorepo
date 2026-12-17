@@ -12,6 +12,11 @@ npm i @abgov/adsp-service-sdk
 
 Inside this monorepo, import it by the `@abgov/adsp-service-sdk` path alias in `tsconfig.base.json`.
 
+**Upgrade note: log format change.** The default logger now writes JSON instead of `level: message`
+unless `NODE_ENV` is `development` or `local`. This includes environments where `NODE_ENV` is unset.
+Before upgrading, update any alerts or parsers that match prefixes such as `error:` to also check
+the application JSON `level` field. Keep both formats during rollout and rollback.
+
 ## Usage
 
 The SDK needs a confidential Keycloak client with a service account. See
@@ -79,7 +84,12 @@ An optional third argument injects existing `directory`, `tenantService`, `confi
 `eventService` or `auditService` implementations.
 
 The second argument is either a winston `Logger` or `{ logger?, logLevel? }`; without a logger, the SDK
-creates one.
+creates one. The default logger uses `createLogFormat()`: coloured text for `NODE_ENV=development`
+or `local`, otherwise one JSON line with `timestamp`, `level`, `message`, `service` and, when
+known, `trace_id`, `span_id` and the bare `adsp_tenant_id`. Mount `traceHandler` before routes
+to include request context. In JSON mode, traced requests log at `info` except completed 2xx
+GETs to `/health`, `/health/live` and `/health/ready`, which log at `debug`. An injected Winston
+logger controls its own format; use `createLogFormat()` with `defaultMeta: { service }` to match.
 
 ### Options
 
@@ -113,6 +123,19 @@ through amqp-connection-manager), with no service code.
 - Database spans are only recorded inside a trace, e.g. a request or an `instrumentJob` run.
 - Requests made with the default axios instance keep the SDK's own client spans; other HTTP clients get
   `<method> <host>` client spans, but only inside a trace.
+
+With both `metrics` and `tracing` configured, the SDK attaches the slowest sampled request per
+`http.server.request.duration` series in each export interval as an OTLP exemplar (up to 2,000 series
+per provider). The trace ID and span ID travel only on the exemplar, never as metric labels. Requests
+without a sampled local span and the collector-filtered `GET /` and `GET /health` still count towards
+the histogram but do not supply exemplars. `isCollectorFilteredRequest` matches the collector's
+`filter/drop-low-value-http-spans` in `.openshift/observability/observability-stack.yml`. Both SDK
+tracing paths set `http.target` without the query string, so `GET /health?check=true` is filtered
+but `GET /health/ready` is not.
+
+`HttpDurationExemplars.createExporter` follows the [upstream Node HTTP exporter](https://github.com/open-telemetry/opentelemetry-js/blob/experimental/v0.221.0/experimental/packages/opentelemetry-exporter-metrics-otlp-http/src/platform/node/OTLPMetricExporter.ts)
+with a custom serializer. Upgrade `@opentelemetry/exporter-metrics-otlp-http`, `@opentelemetry/otlp-exporter-base`
+and `@opentelemetry/otlp-transformer` together from the 0.221 line and recheck the delegate and wire format.
 
 Opt out of all auto-instrumentation, or of individual instrumentations (`http`, `express`, `mongoose`, `pg`,
 `redis`, `amqplib`):
@@ -238,6 +261,33 @@ Both modes bound in-flight and retry memory, retry transient failures with the s
 resend it with the same `eventId`. `AuditClientOptions` types the `audit` option, including request timeouts
 and retry delays. See the [Audit service documentation](../../docs/services/audit-service.md).
 
+## ADSP proxy authorization
+
+The ADSP proxy checks the endpoint permissions of registered applications. For a request that it authorizes, it adds
+the `x-adsp-authorization-mode: registered` header (`AUTHORIZATION_MODE_HEADER`). The users of these applications do
+not hold service roles, so their tokens do not have the service audience.
+
+The SDK Passport strategies trust the header only on a locked pod. A locked pod has the `adsp-proxy-lock: "on"` label,
+and the `adsp-proxy-lock` NetworkPolicy lets only the proxy reach it. To let the SDK read the label, mount the pod
+labels at `/etc/podinfo/labels` (`POD_LABELS_PATH`) with a Downward API volume. On a locked pod:
+
+- With the header, the strategies accept a token without the service audience and set `user.isProxyAuthorized`.
+- A header with any other value gets a 400 response.
+
+On other pods, the strategies ignore the header.
+
+The proxy replaces only the broad service-role check of an endpoint. Split that check from the tenant check:
+
+```typescript
+if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceRoles.PdfGenerator)) {
+  throw new UnauthorizedUserError('generate PDF', user);
+}
+```
+
+`hasServiceRole` passes for a proxy-authorized user. Keep `isAllowedUser` and `hasRequiredRole` for resource roles,
+such as file type roles, and for roles that override a resource check, such as an admin role. These checks apply to a
+proxy-authorized user as to any other user.
+
 ## Reference
 
 Main exports from `src/index.ts`:
@@ -245,8 +295,9 @@ Main exports from `src/index.ts`:
 - **Initialization**: `initializeService`, `initializePlatform`.
 - **Registration types**: `ServiceRegistration`, `ServiceRole`, `DomainEventDefinition`, `NotificationType`,
   `Channel`, `FileType`, `ValueDefinition`, `Stream`.
-- **Access**: `authorize`, `isAllowedUser`, `hasRequiredRole`, `AssertRole`, `AssertCoreRole`,
-  `UnauthorizedUserError`, `User`, `TokenProvider`.
+- **Access**: `authorize`, `isAllowedUser`, `isAllowedTenant`, `hasRequiredRole`, `hasServiceRole`, `AssertRole`,
+  `AssertCoreRole`, `UnauthorizedUserError`, `User`, `TokenProvider`, `AUTHORIZATION_MODE_HEADER`,
+  `REGISTERED_AUTHORIZATION_MODE`, `POD_LABELS_PATH`, `InvalidAuthorizationModeError`.
 - **Audit**: `AuditCategories`, `AuditSeverities`, `BuiltInRetentionClasses`, `auditDetailsFromRequest`,
   `toAuditActor`, `AuditAction`, `AuditService`, `AuditClientOptions`.
 - **Service clients (types)**: `ServiceDirectory`, `TenantService`, `Tenant`, `ConfigurationService`,

@@ -2,7 +2,7 @@ import { adspId, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError, InvalidValueError, NotFoundError, ValidationService } from '@core-services/core-common';
 import * as HttpStatusCodes from 'http-status-codes';
 import axios from 'axios';
-import { Request, Response } from 'express';
+import { Request, RequestHandler, Response } from 'express';
 import { Logger } from 'winston';
 import { RegistrationReviewedAuditAction, RegistrationSubmittedAuditAction } from '../audit';
 import { FormDefinitionEntity, FormRegistrationEntity } from '../model';
@@ -2394,6 +2394,157 @@ describe('definition router', () => {
       expect(res.send).not.toHaveBeenCalled();
     });
   });
+
+  describe('admin gate with proxy authorization', () => {
+    const proxyUser = { tenantId, id: 'tester', roles: [], isProxyAuthorized: true };
+    const otherTenantProxyUser = {
+      ...proxyUser,
+      tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+    };
+    const existingDefinition = {
+      id: 'test',
+      name: 'Test Form',
+      description: '',
+      anonymousApply: false,
+      applicantRoles: [],
+      assessorRoles: [],
+      clerkRoles: [],
+      dataSchema: {},
+      uiSchema: {},
+      dispositionStates: [],
+    };
+    const mockExistingAndPatch = () => {
+      axiosMock.get.mockResolvedValue({ status: HttpStatusCodes.OK, data: existingDefinition });
+      mockPatchSuccess(existingDefinition, 2);
+    };
+
+    const handlers: [string, () => RequestHandler, Record<string, unknown>, () => void][] = [
+      [
+        'getFormDefinitions',
+        () => getFormDefinitions(directoryMock, tokenProviderMock),
+        {},
+        () =>
+          axiosMock.get.mockResolvedValue({
+            data: {
+              results: [{ latest: { revision: 1, configuration: definition }, active: null }],
+              page: { size: 1 },
+            },
+          }),
+      ],
+      [
+        'createFormDefinition',
+        () => createFormDefinition(directoryMock, tokenProviderMock, loggerMock as unknown as Logger),
+        { body: { name: 'Test Form' } },
+        () => mockPatchSuccess(existingDefinition),
+      ],
+      [
+        'updateFormDefinition',
+        () => updateFormDefinition(directoryMock, tokenProviderMock),
+        { body: existingDefinition },
+        () => mockPatchSuccess(existingDefinition, 2),
+      ],
+      [
+        'patchFormDefinition',
+        () => patchFormDefinition(directoryMock, tokenProviderMock),
+        { body: { name: 'Patched Name' } },
+        mockExistingAndPatch,
+      ],
+      [
+        'deleteFormDefinition',
+        () => deleteFormDefinition(directoryMock, tokenProviderMock),
+        {},
+        () => axiosMock.delete.mockResolvedValue({ data: { deleted: true } }),
+      ],
+      [
+        'updateFormDefinitionSchemas',
+        () => updateFormDefinitionSchemas(directoryMock, tokenProviderMock),
+        { body: { 'data-schema': {}, 'ui-schema': {} } },
+        mockExistingAndPatch,
+      ],
+      [
+        'updateFormDefinitionRoles',
+        () => updateFormDefinitionRoles(directoryMock, tokenProviderMock),
+        { body: { applicantRoles: ['new-applicant'], assessorRoles: [], clerkRoles: [] } },
+        mockExistingAndPatch,
+      ],
+      [
+        'patchFormDefinitionLifecycle',
+        () => patchFormDefinitionLifecycle(directoryMock, tokenProviderMock),
+        { body: { allowAnonymousApplication: true } },
+        mockExistingAndPatch,
+      ],
+      [
+        'updateIntakeSchedule',
+        () => updateIntakeSchedule(calendarServiceMock),
+        {
+          body: { start: '2026-12-01T09:00:00Z', end: '2026-12-31T17:00:00Z', name: 'Winter intake' },
+          getServiceConfiguration: jest.fn().mockResolvedValue([definition]),
+        },
+        () =>
+          calendarServiceMock.updateScheduleIntake.mockResolvedValueOnce({
+            urn: 'urn:ads:platform:calendar-service:v1:/calendars/form-intake/events/10',
+            name: 'Winter intake',
+            description: '',
+            start: new Date('2026-12-01T09:00:00Z'),
+            end: new Date('2026-12-31T17:00:00Z'),
+            isAllDay: false,
+            isUpcoming: true,
+          }),
+      ],
+      [
+        'patchFormDefinitionSubmissionActions',
+        () => patchFormDefinitionSubmissionActions(directoryMock, tokenProviderMock),
+        { body: { createSubmissionRecords: true } },
+        mockExistingAndPatch,
+      ],
+    ];
+
+    const createReq = (user: Record<string, unknown>, props: Record<string, unknown>) =>
+      ({
+        user,
+        params: { definitionId: 'test' },
+        query: {},
+        body: {},
+        tenant: { id: tenantId },
+        getServiceConfiguration: jest.fn().mockResolvedValue([null]),
+        ...props,
+      }) as unknown as Request;
+
+    let res: { status: jest.Mock; send: jest.Mock };
+    let next: jest.Mock;
+
+    beforeEach(() => {
+      res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+      next = jest.fn();
+      calendarServiceMock.updateScheduleIntake.mockReset();
+    });
+
+    it.each(handlers)(
+      '%s allows a proxy-authorized user of the tenant without the admin role',
+      async (_handler, createHandler, props, arrange) => {
+        arrange();
+
+        await createHandler()(createReq(proxyUser, props), res as unknown as Response, next);
+
+        expect(next).not.toHaveBeenCalled();
+        expect(res.send).toHaveBeenCalled();
+      },
+    );
+
+    it.each(handlers)(
+      '%s calls next with unauthorized for a proxy-authorized user of another tenant',
+      async (_handler, createHandler, props) => {
+        await createHandler()(createReq(otherTenantProxyUser, props), res as unknown as Response, next);
+
+        expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+        expect(res.send).not.toHaveBeenCalled();
+        expect(axiosMock.get).not.toHaveBeenCalled();
+        expect(axiosMock.patch).not.toHaveBeenCalled();
+        expect(axiosMock.delete).not.toHaveBeenCalled();
+        expect(calendarServiceMock.updateScheduleIntake).not.toHaveBeenCalled();
+      },
+    );
+  });
 });
 
 const registrationRepositoryMock = {
@@ -2633,6 +2784,36 @@ describe('definition router registrations', () => {
       expect(registrationRepositoryMock.create).not.toHaveBeenCalled();
     });
 
+    it('creates a pending registration for a proxy-authorized user without the requester role', async () => {
+      registrationRepositoryMock.create.mockImplementationOnce((entity) => Promise.resolve(entity));
+      const user = { ...createUser([], 'test.user@gov.ab.ca'), isProxyAuthorized: true };
+      const req = applicantReq([], { body, user });
+      const res = createRes();
+      const next = jest.fn();
+
+      await handler()(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.create).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'test.user@gov.ab.ca', status: RegistrationStatus.Pending }),
+      );
+      expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.CREATED);
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      const user = {
+        ...createUser([], 'test.user@gov.ab.ca'),
+        tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+        isProxyAuthorized: true,
+      };
+      const next = jest.fn();
+
+      await handler()(applicantReq([], { body, user }), createRes(), next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(registrationRepositoryMock.create).not.toHaveBeenCalled();
+    });
+
     it('responds not found when the definition does not exist', async () => {
       const req = applicantReq([FormServiceRoles.RegistrationRequester], {
         body,
@@ -2836,6 +3017,47 @@ describe('definition router registrations', () => {
 
       await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(
         createReq([FormServiceRoles.RegistrationRequester]),
+        createRes(),
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(registrationRepositoryMock.find).not.toHaveBeenCalled();
+    });
+
+    it('returns the registrations for the form to a proxy-authorized user without a reviewer role', async () => {
+      registrationRepositoryMock.find.mockResolvedValueOnce(results);
+      const req = createReq([], {
+        user: { ...createUser([]), isProxyAuthorized: true },
+        query: { top: '5', after: 'NQ==', status: 'pending' },
+      });
+      const res = createRes();
+      const next = jest.fn();
+
+      await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(registrationRepositoryMock.find).toHaveBeenCalledWith(5, 'NQ==', {
+        tenantIdEquals: tenantId,
+        definitionIdEquals: definitionId,
+        statusEquals: 'pending',
+      });
+      expect(res.send).toHaveBeenCalledWith({
+        results: [expect.objectContaining({ id: registrationId, data: { profession: 'nurse' } })],
+        page: results.page,
+      });
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      const user = {
+        ...createUser([]),
+        tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+        isProxyAuthorized: true,
+      };
+      const next = jest.fn();
+
+      await getRegistrations(registrationRepositoryMock, accessGroupServiceMock)(
+        createReq([], { user }),
         createRes(),
         next,
       );

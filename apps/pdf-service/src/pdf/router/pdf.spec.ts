@@ -334,6 +334,86 @@ describe('pdf', () => {
       expect(axiosMock.patch).not.toHaveBeenCalled();
       expect(res.status).not.toHaveBeenCalled();
     });
+
+    it('creates the template for a proxy-authorized user without the Admin role', async () => {
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId, id: 'test', name: 'tester', roles: [], isProxyAuthorized: true },
+        body: { name: 'new-template', description: 'New template description' },
+        getConfiguration: jest.fn().mockResolvedValue([configuration]),
+      };
+      const res = createMockResponse();
+      const next = jest.fn();
+
+      serviceDirectoryMock.getServiceUrl.mockResolvedValueOnce(new URL('http://localhost:80'));
+      tokenProviderMock.getAccessToken.mockResolvedValueOnce('test-token');
+      axiosMock.patch.mockResolvedValueOnce({ data: {} });
+
+      await createPdfTemplate(serviceDirectoryMock, tokenProviderMock, auditServiceMock)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+
+      expect(serviceDirectoryMock.getServiceUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          namespace: 'platform',
+          service: 'configuration-service',
+          api: 'v2',
+        }),
+      );
+      expect(tokenProviderMock.getAccessToken).toHaveBeenCalled();
+      expect(axiosMock.patch).toHaveBeenCalledWith(
+        expect.stringContaining('v2/configuration/platform/pdf-service'),
+        {
+          operation: 'UPDATE',
+          update: {
+            'new-template': {
+              id: 'new-template',
+              name: 'new-template',
+              description: 'New template description',
+              template: '',
+            },
+          },
+        },
+        {
+          headers: { Authorization: 'Bearer test-token' },
+          params: { tenantId: tenantId.toString() },
+        },
+      );
+      expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.CREATED);
+      expect(res.json).toHaveBeenCalledWith({
+        id: 'new-template',
+        name: 'new-template',
+        description: 'New template description',
+        template: '',
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('calls next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId: otherTenantId, id: 'test', name: 'tester', roles: [], isProxyAuthorized: true },
+        body: { name: 'new-template' },
+        getConfiguration: jest.fn().mockResolvedValue([{}]),
+      };
+      const res = createMockResponse();
+      const next = jest.fn();
+
+      await createPdfTemplate(serviceDirectoryMock, tokenProviderMock, auditServiceMock)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(serviceDirectoryMock.getServiceUrl).not.toHaveBeenCalled();
+      expect(tokenProviderMock.getAccessToken).not.toHaveBeenCalled();
+      expect(axiosMock.patch).not.toHaveBeenCalled();
+      expect(res.status).not.toHaveBeenCalled();
+    });
   });
 
   describe('getTemplates', () => {
@@ -705,6 +785,82 @@ describe('pdf', () => {
       expect(res.status).not.toHaveBeenCalled();
     });
 
+    it('updates the template for a proxy-authorized user without the Admin role', async () => {
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId, id: 'test', name: 'tester', roles: [], isProxyAuthorized: true },
+        params: { templateId: 'test' },
+        body: { template: '<p>New body</p>', header: '<h1>New header</h1>', footer: '<p>New footer</p>' },
+        template: existingTemplate,
+      };
+      const res = createMockResponse();
+      const next = jest.fn();
+
+      serviceDirectoryMock.getServiceUrl.mockResolvedValueOnce(new URL('http://localhost:80'));
+      tokenProviderMock.getAccessToken.mockResolvedValueOnce('test-token');
+      axiosMock.patch.mockResolvedValueOnce({ data: {} });
+
+      await updatePdfTemplate(serviceDirectoryMock, tokenProviderMock, auditServiceMock)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+
+      expect(axiosMock.patch).toHaveBeenCalledWith(
+        expect.stringContaining('v2/configuration/platform/pdf-service'),
+        {
+          operation: 'UPDATE',
+          update: {
+            test: {
+              id: 'test',
+              name: 'Test template',
+              description: 'This is a test.',
+              template: '<p>New body</p>',
+              header: '<h1>New header</h1>',
+              footer: '<p>New footer</p>',
+            },
+          },
+        },
+        {
+          headers: { Authorization: 'Bearer test-token' },
+          params: { tenantId: tenantId.toString() },
+        },
+      );
+      expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.OK);
+      expect(res.json).toHaveBeenCalledWith({
+        id: 'test',
+        name: 'Test template',
+        description: 'This is a test.',
+        template: '<p>New body</p>',
+        header: '<h1>New header</h1>',
+        footer: '<p>New footer</p>',
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('calls next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId: otherTenantId, id: 'test', name: 'tester', roles: [], isProxyAuthorized: true },
+        params: { templateId: 'test' },
+        body: { template: '<p>New body</p>' },
+        template: existingTemplate,
+      };
+      const res = createMockResponse();
+      const next = jest.fn();
+
+      await updatePdfTemplate(serviceDirectoryMock, tokenProviderMock, auditServiceMock)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(axiosMock.patch).not.toHaveBeenCalled();
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
     it('calls next when the configuration update fails', async () => {
       const error = new Error('Configuration update failed');
       const req = {
@@ -826,6 +982,69 @@ describe('pdf', () => {
       const req = {
         tenant: { id: tenantId },
         user: { tenantId, id: 'test', name: 'tester', roles: [] },
+        params: { templateId: 'test' },
+      };
+      const res = createMockResponse();
+      const next = jest.fn();
+
+      await deletePdfTemplate(serviceDirectoryMock, tokenProviderMock, auditServiceMock)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(serviceDirectoryMock.getServiceUrl).not.toHaveBeenCalled();
+      expect(tokenProviderMock.getAccessToken).not.toHaveBeenCalled();
+      expect(axiosMock.patch).not.toHaveBeenCalled();
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
+    it('deletes the template for a proxy-authorized user without the Admin role', async () => {
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId, id: 'test', name: 'tester', roles: [], isProxyAuthorized: true },
+        params: { templateId: 'test' },
+      };
+      const res = createMockResponse();
+      const next = jest.fn();
+
+      serviceDirectoryMock.getServiceUrl.mockResolvedValueOnce(new URL('http://localhost:80'));
+      tokenProviderMock.getAccessToken.mockResolvedValueOnce('test-token');
+      axiosMock.patch.mockResolvedValueOnce({ data: {} });
+
+      await deletePdfTemplate(serviceDirectoryMock, tokenProviderMock, auditServiceMock)(
+        req as unknown as Request,
+        res as unknown as Response,
+        next,
+      );
+
+      expect(serviceDirectoryMock.getServiceUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          namespace: 'platform',
+          service: 'configuration-service',
+          api: 'v2',
+        }),
+      );
+      expect(tokenProviderMock.getAccessToken).toHaveBeenCalled();
+      expect(axiosMock.patch).toHaveBeenCalledWith(
+        expect.stringContaining('v2/configuration/platform/pdf-service'),
+        { operation: 'DELETE', property: 'test' },
+        {
+          headers: { Authorization: 'Bearer test-token' },
+          params: { tenantId: tenantId.toString() },
+        },
+      );
+      expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.NO_CONTENT);
+      expect(res.send).toHaveBeenCalledWith();
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('calls next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+      const req = {
+        tenant: { id: tenantId },
+        user: { tenantId: otherTenantId, id: 'test', name: 'tester', roles: [], isProxyAuthorized: true },
         params: { templateId: 'test' },
       };
       const res = createMockResponse();
@@ -1275,6 +1494,99 @@ describe('pdf', () => {
       expect(res.send).not.toHaveBeenCalled();
     });
 
+    it('can generate pdf for a proxy-authorized user without the PdfGenerator role', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId,
+          id: 'test',
+          name: 'tester',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        body: {
+          templateId: 'test',
+          filename: 'test.pdf',
+          data: {},
+        },
+        template: configuration.test,
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      repositoryMock.create.mockResolvedValueOnce({ id: 'job1' });
+      fileServiceMock.typeExists.mockResolvedValueOnce(true);
+      queueServiceMock.enqueue.mockResolvedValueOnce(null);
+      const handler = generatePdf(
+        serviceId,
+        repositoryMock,
+        eventServiceMock,
+        fileServiceMock,
+        queueServiceMock,
+        loggerMock,
+        auditServiceMock,
+      );
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(queueServiceMock.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          work: 'generate',
+          jobId: 'job1',
+          templateId: req.body.templateId,
+          data: req.body.data,
+          filename: req.body.filename,
+          requestedBy: expect.objectContaining({ id: req.user.id, name: req.user.name }),
+        }),
+      );
+      expect(eventServiceMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId, name: PDF_GENERATION_QUEUED }),
+      );
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ id: 'job1' }));
+    });
+
+    it('can call next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId: otherTenantId,
+          id: 'test',
+          name: 'tester',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        body: {
+          templateId: 'test',
+          filename: 'test.pdf',
+          data: {},
+        },
+        template: configuration.test,
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      const handler = generatePdf(
+        serviceId,
+        repositoryMock,
+        eventServiceMock,
+        fileServiceMock,
+        queueServiceMock,
+        loggerMock,
+        auditServiceMock,
+      );
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(res.send).not.toHaveBeenCalled();
+    });
+
     describe('metrics', () => {
       const metricsMock = {
         recordRequested: jest.fn(),
@@ -1394,6 +1706,63 @@ describe('pdf', () => {
           id: 'test',
           name: 'tester',
           roles: [],
+        },
+        params: {
+          jobId: 'job1',
+        },
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      repositoryMock.get.mockResolvedValueOnce({ tenantId, id: req.params.jobId, status: 'completed' });
+      const handler = getGeneratedFile(serviceId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('can get file for a proxy-authorized user without the PdfGenerator role', async () => {
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId,
+          id: 'test',
+          name: 'tester',
+          roles: [],
+          isProxyAuthorized: true,
+        },
+        params: {
+          jobId: 'job1',
+        },
+      };
+      const res = {
+        send: jest.fn(),
+      };
+      const next = jest.fn();
+
+      repositoryMock.get.mockResolvedValueOnce({ tenantId, id: req.params.jobId, status: 'completed' });
+      const handler = getGeneratedFile(serviceId, repositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+      expect(res.send).toHaveBeenCalledWith(expect.objectContaining({ id: req.params.jobId, status: 'completed' }));
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('can call next with unauthorized for a proxy-authorized user of another tenant', async () => {
+      const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+      const req = {
+        tenant: {
+          id: tenantId,
+        },
+        user: {
+          tenantId: otherTenantId,
+          id: 'test',
+          name: 'tester',
+          roles: [],
+          isProxyAuthorized: true,
         },
         params: {
           jobId: 'job1',

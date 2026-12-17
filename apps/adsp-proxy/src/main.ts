@@ -46,7 +46,6 @@ const authorizer = createAuthorizer({
   verifier: {
     verify: (req) => (verifier ? verifier.verify(req) : Promise.reject(new Error('The platform SDK has not started.'))),
   },
-  isTrustedClient: () => false,
   verifyTimeoutMs: VERIFY_TIMEOUT_MS,
 });
 

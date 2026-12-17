@@ -14,6 +14,7 @@ import { createDirectory } from '../directory';
 import { createEventService } from '../event';
 import { createHealthCheck } from '../healthCheck';
 import { createMetricsHandler, initializeBenchmarkMetrics, initializeCacheMetrics } from '../metrics';
+import { HttpDurationExemplars, httpDurationExemplars } from '../metrics/httpDurationExemplars';
 import { initializeJobMetrics } from '../jobs';
 import { createServiceRegistrar } from '../registration';
 import { createTenantHandler, createTenantService } from '../tenant';
@@ -171,11 +172,10 @@ export async function initializePlatform(
   let meterProvider: MeterProvider | undefined;
   if (metricsOptions) {
     try {
+      const exemplars = tracingOptions ? new HttpDurationExemplars() : undefined;
+      const config = { url: `${metricsOptions.endpoint}/v1/metrics`, headers: metricsOptions.headers };
       const metricReader = new PeriodicExportingMetricReader({
-        exporter: new OTLPMetricExporter({
-          url: `${metricsOptions.endpoint}/v1/metrics`,
-          headers: metricsOptions.headers,
-        }),
+        exporter: exemplars ? exemplars.createExporter(config) : new OTLPMetricExporter(config),
         exportIntervalMillis: metricsOptions.exportIntervalMillis ?? 60000,
         exportTimeoutMillis: metricsOptions.exportTimeoutMillis ?? 30000,
       });
@@ -184,6 +184,9 @@ export async function initializePlatform(
         resource,
         readers: [metricReader],
       });
+      if (exemplars) {
+        httpDurationExemplars.set(meterProvider, exemplars);
+      }
 
       // Explicitly initialize benchmark metrics with the configured provider to avoid race conditions.
       initializeBenchmarkMetrics(meterProvider);

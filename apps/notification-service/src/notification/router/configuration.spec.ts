@@ -16,6 +16,11 @@ describe('configuration router', () => {
   const admin = { id: 'admin', tenantId, roles: [ServiceUserRoles.SubscriptionAdmin] } as User;
   const configurationAdmin = { id: 'configuration-admin', tenantId, roles: [ConfigurationAdminRole] } as User;
   const plain = { id: 'plain', tenantId, roles: [] } as User;
+  const proxyAuthorized = { id: 'proxy-app', tenantId, roles: [], isProxyAuthorized: true } as User;
+  const otherTenantProxyAuthorized = {
+    ...proxyAuthorized,
+    tenantId: adspId`urn:ads:platform:tenant-service:v2:/tenants/other`,
+  } as User;
 
   const writerMock = { update: jest.fn(), delete: jest.fn() };
   const auditorMock = jest.fn();
@@ -157,6 +162,42 @@ describe('configuration router', () => {
         next,
       );
       expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+    });
+
+    it('saves the type definition for a proxy-authorized user without either admin role', async () => {
+      const res = createResponse();
+      const next = jest.fn();
+      await createNotificationType(writerMock as never, auditorMock)(
+        createRequest(proxyAuthorized, { body: newType }),
+        res,
+        next,
+      );
+
+      const { sortedChannels: _sortedChannels, ...definition } = newType;
+      expect(writerMock.update).toHaveBeenCalledWith(tenantId, { 'new-type': definition });
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith(definition);
+      expect(next).not.toHaveBeenCalled();
+      expect(auditorMock).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'notification-type.created' }),
+        expect.objectContaining({
+          tenantId,
+          resource: { type: 'notification-type', id: 'new-type', name: 'Tenant type' },
+          metadata: { typeId: 'new-type', channels: [Channel.email] },
+        }),
+      );
+    });
+
+    it('rejects a proxy-authorized user of another tenant', async () => {
+      const next = jest.fn();
+      await createNotificationType(writerMock as never, auditorMock)(
+        createRequest(otherTenantProxyAuthorized, { body: newType }),
+        createResponse(),
+        next,
+      );
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
+      expect(writerMock.update).not.toHaveBeenCalled();
+      expect(auditorMock).not.toHaveBeenCalled();
     });
   });
 

@@ -1,4 +1,4 @@
-import { AdspId, AuditService, isAllowedUser, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import { AdspId, AuditService, hasServiceRole, isAllowedTenant, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import {
   ConfigurationClient,
   createValidationHandler,
@@ -73,13 +73,16 @@ const getRequiredTenantId = (req: Parameters<RequestHandler>[0]): AdspId => {
 };
 
 const assertUserCanRead = (user: User, tenantId: AdspId, operation: string) => {
-  if (!isAllowedUser(user, tenantId, [ServiceUserRoles.Writer, ServiceUserRoles.Reader], true)) {
+  if (
+    !isAllowedTenant(user, tenantId, true) ||
+    !hasServiceRole(user, [ServiceUserRoles.Writer, ServiceUserRoles.Reader])
+  ) {
     throw new UnauthorizedUserError(operation, user);
   }
 };
 
 const assertUserCanAdminister = (user: User, tenantId: AdspId, operation: string) => {
-  if (!isAllowedUser(user, tenantId, ServiceUserRoles.Writer, true)) {
+  if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceUserRoles.Writer)) {
     throw new UnauthorizedUserError(operation, user);
   }
 };
