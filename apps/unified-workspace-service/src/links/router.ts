@@ -23,6 +23,7 @@ const APPS: Array<[service: string, label: string, requiredRole?: string]> = [
   ['subscriber-app', 'Subscriptions'],
   ['status-app', 'Status'],
   ['project-planner-app', 'Project Planner'],
+  ['sandbox-app', 'Sandbox'],
 ];
 
 const DOCS: Link[] = [
@@ -113,6 +114,7 @@ export function createLinksRouter(): Router {
       environment: process.env.ENVIRONMENT_NAME ?? null,
       tenantAdminUrl: findServiceUrl('tenant-app') ?? null,
       subscriberAppUrl: findServiceUrl('subscriber-app') ?? null,
+      formAdminUrl: findServiceUrl('form-admin-app') ?? null,
       groups,
     });
   });

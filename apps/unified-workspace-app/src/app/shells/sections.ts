@@ -42,7 +42,10 @@ export function visibleSections(
   const isAdmin = isPlatformAdmin(session);
   return sections
     .filter((section) => section.access === 'user' || (section.access === 'platform' ? isPlatform : isAdmin))
-    .map((section) =>
-      section.hash === 'subscriptions' && isPlatform ? { ...section, label: 'Subscriptions & Notifications' } : section,
-    );
+    .map((section) => {
+      if (!isPlatform) return section;
+      if (section.hash === 'subscriptions') return { ...section, label: 'Subscriptions & Notifications' };
+      if (section.hash === 'tenants') return { ...section, label: 'Tenants' };
+      return section;
+    });
 }

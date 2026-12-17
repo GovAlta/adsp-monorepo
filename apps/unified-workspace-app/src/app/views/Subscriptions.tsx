@@ -31,6 +31,7 @@ const CATEGORY_TYPES: Record<string, GoabBadgeType> = { core: 'information', cus
 interface Subscription {
   tenantId: string;
   tenantName: string;
+  realm: string;
   typeId: string;
   typeName: string;
   channels: string[];
@@ -40,6 +41,7 @@ interface Subscription {
 interface TenantTypeRow {
   tenantId: string;
   tenantName: string;
+  realm: string;
   typeId: string;
   typeName: string;
   channels: string[];
@@ -50,6 +52,7 @@ interface TenantTypeRow {
 interface SubscriptionRow {
   key: string;
   tenantName: string;
+  realm?: string;
   typeId: string;
   typeName: string;
   channels: string[];
@@ -60,6 +63,7 @@ interface SubscriptionRow {
 interface MemberTenant {
   id: string;
   name: string;
+  realm: string;
   roles: string[] | null;
 }
 
@@ -78,6 +82,7 @@ interface NotificationTypeDefinition {
 interface AllTenantTypeRow {
   tenantId: string;
   tenantName: string;
+  realm: string;
   typeId: string;
   typeName: string;
   description?: string;
@@ -97,6 +102,7 @@ async function getTenantSubscriptions(
       return (details.subscriptions ?? []).map((subscription) => ({
         tenantId: tenant.id,
         tenantName: tenant.name,
+        realm: tenant.realm,
         typeId: subscription.typeId,
         typeName: subscription.type?.name ?? subscription.typeId,
         channels: subscription.type?.channels ?? [],
@@ -128,6 +134,7 @@ async function getTenantTypeRows(
   const results: TenantTypeRow[] = types.results.map((type) => ({
     tenantId: tenant.id,
     tenantName: tenant.name,
+    realm: tenant.realm,
     typeId: type.id,
     typeName: type.name,
     channels: type.channels ?? [],
@@ -146,7 +153,7 @@ async function getTenantTypeRows(
 // by most tenants is a platform-wide (core) definition every tenant inherits; one held by few tenants is custom -
 // this avoids needing the notification-service admin role that reading core definitions directly would require.
 async function getAllTenantTypeRows(
-  tenants: Array<{ id: string; name: string }>,
+  tenants: Array<{ id: string; name: string; realm: string }>,
 ): Promise<{ results: AllTenantTypeRow[]; failures: TenantFailure[] }> {
   const outcomes = await Promise.all(
     tenants.map(async (tenant): Promise<{ results: Omit<AllTenantTypeRow, 'category'>[]; failure?: TenantFailure }> => {
@@ -165,6 +172,7 @@ async function getAllTenantTypeRows(
           results: types.map((type) => ({
             tenantId: tenant.id,
             tenantName: tenant.name,
+            realm: tenant.realm,
             typeId: type.id,
             typeName: type.name,
             description: type.description,
@@ -199,6 +207,7 @@ function toSubscriptionRows(subscriptions: Subscription[]): SubscriptionRow[] {
   return subscriptions.map((subscription) => ({
     key: `${subscription.subscriberId}:${subscription.typeId}`,
     tenantName: subscription.tenantName,
+    realm: subscription.realm,
     typeId: subscription.typeId,
     typeName: subscription.typeName,
     channels: subscription.channels,
@@ -211,6 +220,7 @@ function toTypeRows(rows: TenantTypeRow[]): SubscriptionRow[] {
   return rows.map((row) => ({
     key: `${row.tenantId}:${row.typeId}`,
     tenantName: row.tenantName,
+    realm: row.realm,
     typeId: row.typeId,
     typeName: row.typeName,
     channels: row.channels,
@@ -219,11 +229,24 @@ function toTypeRows(rows: TenantTypeRow[]): SubscriptionRow[] {
   }));
 }
 
-function ManageSubscriptionButton({ subscriberId }: { subscriberId?: string }) {
-  const { subscriberAppUrl } = useLinks();
-  if (!subscriberAppUrl || !subscriberId) return null;
+function TenantCell({ name, realm }: { name: string; realm?: string }) {
+  return (
+    <td>
+      <div>{name}</div>
+      {realm && (
+        <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
+          {realm}
+        </GoabText>
+      )}
+    </td>
+  );
+}
 
-  const href = `${subscriberAppUrl}/${subscriberId}`;
+function ManageSubscriptionButton({ realm }: { realm?: string }) {
+  const { subscriberAppUrl } = useLinks();
+  if (!subscriberAppUrl || !realm) return null;
+
+  const href = `${subscriberAppUrl}/subscriptions/${encodeURIComponent(realm)}`;
   return (
     <GoabButton size="compact" trailingIcon="open" onClick={() => window.open(href, '_blank', 'noopener,noreferrer')}>
       Manage
@@ -247,9 +270,11 @@ function SubscriptionsTable({ rows, showManage = true }: { rows: SubscriptionRow
       <tbody>
         {rows.map((row) => (
           <tr key={row.key}>
-            <td>{row.tenantName}</td>
+            <TenantCell name={row.tenantName} realm={row.realm} />
             <td>{row.typeName}</td>
-            <td>{row.typeId}</td>
+            <td>
+              <code className="type-id">{row.typeId}</code>
+            </td>
             <td>
               <div className="chip-row">
                 {row.channels.map((channel) => (
@@ -262,7 +287,7 @@ function SubscriptionsTable({ rows, showManage = true }: { rows: SubscriptionRow
             </td>
             {showManage && (
               <td>
-                <ManageSubscriptionButton subscriberId={row.subscriberId} />
+                <ManageSubscriptionButton realm={row.realm} />
               </td>
             )}
           </tr>
@@ -287,7 +312,7 @@ function AllTypesTable({ rows }: { rows: AllTenantTypeRow[] }) {
       <tbody>
         {rows.map((row) => (
           <tr key={`${row.tenantId}:${row.typeId}`}>
-            <td>{row.tenantName}</td>
+            <TenantCell name={row.tenantName} realm={row.realm} />
             <td>
               {row.typeName}
               {row.description && (
@@ -296,7 +321,9 @@ function AllTypesTable({ rows }: { rows: AllTenantTypeRow[] }) {
                 </GoabText>
               )}
             </td>
-            <td>{row.typeId}</td>
+            <td>
+              <code className="type-id">{row.typeId}</code>
+            </td>
             <td>
               <div className="chip-row">
                 {row.channels.map((channel) => (
@@ -463,9 +490,11 @@ export function Subscriptions({ session }: { session: SessionResponse }) {
       <PageHeader
         title={canSeeAllTypes ? 'Subscriptions & Notifications' : 'Subscriptions'}
         description={
-          tenantsApi.loading || loadingSubscriptions
+          tenantsApi.loading || (activeTab === 3 && canSeeAllTypes ? loadingAllTypeRows : loadingSubscriptions)
             ? 'Loading…'
-            : `${subscriptions.length} subscriptions across ${tenantCount} tenants`
+            : activeTab === 3 && canSeeAllTypes
+              ? `${allTypeRows.length} notification types across ${new Set(allTypeRows.map((r) => r.tenantId)).size} tenants`
+              : `${subscriptions.length} subscriptions across ${tenantCount} tenants`
         }
       />
 

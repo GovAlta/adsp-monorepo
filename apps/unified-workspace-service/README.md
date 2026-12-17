@@ -75,12 +75,13 @@ platform users need no extra roles of their own.
 The service account (`urn:ads:platform:unified-workspace-service` in the core realm) needs these roles, granted
 separately in each environment.
 
-| Action                                   | Client                                   | Role                  |
-| ---------------------------------------- | ---------------------------------------- | --------------------- |
-| Save announcements and broadcast records | `urn:ads:platform:configuration-service` | `configuration-admin` |
-| Register the broadcast notification type | `urn:ads:platform:configuration-service` | `configuration-admin` |
-| Send a broadcast                         | `urn:ads:platform:event-service`         | `event-sender`        |
-| Read delivery status and Event Logs      | `urn:ads:platform:value-service`         | `value-reader`        |
+| Action                                   | Client                                   | Role                   |
+| ---------------------------------------- | ---------------------------------------- | ---------------------- |
+| Save announcements and broadcast records | `urn:ads:platform:configuration-service` | `configuration-admin`  |
+| Register the broadcast notification type | `urn:ads:platform:configuration-service` | `configuration-admin`  |
+| Send a broadcast                         | `urn:ads:platform:event-service`         | `event-sender`         |
+| Read delivery status and Event Logs      | `urn:ads:platform:value-service`         | `value-reader`         |
+| List deleted tenants (platform admins)   | `urn:ads:platform:tenant-service`        | `tenant-service-admin` |
 
 ## Configuration
 
