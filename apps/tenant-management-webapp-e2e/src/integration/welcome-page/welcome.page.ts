@@ -72,6 +72,22 @@ class WelcomePage {
     return cy.xpath('//goa-form-item[@label="Tenant name"]');
   }
 
+  selectTenantPageTitle(title: string) {
+    return cy.get(`h2:contains("${title}")`);
+  }
+
+  selectTenantNameLabels() {
+    return cy.get('b:contains("Tenant Name:")');
+  }
+
+  selectTenantRealmLabels() {
+    return cy.get('b:contains("Realm:")');
+  }
+
+  selectTenantLoginButtons() {
+    return cy.get('goa-button[testid$="-login-button"]');
+  }
+
   chatAppCard() {
     return cy.xpath(
       '//main//h2[text()="Example apps"]/parent::div/following-sibling::div//h2[text()="Chat app"]/parent::div'

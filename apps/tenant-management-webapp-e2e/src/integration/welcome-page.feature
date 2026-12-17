@@ -9,7 +9,7 @@ Feature: Tenant management welcome page
     @regression
     Scenario Outline: As a tenant management user, I can log in tenant management web app
         Given the user is on the tenant management welcome page
-        When the user clicks the sign in button
+        When the user clicks Sign in button on welcome page
         And the user enters "<Username>" and "<Password>", and clicks login button
         Then the user views the page of "<Page>" based on if the user created a tenant before or not
 
@@ -26,6 +26,15 @@ Feature: Tenant management welcome page
         And the user clicks Sign in button
         And the user enters "env{email}" and "env{password}", and clicks login button
         Then the user views create tenant page
+
+    # TEST DATA: a user is an admin in multiple tenants
+    @TEST_CS-6134 @REQ_CS-5866 @regression @tenant-signup
+    Scenario: As a tenant admin user with multiple tenants, I can see a list of tenants to choose from after signing in
+        Given the user is on the tenant management welcome page
+        When the user clicks Sign in button on welcome page
+        And the user enters "env{email3}" and "env{password3}", and clicks login button
+        Then the user views a page with title of "Please choose the tenant you want to login"
+        And the user views a list of tenants with Tenant Name, Realm and a login button for each tenant
 
     # TEST DATA: autotest tenant exists
     @TEST_CS-332 @REQ_CS-791 @regression
@@ -59,8 +68,7 @@ Feature: Tenant management welcome page
         When the user sends the delete tenant request
         Then the new tenant is deleted
 
-    # Ignore the accessibility test due to the blocked issue CS-4849
-    @accessibility @regression @ignore
+    @accessibility @regression
     Scenario: As a tenant management user, I can see the welcome page without any critical and serious accessibility issues
         When the user goes to the tenant management welcome page
         Then no critical or serious accessibility issues on "tenant management welcome page"
