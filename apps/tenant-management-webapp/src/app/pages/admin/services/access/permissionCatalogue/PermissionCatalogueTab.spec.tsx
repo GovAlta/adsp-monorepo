@@ -6,7 +6,7 @@ import { TemporaryNotification } from '@abgov/ui-components-common';
 import { CoreSessionExpiredError } from '@lib/coreSession';
 import { Provider } from 'react-redux';
 import configureStore from 'redux-mock-store';
-import { CatalogueConflictError, PermissionCatalogueApi } from './permissionCatalogueApi';
+import { CatalogueConflictError, CatalogueValidationError, PermissionCatalogueApi } from './permissionCatalogueApi';
 import { PermissionCatalogueTab } from './PermissionCatalogueTab';
 
 const goaElement = (testId: string) =>
@@ -300,6 +300,43 @@ describe('PermissionCatalogueTab', () => {
 
       await waitFor(() => expect(api.save).toHaveBeenCalled());
       expect(api.save.mock.calls[0][0].catalogue.permissions.map(({ id }) => id)).not.toContain('form.read');
+    });
+
+    it('keeps the delete dialog open and lists the registrations that grant the permission', async () => {
+      const api = createApi();
+      api.save.mockRejectedValueOnce(
+        new CatalogueValidationError(
+          'A registration grants a permission that this save deletes. Remove the permission from the registration first.',
+          [{ path: 'permissions', message: 'The registration of my-app in Acme grants form.read.' }],
+        ),
+      );
+      renderTab(api);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      click('permission-delete-form.read');
+      await waitFor(() => expect(goaElement('delete-confirmation')).toBeTruthy());
+      click('delete-confirm');
+
+      expect(await screen.findByText('The registration of my-app in Acme grants form.read.')).toBeTruthy();
+      expect(goaElement('delete-confirmation')).toBeTruthy();
+    });
+
+    it('keeps the delete dialog open on a conflict', async () => {
+      const api = createApi();
+      api.save.mockRejectedValueOnce(new CatalogueConflictError('conflict'));
+      renderTab(api);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+
+      click('permission-delete-form.read');
+      await waitFor(() => expect(goaElement('delete-confirmation')).toBeTruthy());
+      click('delete-confirm');
+
+      expect(
+        await screen.findByText(
+          'Another admin changed the catalogue. Your change was not saved. Reload to see the latest version.',
+        ),
+      ).toBeTruthy();
+      expect(goaElement('delete-confirmation')).toBeTruthy();
     });
   });
 });

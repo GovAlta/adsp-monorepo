@@ -173,6 +173,21 @@ export function findOverlap(
   return undefined;
 }
 
+export interface PermissionGrant {
+  permissionId: string;
+  registeringTenantId: string;
+  clientId: string;
+}
+
+/** Finds the registrations that map an application role to each permission, whether the registration is on or off. */
+export function findGrants(registrations: ApplicationRegistration[], permissionIds: string[]): PermissionGrant[] {
+  return permissionIds.flatMap((permissionId) =>
+    registrations
+      .filter(({ roles }) => Object.values(roles).some((granted) => granted.includes(permissionId)))
+      .map(({ registeringTenantId, clientId }) => ({ permissionId, registeringTenantId, clientId })),
+  );
+}
+
 export function normalizeRoles(roles: RegistrationRoles): RegistrationRoles {
   return Object.entries(roles).reduce<RegistrationRoles>((normalized, [role, permissionIds]) => {
     const unique = [...new Set(permissionIds)];
