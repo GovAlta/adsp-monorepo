@@ -108,6 +108,8 @@ ${renderQuickstartKeycloakSection()}
 
 ## 5. Next steps
 
+- Pass \`"observability"\` as a need to \`find_adsp_services\` for the OpenTelemetry onboarding guide, agent instructions
+  and review checklist.
 - Use \`search_adsp_docs\` for platform concepts (multi-tenancy, service discovery, configuration, domain events) and
   service-specific docs.
 - Use \`search_sdk_reference\` for details on any specific SDK symbol (e.g. \`EventService\`, \`ConfigurationService\`,

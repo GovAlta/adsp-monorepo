@@ -19,6 +19,7 @@ const OUTPUT_FILE = join(LIB_ROOT, 'assets', 'capabilities.json');
 const UPDATE_COMMAND = 'npx nx run adsp-sdk-mcp-server:sync-content';
 
 const SERVICE_INDEX = 'docs/services/services.md';
+const OBSERVABILITY_GUIDE = 'platform/observability.md';
 const PLANNER = 'apps/project-planner-service/src/planner';
 const REGISTRATION = 'libs/adsp-service-sdk/src/registration/registration.ts';
 
@@ -69,6 +70,28 @@ export function parseRegistrationFields(source) {
     }
   }
   return fields;
+}
+
+function observabilityGuidance() {
+  const sections = read(`docs/${OBSERVABILITY_GUIDE}`).replace(/\r\n/g, '\n').split(/^## /m);
+  function items(heading) {
+    const section = sections
+      .find((text) => text.startsWith(`${heading}\n`))
+      ?.slice(heading.length)
+      .trim();
+    if (!section?.startsWith('- ')) {
+      throw new Error(`Expected a list under "${heading}" in docs/${OBSERVABILITY_GUIDE}.`);
+    }
+    return section
+      .slice(2)
+      .split(/\n- /)
+      .map((item) => item.replace(/\s+/g, ' ').trim());
+  }
+  return {
+    doc: OBSERVABILITY_GUIDE,
+    agentInstructions: items('Agent instructions'),
+    reviewChecklist: items('Review checklist'),
+  };
 }
 
 /** File name → content, for the generated catalog. */
@@ -130,9 +153,15 @@ export function generateCapabilities() {
     ),
   }));
 
-  return {
-    'capabilities.json': `${JSON.stringify({ sources: [SERVICE_INDEX, `${PLANNER}/specialists.ts`, `${PLANNER}/patterns.ts`, REGISTRATION], services, patterns }, null, 2)}\n`,
-  };
+  const sources = [
+    SERVICE_INDEX,
+    `${PLANNER}/specialists.ts`,
+    `${PLANNER}/patterns.ts`,
+    REGISTRATION,
+    `docs/${OBSERVABILITY_GUIDE}`,
+  ];
+  const catalog = { sources, services, patterns, observability: observabilityGuidance() };
+  return { 'capabilities.json': `${JSON.stringify(catalog, null, 2)}\n` };
 }
 
 function main(mode) {
@@ -147,7 +176,7 @@ function main(mode) {
   const committed = existsSync(OUTPUT_FILE) ? readFileSync(OUTPUT_FILE, 'utf8').replace(/\r\n/g, '\n') : undefined;
   if (committed !== content) {
     console.error(
-      `The planner's specialists or patterns, ${SERVICE_INDEX} or the SDK's registration changed, but ` +
+      `A capability catalog source changed, but ` +
         `${relative(WORKSPACE_ROOT, OUTPUT_FILE)} was not regenerated. Run \`${UPDATE_COMMAND}\` and commit the result.`,
     );
     process.exit(1);

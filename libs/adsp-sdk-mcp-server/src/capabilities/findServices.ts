@@ -13,6 +13,7 @@ export interface ServiceMatch {
 export interface NeedResult {
   need: string;
   matches: ServiceMatch[];
+  observability?: CapabilityCatalog['observability'];
   /** True when no service is a strong fit, or more than one is: the agent should ask the user instead of choosing. */
   ask: boolean;
   /** What to ask the user when `ask` is true. */
@@ -92,7 +93,7 @@ export class ServiceFinder {
   /** A term no service mentions still counts as rare, so it scores in patterns. */
   private readonly maxIdf: number;
 
-  constructor(catalog: CapabilityCatalog) {
+  constructor(private readonly catalog: CapabilityCatalog) {
     this.services = catalog.services.map((service) => {
       const fields = {
         use: counts(terms(service.use)),
@@ -167,7 +168,14 @@ export class ServiceFinder {
   }
 
   find(need: string): NeedResult {
-    const query = new Set(terms(need));
+    const observability = /\b(observability|opentelemetry|otel|otlp|telemetry|distributed tracing)\b/i.test(need)
+      ? this.catalog.observability
+      : undefined;
+    const productNeed = observability
+      ? need.replace(/\b(add|services?|metrics?|agent instructions|review checklist)\b/gi, ' ')
+      : need;
+    const query = new Set(terms(productNeed));
+    const result = { need, ...(observability && { observability }) };
     const boost = this.patternBoost(query);
 
     const scored = this.services
@@ -187,8 +195,11 @@ export class ServiceFinder {
     const best = scored[0]?.score ?? 0;
     const gap = this.knownGap(need);
     if (best < MIN_SCORE) {
+      if (observability && !gap) {
+        return { ...result, matches: [], ask: false, fitQuestions: [] };
+      }
       return {
-        need,
+        ...result,
         matches: [],
         ask: false,
         fitQuestions: [],
@@ -208,7 +219,7 @@ export class ServiceFinder {
     const strong = matches.filter(({ fit }) => fit === 'strong');
     const ask = strong.length !== 1;
     return {
-      need,
+      ...result,
       matches,
       ask,
       fitQuestions: ask ? fitQuestions(matches.filter(({ fit }) => fit !== 'weak')) : [],

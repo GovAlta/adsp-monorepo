@@ -75,6 +75,53 @@ describe('find_adsp_services', () => {
     });
   });
 
+  it('returns the onboarding guide and review guidance without inventing a service to register', async () => {
+    const output = await tool.handler({ need: 'observability' });
+    const [result] = results(output);
+
+    expect(result).toMatchObject({
+      matches: [],
+      ask: false,
+      observability: {
+        doc: 'platform/observability.md',
+        agentInstructions: expect.arrayContaining([expect.stringContaining('adsp_tenant_id')]),
+        reviewChecklist: expect.arrayContaining([expect.stringContaining('Tempo')]),
+      },
+    });
+    expect(result).not.toHaveProperty('noMatch');
+    expect(nextOf(output)?.suggested_calls).toEqual([
+      { tool: 'read_adsp_doc', arguments: { path: 'platform/observability.md' }, why: expect.any(String) },
+    ]);
+    expect(endpointQuery).not.toHaveBeenCalled();
+    expect(JSON.parse((output.content[0] as { text: string }).text)).toEqual(output.structuredContent);
+  });
+
+  it('keeps guidance scoped to the OpenTelemetry need and preserves product matches', async () => {
+    const output = await tool.handler({
+      needs: ['upload file', 'OpenTelemetry onboarding'],
+      response_format: 'detailed',
+    });
+    const [upload, onboarding] = results(output);
+
+    expect(upload).not.toHaveProperty('observability');
+    expect(upload.matches).toContainEqual(expect.objectContaining({ service: 'file-service', fit: 'strong' }));
+    expect(onboarding.observability).toEqual(loadCapabilityCatalog(CATALOG_PATH).observability);
+    expect(nextOf(output)?.suggested_calls.map(({ arguments: args }) => args)).toEqual([
+      { path: 'services/file-service.md' },
+      { query: 'upload file', service: 'file-service' },
+      { path: 'platform/observability.md' },
+    ]);
+  });
+
+  it('does not recommend value-service for OTel metrics or hide a separate file upload requirement', async () => {
+    const output = await tool.handler({ needs: ['Add OpenTelemetry metrics to my service', 'upload files with OTel'] });
+    const [metrics, files] = results(output);
+
+    expect(metrics).toMatchObject({ matches: [], observability: expect.any(Object) });
+    expect(files).toMatchObject({ observability: expect.any(Object) });
+    expect(files.matches).toContainEqual(expect.objectContaining({ service: 'file-service', fit: 'strong' }));
+  });
+
   it('returns the same JSON as text, for clients that ignore structured content', async () => {
     const output = await tool.handler({ need: 'upload file' });
 
