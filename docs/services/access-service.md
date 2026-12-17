@@ -48,6 +48,7 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | client-scope.changed | warning | client-scope | A client scope or one of its protocol mappers is created, updated or deleted; the operation is in `metadata.operationType`. |
 | user.login | info | user | A user signs in (`LOGIN`, including brokered logins). |
 | user.logout | info | user | A user signs out (`LOGOUT`). |
+| user.locked-out | warning | user | A user is disabled by brute force protection (`USER_DISABLED_BY_TEMPORARY_LOCKOUT`, `USER_DISABLED_BY_PERMANENT_LOCKOUT`). |
 | user.impersonated | warning | user | An administrator impersonates a user (`IMPERSONATE`). The impersonator is recorded by username as the actor name, with actor ID `unknown`, because Keycloak does not record its ID. |
 | user.password-changed | warning | user | A user updates or resets their own password (`UPDATE_PASSWORD`, `RESET_PASSWORD`). |
 | user.password-reset | warning | user | An administrator resets the password of a user. |
