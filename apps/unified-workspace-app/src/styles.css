@@ -62,6 +62,10 @@ button {
 .workspace__nav goa-side-menu-heading {
   text-transform: uppercase;
 }
+.workspace__nav goa-side-menu > a[data-section],
+.workspace__nav goa-side-menu > a.workspace__nav-signout {
+  align-items: center;
+}
 .workspace__content {
   flex: 1;
   min-width: 0;
