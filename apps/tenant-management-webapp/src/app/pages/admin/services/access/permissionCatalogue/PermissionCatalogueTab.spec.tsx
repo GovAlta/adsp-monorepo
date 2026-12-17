@@ -304,8 +304,11 @@ describe('PermissionCatalogueTab', () => {
       click('permission-save');
 
       expect(await screen.findByText('Your ADSP admin session expired. Sign in again, then save.')).toBeTruthy();
-      click('catalogue-sign-in');
-      expect(onSignIn).toHaveBeenCalled();
+      // GoabButton adds its click listener in an effect, which can run after the message shows.
+      await waitFor(() => {
+        click('catalogue-sign-in');
+        expect(onSignIn).toHaveBeenCalled();
+      });
     });
 
     it('asks for confirmation before a delete, and cancel makes no save', async () => {
