@@ -58,6 +58,14 @@ describe('visibleSections', () => {
     });
   });
 
+  test('labels the tenants section Tenants for platform users and My Tenants for everyone else', () => {
+    const labelOf = (sections: { hash: string; label: string }[]) => sections.find((s) => s.hash === 'tenants')?.label;
+
+    expect(labelOf(visibleSections(session))).toBe('My Tenants');
+    expect(labelOf(visibleSections({ ...session, platformRole: 'operator' }))).toBe('Tenants');
+    expect(labelOf(visibleSections({ ...session, platformRole: 'admin' }))).toBe('Tenants');
+  });
+
   test('gives every section an access rule and a group', () => {
     expect(WORKSPACE_SECTIONS.every((section) => section.access && section.group)).toBe(true);
   });

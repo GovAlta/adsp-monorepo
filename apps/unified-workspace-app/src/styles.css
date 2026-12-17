@@ -584,36 +584,12 @@ button {
   margin-top: auto;
   padding-top: var(--goa-space-xs);
 }
-.tenants-other {
-  margin-top: var(--goa-space-l);
+.tenants-ownership {
+  margin-bottom: var(--goa-space-m);
 }
-.tenants-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--goa-space-s);
-}
-.tenants-list__item {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--goa-space-m);
-}
-.tenants-list__header {
-  display: flex;
-  align-items: center;
-  gap: var(--goa-space-s);
-  flex: 1 1 12rem;
-}
-.tenants-list__fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--goa-space-l);
-}
-.tenants-list__field {
-  min-width: 10rem;
-}
-.tenants-list__actions {
-  margin-left: auto;
+.type-id {
+  font-family: monospace;
+  font-size: var(--goa-font-size-2);
 }
 .tenant-roles {
   display: flex;

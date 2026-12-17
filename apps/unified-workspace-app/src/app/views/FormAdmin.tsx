@@ -38,7 +38,7 @@ function formatDate(iso: string) {
 export function FormAdmin({ session }: FormAdminProps) {
   const admin = isPlatformAdmin(session);
   const reader = useReaderTenants(FORM_ADMIN_ROLE, !admin);
-  const { tenantAdminUrl } = useLinks();
+  const { formAdminUrl } = useLinks();
   const [forms, setForms] = useState<FormDefinition[]>([]);
   const [fetching, setFetching] = useState(true);
   const loading = fetching || reader.loading;
@@ -281,7 +281,11 @@ export function FormAdmin({ session }: FormAdminProps) {
                     </td>
                     <td style={{ padding: '12px 16px' }}>
                       <a
-                        href={tenantAdminUrl ? `${tenantAdminUrl}/${form.tenantId}/admin/form/${form.id}` : undefined}
+                        href={
+                          formAdminUrl
+                            ? `${formAdminUrl}/${encodeURIComponent(form.tenantName)}/definitions`
+                            : undefined
+                        }
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
