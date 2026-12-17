@@ -8,6 +8,7 @@ const change = (testId: string, value: string) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
 const click = (testId: string) => fireEvent(goaElement(testId), new CustomEvent('_click'));
 const idHint = () => goaElement('group-id').closest('goa-form-item')?.getAttribute('helptext');
+const requirement = (testId: string) => goaElement(testId).closest('goa-form-item')?.getAttribute('requirement');
 
 describe('GroupModal', () => {
   const group = { id: 'forms', service: 'urn:ads:platform:form-service', name: 'Forms' };
@@ -44,6 +45,14 @@ describe('GroupModal', () => {
       { id: 'archives', service: 'urn:ads:platform:form-service', name: 'Archives' },
       undefined,
     );
+  });
+
+  it('marks the name and service as required and the description as optional', () => {
+    render(<GroupModal onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    expect(requirement('group-name')).toBe('required');
+    expect(requirement('group-service')).toBe('required');
+    expect(requirement('group-description')).toBe('optional');
   });
 
   it('shows the name field before the ID field', () => {

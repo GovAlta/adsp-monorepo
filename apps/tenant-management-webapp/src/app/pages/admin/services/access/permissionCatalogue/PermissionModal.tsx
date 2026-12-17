@@ -79,7 +79,12 @@ export const PermissionModal: FunctionComponent<Props> = ({
       }
     >
       <SaveErrorCallout error={error} onSignIn={onSignIn} />
-      <GoabFormItem mb="s" label="ID" helpText="resource.operation, for example file.upload. It cannot change later.">
+      <GoabFormItem
+        mb="s"
+        label="ID"
+        requirement="required"
+        helpText="resource.operation, for example file.upload. It cannot change later."
+      >
         <GoabInput
           name="permission-id"
           value={form.id}
@@ -89,7 +94,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
           testId="permission-id"
         />
       </GoabFormItem>
-      <GoabFormItem mb="s" label="Name">
+      <GoabFormItem mb="s" label="Name" requirement="required">
         <GoabInput
           name="permission-name"
           value={form.name}
@@ -98,7 +103,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
           testId="permission-name"
         />
       </GoabFormItem>
-      <GoabFormItem mb="s" label="Description">
+      <GoabFormItem mb="s" label="Description" requirement="required">
         <GoabTextArea
           name="permission-description"
           value={form.description}
@@ -107,7 +112,12 @@ export const PermissionModal: FunctionComponent<Props> = ({
           testId="permission-description"
         />
       </GoabFormItem>
-      <GoabFormItem mb="s" label="Service" helpText="To add a service, add a group for it first.">
+      <GoabFormItem
+        mb="s"
+        label="Service"
+        requirement="required"
+        helpText="To add a service, add a group for it first."
+      >
         <GoabDropdown
           name="permission-service"
           value={form.service}
@@ -121,7 +131,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
           ))}
         </GoabDropdown>
       </GoabFormItem>
-      <GoabFormItem mb="s" label="Group">
+      <GoabFormItem mb="s" label="Group" requirement="required">
         {/* The key remounts the dropdown, so it shows the groups of a newly selected service. */}
         <GoabDropdown
           key={form.service}
@@ -138,7 +148,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
           ))}
         </GoabDropdown>
       </GoabFormItem>
-      <GoabFormItem mb="s" label="Endpoints">
+      <GoabFormItem mb="s" label="Endpoints" requirement="required">
         {form.endpoints.map(({ method, path }, index) => (
           <EndpointRow key={index}>
             <GoabDropdown

@@ -8,11 +8,19 @@ const goaElement = (testId: string) =>
 const change = (testId: string, value: string) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
 const click = (testId: string) => fireEvent(goaElement(testId), new CustomEvent('_click'));
+const requirement = (testId: string) => goaElement(testId).closest('goa-form-item')?.getAttribute('requirement');
 
 describe('PermissionModal', () => {
   it('shows the ID read-only when editing', () => {
     const catalogue = formCatalogue();
-    render(<PermissionModal catalogue={catalogue} permission={catalogue.permissions[4]} onSave={jest.fn()} onCancel={jest.fn()} />);
+    render(
+      <PermissionModal
+        catalogue={catalogue}
+        permission={catalogue.permissions[4]}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
 
     expect(goaElement('permission-id').getAttribute('readonly')).toBe('true');
   });
@@ -21,6 +29,19 @@ describe('PermissionModal', () => {
     render(<PermissionModal catalogue={formCatalogue()} onSave={jest.fn()} onCancel={jest.fn()} />);
 
     expect(goaElement('permission-id').getAttribute('readonly')).not.toBe('true');
+  });
+
+  it.each([
+    'permission-id',
+    'permission-name',
+    'permission-description',
+    'permission-service',
+    'permission-group',
+    'endpoint-path-0',
+  ])('marks %s as required', (testId) => {
+    render(<PermissionModal catalogue={formCatalogue()} onSave={jest.fn()} onCancel={jest.fn()} />);
+
+    expect(requirement(testId)).toBe('required');
   });
 
   it('saves the entered permission', () => {
@@ -52,7 +73,14 @@ describe('PermissionModal', () => {
   it('adds and removes endpoint rows', () => {
     const onSave = jest.fn();
     const catalogue = formCatalogue();
-    render(<PermissionModal catalogue={catalogue} permission={catalogue.permissions[4]} onSave={onSave} onCancel={jest.fn()} />);
+    render(
+      <PermissionModal
+        catalogue={catalogue}
+        permission={catalogue.permissions[4]}
+        onSave={onSave}
+        onCancel={jest.fn()}
+      />,
+    );
 
     click('endpoint-add');
     change('endpoint-path-3', '/form/v1/forms/:formId/history');
@@ -135,7 +163,12 @@ describe('PermissionModal', () => {
     it('shows the service and group of a permission that is edited', () => {
       const catalogue = withFiles();
       render(
-        <PermissionModal catalogue={catalogue} permission={catalogue.permissions[4]} onSave={jest.fn()} onCancel={jest.fn()} />,
+        <PermissionModal
+          catalogue={catalogue}
+          permission={catalogue.permissions[4]}
+          onSave={jest.fn()}
+          onCancel={jest.fn()}
+        />,
       );
 
       expect(goaElement('permission-service').getAttribute('value')).toBe(formService);
