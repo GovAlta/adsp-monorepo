@@ -71,6 +71,15 @@ export const FIND_SERVICES_OUTPUT_SCHEMA = {
             type: 'array',
             items: { type: 'object', properties: MATCH_PROPERTIES, required: ['service', 'fit', 'reason'] },
           },
+          observability: {
+            type: 'object',
+            properties: {
+              doc: { type: 'string', description: 'Onboarding guide path for read_adsp_doc.' },
+              agentInstructions: { type: 'array', items: { type: 'string' } },
+              reviewChecklist: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['doc', 'agentInstructions', 'reviewChecklist'],
+          },
           noMatch: {
             type: 'object',
             properties: {
@@ -129,12 +138,16 @@ function formatMatch({ service, fit, reason }: ServiceMatch, format: ResponseFor
   };
 }
 
-function formatResult({ need, matches, ask, fitQuestions, noMatch }: NeedResult, format: ResponseFormat) {
+function formatResult(
+  { need, matches, ask, fitQuestions, noMatch, observability }: NeedResult,
+  format: ResponseFormat,
+) {
   return {
     need,
     ask,
     fitQuestions,
     matches: matches.map((match) => formatMatch(match, format)),
+    ...(observability && { observability }),
     ...(noMatch && { noMatch: { need, ...noMatch } }),
   };
 }
@@ -145,6 +158,11 @@ function suggestNext(
   endpointQuery: EndpointQuery,
   current: Record<string, unknown>,
 ): Next | undefined {
+  const guide = results.find(({ observability }) => observability)?.observability?.doc;
+  const onboarding =
+    guide && links.hasDoc(guide)
+      ? { tool: 'read_adsp_doc', arguments: { path: guide }, why: 'Follow the observability guide.' }
+      : undefined;
   for (const { need, matches } of results) {
     const strong = matches.find(({ fit }) => fit === 'strong');
     if (strong) {
@@ -156,12 +174,13 @@ function suggestNext(
           query
             ? { tool: 'search_service_endpoints', arguments: { query, service: id }, why: 'Find its REST endpoints.' }
             : undefined,
+          onboarding,
         ],
         { tool: 'find_adsp_services', arguments: current },
       );
     }
   }
-  return undefined;
+  return buildNext([onboarding]);
 }
 
 export function createFindServicesTool(
@@ -181,7 +200,8 @@ export function createFindServicesTool(
         'weak) and the reason it fits; response_format "detailed" adds dependencies, how to register with the ' +
         'service from @abgov/adsp-service-sdk, the guide to read next, fit questions and risks. When ask is true, ' +
         'ask the user the fitQuestions before choosing. A noMatch entry records that no ADSP service covers the ' +
-        'need, with a suggested approach when the gap is known. Answers from a catalog bundled at build time.',
+        'need, with a suggested approach when the gap is known. Pass "observability" as a need for OpenTelemetry ' +
+        'agent instructions and a review checklist. Answers from a catalog bundled at build time.',
       inputSchema: {
         type: 'object',
         properties: {
