@@ -35,61 +35,6 @@ export function useReaderTenants(role: string, enabled: boolean) {
   };
 }
 
-export interface EventRecord {
-  id: string;
-  timestamp: string;
-  namespace: string;
-  name: string;
-  correlationId: string | null;
-  trace: string | null;
-  definitionId: string | null;
-  payload: Record<string, unknown> | null;
-}
-
-interface RawValueEvent {
-  timestamp: string;
-  correlationId?: string;
-  context?: { name?: string; namespace?: string; trace?: string; definitionId?: string };
-  value?: { payload?: Record<string, unknown> };
-}
-
-interface ValueEventsResponse {
-  'event-service'?: { event?: RawValueEvent[] };
-  page?: { after?: string | null; next?: string | null; size?: number };
-}
-
-const DEFAULT_EVENT_RANGE_MS = 7 * 24 * 60 * 60 * 1000;
-
-export async function fetchTenantEvents(
-  tenant: ReaderTenant,
-  { from, to, top, after }: { from?: string; to?: string; top: number; after?: string },
-): Promise<{ events: EventRecord[]; page: { after?: string | null; next?: string | null; size?: number } }> {
-  const now = new Date();
-  const params = new URLSearchParams({
-    timestampMin: from ?? new Date(now.getTime() - DEFAULT_EVENT_RANGE_MS).toISOString(),
-    timestampMax: to ?? now.toISOString(),
-    top: String(Math.min(top, 1000)),
-    order: 'desc',
-  });
-  if (after) params.set('after', after);
-  const res = await tenantFetch(tenant.id, 'value-service', `/value/v1/event-service/values/event?${params}`);
-  if (!res.ok) throw await responseFailure(res);
-  const data = (await res.json()) as ValueEventsResponse;
-  const events = (data['event-service']?.event ?? []).map(
-    (event, index): EventRecord => ({
-      id: event.correlationId ? `${event.correlationId}-${index}` : `evt-${index}`,
-      timestamp: event.timestamp,
-      namespace: event.context?.namespace ?? '',
-      name: event.context?.name ?? '',
-      correlationId: event.correlationId ?? null,
-      trace: event.context?.trace ?? null,
-      definitionId: event.context?.definitionId ?? null,
-      payload: event.value?.payload ?? null,
-    }),
-  );
-  return { events, page: data.page ?? { after: null, next: null, size: events.length } };
-}
-
 export interface FeedbackRecord {
   id: string;
   site: string;
