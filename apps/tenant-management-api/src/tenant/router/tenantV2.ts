@@ -1,4 +1,12 @@
-import { AdspId, adspId, AuditService, EventService, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
+import {
+  AdspId,
+  adspId,
+  AuditService,
+  EventService,
+  GoAError,
+  UnauthorizedUserError,
+  User,
+} from '@abgov/adsp-service-sdk';
 import {
   assertAuthenticatedHandler,
   createValidationHandler,
@@ -50,6 +58,16 @@ interface TenantRouterProps {
 }
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
+
+// Rejected requests are expected, so they are logged as warnings to keep real failures visible.
+function logFailure(logger: Logger, message: string, err: unknown): void {
+  const statusCode = err instanceof GoAError ? err.extra?.statusCode : undefined;
+  if (statusCode >= 400 && statusCode < 500) {
+    logger.warn(message, LOG_CONTEXT);
+  } else {
+    logger.error(message, LOG_CONTEXT);
+  }
+}
 
 const rateLimitHandler = rateLimit({
   windowMs: 5 * 60 * 1000,
@@ -223,9 +241,11 @@ export async function removeTenant(
   user: User,
   realmService: RealmService,
   auditService: AuditService,
+  logger: Logger,
 ): Promise<TenantRemovalResult> {
   const tenant = mapTenant(entity);
   await auditService.record(TenantDeletedAuditAction, toTenantAuditDetails(user, tenant));
+  logger.info(`Removing tenant '${entity.name}' with realm '${entity.realm}'...`, LOG_CONTEXT);
 
   let deletedRealm: boolean;
   let deletedTenant: boolean;
@@ -233,6 +253,10 @@ export async function removeTenant(
     deletedRealm = await realmService.deleteRealm(entity);
     deletedTenant = deletedRealm ? await entity.delete() : false;
   } catch (err) {
+    logger.error(
+      `Failed to remove tenant '${entity.name}' with realm '${entity.realm}' (deletedRealm: ${!!deletedRealm}): ${err.message}`,
+      LOG_CONTEXT,
+    );
     void auditService.record(
       TenantDeletedAuditAction,
       toTenantAuditDetails(user, tenant, {
@@ -244,7 +268,14 @@ export async function removeTenant(
   }
 
   const success = !!(deletedRealm && deletedTenant);
-  if (!success) {
+  if (success) {
+    logger.info(`Removed tenant '${entity.name}' with realm '${entity.realm}'.`, LOG_CONTEXT);
+  } else {
+    logger.error(
+      `Tenant '${entity.name}' with realm '${entity.realm}' was only partly removed ` +
+        `(deletedRealm: ${!!deletedRealm}, deletedTenant: ${!!deletedTenant}); the tenant record is kept.`,
+      LOG_CONTEXT,
+    );
     void auditService.record(
       TenantDeletedAuditAction,
       toTenantAuditDetails(user, tenant, {
@@ -267,6 +298,7 @@ export async function archiveTenant(
   realmService: RealmService,
   eventService: EventService,
   auditService: AuditService,
+  logger: Logger,
 ): Promise<TenantEntity> {
   if (entity.status === 'archived') {
     return entity;
@@ -276,28 +308,50 @@ export async function archiveTenant(
     throw new InvalidOperationError('Tenant cannot be archived while it is being provisioned.');
   }
 
-  await realmService.disableRealm(entity);
+  logger.info(`Archiving tenant '${entity.name}' with realm '${entity.realm}'...`, LOG_CONTEXT);
+  try {
+    await realmService.disableRealm(entity);
+  } catch (err) {
+    logger.error(
+      `Failed to archive tenant '${entity.name}' at step 'disable realm': ${err.message}. ` +
+        `Realm '${entity.realm}' may be disabled while the tenant is not archived.`,
+      LOG_CONTEXT,
+    );
+    throw err;
+  }
+
   entity.archive();
-  const archived = await entity.save();
+  let archived: TenantEntity;
+  try {
+    archived = await entity.save();
+  } catch (err) {
+    logger.error(
+      `Failed to archive tenant '${entity.name}' at step 'save tenant': ${err.message}. ` +
+        `Realm '${entity.realm}' is disabled while the tenant is not archived.`,
+      LOG_CONTEXT,
+    );
+    throw err;
+  }
 
   const tenant = mapTenant(archived);
   eventService.send(tenantArchived(user, { ...tenant, id: AdspId.parse(tenant.id) }));
   void auditService.record(TenantArchivedAuditAction, toTenantAuditDetails(user, tenant));
+  logger.info(`Archived tenant '${entity.name}' with realm '${entity.realm}'.`, LOG_CONTEXT);
 
   return archived;
 }
 
 export function deleteTenant(
+  logger: Logger,
   realmService: RealmService,
   repository: TenantRepository,
   eventService: EventService,
   auditService: AuditService,
 ): RequestHandler {
   return async (req, res, next) => {
+    const { id } = req.params;
+    const purge = req.query.purge === 'true';
     try {
-      const { id } = req.params;
-      const purge = req.query.purge === 'true';
-
       if (purge && !req.user.roles.includes(TenantServiceRoles.TenantPurge)) {
         throw new UnauthorizedUserError('purge tenant', req.user);
       }
@@ -308,7 +362,7 @@ export function deleteTenant(
       }
 
       if (!purge) {
-        const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService);
+        const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService, logger);
         res.send(mapTenant(archived));
         return;
       }
@@ -321,13 +375,20 @@ export function deleteTenant(
       }
 
       const tenant = mapTenant(entity);
-      const { deletedRealm, deletedTenant, success } = await removeTenant(entity, req.user, realmService, auditService);
+      const { deletedRealm, deletedTenant, success } = await removeTenant(
+        entity,
+        req.user,
+        realmService,
+        auditService,
+        logger,
+      );
 
       if (deletedTenant) {
         eventService.send(tenantDeleted(req.user, { ...tenant, id: AdspId.parse(tenant.id) }));
       }
       res.send({ deletedRealm, deletedTenant, success });
     } catch (err) {
+      logFailure(logger, `Failed to ${purge ? 'purge' : 'archive'} tenant '${id}': ${err.message}`, err);
       next(err);
     }
   };
@@ -553,7 +614,7 @@ export function createTenant(
           });
       }
     } catch (err) {
-      logger.error(`Error creating new tenant ${err.message}`, LOG_CONTEXT);
+      logFailure(logger, `Failed to create tenant '${req.body?.name}': ${err.message}`, err);
       next(err);
     }
   };
@@ -706,7 +767,7 @@ export const createTenantV2Router = ({
         ['query'],
       ),
     ),
-    deleteTenant(realmService, tenantRepository, eventService, auditService),
+    deleteTenant(logger, realmService, tenantRepository, eventService, auditService),
   );
 
   router.post(

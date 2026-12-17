@@ -2,7 +2,6 @@ import { renderHook } from '@testing-library/react';
 import {
   FEEDBACK_READER_ROLE,
   FORM_ADMIN_ROLE,
-  fetchTenantEvents,
   fetchTenantFeedback,
   fetchTenantForms,
   useReaderTenants,
@@ -72,44 +71,6 @@ describe('useReaderTenants', () => {
 
 describe('reading a tenant with its own token', () => {
   beforeEach(() => jest.mocked(tenantFetch).mockReset());
-
-  it('reads events from value-service with the time range and maps them', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(
-      respond({
-        'event-service': {
-          event: [
-            {
-              timestamp: 't',
-              correlationId: 'c1',
-              context: { name: 'n', namespace: 'ns' },
-              value: { payload: { a: 1 } },
-            },
-          ],
-        },
-      }),
-    );
-
-    const { events, page } = await fetchTenantEvents(alpha, {
-      from: '2026-12-01T00:00:00.000Z',
-      to: '2026-12-02T00:00:00.000Z',
-      top: 5000,
-    });
-
-    expect(events).toEqual([
-      expect.objectContaining({ id: 'c1-0', namespace: 'ns', name: 'n', payload: { a: 1 }, correlationId: 'c1' }),
-    ]);
-    expect(page).toEqual({ after: null, next: null, size: 1 });
-    const [, target, path] = jest.mocked(tenantFetch).mock.calls[0];
-    expect(target).toBe('value-service');
-    expect(path).toContain('timestampMin=2026-12-01T00%3A00%3A00.000Z');
-    expect(path).toContain('top=1000');
-  });
-
-  it('throws the reason when a tenant refuses the events read', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(respond({ error: 'No access' }, 403));
-
-    await expect(fetchTenantEvents(alpha, { top: 50 })).rejects.toThrow('No access');
-  });
 
   it('maps feedback to items', async () => {
     jest.mocked(tenantFetch).mockReturnValue(

@@ -79,7 +79,7 @@ export function createTenantProvisioningRecoveryJob({
             },
           }),
         );
-        const { success } = await removeTenant(entity, user, realmService, auditService);
+        const { success } = await removeTenant(entity, user, realmService, auditService, logger);
         if (success) {
           removed++;
         } else {

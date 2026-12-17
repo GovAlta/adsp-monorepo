@@ -1,23 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  GoabButton,
-  GoabCallout,
-  GoabDatePicker,
-  GoabDropdown,
-  GoabDropdownItem,
-  GoabFormItem,
-  GoabInput,
-  GoabText,
-} from '@abgov/react-components';
+import { GoabButton, GoabCallout, GoabDatePicker, GoabFormItem, GoabInput, GoabText } from '@abgov/react-components';
 import { isPlatformAdmin } from '../access';
-import { customRange, DEFAULT_PRESET, presetRange, RANGE_PRESETS } from '../auditLog/timeRange';
+import { DEFAULT_PRESET, RANGE_PRESETS, selectRange } from '../auditLog/timeRange';
 import type { RangePreset } from '../auditLog/timeRange';
 import { CATEGORIES, SEVERITIES } from '../auditLog/types';
-import type { AuditCatalog, AuditQuery, AuditTimeRange } from '../auditLog/types';
+import type { AuditCatalog, AuditQuery } from '../auditLog/types';
 import { useAuditLog } from '../auditLog/useAuditLog';
 import { useAuditTenants } from '../auditLog/useAuditTenants';
 import { DataTable } from '../components/DataTable';
+import { ChooseRangeState } from '../components/ChooseRangeState';
 import { EmptyState } from '../components/EmptyState';
+import { FilterDropdown } from '../components/FilterDropdown';
+import type { FilterOption } from '../components/FilterDropdown';
 import { LevelBadge } from '../components/LevelBadge';
 import { LoadState } from '../components/LoadState';
 import { MissingRoleState } from '../components/MissingRoleState';
@@ -29,18 +23,13 @@ interface AuditLogProps {
   session: SessionResponse;
 }
 
-interface Option {
-  value: string;
-  label: string;
-}
-
 const ALL = '';
 // Each tenant is asked for 25 events, so a page of 25 always comes from one request.
 const PAGE_SIZE = 25;
 const TYPING_DELAY_MS = 400;
 const COLUMNS = ['Timestamp', 'Tenant', 'Actor', 'Service', 'Action', 'Severity'];
 
-const anyOf = (label: string, values: readonly string[]): Option[] => [
+const anyOf = (label: string, values: readonly string[]): FilterOption[] => [
   { value: ALL, label },
   ...values.map((value) => ({ value, label: value })),
 ];
@@ -53,44 +42,6 @@ function formatTime(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-// A custom range's error shows only once both dates are entered.
-function selectRange(
-  preset: RangePreset,
-  rangeEnd: number,
-  from: string,
-  to: string,
-): { range?: AuditTimeRange; error?: string } {
-  if (preset !== 'custom') return { range: presetRange(preset, new Date(rangeEnd)) };
-  const custom = customRange(from, to);
-  return 'range' in custom ? custom : { error: from && to ? custom.error : undefined };
-}
-
-interface FilterDropdownProps {
-  name: string;
-  label: string;
-  value: string;
-  options: Option[];
-  onChange: (value: string) => void;
-}
-
-function FilterDropdown({ name, label, value, options, onChange }: FilterDropdownProps) {
-  return (
-    <GoabFormItem label={label}>
-      <GoabDropdown
-        name={name}
-        ariaLabel={label}
-        value={value}
-        width="12rem"
-        onChange={(detail) => onChange(detail.value ?? ALL)}
-      >
-        {options.map((option) => (
-          <GoabDropdownItem key={option.value} value={option.value} label={option.label} />
-        ))}
-      </GoabDropdown>
-    </GoabFormItem>
-  );
 }
 
 // audit-service matches exactly, so a typed name is looked up in its action catalog to know which filter it is.
@@ -172,7 +123,7 @@ export function AuditLog({ session }: AuditLogProps) {
   });
   const tenantNames = new Map(audit.tenants.map((t) => [t.id, t.name]));
   const failedNames = log.failedTenantIds.map((id) => tenantNames.get(id) ?? id);
-  const tenantOptions: Option[] = [
+  const tenantOptions: FilterOption[] = [
     { value: ALL, label: admin ? 'All tenants' : 'All my tenants' },
     ...audit.tenants.map((t) => ({ value: t.id, label: t.name })),
   ];
@@ -270,9 +221,9 @@ export function AuditLog({ session }: AuditLogProps) {
         )}
 
         <LoadState loading={log.loading}>
-          {log.rows.length === 0 ? (
-            <EmptyState icon="clipboard" heading="No audit events in this period" />
-          ) : (
+          {!query && <ChooseRangeState />}
+          {query && log.rows.length === 0 && <EmptyState icon="clipboard" heading="No audit events in this period" />}
+          {log.rows.length > 0 && (
             <>
               <GoabText tag="div" size="body-s" color="secondary" mt="none" mb="xs">
                 {`Showing ${log.rows.length} event${log.rows.length === 1 ? '' : 's'}${
