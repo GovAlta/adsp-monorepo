@@ -98,6 +98,7 @@ describe('KeycloakRealmService', () => {
     keycloakClientMock.clients.update.mockReset();
     keycloakClientMock.clients.find.mockReset();
     keycloakClientMock.clients.del.mockReset();
+    Object.values(loggerMock).forEach((log: jest.Mock) => log.mockClear());
   });
 
   it('can be created', () => {
@@ -131,7 +132,9 @@ describe('KeycloakRealmService', () => {
 
     it('can return false for delete realm error', async () => {
       keycloakClientMock.clients.find.mockResolvedValueOnce([{ id: 'broker-123', clientId: brokerClientId }]);
-      keycloakClientMock.realms.del.mockRejectedValueOnce(new Error('oh noes!'));
+      keycloakClientMock.realms.del.mockRejectedValueOnce(
+        Object.assign(new Error('oh noes!'), { responseData: { error: 'unknown_error' } }),
+      );
 
       const deleted = await service.deleteRealm(tenant);
       expect(deleted).toBeFalsy();
@@ -140,6 +143,25 @@ describe('KeycloakRealmService', () => {
       expect(keycloakClientMock.clients.find).toHaveBeenCalledWith(expect.objectContaining({ realm: 'core' }));
       expect(keycloakClientMock.clients.del).toHaveBeenCalledWith(
         expect.objectContaining({ realm: 'core', id: 'broker-123' }),
+      );
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to delete realm '${tenant.realm}': oh noes! — KC: {"error":"unknown_error"}`,
+        { context: 'RealmService' },
+      );
+    });
+
+    it('can return false and log when the admin client cannot be created', async () => {
+      const failingService = new KeycloakRealmServiceImpl(loggerMock, 'https://access-service', 'core', () =>
+        Promise.reject(new Error('invalid_client')),
+      );
+
+      await expect(failingService.deleteRealm(tenant)).resolves.toBe(false);
+
+      expect(keycloakClientMock.clients.del).not.toHaveBeenCalled();
+      expect(keycloakClientMock.realms.del).not.toHaveBeenCalled();
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to get an admin client to delete realm '${tenant.realm}': invalid_client`,
+        { context: 'RealmService' },
       );
     });
 
@@ -174,6 +196,10 @@ describe('KeycloakRealmService', () => {
       expect(keycloakClientMock.clients.find).toHaveBeenCalledWith(expect.objectContaining({ realm: 'core' }));
       expect(keycloakClientMock.clients.del).toHaveBeenCalledWith(
         expect.objectContaining({ realm: 'core', id: 'broker-123' }),
+      );
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to delete IdP broker client of realm '${tenant.realm}': oh noes!`,
+        { context: 'RealmService' },
       );
     });
 
@@ -228,6 +254,26 @@ describe('KeycloakRealmService', () => {
 
       await expect(service.disableRealm(tenant)).rejects.toThrow('oh noes!');
       expect(keycloakClientMock.clients.update).not.toHaveBeenCalled();
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to disable realm '${tenant.realm}' at step 'update realm': oh noes!`,
+        { context: 'RealmService' },
+      );
+    });
+
+    it('can log the Keycloak response and throw for broker client update error', async () => {
+      const error = Object.assign(new Error('Request failed with status code 403'), {
+        responseData: { error: 'unknown_error' },
+      });
+      keycloakClientMock.clients.find.mockResolvedValueOnce([{ id: 'broker-123', clientId: brokerClientId }]);
+      keycloakClientMock.clients.update.mockRejectedValueOnce(error);
+
+      await expect(service.disableRealm(tenant)).rejects.toBe(error);
+      expect(keycloakClientMock.realms.update).toHaveBeenCalledWith({ realm: tenant.realm }, { enabled: false });
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to disable realm '${tenant.realm}' at step 'update IdP broker client': ` +
+          'Request failed with status code 403 — KC: {"error":"unknown_error"}',
+        { context: 'RealmService' },
+      );
     });
   });
 
@@ -970,6 +1016,10 @@ describe('KeycloakRealmService', () => {
 
         await expect(service.createRealm([], newRealm)).rejects.toThrow('forbidden');
         expect(tenantAdminScope.clients.withScopes).not.toHaveBeenCalled();
+        expect(loggerMock.error).toHaveBeenCalledWith(
+          `Failed to create realm '${newRealm.realm}' at step 'create realm admin scope': forbidden`,
+          { context: 'RealmService' },
+        );
       });
     });
 
