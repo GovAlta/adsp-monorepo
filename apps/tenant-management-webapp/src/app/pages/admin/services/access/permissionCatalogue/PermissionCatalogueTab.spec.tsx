@@ -15,6 +15,7 @@ const change = (testId: string, value: string) =>
   fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
 const rows = () => document.querySelectorAll('[data-testid^="permission-row-"]');
 const click = (testId: string) => fireEvent(goaElement(testId), new CustomEvent('_click'));
+const fieldError = (testId: string) => goaElement(testId).closest('goa-form-item')?.getAttribute('error');
 const store = configureStore([])({ session: { indicator: { show: false } } });
 const renderTab = (api: PermissionCatalogueApi, onSignIn?: () => void) =>
   render(
@@ -201,12 +202,43 @@ describe('PermissionCatalogueTab', () => {
       change('endpoint-method-0', 'GET');
       click('permission-save');
 
-      expect(
-        await screen.findByText(
-          "GET /form/v1/forms on urn:ads:platform:form-service is in both 'form.read' and 'form.create'.",
+      await waitFor(() =>
+        expect(fieldError('endpoint-method-0')).toBe(
+          "Endpoint 1: GET /form/v1/forms on urn:ads:platform:form-service is in both 'form.read' and 'form.create'.",
         ),
-      ).toBeTruthy();
+      );
       expect(api.save).not.toHaveBeenCalled();
+    });
+
+    it('shows the required fields of a new permission on the fields', async () => {
+      const api = createApi();
+      renderTab(api);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+      click('add-permission');
+      await waitFor(() => expect(goaElement('permission-modal')).toBeTruthy());
+
+      change('permission-id', 'form.archive');
+      click('permission-save');
+
+      await waitFor(() => expect(fieldError('permission-name')).toBe("'name' is required."));
+      expect(fieldError('permission-id')).toBeNull();
+      expect(fieldError('endpoint-path-0')).toBe("Endpoint 1: 'path' is required.");
+      expect(goaElement('catalogue-save-error')).toBeNull();
+      expect(api.save).not.toHaveBeenCalled();
+    });
+
+    it('shows the required fields of a new group on the fields', async () => {
+      const api = createApi();
+      renderTab(api);
+      await waitFor(() => expect(rows()).toHaveLength(23));
+      click('add-group');
+      await waitFor(() => expect(goaElement('group-modal')).toBeTruthy());
+
+      click('group-save');
+
+      await waitFor(() => expect(fieldError('group-name')).toBe("'name' is required."));
+      expect(fieldError('group-service')).toBe("'service' is required.");
+      expect(goaElement('catalogue-save-error')).toBeNull();
     });
 
     it('saves with the loaded revision and without lastChange', async () => {
