@@ -10,7 +10,7 @@ which keeps their session and forwards their core realm token with each `/api` r
 - The forwarded token is verified against the core realm's signing keys (`src/auth.ts`); a request without one is
   anonymous, and an invalid one gets 401.
 - Routes that read data across tenants also need a platform role (`requirePlatformRole` in `src/access.ts`). The Audit
-  Log routes need the platform admin role (`requirePlatformAdmin`).
+  Log and Event Logs routes need the platform admin role (`requirePlatformAdmin`).
 
 ## Audit Log
 
@@ -29,6 +29,23 @@ own token for each tenant, through Token Handler's `audit-service` target.
   accounts by service name; never the name typed into a failed sign-in).
 - audit-service is called with axios, not the built-in `fetch`: Node's bundled undici before 7.30.4 can crash the
   process when a server closes a response it has paused.
+
+## Event Logs
+
+Platform admins read every tenant's event log through this route. Everyone else reads it in the app, with their own
+token for each tenant, through Token Handler's `value-service` target.
+
+| Route                    | Purpose                                                                                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `POST /api/events/pages` | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50 |
+
+- It reads value-service's event log with the service account, which needs the core `value-reader` role of
+  `urn:ads:platform:value-service`, and calls it with axios for the same reason as the Audit Log.
+- The query takes `occurredFrom` and `occurredTo` (at most 31 days apart), and optionally the event's `namespace` and
+  `name` and a `correlationId`.
+- Each tenant read is recorded as `tenant-data.viewed` in that tenant. A refused request is recorded once, in the first
+  tenant it names.
+- Events are returned with only the timestamp, service, event name and correlation ID, never the payload.
 
 ## Announcements and broadcasts
 
@@ -63,7 +80,7 @@ separately in each environment.
 | Save announcements and broadcast records | `urn:ads:platform:configuration-service` | `configuration-admin` |
 | Register the broadcast notification type | `urn:ads:platform:configuration-service` | `configuration-admin` |
 | Send a broadcast                         | `urn:ads:platform:event-service`         | `event-sender`        |
-| Read delivery status                     | `urn:ads:platform:value-service`         | `value-reader`        |
+| Read delivery status and Event Logs      | `urn:ads:platform:value-service`         | `value-reader`        |
 
 ## Configuration
 

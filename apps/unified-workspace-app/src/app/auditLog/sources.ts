@@ -10,7 +10,7 @@ import type {
 } from './types';
 
 const ADMIN_TENANTS_PER_REQUEST = 100;
-const CONCURRENT_TENANT_READS = 4;
+export const CONCURRENT_TENANT_READS = 4;
 
 interface AuditServiceEvent {
   id: string;
@@ -43,7 +43,7 @@ type AdminPage =
   | { tenantId: string; status: 'ok'; events?: Array<Omit<AuditRow, 'tenantId'>>; next?: string }
   | { tenantId: string; status: 'error' };
 
-async function mapWithLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapWithLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
   const worker = async () => {
@@ -128,13 +128,17 @@ async function readAdminBatch(
   }
 }
 
-export const adminSource: AuditSource = async (requests, query, top, signal) => {
-  const batches: TenantPageRequest[][] = [];
-  for (let i = 0; i < requests.length; i += ADMIN_TENANTS_PER_REQUEST) {
-    batches.push(requests.slice(i, i + ADMIN_TENANTS_PER_REQUEST));
+// The workspace service reads at most 100 tenants per request.
+export function inAdminBatches<T>(items: T[]): T[][] {
+  const batches: T[][] = [];
+  for (let i = 0; i < items.length; i += ADMIN_TENANTS_PER_REQUEST) {
+    batches.push(items.slice(i, i + ADMIN_TENANTS_PER_REQUEST));
   }
-  return (await Promise.all(batches.map((batch) => readAdminBatch(batch, query, top, signal)))).flat();
-};
+  return batches;
+}
+
+export const adminSource: AuditSource = async (requests, query, top, signal) =>
+  (await Promise.all(inAdminBatches(requests).map((batch) => readAdminBatch(batch, query, top, signal)))).flat();
 
 function mergeCatalogs(catalogs: AuditCatalog[]): AuditCatalog {
   const actionsByNamespace = new Map<string, Set<string>>();

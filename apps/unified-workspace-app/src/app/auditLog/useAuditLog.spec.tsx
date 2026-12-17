@@ -50,6 +50,27 @@ describe('useAuditLog', () => {
     expect(result.current.rows.map((r) => r.id)).toEqual(['new']);
   });
 
+  it('does not stay loading more when the query changes during a Load more', async () => {
+    let finishMore: (pages: TenantPage[]) => void = () => undefined;
+    const source = mockSource()
+      .mockResolvedValueOnce(page([row('e1', 9)], 'c2'))
+      .mockImplementationOnce(() => new Promise((resolve) => (finishMore = resolve)))
+      .mockResolvedValueOnce(page([row('new', 9)]));
+    const { result, rerender } = renderHook((props) => useAuditLog(props), {
+      initialProps: { tenants, source, query, pageSize: 1 },
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => result.current.loadMore());
+    expect(result.current.loadingMore).toBe(true);
+    rerender({ tenants, source, query: { ...query, severity: 'warning' }, pageSize: 1 });
+    await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['new']));
+    await act(async () => finishMore(page([row('late', 8)])));
+
+    expect(result.current.loadingMore).toBe(false);
+    expect(result.current.rows.map((r) => r.id)).toEqual(['new']);
+  });
+
   it('cancels the load it replaces', async () => {
     const source = mockSource()
       .mockImplementationOnce(() => new Promise(() => undefined))

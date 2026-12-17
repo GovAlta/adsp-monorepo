@@ -19,10 +19,14 @@ export interface AuditQuery extends AuditTimeRange {
   category?: string;
 }
 
-export interface AuditRow {
+// What the merge needs of a row; Audit Log and Event Logs each add their own fields.
+export interface LogRow {
   id: string;
   tenantId: string;
   occurredAt: string;
+}
+
+export interface AuditRow extends LogRow {
   namespace: string;
   action: string;
   severity: string;
@@ -34,16 +38,20 @@ export interface TenantPageRequest {
   after?: string;
 }
 
-export type TenantPage =
-  | { tenantId: string; status: 'ok'; rows: AuditRow[]; next?: string }
+export type LogPage<R extends LogRow> =
+  | { tenantId: string; status: 'ok'; rows: R[]; next?: string }
   | { tenantId: string; status: 'error' };
 
-export type AuditSource = (
+export type LogSource<R extends LogRow, Q> = (
   requests: TenantPageRequest[],
-  query: AuditQuery,
+  query: Q,
   top: number,
   signal?: AbortSignal,
-) => Promise<TenantPage[]>;
+) => Promise<Array<LogPage<R>>>;
+
+export type TenantPage = LogPage<AuditRow>;
+
+export type AuditSource = LogSource<AuditRow, AuditQuery>;
 
 // The services and action names audit-service knows of, to tell a typed service from a typed action.
 export type AuditCatalog = Array<{ namespace: string; actions: string[] }>;

@@ -62,8 +62,7 @@ const get = (role: PlatformRole, path: string) => request(createApp(signedInAs(r
 describe('cross-tenant reads', () => {
   it.each([
     '/api/audit/actions',
-    '/api/events/tenants',
-    '/api/events?tenant=r1',
+    '/api/events/pages',
     '/api/feedback/tenants',
     '/api/feedback?source=real&tenantRealm=r1',
     '/api/forms',
@@ -74,11 +73,9 @@ describe('cross-tenant reads', () => {
     expect(res.body.error).toBe('Platform admin role required.');
   });
 
-  it('gives an admin every tenant to choose from on Event Logs and Feedback', async () => {
-    const events = await get('admin', '/api/events/tenants');
+  it('gives an admin every tenant to choose from on Feedback', async () => {
     const feedback = await get('admin', '/api/feedback/tenants');
 
-    expect(events.body.tenants.map((t: { realm: string }) => t.realm)).toEqual(['r1', 'r2']);
     expect(feedback.body.tenants.map((t: { realm: string }) => t.realm)).toEqual(['r1', 'r2']);
   });
 
