@@ -71,7 +71,7 @@ The `<service>-direct` Service always selects the API pods of the service. The p
 
 The proxy listens on port 3333, and the lockdown NetworkPolicy lets traffic in on port 3333 only. So the API pods of each service listen on port 3333. The Service sends traffic to port 3333, or to the port name `http`, which is port 3333 on the proxy pods. The test `src/deploymentConfig.spec.ts` checks the parameters, the Services and the port for each service in a host table.
 
-Only file-service sets these parameters in its environment files. The other services use the defaults.
+In dev, all 7 services set `SERVICE_TARGET=adsp-proxy` in their environment files, and only file-service also sets `PROXY_LOCK=on`. In UAT, only file-service sets the two parameters. In production, all services use the defaults.
 
 The proxy supports these combinations:
 
