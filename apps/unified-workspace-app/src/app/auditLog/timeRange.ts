@@ -38,3 +38,15 @@ export function customRange(from: string, to: string): { range: AuditTimeRange }
   }
   return { range: { occurredFrom: start.toISOString(), occurredTo: end.toISOString() } };
 }
+
+// A custom range's error shows only once both dates are entered.
+export function selectRange(
+  preset: RangePreset,
+  rangeEnd: number,
+  from: string,
+  to: string,
+): { range?: AuditTimeRange; error?: string } {
+  if (preset !== 'custom') return { range: presetRange(preset, new Date(rangeEnd)) };
+  const custom = customRange(from, to);
+  return 'range' in custom ? custom : { error: from && to ? custom.error : undefined };
+}

@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createAuditMerge } from './merge';
-import type { AuditQuery, AuditRow, AuditSource, AuditTenant } from './types';
+import type { AuditBatch } from './merge';
+import type { AuditQuery, AuditRow, AuditTenant, LogRow, LogSource } from './types';
 
-export interface AuditLogOptions {
+export interface AuditLogOptions<R extends LogRow = AuditRow, Q = AuditQuery> {
   tenants: AuditTenant[];
-  source: AuditSource;
-  query: AuditQuery | null;
+  source: LogSource<R, Q>;
+  query: Q | null;
   pageSize: number;
 }
 
-export interface AuditLogState {
-  rows: AuditRow[];
+export interface AuditLogState<R extends LogRow = AuditRow> {
+  rows: R[];
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -19,16 +20,21 @@ export interface AuditLogState {
   reload: () => void;
 }
 
-type Merge = ReturnType<typeof createAuditMerge>;
+type Merge<R extends LogRow> = { take(count: number): Promise<AuditBatch<R>> };
 
-export function useAuditLog({ tenants, source, query, pageSize }: AuditLogOptions): AuditLogState {
-  const [rows, setRows] = useState<AuditRow[]>([]);
+export function useAuditLog<R extends LogRow = AuditRow, Q = AuditQuery>({
+  tenants,
+  source,
+  query,
+  pageSize,
+}: AuditLogOptions<R, Q>): AuditLogState<R> {
+  const [rows, setRows] = useState<R[]>([]);
   const [loading, setLoading] = useState(query !== null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [failedTenantIds, setFailedTenantIds] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
-  const current = useRef<Merge | null>(null);
+  const current = useRef<Merge<R> | null>(null);
   const latest = useRef({ tenants, query });
   latest.current = { tenants, query };
   const tenantKey = tenants.map((t) => t.id).join(',');
@@ -39,6 +45,7 @@ export function useAuditLog({ tenants, source, query, pageSize }: AuditLogOption
     setRows([]);
     setHasMore(false);
     setFailedTenantIds([]);
+    setLoadingMore(false);
     if (selectedQuery === null) {
       current.current = null;
       setLoading(false);

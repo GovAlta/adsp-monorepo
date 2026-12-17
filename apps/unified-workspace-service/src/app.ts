@@ -69,7 +69,7 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   app.use('/api/forms', requirePlatformAdmin, createFormsRouter());
   app.use(
     '/api/events',
-    requirePlatformAdminAudited(recordAccess, 'event-logs', tenantInQuery('tenant')),
+    requirePlatformAdminAudited(recordAccess, 'event-logs', firstTenantInBody),
     createEventsRouter(recordAccess),
   );
   app.use('/api/services/adoption', adoptionScanRateLimit);
