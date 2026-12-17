@@ -178,6 +178,7 @@ async function initializeApp() {
       clientId: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID,
       scopePrefix: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX,
     },
+    realmAdminScoped: environment.KEYCLOAK_TENANT_REALM_ADMIN_SCOPED_ENABLED,
   });
   const membershipReader = environment.TENANT_MEMBERSHIP_READER_CLIENT_SECRET
     ? createKeycloakMembershipReader({

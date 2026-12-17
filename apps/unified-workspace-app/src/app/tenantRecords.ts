@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTenantConnections } from './TenantConnectionsContext';
 import { responseFailure } from './apiError';
 import { fetchPerTenant, type TenantFailure } from './tenantFetchAll';
 import { tenantFetch } from './tokenHandler';
-import { useApi, type ApiState } from './useApi';
+import { useApi } from './useApi';
 
-export const AUDIT_READER_ROLE = 'urn:ads:platform:audit-service:audit-reader';
 export const VALUE_READER_ROLE = 'urn:ads:platform:value-service:value-reader';
 export const FEEDBACK_READER_ROLE = 'urn:ads:platform:feedback-service:feedback-reader';
 export const FORM_ADMIN_ROLE = 'urn:ads:platform:form-service:form-admin';
@@ -34,98 +33,6 @@ export function useReaderTenants(role: string, enabled: boolean) {
     error: tenantsApi.error,
     missingRole: enabled && !tenantsApi.loading && !tenantsApi.error && tenants.length === 0,
   };
-}
-
-export interface AuditRow {
-  id: string;
-  tenant: string;
-  tenantName: string;
-  actor: string;
-  service: string;
-  action: string;
-  level: string;
-  severity: string;
-  status: string;
-  category: string;
-  timestamp: string;
-}
-
-interface RawAuditEvent {
-  id: string;
-  namespace: string;
-  occurredAt: string;
-  action: string;
-  category: string;
-  status: string;
-  severity: string;
-  actor?: { id?: string };
-}
-
-function auditLevel({ severity, status }: RawAuditEvent): string {
-  if (severity === 'critical' || status === 'failure') return 'error';
-  return severity === 'warn' || severity === 'warning' ? 'warn' : 'info';
-}
-
-export async function fetchAuditRows(
-  tenants: ReaderTenant[],
-  { top, namespace }: { top: number; namespace?: string },
-): Promise<{ rows: AuditRow[]; failures: TenantFailure[] }> {
-  const params = new URLSearchParams({ top: String(top) });
-  if (namespace) params.set('namespace', namespace);
-  const outcomes = await Promise.all(
-    tenants.map((tenant) =>
-      fetchPerTenant([tenant], 'audit-service', `/audit/v1/events?${params}`, async (res) => {
-        const { results } = (await res.json()) as { results?: RawAuditEvent[] };
-        return (results ?? []).map(
-          (event): AuditRow => ({
-            id: event.id,
-            tenant: tenant.realm,
-            tenantName: tenant.name,
-            actor: event.actor?.id ?? 'system',
-            service: event.namespace,
-            action: event.action,
-            level: auditLevel(event),
-            severity: event.severity,
-            status: event.status,
-            category: event.category,
-            timestamp: event.occurredAt,
-          }),
-        );
-      }),
-    ),
-  );
-  const rows = outcomes
-    .flatMap((outcome) => outcome.results)
-    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  return { rows, failures: outcomes.flatMap((outcome) => outcome.failures) };
-}
-
-export function useRecentAudit(admin: boolean, operator: boolean, top: number): ApiState<{ events?: AuditRow[] }> {
-  const adminApi = useApi<{ events?: AuditRow[] }>(admin ? `/api/audit?source=real&top=${top}` : null);
-  const reader = useReaderTenants(AUDIT_READER_ROLE, operator);
-  const [rows, setRows] = useState<AuditRow[]>([]);
-  const [fetching, setFetching] = useState(operator);
-  const [error, setError] = useState<string | null>(null);
-  const [version, setVersion] = useState(0);
-
-  useEffect(() => {
-    if (!operator || reader.loading) return;
-    let active = true;
-    setFetching(true);
-    setError(null);
-    fetchAuditRows(reader.connected, { top })
-      .then((result) => active && setRows(result.rows.slice(0, top)))
-      .catch((e: Error) => active && setError(e.message))
-      .finally(() => active && setFetching(false));
-    return () => {
-      active = false;
-    };
-  }, [operator, reader.loading, reader.connected, top, version]);
-
-  const reload = useCallback(() => setVersion((current) => current + 1), []);
-
-  if (!operator) return adminApi;
-  return { data: { events: rows }, loading: reader.loading || fetching, error: reader.error ?? error, reload };
 }
 
 export interface EventRecord {

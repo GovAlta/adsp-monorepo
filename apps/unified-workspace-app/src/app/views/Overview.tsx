@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   GoabBadge,
   GoabButton,
@@ -7,7 +8,10 @@ import {
   GoabNotification,
   GoabText,
 } from '@abgov/react-components';
-import { isPlatformAdmin, isPlatformUser } from '../access';
+import { isPlatformUser } from '../access';
+import { presetRange } from '../auditLog/timeRange';
+import { useAuditLog } from '../auditLog/useAuditLog';
+import { useAuditTenants } from '../auditLog/useAuditTenants';
 import { EmptyState } from '../components/EmptyState';
 import { LevelBadge } from '../components/LevelBadge';
 import { LoadState } from '../components/LoadState';
@@ -15,7 +19,7 @@ import { StatTile } from '../components/StatTile';
 import { StatusBadge } from '../components/StatusBadge';
 import { formatRelativeTime } from '../format';
 import { useLinks } from '../links';
-import { useRecentAudit } from '../tenantRecords';
+import { visibleSections } from '../shells/sections';
 import { roleLabel } from '../tenantRoles';
 import type { SessionResponse } from '../types';
 import type { ApiState } from '../useApi';
@@ -48,6 +52,7 @@ const TENANT_PREVIEW_COUNT = 6;
 // Wide enough for a realm ID (a UUID) on one line, so every tenant card is the same height.
 const TENANT_CARD_MIN_WIDTH = '21rem';
 const ANNOUNCEMENT_PREVIEW_COUNT = 3;
+const RECENT_ACTIVITY_COUNT = 10;
 
 function metric(api: ApiState<unknown>, value: number): { value: string | number; loading: boolean } {
   return { value: api.error ? '–' : value, loading: api.loading };
@@ -91,13 +96,21 @@ export function Overview({ session }: OverviewProps) {
   const firstName = (session.user?.name || session.user?.email || '').split(/[\s@]/)[0];
 
   const tenantsApi = useApi<{ tenants?: RealTenant[] }>('/api/tenants?pageSize=1000');
-  const eventsApi = useRecentAudit(isPlatformAdmin(session), platformUser && !isPlatformAdmin(session), 10);
   const servicesApi = useApi<{ services?: unknown[] }>('/api/discovery?source=real');
   const announcementsApi = useApi<{ announcements?: Announcement[] }>('/api/announcements');
+  const recentQuery = useMemo(() => presetRange('24h'), []);
+  const auditTenants = useAuditTenants(session, tenantsApi, { ownTenantsOnly: true });
+  const recent = useAuditLog({
+    tenants: auditTenants.tenants,
+    source: auditTenants.source,
+    query: auditTenants.loading ? null : recentQuery,
+    pageSize: RECENT_ACTIVITY_COUNT,
+  });
+  const auditTenantNames = new Map(auditTenants.tenants.map((t) => [t.id, t.name]));
+  const canOpenAuditLog = visibleSections(session).some((section) => section.hash === 'audit');
 
   const tenants = tenantsApi.data?.tenants ?? [];
   const myTenants = tenants.filter((t) => t.roles);
-  const events = eventsApi.data?.events ?? [];
   const announcements = announcementsApi.data?.announcements ?? [];
   const criticalAnnouncements = announcements.filter((a) => a.priority === 'critical');
   const criticalCount = criticalAnnouncements.length;
@@ -225,11 +238,11 @@ export function Overview({ session }: OverviewProps) {
           <section>
             <SectionHeader
               title="Recent Activity"
-              href={platformUser ? '#audit' : undefined}
+              href={canOpenAuditLog ? '#audit' : undefined}
               linkLabel="Full audit log"
             />
-            <LoadState loading={eventsApi.loading} error={eventsApi.error} onRetry={eventsApi.reload}>
-              {events.length === 0 ? (
+            <LoadState loading={auditTenants.loading || recent.loading}>
+              {recent.rows.length === 0 ? (
                 <GoabContainer type="non-interactive">
                   <EmptyState
                     icon="pulse"
@@ -250,19 +263,19 @@ export function Overview({ session }: OverviewProps) {
               ) : (
                 <GoabContainer type="non-interactive" padding="compact">
                   <ul className="activity-list">
-                    {events.map((event) => (
-                      <li key={event.id} className="activity-list__item">
-                        <LevelBadge level={event.level} />
+                    {recent.rows.map((row) => (
+                      <li key={`${row.tenantId}:${row.id}`} className="activity-list__item">
+                        <LevelBadge level={row.severity} />
                         <div className="activity-list__text">
                           <GoabText tag="div" size="body-s" mt="none" mb="none">
-                            <strong>{event.tenantName}</strong> · {event.action}
+                            <strong>{auditTenantNames.get(row.tenantId) ?? row.tenantId}</strong> · {row.action}
                           </GoabText>
                           <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
-                            {event.actor} · {event.service}
+                            {row.namespace}
                           </GoabText>
                         </div>
                         <GoabText tag="span" size="body-xs" color="secondary" mt="none" mb="none">
-                          {formatRelativeTime(event.timestamp)}
+                          {formatRelativeTime(row.occurredAt)}
                         </GoabText>
                       </li>
                     ))}

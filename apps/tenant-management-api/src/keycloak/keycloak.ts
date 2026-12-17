@@ -32,9 +32,12 @@ import {
   TENANT_METRICS_GATEWAY_SERVICE_CLIENT,
 } from './configuration';
 import { IdentityProviderResponse } from './type';
+import { ScopeDefinition, ScopedClientFactory, ScopeManager } from './realm-scope';
 
 const LOG_CONTEXT = { context: 'RealmService' };
 export const DEFAULT_IDP_NAME = 'goa-ad';
+// Predefined scope in tenant-realm-admin-scopes.ts with every role of the tenant realm.
+const REALM_SCOPE = 'realm-{realm}-all';
 
 // Services whose client and roles every new realm gets, even though the service doesn't register them.
 const BUILT_IN_SERVICE_CLIENTS: ServiceClient[] = [TENANT_METRICS_GATEWAY_SERVICE_CLIENT];
@@ -55,6 +58,14 @@ interface RealmScopeClient {
   createAdminClient?: () => Promise<KeycloakAdminClient>;
 }
 
+// Per-realm scopes of the tenant realm admin; with them, realm operations use a token for that realm only.
+export interface TenantAdminScope {
+  clients: ScopedClientFactory;
+  scopes: ScopeManager;
+  definitionsFor: (scopeNames: string[], realm: string) => ScopeDefinition[];
+  allDefinitionsFor: (realm: string) => ScopeDefinition[];
+}
+
 export class KeycloakRealmServiceImpl implements RealmService {
   constructor(
     private logger: Logger,
@@ -68,7 +79,27 @@ export class KeycloakRealmServiceImpl implements RealmService {
     private membershipReader?: RealmScopeClient,
     // The service account that creates initial access tokens for registering the workspace client; scopes as above.
     private workspaceRegistrar?: RealmScopeClient,
+    private tenantAdminScope?: TenantAdminScope,
   ) {}
+
+  // The management realm is covered by the tenant realm admin's default scope.
+  private async realmAdminClient(realm: string, ...scopeNames: string[]): Promise<KeycloakAdminClient> {
+    if (!this.tenantAdminScope || realm === this.managementRealm) {
+      return this.createAdminClient();
+    }
+    return this.tenantAdminScope.clients.withScopes(...this.tenantAdminScope.definitionsFor(scopeNames, realm));
+  }
+
+  private async removeTenantAdminScopes(realm: string): Promise<void> {
+    if (!this.tenantAdminScope) {
+      return;
+    }
+    try {
+      await this.tenantAdminScope.scopes.remove(...this.tenantAdminScope.allDefinitionsFor(realm));
+    } catch (err) {
+      this.logger.warn(`Failed to delete the scopes of realm '${realm}': ${err}`, LOG_CONTEXT);
+    }
+  }
 
   private brokerClientName(realm: string): string {
     return `broker-${realm}`;
@@ -640,7 +671,12 @@ export class KeycloakRealmServiceImpl implements RealmService {
 
     // Re-authenticate the admin client. This is necessary because the original access token does not include access
     // to the new realm that was just created.
-    client = await this.createAdminClient();
+    if (this.tenantAdminScope) {
+      for (const definition of this.tenantAdminScope.definitionsFor([REALM_SCOPE], realm)) {
+        await this.tenantAdminScope.scopes.ensure(definition);
+      }
+    }
+    client = await this.realmAdminClient(realm, REALM_SCOPE);
 
     // Find the tenant admin role
     const tenantServiceClient = (
@@ -739,7 +775,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
     }
 
     this.logger.info(`${enabled ? 'Enabling' : 'Disabling'} realm '${realm}'...`, LOG_CONTEXT);
-    const client = await this.createAdminClient();
+    const client = await this.realmAdminClient(realm, REALM_SCOPE);
     await client.realms.update({ realm }, { enabled });
 
     // The broker client in the management realm is what allows sign in to the tenant realm through core.
@@ -759,13 +795,26 @@ export class KeycloakRealmServiceImpl implements RealmService {
 
     const client = await this.createAdminClient();
     const brokerDeleted = await this.deleteKeycloakBrokerClient(client, realm);
-    const realmDeleted = await this.deleteKeycloakRealm(client, realm);
+    // Without a realm token, a realm that is already gone still gets its 404.
+    const realmClient = await this.realmAdminClient(realm, REALM_SCOPE).catch((err) => {
+      this.logger.warn(`Failed to get a token for realm '${realm}': ${err}`, LOG_CONTEXT);
+      return client;
+    });
+    const realmDeleted = await this.deleteKeycloakRealm(realmClient, realm);
+    if (realmDeleted) {
+      await this.removeTenantAdminScopes(realm);
+    }
 
     return brokerDeleted && realmDeleted;
   }
 
+  async findRealmRoles(realm: string): Promise<RoleRepresentation[]> {
+    const client = await this.realmAdminClient(realm, REALM_SCOPE);
+    return client.roles.find({ realm });
+  }
+
   async findUserId(realm: string, email: string): Promise<string> {
-    const client = await this.createAdminClient();
+    const client = await this.realmAdminClient(realm, REALM_SCOPE);
     const url = `${this.keycloakRootUrl}/auth/admin/realms/${realm}/users`;
     const headers = {
       Authorization: `Bearer ${client.accessToken}`,
@@ -810,7 +859,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
   }
 
   async deleteUserIdp(userId: string, realm, idpName = 'goa-ad') {
-    const client = await this.createAdminClient();
+    const client = await this.realmAdminClient(realm, REALM_SCOPE);
     const deleteGoAIdPUrl = `${this.keycloakRootUrl}/auth/admin/realms/${encodeURIComponent(realm)}/users/${encodeURIComponent(
       userId,
     )}/federated-identity/${encodeURIComponent(idpName)}`;

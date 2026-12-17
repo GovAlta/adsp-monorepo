@@ -227,6 +227,38 @@ describe('Mongo: Tenant', () => {
       expect(names(results)).toEqual(['Archived']);
     });
 
+    it('can find tenants in any of several statuses', async () => {
+      expect(names(await repo.find({ statusIn: ['provisioning', 'archived'] }))).toEqual([
+        'Archived',
+        'Newly archived',
+        'Provisioning',
+      ]);
+    });
+
+    it('can find tenants of every status', async () => {
+      expect(names(await repo.find({ statusIn: ['provisioning', 'active', 'archived'] }))).toEqual([
+        'Active',
+        'Archived',
+        'Newly archived',
+        'Provisioning',
+      ]);
+    });
+
+    it('includes a legacy tenant with no stored status only when the statuses include active', async () => {
+      const { insertedId } = await connection.collection('tenants').insertOne({
+        name: 'Legacy',
+        realm: 'realm-l',
+        adminEmail: 'l@example.ca',
+      });
+
+      const withActive = await repo.find({ statusIn: ['active', 'provisioning'] });
+      const withoutActive = await repo.find({ statusIn: ['provisioning'] });
+      await repo.delete(`${insertedId}`);
+
+      expect(withActive.map((result) => result.name)).toEqual(expect.arrayContaining(['Legacy', 'Active']));
+      expect(withoutActive.map((result) => result.name)).not.toContain('Legacy');
+    });
+
     it('can save archive and restore of a tenant', async () => {
       const [tenant] = await repo.find({ nameEquals: 'Active' });
 

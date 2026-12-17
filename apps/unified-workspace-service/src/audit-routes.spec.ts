@@ -56,26 +56,27 @@ beforeEach(() => {
 
 describe('denied reads of tenant data', () => {
   const deniedReads = [
-    ['/api/audit?source=real&tenant=r1', 'audit-log'],
     ['/api/events?tenant=r1', 'event-logs'],
     ['/api/feedback?source=real&tenantRealm=r1', 'feedback'],
   ];
 
-  it.each(deniedReads.flatMap(([path, page]) => [['none', path, page], ['operator', path, page]]))(
-    'records a failure in the named tenant for a %s user on %s',
-    async (role, path, page) => {
-      const recordAccess = jest.fn();
+  it.each(
+    deniedReads.flatMap(([path, page]) => [
+      ['none', path, page],
+      ['operator', path, page],
+    ]),
+  )('records a failure in the named tenant for a %s user on %s', async (role, path, page) => {
+    const recordAccess = jest.fn();
 
-      const res = await request(createApp(signedInAs(role as PlatformRole), recordAccess)).get(path);
+    const res = await request(createApp(signedInAs(role as PlatformRole), recordAccess)).get(path);
 
-      expect(res.status).toBe(403);
-      expect(recordAccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
-        tenantId: T1.id,
-        page,
-        status: 'failure',
-      });
-    },
-  );
+    expect(res.status).toBe(403);
+    expect(recordAccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
+      tenantId: T1.id,
+      page,
+      status: 'failure',
+    });
+  });
 
   it.each(['/api/events', '/api/events?tenant=unknown'])('records nothing for %s', async (path) => {
     const recordAccess = jest.fn();
@@ -105,41 +106,6 @@ describe('recorded reads of tenant data', () => {
     fetchMock = jest.spyOn(global, 'fetch');
   });
   afterEach(() => fetchMock.mockRestore());
-
-  it('records one Audit Log entry per tenant read, with its count, including empty ones', async () => {
-    fetchMock.mockImplementation((url: string) =>
-      Promise.resolve(json({ results: url.includes(encodeURIComponent(T1.id)) ? [{ id: 'e1', actor: {} }] : [] })),
-    );
-    const recordAccess = jest.fn();
-
-    await request(createApp(signedInAs('admin'), recordAccess)).get('/api/audit?source=real&tenant=all');
-
-    expect(recordAccess).toHaveBeenCalledTimes(2);
-    expect(recordAccess).toHaveBeenCalledWith(expect.anything(), {
-      tenantId: T1.id,
-      page: 'audit-log',
-      status: 'success',
-      recordCount: 1,
-    });
-    expect(recordAccess).toHaveBeenCalledWith(expect.anything(), {
-      tenantId: T2.id,
-      page: 'audit-log',
-      status: 'success',
-      recordCount: 0,
-    });
-  });
-
-  it('does not record an Audit Log tenant whose read failed', async () => {
-    fetchMock.mockImplementation((url: string) =>
-      Promise.resolve(url.includes(encodeURIComponent(T1.id)) ? json({}, 500) : json({ results: [] })),
-    );
-    const recordAccess = jest.fn();
-
-    await request(createApp(signedInAs('admin'), recordAccess)).get('/api/audit?source=real&tenant=all');
-
-    expect(recordAccess).toHaveBeenCalledTimes(1);
-    expect(recordAccess).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tenantId: T2.id }));
-  });
 
   it('records an Event Logs read in the chosen tenant', async () => {
     fetchMock.mockResolvedValue(json({ 'event-service': { event: [{ timestamp: '2026-12-11T00:00:00Z' }] } }));

@@ -1,7 +1,7 @@
 import * as express from 'express';
 import type { RequestHandler } from 'express';
 import * as request from 'supertest';
-import { adspGet, adspPatch, adspPost } from '../adsp/client';
+import { adspGet, adspPatch, adspPost, getServiceToken } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
 import { testUser } from '../testing';
 import { broadcastNotificationType } from './broadcast';
@@ -9,6 +9,7 @@ import { createAnnouncementsRouter } from './router';
 
 jest.mock('../adsp/client', () => ({
   ...jest.requireActual('../adsp/client'),
+  getServiceToken: jest.fn().mockResolvedValue('service-token'),
   adspGet: jest.fn(),
   adspPatch: jest.fn(),
   adspPost: jest.fn(),
@@ -149,7 +150,7 @@ describe('announcements router broadcast', () => {
             }),
           },
         },
-        'user-token',
+        'service-token',
       );
     });
 
@@ -160,7 +161,7 @@ describe('announcements router broadcast', () => {
       expect((event as { payload: object }).payload).toHaveProperty(broadcastNotificationType.addressPath);
     });
 
-    it('sends one event per tenant with an admin email, as the admin', async () => {
+    it('sends one event per tenant with an admin email, as the service account', async () => {
       const res = await request(createApp()).post('/api/announcements/ann-1/broadcast').send({ tenantIds: 'all' });
 
       expect(res.status).toBe(201);
@@ -182,8 +183,17 @@ describe('announcements router broadcast', () => {
             sentBy: { name: 'Pat Admin', email: 'pat@gov.ab.ca' },
           },
         }),
-        'user-token',
+        'service-token',
       );
+    });
+
+    it('lets a platform operator broadcast without any elevated token of their own', async () => {
+      const res = await request(createApp('operator'))
+        .post('/api/announcements/ann-1/broadcast')
+        .send({ tenantIds: 'all' });
+
+      expect(res.status).toBe(201);
+      jest.mocked(adspPost).mock.calls.forEach(([, , token]) => expect(token).toBe('service-token'));
     });
 
     it('reports tenants without an admin email as skipped', async () => {
@@ -313,10 +323,10 @@ describe('announcements router broadcast', () => {
       ]);
     });
 
-    it('reads the tenants with the admin token and does not let them be cached', async () => {
+    it('reads the tenants with the service account token and does not let them be cached', async () => {
       const res = await request(createApp()).get('/api/announcements/broadcast-tenants');
 
-      expect(adspGet).toHaveBeenCalledWith('https://tenant-service-v2.example/tenants', 'user-token');
+      expect(adspGet).toHaveBeenCalledWith('https://tenant-service-v2.example/tenants', 'service-token');
       expect(res.headers['cache-control']).toBe('no-store');
     });
 
@@ -416,7 +426,7 @@ describe('announcements router broadcast', () => {
       ]);
     });
 
-    it('queries the event log as the admin, in the tenant the notification was sent for', async () => {
+    it('queries the event log as the service account, in the tenant the notification was sent for', async () => {
       await sendBroadcast();
 
       await request(createApp()).get('/api/announcements/ann-1/broadcast-status');
@@ -428,10 +438,10 @@ describe('announcements router broadcast', () => {
       const params = new URL(url as string).searchParams;
       expect(params.get('tenantId')).toBe(tenants[0].id);
       expect(params.get('correlationId')).toBe(`ann-1:${tenants[0].id}`);
-      expect(jest.mocked(adspGet).mock.calls.find(([called]) => called === url)?.[1]).toBe('user-token');
+      expect(jest.mocked(adspGet).mock.calls.find(([called]) => called === url)?.[1]).toBe('service-token');
     });
 
-    it('points to the value-reader role when the event log refuses the admin', async () => {
+    it('points to the value-reader role when the event log refuses the service account', async () => {
       await sendBroadcast();
       const read = jest.mocked(adspGet).getMockImplementation() as (url: string) => Promise<unknown>;
       jest.mocked(adspGet).mockImplementation(async (url: string) => {
@@ -455,6 +465,42 @@ describe('announcements router broadcast', () => {
         .mocked(adspGet)
         .mock.calls.filter(([called]) => called.includes(encodeURIComponent(tenants[2].id)));
       expect(eventLogReads).toHaveLength(0);
+    });
+  });
+
+  describe('writing announcements', () => {
+    const configurationWrites = () =>
+      jest.mocked(adspPatch).mock.calls.filter(([url]) => url.endsWith('/unified-workspace-service/announcements'));
+
+    it('registers the announcements for anonymous read with the service account token', async () => {
+      await request(createApp('operator')).post('/api/announcements').send({ title: 't', body: 'b' });
+
+      const registration = jest
+        .mocked(adspPatch)
+        .mock.calls.find(([url]) => url.endsWith('/configuration/platform/configuration-service'));
+      expect(registration?.[2]).toBe('service-token');
+    });
+
+    it.each([
+      ['creates', (app: express.Express) => request(app).post('/api/announcements').send({ title: 't', body: 'b' })],
+      [
+        'updates',
+        (app: express.Express) => request(app).put('/api/announcements/ann-1').send({ title: 't', body: 'b' }),
+      ],
+      ['deletes', (app: express.Express) => request(app).delete('/api/announcements/ann-1')],
+    ])('%s an announcement with the service account token', async (_name, send) => {
+      await send(createApp('operator'));
+
+      expect(getServiceToken).toHaveBeenCalled();
+      expect(configurationWrites()).toHaveLength(1);
+      expect(configurationWrites()[0][2]).toBe('service-token');
+    });
+
+    it('does not write anything for a user without a platform role', async () => {
+      const res = await request(createApp('none')).post('/api/announcements').send({ title: 't', body: 'b' });
+
+      expect(res.status).toBe(403);
+      expect(adspPatch).not.toHaveBeenCalled();
     });
   });
 

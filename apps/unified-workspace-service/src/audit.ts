@@ -1,5 +1,5 @@
 import { AdspId, AuditCategories, AuditSeverities, type AuditAction, type AuditService } from '@abgov/adsp-service-sdk';
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { requirePlatformAdmin } from './access';
 import { findTenant } from './adsp/tenants';
 import { logger } from './logger';
@@ -50,16 +50,31 @@ export function createRecordTenantAccess(auditService: AuditService): RecordTena
   };
 }
 
-// A refused request that names a tenant is recorded in that tenant; one that names none only reaches the log.
+type NamedTenant = (req: Request) => string | undefined;
+
+export const tenantInQuery =
+  (param: string): NamedTenant =>
+  (req) => {
+    const named = req.query[param];
+    return typeof named === 'string' && named ? named : undefined;
+  };
+
+export const firstTenantInBody: NamedTenant = (req) => {
+  const tenants = (req.body as { tenants?: unknown } | undefined)?.tenants;
+  const id = Array.isArray(tenants) ? tenants[0]?.id : undefined;
+  return typeof id === 'string' && id ? id : undefined;
+};
+
+// A refused request is recorded once, in the first tenant it names; one that names none only reaches the log.
 export function requirePlatformAdminAudited(
   recordAccess: RecordTenantAccess,
   page: AuditedPage,
-  tenantParam: string,
+  namedTenant: NamedTenant,
 ): RequestHandler {
   return async (req, res, next) => {
-    const named = req.query[tenantParam];
-    if (req.user && req.user.platformRole !== 'admin' && typeof named === 'string' && named) {
-      const tenant = await findTenant(named).catch(() => undefined);
+    if (req.user && req.user.platformRole !== 'admin') {
+      const named = namedTenant(req);
+      const tenant = named ? await findTenant(named).catch(() => undefined) : undefined;
       if (tenant) {
         recordAccess(req.user, { tenantId: tenant.id, page, status: 'failure' });
       }
