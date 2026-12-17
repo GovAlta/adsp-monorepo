@@ -53,7 +53,7 @@ function withBuiltInServiceClients(registeredClients: ServiceClient[]): ServiceC
 
 // Keycloak admin client errors carry the response body, which usually says why a call failed.
 function describeError(err: { message?: string; responseData?: unknown }): string {
-  return `${err?.message} ${err?.responseData ? ` — KC: ${JSON.stringify(err.responseData)}` : ''}`;
+  return `${err?.message}${err?.responseData ? ` — KC: ${JSON.stringify(err.responseData)}` : ''}`;
 }
 
 // A master realm service account that gets a `<scopePrefix><realm>` scope for each new realm.
