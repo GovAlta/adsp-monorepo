@@ -250,8 +250,9 @@ describe('handler', () => {
         request('/items', 420, traceId);
         request('/items', 30, other);
         request('/items', 500, other, TraceFlags.NONE);
-        request('/second', 50, other);
+        request('/health/ready', 50, other);
         request('/health', 70, traceId);
+        request('/health?check=true', 80, traceId);
         request('/?ready=true', 90, traceId);
         const payload = await collect();
         const metrics = JSON.parse(payload).resourceMetrics[0].scopeMetrics[0].metrics;

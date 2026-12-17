@@ -6,6 +6,7 @@ import { JsonMetricsSerializer, MetricsExporterMetricsHelper } from '@openteleme
 import type { MeterProvider, ResourceMetrics } from '@opentelemetry/sdk-metrics';
 import { getActiveSpanContext } from '../trace/context';
 
+export const HTTP_METER_NAME = 'adsp-service-sdk';
 export const HTTP_DURATION = 'http.server.request.duration';
 const MAX_SERIES = 2000;
 
@@ -74,7 +75,7 @@ export class HttpDurationExemplars {
     }
 
     const payload: { resourceMetrics: { scopeMetrics: OtlpScope[] }[] } = JSON.parse(new TextDecoder().decode(bytes));
-    const scope = payload.resourceMetrics[0].scopeMetrics.find(({ scope }) => scope.name === 'adsp-service-sdk');
+    const scope = payload.resourceMetrics[0].scopeMetrics.find(({ scope }) => scope.name === HTTP_METER_NAME);
     const histogram = scope?.metrics.find(({ name }) => name === HTTP_DURATION)?.histogram;
     for (const point of histogram?.dataPoints ?? []) {
       const attributes = Object.fromEntries(

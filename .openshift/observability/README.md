@@ -351,9 +351,10 @@ when pods restart or disappear; this is not a count of requests within the selec
 and Explore time range. The console checks the viewer's own OpenShift permissions. This is the only
 log link when `GRAFANA_LOKI_SERVICE` is unset.
 
-**In-Grafana logs are opt-in per environment.** Only dev is enabled. Everyone who can query the
-platform Grafana datasource gets the same read access to that namespace's application logs.
-Do not enable it in another environment without approval for that audience.
+**Dev log access covers all signed-in platform Grafana users, including Viewers.** Grafana OSS
+does not restrict access per datasource. Explore is needed for the walkthrough, not for log access:
+Viewers can query Application Logs through `/api/ds/query` with the same namespace-scoped reader.
+Only dev is enabled. Do not enable it elsewhere without approval for that environment's full audience.
 
 1. Confirm the `logging-view-plugin` ConsolePlugin's backend service and its service CA for
    `https://<service>.openshift-logging.svc:8080/api/logs/v1/application`.

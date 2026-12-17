@@ -128,7 +128,14 @@ With both `metrics` and `tracing` configured, the SDK attaches the slowest sampl
 `http.server.request.duration` series in each export interval as an OTLP exemplar (up to 2,000 series
 per provider). The trace ID and span ID travel only on the exemplar, never as metric labels. Requests
 without a sampled local span and the collector-filtered `GET /` and `GET /health` still count towards
-the histogram but do not supply exemplars.
+the histogram but do not supply exemplars. `isCollectorFilteredRequest` matches the collector's
+`filter/drop-low-value-http-spans` in `.openshift/observability/observability-stack.yml`. Both SDK
+tracing paths set `http.target` without the query string, so `GET /health?check=true` is filtered
+but `GET /health/ready` is not.
+
+`HttpDurationExemplars.createExporter` follows the [upstream Node HTTP exporter](https://github.com/open-telemetry/opentelemetry-js/blob/experimental/v0.221.0/experimental/packages/opentelemetry-exporter-metrics-otlp-http/src/platform/node/OTLPMetricExporter.ts)
+with a custom serializer. Upgrade `@opentelemetry/exporter-metrics-otlp-http`, `@opentelemetry/otlp-exporter-base`
+and `@opentelemetry/otlp-transformer` together from the 0.221 line and recheck the delegate and wire format.
 
 Opt out of all auto-instrumentation, or of individual instrumentations (`http`, `express`, `mongoose`, `pg`,
 `redis`, `amqplib`):

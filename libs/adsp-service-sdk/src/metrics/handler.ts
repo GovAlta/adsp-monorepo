@@ -12,7 +12,13 @@ import { RequestBenchmark, REQ_BENCHMARK } from './types';
 import { getContextTrace } from '../trace';
 import { captureRouteLabel, getCapturedRouteLabel } from '../utils/route';
 import { formatTenantAttribute, TENANT_METRIC_LABEL, toTenantMetricLabel } from './attributes';
-import { HTTP_DURATION, httpDurationExemplars } from './httpDurationExemplars';
+import { HTTP_DURATION, HTTP_METER_NAME, httpDurationExemplars } from './httpDurationExemplars';
+
+function isCollectorFilteredRequest(req: Request): boolean {
+  if (req.method !== 'GET') return false;
+  const target = req.originalUrl.split('?', 1)[0];
+  return target === '/' || target === '/health';
+}
 
 function resolveTenantId(req: Request, defaultTenantId?: AdspId): string | undefined {
   const tenantId = defaultTenantId || req.tenant?.id || req.user?.tenantId;
@@ -109,7 +115,7 @@ export async function createMetricsHandler(
   const valuesBuffer: Record<string, unknown[]> = {};
   const writeBuffer = throttle(writeMetrics, WRITE_THROTTLE_MS, { leading: false });
 
-  const meter = meterProvider?.getMeter('adsp-service-sdk');
+  const meter = meterProvider?.getMeter(HTTP_METER_NAME);
   const requestCount = meter?.createCounter('http.server.request.count', {
     description: 'Total HTTP requests handled by the service.',
   });
@@ -129,7 +135,7 @@ export async function createMetricsHandler(
     const otelAttributes = getMetricAttributes(req, _res, defaultTenantId);
     requestCount?.add(1, otelAttributes);
     requestDuration?.record(time, otelAttributes);
-    if (exemplars && !(req.method === 'GET' && /^\/(?:health)?(?:\?|$)/.test(req.originalUrl))) {
+    if (exemplars && !isCollectorFilteredRequest(req)) {
       exemplars.record(time, otelAttributes);
     }
     errorCount?.add((_res.statusCode || 0) >= 500 ? 1 : 0, otelAttributes);
