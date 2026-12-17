@@ -3,7 +3,7 @@ import { GoabButton, GoabButtonGroup, GoabFormItem, GoabInput, GoabModal, GoabTe
 import type { GoabInputOnChangeDetail, GoabTextAreaOnChangeDetail } from '@abgov/ui-components-common';
 import type { PermissionGroup } from '@core-services/permission-catalogue';
 import { toKebabName } from '@lib/kebabName';
-import { SaveError, SaveErrorCallout } from './SaveErrorCallout';
+import { SaveError, SaveErrorCallout, splitFieldErrors } from './SaveErrorCallout';
 
 interface Props {
   group?: PermissionGroup;
@@ -16,6 +16,7 @@ interface Props {
 export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onCancel, onSignIn }) => {
   const [form, setForm] = useState<PermissionGroup>(() => ({ id: '', service: '', name: '', ...group }));
   const set = (values: Partial<PermissionGroup>) => setForm((current) => ({ ...current, ...values }));
+  const { fields, callout } = splitFieldErrors(error);
   const save = () => {
     const { description, ...rest } = form;
     onSave(description ? { ...rest, description } : rest, group ? { service: group.service, id: group.id } : undefined);
@@ -38,8 +39,8 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
         </GoabButtonGroup>
       }
     >
-      <SaveErrorCallout error={error} onSignIn={onSignIn} />
-      <GoabFormItem mb="s" label="Name" requirement="required">
+      <SaveErrorCallout error={callout} onSignIn={onSignIn} />
+      <GoabFormItem mb="s" label="Name" requirement="required" error={fields.name}>
         <GoabInput
           name="group-name"
           value={form.name}
@@ -50,13 +51,14 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
           testId="group-name"
         />
       </GoabFormItem>
-      <GoabFormItem mb="s" label="ID">
+      <GoabFormItem mb="s" label="ID" error={fields.id}>
         <GoabInput name="group-id" value={form.id} disabled={true} width="100%" onChange={() => {}} testId="group-id" />
       </GoabFormItem>
       <GoabFormItem
         mb="s"
         label="Service"
         requirement="required"
+        error={fields.service}
         helpText="Service URN, for example urn:ads:platform:file-service."
       >
         <GoabInput
@@ -68,7 +70,7 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
           testId="group-service"
         />
       </GoabFormItem>
-      <GoabFormItem mb="s" label="Description" requirement="optional">
+      <GoabFormItem mb="s" label="Description" requirement="optional" error={fields.description}>
         <GoabTextArea
           name="group-description"
           value={form.description ?? ''}

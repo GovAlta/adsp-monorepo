@@ -9,6 +9,7 @@ const change = (testId: string, value: string) =>
 const click = (testId: string) => fireEvent(goaElement(testId), new CustomEvent('_click'));
 const idHint = () => goaElement('group-id').closest('goa-form-item')?.getAttribute('helptext');
 const requirement = (testId: string) => goaElement(testId).closest('goa-form-item')?.getAttribute('requirement');
+const fieldError = (testId: string) => goaElement(testId).closest('goa-form-item')?.getAttribute('error');
 
 describe('GroupModal', () => {
   const group = { id: 'forms', service: 'urn:ads:platform:form-service', name: 'Forms' };
@@ -53,6 +54,32 @@ describe('GroupModal', () => {
     expect(requirement('group-name')).toBe('required');
     expect(requirement('group-service')).toBe('required');
     expect(requirement('group-description')).toBe('optional');
+  });
+
+  it('shows each error of the saved group on its field and no callout', () => {
+    render(
+      <GroupModal
+        error={{
+          message: 'The permission catalogue is not valid.',
+          errors: [
+            { path: 'groups[5].service', message: "'service' is required." },
+            {
+              path: 'groups[5].id',
+              message: "Group ID 'forms' is used more than once for service urn:ads:platform:form-service.",
+            },
+          ],
+          entryPath: 'groups[5]',
+        }}
+        onSave={jest.fn()}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(fieldError('group-service')).toBe("'service' is required.");
+    expect(fieldError('group-id')).toBe(
+      "Group ID 'forms' is used more than once for service urn:ads:platform:form-service.",
+    );
+    expect(goaElement('catalogue-save-error')).toBeNull();
   });
 
   it('shows the name field before the ID field', () => {
