@@ -72,6 +72,14 @@ Then('the user views create tenant page', function () {
   welcomPageObj.createTenantTitle().contains('Create tenant');
 });
 
+Then('the user views an error message indicating that no more tenants can be created', function () {
+  welcomPageObj
+    .tenantCreationLimitCallout()
+    .should('be.visible')
+    .and('contain.text', 'You can create up to 3 tenants and you already administer 3.')
+    .and('have.attr', 'heading', 'Tenant creation limit reached');
+});
+
 When(
   'the user enters {string} as tenant name, clicks create tenant button and waits {string} seconds',
   function (tenantName: string, seconds: number) {

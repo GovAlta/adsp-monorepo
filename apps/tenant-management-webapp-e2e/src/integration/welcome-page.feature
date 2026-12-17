@@ -27,6 +27,15 @@ Feature: Tenant management welcome page
         And the user enters "env{email}" and "env{password}", and clicks login button
         Then the user views create tenant page
 
+    # TEST DATA: a user has created 3 tenants
+    @TEST_CS-6144 @REQ_CS-5903 @regression @tenant-signup
+    Scenario: User created 3 tenants cannot create another tenant
+        Given the user is on the tenant management welcome page
+        When the user selects Request a tenant button
+        And the user clicks Sign in button
+        And the user enters "env{email3}" and "env{password3}", and clicks login button
+        Then the user views an error message indicating that no more tenants can be created
+
     # TEST DATA: a user is an admin in multiple tenants
     @TEST_CS-6134 @REQ_CS-5866 @regression @tenant-signup
     Scenario: As a tenant admin user with multiple tenants, I can see a list of tenants to choose from after signing in
