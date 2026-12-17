@@ -97,7 +97,12 @@ export class MongoTenantRepository implements TenantRepository {
         query.name = { $regex: `^${escapeRegExp(asQueryString(criteria.nameEquals, 'nameEquals'))}$`, $options: 'i' };
       }
 
-      if (criteria.statusEquals === 'active') {
+      if (criteria.statusIn) {
+        // Tenants created before status existed have no stored value; fromDoc treats them as active.
+        query.status = {
+          $in: criteria.statusIn.includes('active') ? [...criteria.statusIn, null] : [...criteria.statusIn],
+        };
+      } else if (criteria.statusEquals === 'active') {
         // Tenants created before status existed have no stored value; fromDoc treats them as active.
         query.status = { $in: ['active', null] };
       } else if (criteria.statusEquals) {

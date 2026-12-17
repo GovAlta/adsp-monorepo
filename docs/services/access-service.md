@@ -110,6 +110,8 @@ The catalogue is platform configuration (`platform:permission-catalogue`) that t
 
 Each save makes a new configuration revision and makes it the active revision. If another admin saved a change after you loaded the catalogue, the save fails, and you must reload the catalogue first.
 
+A save cannot delete a permission that an application registration grants. This includes a registration that an admin turned off, because it uses the permission again when an admin turns it on. The save fails and lists the client ID and tenant of each registration that grants the permission. Remove the permission from those registrations first. If the API cannot read the registration registry, a save that deletes a permission fails.
+
 The tenant service hosts the API of the catalogue:
 
 | Method and path                                   | Description                                                      |

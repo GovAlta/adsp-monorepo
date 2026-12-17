@@ -9,7 +9,26 @@ which keeps their session and forwards their core realm token with each `/api` r
   `requireSignIn` are protected without extra code.
 - The forwarded token is verified against the core realm's signing keys (`src/auth.ts`); a request without one is
   anonymous, and an invalid one gets 401.
-- Routes that read data across tenants also need a platform role (`requirePlatformRole` in `src/access.ts`).
+- Routes that read data across tenants also need a platform role (`requirePlatformRole` in `src/access.ts`). The Audit
+  Log routes need the platform admin role (`requirePlatformAdmin`).
+
+## Audit Log
+
+Platform admins read every tenant's audit events through these routes. Everyone else reads them in the app, with their
+own token for each tenant, through Token Handler's `audit-service` target.
+
+| Route                    | Purpose                                                                                                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `POST /api/audit/pages`  | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50 |
+| `GET /api/audit/actions` | Services and their action names: the core services, or one tenant's too with `?tenantId=`                         |
+
+- Both read with the service account, which needs the core `audit-reader` role of `urn:ads:platform:audit-service`.
+- Each tenant read is recorded as `tenant-data.viewed` in that tenant. A refused request is recorded once, in the first
+  tenant it names.
+- Events are returned with only the timestamp, service, action, severity and actor (name, else email, else ID; service
+  accounts by service name; never the name typed into a failed sign-in).
+- audit-service is called with axios, not the built-in `fetch`: Node's bundled undici before 7.30.4 can crash the
+  process when a server closes a response it has paused.
 
 ## Announcements and broadcasts
 

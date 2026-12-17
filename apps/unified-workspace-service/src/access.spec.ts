@@ -1,5 +1,5 @@
 import type { PlatformRole } from './access';
-import { AUDIT_READER, FORM_ADMIN, resolveTenantScope } from './access';
+import { FORM_ADMIN, resolveTenantScope, VALUE_READER } from './access';
 import { getMemberships } from './adsp/memberships';
 import { testUser } from './testing';
 
@@ -14,7 +14,7 @@ describe('resolveTenantScope', () => {
   });
 
   it('lets an admin read every tenant without reading memberships', async () => {
-    const scope = await resolveTenantScope(userWith('admin'), AUDIT_READER);
+    const scope = await resolveTenantScope(userWith('admin'), VALUE_READER);
 
     expect(scope.allows(tenant('r1'))).toBe(true);
     expect(getMemberships).not.toHaveBeenCalled();
@@ -22,11 +22,11 @@ describe('resolveTenantScope', () => {
 
   it('lets an operator read only the tenants where they hold the reader role', async () => {
     jest.mocked(getMemberships).mockResolvedValue([
-      { id: 'urn:t:r1', name: 'One', realm: 'r1', roles: ['urn:ads:platform:audit-service:audit-reader'] },
+      { id: 'urn:t:r1', name: 'One', realm: 'r1', roles: ['urn:ads:platform:value-service:value-reader'] },
       { id: 'urn:t:r2', name: 'Two', realm: 'r2', roles: ['urn:ads:platform:form-service:form-admin'] },
     ]);
 
-    const scope = await resolveTenantScope(userWith('operator'), AUDIT_READER);
+    const scope = await resolveTenantScope(userWith('operator'), VALUE_READER);
 
     expect(scope.allows(tenant('r1'))).toBe(true);
     expect(scope.allows(tenant('r2'))).toBe(false);
@@ -34,9 +34,11 @@ describe('resolveTenantScope', () => {
   });
 
   it('reads the role of the reader asked for', async () => {
-    jest.mocked(getMemberships).mockResolvedValue([
-      { id: 'urn:t:r2', name: 'Two', realm: 'r2', roles: ['urn:ads:platform:form-service:form-admin'] },
-    ]);
+    jest
+      .mocked(getMemberships)
+      .mockResolvedValue([
+        { id: 'urn:t:r2', name: 'Two', realm: 'r2', roles: ['urn:ads:platform:form-service:form-admin'] },
+      ]);
 
     const scope = await resolveTenantScope(userWith('operator'), FORM_ADMIN);
 
@@ -46,7 +48,7 @@ describe('resolveTenantScope', () => {
   it('lets an operator read nothing when memberships are unavailable', async () => {
     jest.mocked(getMemberships).mockResolvedValue(null);
 
-    const scope = await resolveTenantScope(userWith('operator'), AUDIT_READER);
+    const scope = await resolveTenantScope(userWith('operator'), VALUE_READER);
 
     expect(scope.allows(tenant('r1'))).toBe(false);
   });

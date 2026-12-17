@@ -2,7 +2,11 @@ import { UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { createValidationHandler } from '@core-services/core-common';
 import {
   ADSP_ADMIN_ROLE,
+  ApplicationRegistration,
+  CatalogueError,
+  CORE_REGISTERING_TENANT,
   diffPermissionIds,
+  findGrants,
   isSameCatalogue,
   PermissionCatalogue,
   SaveCatalogueRequest,
@@ -27,6 +31,9 @@ export interface CatalogueStore {
 export interface CatalogueRouterProps {
   logger: Logger;
   store: CatalogueStore;
+  readRegistrations: () => Promise<ApplicationRegistration[]>;
+  /** Tenant names keyed by tenant URN. */
+  readTenantNames: () => Promise<Map<string, string>>;
   now?: () => Date;
 }
 
@@ -43,9 +50,29 @@ const assertAdspAdmin: RequestHandler = (req, _res, next) => {
   }
 };
 
-export function createCatalogueRouter({ logger, store, now = () => new Date() }: CatalogueRouterProps): Router {
+export function createCatalogueRouter({
+  logger,
+  store,
+  readRegistrations,
+  readTenantNames,
+  now = () => new Date(),
+}: CatalogueRouterProps): Router {
   const router = Router();
   router.use(assertAdspAdmin);
+
+  const findGrantErrors = async (removed: string[]): Promise<CatalogueError[]> => {
+    const grants = removed.length ? findGrants(await readRegistrations(), removed) : [];
+    if (!grants.length) {
+      return [];
+    }
+    const tenantNames = await readTenantNames();
+    const tenantName = (tenantId: string) =>
+      tenantId === CORE_REGISTERING_TENANT ? 'Core' : (tenantNames.get(tenantId) ?? tenantId);
+    return grants.map(({ permissionId, registeringTenantId, clientId }) => ({
+      path: 'permissions',
+      message: `The registration of ${clientId} in ${tenantName(registeringTenantId)} grants ${permissionId}.`,
+    }));
+  };
 
   router.get('/catalogue', async (_req, res, next) => {
     try {
@@ -92,13 +119,27 @@ export function createCatalogueRouter({ logger, store, now = () => new Date() }:
           return;
         }
 
+        const { added, changed, removed } = diffPermissionIds(stored.catalogue, content);
+        // The diff is against the latest revision, so for a client that read an older revision it also lists
+        // permissions that the client never saw. store.create refuses that save with 409, because the latest revision
+        // only grows, so the registry check is skipped to keep that 409.
+        const stale = stored.revision !== null && (expectedRevision === null || expectedRevision < stored.revision);
+        const grantErrors = stale ? [] : await findGrantErrors(removed);
+        if (grantErrors.length) {
+          res.status(400).send({
+            errorMessage:
+              'A registration grants a permission that this save deletes. Remove the permission from the registration first.',
+            errors: grantErrors,
+          });
+          return;
+        }
+
         const saved = await store.create(
           { lastChange: { userId: user.id, userName: user.name, at: now().toISOString() }, ...content },
           expectedRevision,
           expectedLastUpdated,
         );
 
-        const { added, changed, removed } = diffPermissionIds(stored.catalogue, content);
         logger.info(
           `Permission catalogue revision ${saved.revision} saved by ${formatUser(user)} ` +
             `(previous revision ${stored.revision ?? 'none'}). ` +

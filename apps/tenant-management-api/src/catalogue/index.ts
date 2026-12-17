@@ -3,6 +3,8 @@ import * as express from 'express';
 import type { Application } from 'express';
 import * as passport from 'passport';
 import type { Logger } from 'winston';
+import { createRegistrationStore } from '../registration/store';
+import type { TenantRepository } from '../tenant/repository/tenant';
 import { createCatalogueRouter } from './router';
 import { createCatalogueStore } from './store';
 
@@ -23,16 +25,29 @@ interface CatalogueMiddlewareProps {
   logger: Logger;
   directory: ServiceDirectory;
   tokenProvider: TokenProvider;
+  tenantRepository: Pick<TenantRepository, 'find'>;
 }
 
 export function applyCatalogueMiddleware(
   app: Application,
-  { logger, directory, tokenProvider }: CatalogueMiddlewareProps,
+  { logger, directory, tokenProvider, tenantRepository }: CatalogueMiddlewareProps,
 ): Application {
+  const registrationStore = createRegistrationStore(directory, tokenProvider);
   app.use(
     CATALOGUE_API_PATH,
     passport.authenticate(['jwt', 'jwt-tenant'], { session: false }),
-    createCatalogueRouter({ logger, store: createCatalogueStore(directory, tokenProvider) }),
+    createCatalogueRouter({
+      logger,
+      store: createCatalogueStore(directory, tokenProvider),
+      readRegistrations: async () => (await registrationStore.registry()).registrations,
+      readTenantNames: async () =>
+        new Map(
+          (await tenantRepository.find()).map(({ id, name }) => [
+            `urn:ads:platform:tenant-service:v2:/tenants/${id}`,
+            name,
+          ]),
+        ),
+    }),
   );
   return app;
 }

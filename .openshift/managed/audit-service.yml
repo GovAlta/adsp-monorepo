@@ -39,6 +39,14 @@ parameters:
     description: Number of API pods. uat and production run 3; dev overrides it in .openshift/environments/dev.
     displayName: Replicas
     value: '3'
+  - name: SERVICE_TARGET
+    description: App label the audit-service Service selects. Set to adsp-proxy to send all audit-service traffic through the ADSP proxy.
+    displayName: Service Target
+    value: audit-service
+  - name: PROXY_LOCK
+    description: Set to on to let the adsp-proxy-lock NetworkPolicy isolate the API pods so only the ADSP proxy can reach them.
+    displayName: Proxy Lock
+    value: "off"
 objects:
   # Service Objects
 
@@ -100,6 +108,7 @@ objects:
           labels:
             app: ${APP_NAME}
             component: api
+            adsp-proxy-lock: ${PROXY_LOCK}
         spec:
           containers:
             - image: >-
@@ -111,7 +120,7 @@ objects:
                     name: ${APP_NAME}
               env:
                 - name: PORT
-                  value: '3352'
+                  value: '3333'
                 - name: RETENTION_ENABLED
                   value: 'false'
                 - name: DB_HOST
@@ -149,9 +158,13 @@ objects:
               imagePullPolicy: IfNotPresent
               name: ${APP_NAME}
               ports:
-                - containerPort: 3352
+                - containerPort: 3333
                   name: http
                   protocol: TCP
+              volumeMounts:
+                - name: pod-labels
+                  mountPath: /etc/podinfo
+                  readOnly: true
               resources:
                 limits:
                   cpu: 100m
@@ -185,6 +198,13 @@ objects:
                 timeoutSeconds: 2
                 periodSeconds: 60
                 failureThreshold: 3
+          volumes:
+            - name: pod-labels
+              downwardAPI:
+                items:
+                  - path: labels
+                    fieldRef:
+                      fieldPath: metadata.labels
           dnsPolicy: ClusterFirst
           restartPolicy: Always
           schedulerName: default-scheduler
@@ -339,10 +359,35 @@ objects:
       namespace: ${NAMESPACE}
     spec:
       ports:
+        # The named port lets each selected pod receive traffic on its own http port: 3333 on the proxy pods.
         - name: http
           port: 3352
           protocol: TCP
-          targetPort: 3352
+          targetPort: http
+      selector:
+        app: ${SERVICE_TARGET}
+        component: api
+      sessionAffinity: None
+      type: ClusterIP
+  # The ADSP proxy forwards to this Service; it always selects the audit-service API pods.
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-dev: 'true'
+        apply-test: 'true'
+        apply-uat: 'true'
+        apply-prod: 'true'
+      name: ${APP_NAME}-direct
+      namespace: ${NAMESPACE}
+    spec:
+      ports:
+        - name: http
+          port: 3333
+          protocol: TCP
+          targetPort: http
       selector:
         app: ${APP_NAME}
         component: api

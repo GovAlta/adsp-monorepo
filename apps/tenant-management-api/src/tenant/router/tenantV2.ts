@@ -22,7 +22,7 @@ import {
   toTenantCreatedAuditDetails,
 } from '../audit';
 import { tenantArchived, tenantCreated, tenantDeleted, tenantNameUpdated, tenantRestored } from '../events';
-import { Tenant, TenantEntity } from '../models';
+import { Tenant, TenantEntity, TenantStatus } from '../models';
 import { TenantRepository } from '../repository';
 import { TenantServiceRoles } from '../roles';
 import { RealmService } from '../services/realm';
@@ -58,6 +58,26 @@ const rateLimitHandler = rateLimit({
   legacyHeaders: false,
 });
 
+const TENANT_STATUSES: TenantStatus[] = ['provisioning', 'active', 'archived'];
+
+/**
+ * Parses a comma-separated status filter, trimming values and dropping duplicates.
+ * A repeated query parameter arrives as an array and is rejected along with empty and unknown values.
+ */
+export function parseStatusFilter(value: unknown): TenantStatus[] {
+  if (typeof value !== 'string') {
+    throw new Error('Status must be a single comma-separated list of statuses.');
+  }
+
+  const statuses = value.split(',').map((status) => status.trim());
+  const invalid = statuses.find((status) => !TENANT_STATUSES.includes(status as TenantStatus));
+  if (invalid !== undefined) {
+    throw new Error(`Status '${invalid}' is not one of: ${TENANT_STATUSES.join(', ')}.`);
+  }
+
+  return [...new Set(statuses as TenantStatus[])];
+}
+
 export function getTenants(logger: Logger, repository: TenantRepository): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -76,16 +96,15 @@ export function getTenants(logger: Logger, repository: TenantRepository): Reques
         criteria.adminEmailEquals = `${adminEmail}`;
       }
 
-      if (status === 'archived') {
-        if (!user?.isCore || !user.roles.includes(TenantServiceRoles.TenantServiceAdmin)) {
+      const isServiceAdmin = !!user?.isCore && !!user.roles?.includes(TenantServiceRoles.TenantServiceAdmin);
+      if (status !== undefined) {
+        if (!isServiceAdmin) {
           throw new UnauthorizedError('tenant-service-admin role needed!');
         }
-        criteria.statusEquals = 'archived';
-      } else if (status === 'active') {
-        if (!user?.isCore || !user.roles.includes(TenantServiceRoles.TenantServiceAdmin)) {
-          throw new UnauthorizedError('tenant-service-admin role needed!');
-        }
-        criteria.statusEquals = 'active';
+        criteria.statusIn = parseStatusFilter(status);
+      } else if (!isServiceAdmin) {
+        // A core tenant-service-admin finds tenants of every status when no status filter is given.
+        criteria.activeOnly = true;
       }
 
       if (user?.tenantId) {
@@ -98,7 +117,7 @@ export function getTenants(logger: Logger, repository: TenantRepository): Reques
       }
 
       // FIXME: accessing a non-injected dependency makes this hard to test
-      const tenants = await repository.find({ ...criteria, activeOnly: true });
+      const tenants = await repository.find(criteria);
 
       res.send({
         results: tenants.map((tenant) => mapTenant(tenant, !user)),
@@ -611,7 +630,12 @@ export const createTenantV2Router = ({
           },
           status: {
             optional: true,
-            isIn: { options: [['active', 'archived']] },
+            custom: {
+              options: (value: unknown) => {
+                parseStatusFilter(value);
+                return true;
+              },
+            },
           },
         },
         ['query'],

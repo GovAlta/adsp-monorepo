@@ -4,7 +4,7 @@ import * as compression from 'compression';
 import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import { requirePlatformAdmin, requirePlatformRole, requireSignIn } from './access';
-import { requirePlatformAdminAudited, type RecordTenantAccess } from './audit';
+import { firstTenantInBody, requirePlatformAdminAudited, tenantInQuery, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
 import { createMetricsRouter } from './metrics/router';
@@ -58,18 +58,18 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
   app.use(
     '/api/audit',
-    requirePlatformAdminAudited(recordAccess, 'audit-log', 'tenant'),
+    requirePlatformAdminAudited(recordAccess, 'audit-log', firstTenantInBody),
     createAuditRouter(recordAccess),
   );
   app.use(
     '/api/feedback',
-    requirePlatformAdminAudited(recordAccess, 'feedback', 'tenantRealm'),
+    requirePlatformAdminAudited(recordAccess, 'feedback', tenantInQuery('tenantRealm')),
     createFeedbackRouter(recordAccess),
   );
   app.use('/api/forms', requirePlatformAdmin, createFormsRouter());
   app.use(
     '/api/events',
-    requirePlatformAdminAudited(recordAccess, 'event-logs', 'tenant'),
+    requirePlatformAdminAudited(recordAccess, 'event-logs', tenantInQuery('tenant')),
     createEventsRouter(recordAccess),
   );
   app.use('/api/services/adoption', adoptionScanRateLimit);

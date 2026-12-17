@@ -60,23 +60,27 @@ Each environment has its table in `.openshift/environments/<env>/adsp-proxy.env`
 
 The proxy answers `GET /health` and `GET /live` itself when the `Host` is not in the table. Kubelet probes use the pod IP as the host, so they reach these endpoints. The readiness probe uses `/health`, and the liveness probe uses `/live`.
 
-## How file-service traffic reaches the proxy
+## How a service's traffic reaches the proxy
 
-`.openshift/managed/file-service.yml` has two parameters for the proxy:
+These services have the proxy parameters in their template, `.openshift/managed/<service>.yml`: file-service, pdf-service, calendar-service, audit-service, value-service, notification-service and form-service. Each template has two parameters for the proxy:
 
-- `SERVICE_TARGET`, default `file-service`. When it is `adsp-proxy`, the `file-service` Service selects the proxy pods. The public Route, the `apps.aro-01` Route and calls from other services then all go to the proxy.
-- `PROXY_LOCK`, default `off`. When it is `on`, the file-service API pods have the label `adsp-proxy-lock: "on"`. The lockdown NetworkPolicy isolates pods with that label.
+- `SERVICE_TARGET`, default the service name. When it is `adsp-proxy`, the Service with the service name selects the proxy pods. The Routes of the service and calls from other services then all go to the proxy.
+- `PROXY_LOCK`, default `off`. When it is `on`, the API pods of the service have the label `adsp-proxy-lock: "on"`. The lockdown NetworkPolicy isolates pods with that label.
 
-The `file-service-direct` Service always selects the file-service API pods. The proxy forwards to it.
+The `<service>-direct` Service always selects the API pods of the service. The proxy forwards to it. The host tables of dev and UAT have an entry for each of these services. An entry has no effect while the Service of the service selects its own pods.
+
+The proxy listens on port 3333, and the lockdown NetworkPolicy lets traffic in on port 3333 only. So the API pods of each service listen on port 3333. The Service sends traffic to port 3333, or to the port name `http`, which is port 3333 on the proxy pods. The test `src/deploymentConfig.spec.ts` checks the parameters, the Services and the port for each service in a host table.
+
+In dev, all 7 services set `SERVICE_TARGET=adsp-proxy` in their environment files, and only file-service also sets `PROXY_LOCK=on`. In UAT, only file-service sets the two parameters. In production, all services use the defaults.
 
 The proxy supports these combinations:
 
-| `SERVICE_TARGET` | `PROXY_LOCK` | State                                                                                                                  |
-| ---------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `file-service`   | `off`        | Before cutover.                                                                                                        |
-| `adsp-proxy`     | `off`        | Cut over.                                                                                                              |
-| `adsp-proxy`     | `on`         | Locked down. Only the proxy can reach the file-service pods.                                                           |
-| `file-service`   | `on`         | Not valid. The Service selects pods that accept connections only from the proxy, so callers cannot reach file-service. |
+| `SERVICE_TARGET` | `PROXY_LOCK` | State                                                                                                                 |
+| ---------------- | ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `<service>`      | `off`        | Before cutover.                                                                                                       |
+| `adsp-proxy`     | `off`        | Cut over.                                                                                                             |
+| `adsp-proxy`     | `on`         | Locked down. Only the proxy can reach the pods of the service.                                                        |
+| `<service>`      | `on`         | Not valid. The Service selects pods that accept connections only from the proxy, so callers cannot reach the service. |
 
 Move one row at a time, in the order of the table, and back in the reverse order. The test `src/deploymentConfig.spec.ts` fails when an environment file sets `PROXY_LOCK=on` without `SERVICE_TARGET=adsp-proxy`. When CS-6022 adds proxy authorization, one parameter with three values should replace these two parameters.
 
@@ -183,6 +187,8 @@ Do these steps in each environment before you set `observe` or `on` there. In `o
 ## Runbook
 
 Use this runbook after the team merges the change that adds the proxy, and after Delivery CI deploys `adsp-proxy` to dev and UAT. Do not do these steps from a branch that is not merged.
+
+The runbook uses file-service. For another service in [How a service's traffic reaches the proxy](#how-a-services-traffic-reaches-the-proxy), use the service name in place of `file-service` in the commands and file names. The load test in step 4 is for file-service only.
 
 The environment file `.openshift/environments/$ENV/file-service.env` holds the state of the cutover. Every file-service deploy applies it, including the monthly rebuild of all apps. Cutover and lockdown change this file first, in a small pull request. Merging the pull request does not start a deploy, so apply the change from the repository immediately after the merge. Then the cluster always matches the repository.
 

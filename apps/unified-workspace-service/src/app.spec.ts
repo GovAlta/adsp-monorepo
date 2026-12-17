@@ -47,7 +47,7 @@ const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', 
 
 const platformRoutes = ['/api/metrics/platform', '/api/services/adoption', '/api/reports/tenants'];
 
-const adminRoutes = ['/api/audit', '/api/feedback', '/api/forms', '/api/events'];
+const adminRoutes = ['/api/audit/actions', '/api/feedback', '/api/forms', '/api/events'];
 
 describe('workspace API access', () => {
   it.each([...signedInRoutes, ...platformRoutes, ...adminRoutes, '/api/a-route-added-later'])(
