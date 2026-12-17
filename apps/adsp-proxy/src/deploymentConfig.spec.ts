@@ -65,6 +65,7 @@ interface ProbeContainer {
   readinessProbe?: { httpGet?: { path?: string } };
   envFrom?: Record<string, { name: string; optional?: boolean }>[];
   env?: { name: string; value?: string }[];
+  ports?: { containerPort: number; name?: string }[];
 }
 
 function readProxyContainer(): ProbeContainer {
@@ -72,6 +73,28 @@ function readProxyContainer(): ProbeContainer {
     spec: { template: { spec: { containers: ProbeContainer[] } } };
   };
   return deployment.spec.template.spec.containers[0];
+}
+
+// Returns why setting SERVICE_TARGET=adsp-proxy would not send the service's traffic to the proxy, or undefined.
+function findServiceSwapProblem(app: string, template: Template): string | undefined {
+  const target = template.parameters.find(({ name }) => name === 'SERVICE_TARGET')?.value;
+  if (target !== app) {
+    return `${app}: SERVICE_TARGET default is ${target}`;
+  }
+  const service = template.objects.find(({ kind, metadata }) => kind === 'Service' && metadata.name === '${APP_NAME}');
+  const { selector, ports } = (service?.spec || {}) as {
+    selector?: Record<string, string>;
+    ports?: { targetPort: number | string }[];
+  };
+  if (selector?.app !== '${SERVICE_TARGET}' || selector?.component !== 'api') {
+    return `${app}: ${app} selects app ${selector?.app}, component ${selector?.component}`;
+  }
+  // A Service that selects the proxy pods sends traffic to the proxy port, by number or by name.
+  const proxyPorts = readProxyContainer().ports.flatMap(({ containerPort, name }) => [containerPort, name]);
+  if (ports?.some(({ targetPort }) => !proxyPorts.includes(targetPort))) {
+    return `${app}: ${app} sends traffic to port ${ports.map(({ targetPort }) => targetPort).join(', ')}`;
+  }
+  return undefined;
 }
 
 interface PodTemplate {
@@ -134,6 +157,24 @@ describe('deployment configuration', () => {
     const problems = upstreamApps.map(({ app }) => findDirectServiceProblem(app, readTemplate(app))).filter((p) => p);
 
     expect(problems).toEqual([]);
+  });
+
+  it("lets SERVICE_TARGET send each upstream's Service to the proxy port", () => {
+    const apps = [...new Set(upstreamApps.map(({ app }) => app))];
+
+    expect(apps.map((app) => findServiceSwapProblem(app, readTemplate(app))).filter((p) => p)).toEqual([]);
+  });
+
+  it('reports a Service that sends traffic to a port the proxy does not listen on', () => {
+    const template = readTemplate('file-service');
+    const service = template.objects.find(
+      ({ kind, metadata }) => kind === 'Service' && metadata.name === '${APP_NAME}',
+    );
+    (service.spec as { ports: { targetPort: number }[] }).ports[0].targetPort = 3352;
+
+    expect(findServiceSwapProblem('file-service', template)).toBe(
+      'file-service: file-service sends traffic to port 3352',
+    );
   });
 
   it('reports a -direct Service that selects the proxy target', () => {

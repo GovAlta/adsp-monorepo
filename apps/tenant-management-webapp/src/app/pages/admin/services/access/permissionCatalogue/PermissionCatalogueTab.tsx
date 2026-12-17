@@ -420,8 +420,13 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
             <DeleteModal
               isOpen={true}
               title="Delete permission"
-              content={`Delete ${dialog.id}? Registered applications that grant it lose its access.`}
-              onDelete={() => save(removePermission(catalogue, dialog.id), true)}
+              content={
+                <>
+                  <p>{`Delete ${dialog.id}? A permission that an application registration grants cannot be deleted.`}</p>
+                  <SaveErrorCallout error={saveError} onSignIn={onSignIn} />
+                </>
+              }
+              onDelete={() => save(removePermission(catalogue, dialog.id))}
               onCancel={close}
             />
           )}

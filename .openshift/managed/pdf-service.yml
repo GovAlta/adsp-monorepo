@@ -89,6 +89,14 @@ parameters:
     description: Memory request for the job container.
     displayName: Job Memory Request
     value: '500Mi'
+  - name: SERVICE_TARGET
+    description: App label the pdf-service Service selects. Set to adsp-proxy to send all pdf-service traffic through the ADSP proxy.
+    displayName: Service Target
+    value: pdf-service
+  - name: PROXY_LOCK
+    description: Set to on to let the adsp-proxy-lock NetworkPolicy isolate the API pods so only the ADSP proxy can reach them.
+    displayName: Proxy Lock
+    value: "off"
 objects:
   # Redis Objects
   # NOTE: Secret will generate new values if updated, so this is only for branch deployments.
@@ -277,6 +285,7 @@ objects:
           labels:
             app: ${APP_NAME}
             component: api
+            adsp-proxy-lock: ${PROXY_LOCK}
         spec:
           containers:
             - image: >-
@@ -336,6 +345,9 @@ objects:
               volumeMounts:
                 - mountPath: /dev/shm
                   name: dshm
+                - name: pod-labels
+                  mountPath: /etc/podinfo
+                  readOnly: true
           dnsPolicy: ClusterFirst
           restartPolicy: Always
           schedulerName: default-scheduler
@@ -346,6 +358,12 @@ objects:
               emptyDir:
                 medium: Memory
                 sizeLimit: 1Gi
+            - name: pod-labels
+              downwardAPI:
+                items:
+                  - path: labels
+                    fieldRef:
+                      fieldPath: metadata.labels
         strategy:
           type: RollingUpdate
           rollingUpdate:
@@ -364,6 +382,30 @@ objects:
         apply-uat: "true"
         apply-prod: "true"
       name: ${APP_NAME}
+      namespace: ${NAMESPACE}
+    spec:
+      ports:
+        - name: http
+          port: 3333
+          protocol: TCP
+          targetPort: 3333
+      selector:
+        app: ${SERVICE_TARGET}
+        component: api
+      sessionAffinity: None
+      type: ClusterIP
+  # The ADSP proxy forwards to this Service; it always selects the pdf-service API pods.
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      labels:
+        app: ${APP_NAME}
+        component: api
+        apply-dev: "true"
+        apply-test: "true"
+        apply-uat: "true"
+        apply-prod: "true"
+      name: ${APP_NAME}-direct
       namespace: ${NAMESPACE}
     spec:
       ports:

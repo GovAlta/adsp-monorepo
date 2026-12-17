@@ -3,6 +3,7 @@ import type { Logger } from 'winston';
 import {
   ApplicationRegistration,
   applicationRegistrySchema,
+  findGrants,
   findOverlap,
   findRegistrationIssues,
   isTenantScope,
@@ -184,5 +185,50 @@ describe('findOverlap', () => {
   it('gives all as the shared tenant when both registrations apply in all tenants', () => {
     const core = of('core', { type: 'all' });
     expect(findOverlap(of(acme, { type: 'all' }), [core])).toEqual({ registration: core, tenantId: 'all' });
+  });
+});
+
+describe('findGrants', () => {
+  const acme = 'urn:ads:platform:tenant-service:v2:/tenants/acme';
+  const grantee = (overrides: Partial<ApplicationRegistration> = {}): ApplicationRegistration => ({
+    registeringTenantId: acme,
+    tenantScope: { type: 'selected', tenantIds: [acme] },
+    clientId: 'my-app',
+    enabled: true,
+    roles: { reviewer: ['form.read'] },
+    ...overrides,
+  });
+
+  it('returns a grant for a registration that maps a role to the permission', () => {
+    expect(findGrants([grantee()], ['form.read'])).toEqual([
+      { permissionId: 'form.read', registeringTenantId: acme, clientId: 'my-app' },
+    ]);
+  });
+
+  it('returns a grant for a registration that is turned off', () => {
+    expect(findGrants([grantee({ enabled: false })], ['form.read'])).toHaveLength(1);
+  });
+
+  it('returns no grant when no role maps the permission', () => {
+    expect(findGrants([grantee({ roles: { reviewer: ['file.download'] } })], ['form.read'])).toEqual([]);
+  });
+
+  it('returns one grant for a registration with two roles that map the permission', () => {
+    const registration = grantee({ roles: { a: ['form.read'], b: ['form.read', 'file.download'] } });
+    expect(findGrants([registration], ['form.read'])).toHaveLength(1);
+  });
+
+  it('orders grants by permission, then by registration', () => {
+    const other = grantee({
+      registeringTenantId: 'core',
+      clientId: 'urn:ads:platform:form-app',
+      roles: { r: ['file.download', 'form.read'] },
+    });
+    const grants = findGrants([grantee(), other], ['file.download', 'form.read']);
+    expect(grants.map(({ permissionId, clientId }) => `${permissionId} ${clientId}`)).toEqual([
+      'file.download urn:ads:platform:form-app',
+      'form.read my-app',
+      'form.read urn:ads:platform:form-app',
+    ]);
   });
 });
