@@ -8,12 +8,13 @@ import { SaveError, SaveErrorCallout, splitFieldErrors } from './SaveErrorCallou
 interface Props {
   group?: PermissionGroup;
   error?: SaveError | null;
+  saving?: boolean;
   onSave: (group: PermissionGroup, original?: { service: string; id: string }) => void;
   onCancel: () => void;
   onSignIn?: () => void;
 }
 
-export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onCancel, onSignIn }) => {
+export const GroupModal: FunctionComponent<Props> = ({ group, error, saving, onSave, onCancel, onSignIn }) => {
   const [form, setForm] = useState<PermissionGroup>(() => ({ id: '', service: '', name: '', ...group }));
   const set = (values: Partial<PermissionGroup>) => setForm((current) => ({ ...current, ...values }));
   const { fields, callout } = splitFieldErrors(error);
@@ -33,7 +34,7 @@ export const GroupModal: FunctionComponent<Props> = ({ group, error, onSave, onC
           <GoabButton type="secondary" onClick={onCancel} testId="group-cancel">
             Cancel
           </GoabButton>
-          <GoabButton type="primary" onClick={save} testId="group-save">
+          <GoabButton type="primary" disabled={saving} onClick={save} testId="group-save">
             Save
           </GoabButton>
         </GoabButtonGroup>
