@@ -2,6 +2,9 @@ export const AUDIT_READER_ROLE = 'urn:ads:platform:audit-service:audit-reader';
 export const SEVERITIES = ['info', 'warning', 'critical'] as const;
 export const CATEGORIES = ['administrative', 'runtime', 'security', 'data-access', 'diagnostic'] as const;
 
+// What audit-service records when the workspace reads a tenant's audit log, as namespace:action pairs.
+export const WORKSPACE_READ_ACTIONS = ['audit-service:events.list-all', 'audit-service:events.list'].join(',');
+
 export interface AuditTenant {
   id: string;
   name: string;
@@ -17,6 +20,8 @@ export interface AuditQuery extends AuditTimeRange {
   action?: string;
   severity?: string;
   category?: string;
+  excludeActions?: string;
+  excludeActionsBy?: string;
 }
 
 // What the merge needs of a row; Audit Log and Event Logs each add their own fields.

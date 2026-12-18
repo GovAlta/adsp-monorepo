@@ -4,6 +4,7 @@ import type { Logger } from 'winston';
 
 export const APPLICATION_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 export const APPLICATION_MAX_LENGTH = 40;
+export const ACTION_NAME_PATTERN = '^[a-zA-Z0-9]+(?:[._:-][a-zA-Z0-9]+)*$';
 
 export interface ActionCatalog {
   kind: 'actionCatalog';
@@ -99,7 +100,7 @@ export const actionCatalogSchema = {
     application: applicationSchema,
     actions: {
       type: 'object',
-      propertyNames: { type: 'string', pattern: '^[a-zA-Z0-9]+(?:[._:-][a-zA-Z0-9]+)*$' },
+      propertyNames: { type: 'string', pattern: ACTION_NAME_PATTERN },
       additionalProperties: {
         type: 'object',
         properties: {

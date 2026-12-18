@@ -9,7 +9,7 @@ import { RequestHandler, Router } from 'express';
 import { body, param, query } from 'express-validator';
 import * as HttpStatusCodes from 'http-status-codes';
 import { CatalogService, FailedEventService, RetentionService } from '../model';
-import { APPLICATION_MAX_LENGTH, APPLICATION_PATTERN } from '../configuration';
+import { ACTION_NAME_PATTERN, APPLICATION_MAX_LENGTH, APPLICATION_PATTERN } from '../configuration';
 import { AuditServiceRoles } from '../roles';
 import { EventReader, EventSubmitter } from '../types';
 import { assertWriteScope } from '../utils/write-access';
@@ -115,10 +115,7 @@ export const addAction =
   };
 
 export const validateAction = createValidationHandler(
-  body('name')
-    .isString()
-    .isLength({ min: 1, max: 100 })
-    .matches(/^[a-zA-Z0-9]+(?:[._:-][a-zA-Z0-9]+)*$/),
+  body('name').isString().isLength({ min: 1, max: 100 }).matches(new RegExp(ACTION_NAME_PATTERN)),
   body('version').isInt({ min: 1 }),
   body('category').isIn(Object.values(AuditCategories)),
   body('severity').isIn(Object.values(AuditSeverities)),

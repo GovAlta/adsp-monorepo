@@ -71,6 +71,14 @@ export interface EventCriteria {
   scope?: string;
   occurredFrom?: Date;
   occurredTo?: Date;
+  excludeActions?: NamespacedAction[];
+  // Narrows excludeActions to the events this actor made.
+  excludeActionsBy?: string;
+}
+
+export interface NamespacedAction {
+  namespace: string;
+  action: string;
 }
 
 export interface EventCursor {

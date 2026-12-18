@@ -14,6 +14,8 @@ export interface AuditQuery {
   status?: string;
   severity?: string;
   category?: string;
+  excludeActions?: string;
+  excludeActionsBy?: string;
 }
 
 export interface TenantPageRequest {
@@ -48,10 +50,9 @@ export function parsePagesRequest(body: unknown): { request: PagesRequest } | { 
     return { error: `top must be from 1 to ${MAX_TOP}.` };
   }
 
-  const { occurredFrom, occurredTo, namespace, action, status, severity, category } = (query ?? {}) as Record<
-    string,
-    unknown
-  >;
+  const fields = (query ?? {}) as Record<string, unknown>;
+  const { occurredFrom, occurredTo, namespace, action, status, severity, category, excludeActions, excludeActionsBy } =
+    fields;
   const from = toTime(occurredFrom);
   const to = toTime(occurredTo);
   if (isNaN(from) || isNaN(to) || from > to) {
@@ -70,8 +71,14 @@ export function parsePagesRequest(body: unknown): { request: PagesRequest } | { 
   ) {
     return { error: 'status, severity or category is not a known value.' };
   }
+  if (!isOptionalText(excludeActions) || !isOptionalText(excludeActionsBy)) {
+    return { error: `excludeActions and excludeActionsBy must be at most ${MAX_TEXT_LENGTH} characters.` };
+  }
 
-  const filters = { namespace, action, status, severity, category } as Record<string, string | undefined>;
+  const filters = { namespace, action, status, severity, category, excludeActions, excludeActionsBy } as Record<
+    string,
+    string | undefined
+  >;
   return {
     request: {
       tenants: requested.map((tenant) => ({

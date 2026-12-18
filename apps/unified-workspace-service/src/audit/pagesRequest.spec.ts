@@ -25,6 +25,16 @@ describe('parsePagesRequest', () => {
     expect(parsePagesRequest({ ...valid, query })).toHaveProperty('request');
   });
 
+  it('passes the actions to leave out, and whose, through to audit-service', () => {
+    const excludeActions = 'audit-service:events.list-all,audit-service:events.list';
+
+    expect(
+      parsePagesRequest({ ...valid, query: { ...range, excludeActions, excludeActionsBy: 'workspace-account' } }),
+    ).toMatchObject({
+      request: { query: { excludeActions, excludeActionsBy: 'workspace-account' } },
+    });
+  });
+
   it.each([
     ['no body', undefined],
     ['no tenants', { ...valid, tenants: [] }],
@@ -46,6 +56,8 @@ describe('parsePagesRequest', () => {
     ['an unknown severity', { ...valid, query: { ...range, severity: 'high' } }],
     ['an unknown category', { ...valid, query: { ...range, category: 'other' } }],
     ['an action over 256 characters', { ...valid, query: { ...range, action: 'a'.repeat(257) } }],
+    ['actions to leave out over 256 characters', { ...valid, query: { ...range, excludeActions: 'a'.repeat(257) } }],
+    ['an actor to leave out over 256 characters', { ...valid, query: { ...range, excludeActionsBy: 'a'.repeat(257) } }],
   ])('rejects %s', (_case, body) => {
     expect(parsePagesRequest(body)).toEqual({ error: expect.any(String) });
   });

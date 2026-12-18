@@ -35,6 +35,17 @@ export async function getServiceToken(): Promise<string> {
   return cachedToken;
 }
 
+let serviceActorId: string | undefined;
+
+// The ID audit-service records as the actor of the workspace's own reads; it never changes, so it's read once.
+export async function getServiceActorId(): Promise<string> {
+  if (!serviceActorId) {
+    const [, payload] = (await getServiceToken()).split('.');
+    serviceActorId = (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { sub: string }).sub;
+  }
+  return serviceActorId;
+}
+
 export async function adspGet<T>(url: string, token?: string, timeoutMs = 10_000): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;

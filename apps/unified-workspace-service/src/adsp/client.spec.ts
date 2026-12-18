@@ -52,3 +52,21 @@ describe('adspPost', () => {
     await expect(adspPost('https://event.example/event/v1/events', {}, 'token')).rejects.toThrow('HTTP 503');
   });
 });
+
+describe('getServiceActorId', () => {
+  const token = (sub: string) => `header.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.signature`;
+
+  it("reads the service account's ID from its token once", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ access_token: token('workspace-account'), expires_in: 300 }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    jest.resetModules();
+    const { getServiceActorId } = await import('./client');
+
+    await expect(getServiceActorId()).resolves.toBe('workspace-account');
+    await expect(getServiceActorId()).resolves.toBe('workspace-account');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

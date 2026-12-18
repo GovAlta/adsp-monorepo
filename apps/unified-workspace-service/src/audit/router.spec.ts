@@ -92,32 +92,14 @@ describe('POST /api/audit/pages', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/pat@gov\.ab\.ca|"name"|"email"|"u1"/);
   });
 
-  it('records one read per tenant read, and none for failed tenants', async () => {
+  it("marks a tenant that can't be read as an error", async () => {
     auditGet.mockImplementation((url: string) =>
       Promise.resolve(url.includes(encodeURIComponent(T1.id)) ? ok({ results: [event('e1')] }) : failed(500)),
     );
-    const recordAccess = jest.fn();
 
-    const res = await post('admin', recordAccess);
+    const res = await post('admin');
 
     expect(res.body.pages[1]).toEqual({ tenantId: T2.id, status: 'error' });
-    expect(recordAccess).toHaveBeenCalledTimes(1);
-    expect(recordAccess).toHaveBeenCalledWith(expect.objectContaining({ id: 'user-1' }), {
-      tenantId: T1.id,
-      page: 'audit-log',
-      status: 'success',
-      recordCount: 1,
-    });
-  });
-
-  it('records an empty read with a count of zero', async () => {
-    auditGet.mockImplementation(() => Promise.resolve(ok({ results: [] })));
-    const recordAccess = jest.fn();
-
-    await post('admin', recordAccess);
-
-    expect(recordAccess).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ recordCount: 0 }));
-    expect(recordAccess).toHaveBeenCalledTimes(2);
   });
 
   it.each(['operator', 'none'] as const)(

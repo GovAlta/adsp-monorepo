@@ -8,6 +8,7 @@ export type {
   EventCursor,
   EventReader,
   EventSubmitter,
+  NamespacedAction,
   RejectedEvent,
   StoredEvent,
   WriteEventsResponse,

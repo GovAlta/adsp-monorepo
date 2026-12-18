@@ -68,6 +68,15 @@ export class PostgresEventRepository implements AuditEventStore, EventReader {
       if (value !== undefined) query.where(column, value);
     }
     if (criteria.scope !== undefined) query.whereRaw('scope_ids @> ?::text[]', [[criteria.scope]]);
+    if (criteria.excludeActions?.length) {
+      const pairs = criteria.excludeActions.map(({ namespace, action }) => [namespace, action]);
+      const actor = criteria.excludeActionsBy;
+      if (actor) {
+        query.where((by) => by.whereNot('actor_id', actor).orWhereNotIn(['namespace', 'action'], pairs));
+      } else {
+        query.whereNotIn(['namespace', 'action'], pairs);
+      }
+    }
     if (criteria.occurredFrom) query.where('occurred_at', '>=', criteria.occurredFrom);
     if (criteria.occurredTo) query.where('occurred_at', '<=', criteria.occurredTo);
     if (after) query.whereRaw('(occurred_at, id) < (?, ?)', [after.occurredAt, after.id]);

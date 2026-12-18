@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { tenantTokenSource } from '../auditLog/sources';
-import type { AuditCatalog, AuditRow } from '../auditLog/types';
+import type { AuditCatalog, AuditQuery, AuditRow } from '../auditLog/types';
 import { useAuditLog } from '../auditLog/useAuditLog';
 import { useAuditTenants } from '../auditLog/useAuditTenants';
 import type { SessionResponse } from '../types';
@@ -12,7 +12,7 @@ jest.mock('../auditLog/useAuditTenants');
 jest.mock('../auditLog/sources');
 jest.mock('../useApi');
 
-const session = { platformRole: 'operator' } as SessionResponse;
+const session = { platformRole: 'operator', workspaceActorId: 'workspace-account' } as SessionResponse;
 const tenants = [
   { id: 'urn:t1', name: 'Alpha' },
   { id: 'urn:t2', name: 'Beta' },
@@ -42,7 +42,13 @@ function renderPage({
   tenantList = tenants,
   logState = {},
   catalog = [{ namespace: 'form-service', actions: ['form-deleted', 'form-submitted'] }],
-}: { tenantList?: typeof tenants; logState?: Partial<typeof log>; catalog?: AuditCatalog } = {}) {
+  pageSession = session,
+}: {
+  tenantList?: typeof tenants;
+  logState?: Partial<typeof log>;
+  catalog?: AuditCatalog;
+  pageSession?: SessionResponse;
+} = {}) {
   catalogSource.mockResolvedValue(catalog);
   jest.mocked(useAuditTenants).mockReturnValue({
     tenants: tenantList,
@@ -53,12 +59,13 @@ function renderPage({
     reload: jest.fn(),
   });
   jest.mocked(useAuditLog).mockReturnValue({ ...log, ...logState });
-  return render(<AuditLog session={session} />);
+  return render(<AuditLog session={pageSession} />);
 }
 const lastOptions = () => {
   const calls = jest.mocked(useAuditLog).mock.calls;
   return calls[calls.length - 1][0];
 };
+const lastQuery = () => lastOptions().query as AuditQuery | null;
 const change = (container: HTMLElement, name: string, detail: Record<string, unknown>) =>
   act(() => {
     fireEvent(
@@ -66,8 +73,13 @@ const change = (container: HTMLElement, name: string, detail: Record<string, unk
       new CustomEvent('_change', { detail: { name, ...detail } }),
     );
   });
+const filter = () =>
+  act(() => {
+    fireEvent(screen.getByText('Filter'), new CustomEvent('_click'));
+  });
 const spanOf = (query: { occurredFrom: string; occurredTo: string } | null) =>
   query ? Date.parse(query.occurredTo) - Date.parse(query.occurredFrom) : NaN;
+const HOUR = 3_600_000;
 
 describe('AuditLog', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -75,10 +87,10 @@ describe('AuditLog', () => {
   it('reads every tenant for the last 12 hours by default, 25 at a time', () => {
     renderPage();
 
-    const { tenants: selected, query, pageSize } = lastOptions();
+    const { tenants: selected, pageSize } = lastOptions();
     expect(selected).toEqual(tenants);
     expect(pageSize).toBe(25);
-    expect(spanOf(query)).toBe(12 * 3_600_000);
+    expect(spanOf(lastQuery())).toBe(12 * HOUR);
   });
 
   it('reads the tenant list and hands it to the audit tenants', () => {
@@ -129,10 +141,12 @@ describe('AuditLog', () => {
     expect(screen.getByText('No audit events in this period')).toBeTruthy();
   });
 
-  it('names the tenants that failed to load and retries', () => {
+  it('says some tenants could not be read and retries', () => {
     const { container } = renderPage({ logState: { failedTenantIds: ['urn:t2'] } });
 
-    expect(container.querySelector('goa-callout')?.textContent).toContain('Beta');
+    expect(container.querySelector('goa-callout')?.textContent).toContain(
+      "Some tenants couldn't be read, so the list may be incomplete.",
+    );
     fireEvent(screen.getByText('Try again'), new CustomEvent('_click'));
     expect(log.reload).toHaveBeenCalled();
   });
@@ -143,49 +157,137 @@ describe('AuditLog', () => {
     expect(screen.getByText("You don't have access to Audit Log")).toBeTruthy();
   });
 
-  it('narrows to one tenant', () => {
-    const { container } = renderPage();
+  describe('Filter', () => {
+    it('reads nothing new until Filter is pressed', () => {
+      const { container } = renderPage();
 
-    change(container, 'audit-tenant', { value: 'urn:t2' });
+      change(container, 'audit-severity', { value: 'critical' });
+      expect(lastOptions().query).not.toHaveProperty('severity');
 
-    expect(lastOptions().tenants).toEqual([{ id: 'urn:t2', name: 'Beta' }]);
+      filter();
+      expect(lastOptions().query).toEqual(expect.objectContaining({ severity: 'critical' }));
+    });
+
+    it('narrows to one tenant', () => {
+      const { container } = renderPage();
+
+      change(container, 'audit-tenant', { value: 'urn:t2' });
+      filter();
+
+      expect(lastOptions().tenants).toEqual([{ id: 'urn:t2', name: 'Beta' }]);
+    });
+
+    it('switches to the last 24 hours', () => {
+      const { container } = renderPage();
+
+      change(container, 'audit-range', { value: '24h' });
+      filter();
+
+      expect(spanOf(lastQuery())).toBe(24 * HOUR);
+    });
+
+    it('applies the filters when Enter is pressed in the search box', async () => {
+      const { container } = renderPage();
+      await act(async () => undefined);
+
+      change(container, 'audit-search', { value: 'form-service' });
+      act(() => {
+        fireEvent(
+          container.querySelector('[name="audit-search"]') as Element,
+          new CustomEvent('_keyPress', { detail: { name: 'audit-search', value: 'form-service', key: 'Enter' } }),
+        );
+      });
+
+      expect(lastOptions().query).toEqual(expect.objectContaining({ namespace: 'form-service' }));
+    });
+
+    it('keeps the results and says why when a custom range is over 31 days', () => {
+      const { container } = renderPage();
+
+      change(container, 'audit-range', { value: 'custom' });
+      change(container, 'audit-from', { valueStr: '2026-11-01' });
+      change(container, 'audit-to', { valueStr: '2026-12-15' });
+      filter();
+
+      expect(spanOf(lastQuery())).toBe(12 * HOUR);
+      expect(container.querySelector('goa-form-item[error="Choose a range of 31 days or less."]')).not.toBeNull();
+    });
+
+    it('asks for both dates when Filter is pressed with a custom range half filled', () => {
+      const { container } = renderPage();
+
+      change(container, 'audit-range', { value: 'custom' });
+      change(container, 'audit-from', { valueStr: '2026-12-01' });
+      filter();
+
+      expect(spanOf(lastQuery())).toBe(12 * HOUR);
+      expect(container.querySelector('goa-form-item[error="Choose a start and an end date."]')).not.toBeNull();
+    });
   });
 
-  it('passes a severity filter to the query', () => {
-    const { container } = renderPage();
+  describe("the workspace's own audit reads", () => {
+    const excluded = () => lastQuery()?.excludeActions?.split(',');
 
-    change(container, 'audit-severity', { value: 'critical' });
+    it('leaves out only the audit reads the workspace made', () => {
+      renderPage();
 
-    expect(lastOptions().query).toEqual(expect.objectContaining({ severity: 'critical' }));
+      expect(excluded()).toEqual(['audit-service:events.list-all', 'audit-service:events.list']);
+      expect(lastQuery()?.excludeActionsBy).toBe('workspace-account');
+    });
+
+    it("leaves nothing out when the workspace's actor isn't known", () => {
+      renderPage({ pageSession: { ...session, workspaceActorId: undefined } });
+
+      expect(lastQuery()).not.toHaveProperty('excludeActions');
+      expect(lastQuery()).not.toHaveProperty('excludeActionsBy');
+    });
+
+    it('shows them once asked, when Filter is pressed', () => {
+      const { container } = renderPage();
+
+      change(container, 'audit-show-reads', { checked: true });
+      expect(excluded()).toBeDefined();
+
+      filter();
+      expect(excluded()).toBeUndefined();
+      expect(lastQuery()).not.toHaveProperty('excludeActionsBy');
+    });
+
+    it('shows an action searched for by name, even an audit read', async () => {
+      const { container } = renderPage({ catalog: [{ namespace: 'audit-service', actions: ['events.list-all'] }] });
+      await act(async () => undefined);
+
+      change(container, 'audit-search', { value: 'events.list-all' });
+      filter();
+
+      expect(lastQuery()).toEqual(expect.objectContaining({ action: 'events.list-all' }));
+      expect(excluded()).toBeUndefined();
+    });
   });
 
   describe('service or action search', () => {
     const settle = () => act(async () => undefined);
-    const type = async (container: HTMLElement, value: string) => {
+    const search = async (container: HTMLElement, value: string) => {
       change(container, 'audit-search', { value });
-      act(() => {
-        jest.advanceTimersByTime(400);
-      });
+      filter();
       await settle();
     };
-    beforeEach(() => jest.useFakeTimers());
-    afterEach(() => jest.useRealTimers());
 
-    it('filters by a whole service when a service name is typed', async () => {
+    it('filters by a whole service when a service name is entered', async () => {
       const { container } = renderPage();
       await settle();
 
-      await type(container, 'Form-Service ');
+      await search(container, 'Form-Service ');
 
       expect(lastOptions().query).toEqual(expect.objectContaining({ namespace: 'form-service' }));
       expect(lastOptions().query).not.toHaveProperty('action');
     });
 
-    it('filters by an action, in its service, when an action name is typed', async () => {
+    it('filters by an action, in its service, when an action name is entered', async () => {
       const { container } = renderPage();
       await settle();
 
-      await type(container, 'form-submitted');
+      await search(container, 'form-submitted');
 
       expect(lastOptions().query).toEqual(
         expect.objectContaining({ namespace: 'form-service', action: 'form-submitted' }),
@@ -201,36 +303,40 @@ describe('AuditLog', () => {
       });
       await settle();
 
-      await type(container, 'form-submitted');
+      await search(container, 'form-submitted');
 
       expect(lastOptions().query).toEqual(expect.objectContaining({ action: 'form-submitted' }));
       expect(lastOptions().query).not.toHaveProperty('namespace');
     });
 
-    it("says when nothing is called that, and doesn't filter", async () => {
+    it("says when nothing is called that, and doesn't read", async () => {
       const { container } = renderPage();
       await settle();
+      const reads = jest.mocked(useAuditLog).mock.calls.length;
+      const before = lastOptions().query;
 
-      await type(container, 'login');
+      await search(container, 'login');
 
+      expect(container.querySelector('goa-form-item[error="No service or action called “login”."]')).not.toBeNull();
       expect(
-        container.querySelector('goa-form-item[error="No service or action called \u201clogin\u201d."]'),
-      ).not.toBeNull();
-      expect(lastOptions().query).not.toHaveProperty('namespace');
-      expect(lastOptions().query).not.toHaveProperty('action');
+        jest
+          .mocked(useAuditLog)
+          .mock.calls.slice(reads)
+          .every(([options]) => options.query === before),
+      ).toBe(true);
     });
 
-    it('filters by the typed text as an action when the list of actions is unavailable', async () => {
+    it('filters by the entered text as an action when the list of actions is unavailable', async () => {
       const { container } = renderPage({ catalog: [] });
       await settle();
 
-      await type(container, 'user.login');
+      await search(container, 'user.login');
 
       expect(lastOptions().query).toEqual(expect.objectContaining({ action: 'user.login' }));
       expect(container.querySelector('goa-form-item[error]')).toBeNull();
     });
 
-    it('reads the catalog for the tenants shown', async () => {
+    it('reads the catalog for the tenants chosen', async () => {
       const { container } = renderPage();
       await settle();
 
@@ -244,18 +350,23 @@ describe('AuditLog', () => {
   describe('layout', () => {
     const rows = (container: HTMLElement) =>
       Array.from(container.querySelectorAll('.filter-bar'), (bar) =>
-        Array.from(bar.querySelectorAll('goa-dropdown, goa-input, goa-date-picker'), (control) =>
-          control.getAttribute('name'),
+        Array.from(
+          bar.querySelectorAll('goa-dropdown, goa-input, goa-date-picker, goa-checkbox, goa-button'),
+          (control) => control.getAttribute('name') ?? control.textContent,
         ),
       );
 
-    it('puts tenant, search and time range on the first line, the rest on the second', () => {
+    it('puts tenant, search and time range first, then severity, category and Filter, then the view events box', () => {
       const { container } = renderPage();
 
       expect(rows(container)).toEqual([
         ['audit-tenant', 'audit-search', 'audit-range'],
-        ['audit-severity', 'audit-category'],
+        ['audit-severity', 'audit-category', 'Filter'],
+        ['audit-show-reads'],
       ]);
+      expect(container.querySelector('goa-checkbox[name="audit-show-reads"]')?.getAttribute('text')).toBe(
+        'Show audit view events from AUW',
+      );
     });
 
     it('adds the custom dates after the time range, as calendar pickers', () => {
@@ -274,13 +385,13 @@ describe('AuditLog', () => {
     beforeEach(() => jest.useFakeTimers({ now: new Date(OPENED) }));
     afterEach(() => jest.useRealTimers());
 
-    it('moves the range forward when a filter changes', () => {
-      const { container } = renderPage();
+    it('moves the range forward when Filter is pressed', () => {
+      renderPage();
       jest.setSystemTime(new Date(LATER));
 
-      change(container, 'audit-severity', { value: 'critical' });
+      filter();
 
-      expect(lastOptions().query?.occurredTo).toBe(LATER);
+      expect(lastQuery()?.occurredTo).toBe(LATER);
     });
 
     it('moves the range forward on Try again', () => {
@@ -291,7 +402,7 @@ describe('AuditLog', () => {
         fireEvent(screen.getByText('Try again'), new CustomEvent('_click'));
       });
 
-      expect(lastOptions().query?.occurredTo).toBe(LATER);
+      expect(lastQuery()?.occurredTo).toBe(LATER);
       expect(log.reload).toHaveBeenCalled();
     });
 
@@ -303,36 +414,7 @@ describe('AuditLog', () => {
         jest.advanceTimersByTime(1000);
       });
 
-      expect(lastOptions().query?.occurredTo).toBe(OPENED);
+      expect(lastQuery()?.occurredTo).toBe(OPENED);
     });
-  });
-
-  it('switches to the last 24 hours', () => {
-    const { container } = renderPage();
-
-    change(container, 'audit-range', { value: '24h' });
-
-    expect(spanOf(lastOptions().query)).toBe(24 * 3_600_000);
-  });
-
-  it('refuses a custom range over 31 days and loads nothing for it', () => {
-    const { container } = renderPage();
-
-    change(container, 'audit-range', { value: 'custom' });
-    change(container, 'audit-from', { valueStr: '2026-11-01' });
-    change(container, 'audit-to', { valueStr: '2026-12-15' });
-
-    expect(lastOptions().query).toBeNull();
-    expect(container.querySelector('goa-form-item[error="Choose a range of 31 days or less."]')).not.toBeNull();
-  });
-
-  it('asks for dates instead of saying nothing happened while a custom range is incomplete', () => {
-    const { container } = renderPage({ logState: { rows: [], hasMore: false } });
-
-    change(container, 'audit-range', { value: 'custom' });
-    change(container, 'audit-from', { valueStr: '2026-12-01' });
-
-    expect(screen.getByText('Choose a start and an end date')).toBeTruthy();
-    expect(screen.queryByText('No audit events in this period')).toBeNull();
   });
 });

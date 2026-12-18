@@ -217,6 +217,41 @@ describe('read events', () => {
     );
   });
 
+  it('leaves out the actions named in excludeActions, splitting each at its first colon', async () => {
+    const res = await request(createApp()).get(
+      '/audit/v1/events?excludeActions=audit-service:events.list-all,unified-workspace-service:tenant-data.viewed,case-service:case:closed',
+    );
+
+    expect(res.status).toBe(200);
+    expect(reader.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        excludeActions: [
+          { namespace: 'audit-service', action: 'events.list-all' },
+          { namespace: 'unified-workspace-service', action: 'tenant-data.viewed' },
+          { namespace: 'case-service', action: 'case:closed' },
+        ],
+      }),
+      10,
+      undefined,
+    );
+  });
+
+  it('leaves out the actions only when the actor named in excludeActionsBy made them', async () => {
+    const res = await request(createApp()).get(
+      '/audit/v1/events?excludeActions=audit-service:events.list-all&excludeActionsBy=6527fcc4-02fc-4b5d-99ef-6ba0fc1b35c1',
+    );
+
+    expect(res.status).toBe(200);
+    expect(reader.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        excludeActions: [{ namespace: 'audit-service', action: 'events.list-all' }],
+        excludeActionsBy: '6527fcc4-02fc-4b5d-99ef-6ba0fc1b35c1',
+      }),
+      10,
+      undefined,
+    );
+  });
+
   it.each([
     'top=0',
     'severity=bogus',
@@ -245,6 +280,18 @@ describe('read events', () => {
     `after=${Buffer.from('9'.repeat(400)).toString('base64')}`,
     `after=${Buffer.from('-5').toString('base64')}`,
     `after=${Buffer.from('1.5e3').toString('base64')}`,
+    'excludeActions=',
+    'excludeActions=events.list',
+    'excludeActions=auditservice',
+    'excludeActions=audit-service:',
+    'excludeActions=Audit_Service:events.list',
+    'excludeActions=audit-service:events.list,,case-service:case.update',
+    'excludeActions[]=audit-service:events.list',
+    `excludeActions=${Array.from({ length: 21 }, (_, i) => `service-${i}:read`).join(',')}`,
+    'excludeActionsBy=user-1',
+    'excludeActions=audit-service:events.list&excludeActionsBy=',
+    `excludeActions=audit-service:events.list&excludeActionsBy=${'u'.repeat(257)}`,
+    'excludeActions=audit-service:events.list&excludeActionsBy[]=user-1',
   ])('rejects invalid query %s', async (qs) => {
     const res = await request(createApp()).get(`/audit/v1/events?${qs}`);
     expect(res.status).toBe(400);

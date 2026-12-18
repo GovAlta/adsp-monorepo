@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { GoabButton, GoabCallout, GoabDatePicker, GoabFormItem, GoabInput, GoabText } from '@abgov/react-components';
-import { DEFAULT_PRESET, RANGE_PRESETS, selectRange } from '../auditLog/timeRange';
+import { customRange, DEFAULT_PRESET, RANGE_PRESETS, selectRange } from '../auditLog/timeRange';
 import type { RangePreset } from '../auditLog/timeRange';
+import { useAppliedFilters } from '../auditLog/useAppliedFilters';
 import { useAuditLog } from '../auditLog/useAuditLog';
 import { useLogTenants } from '../auditLog/useLogTenants';
 import { DataTable } from '../components/DataTable';
-import { ChooseRangeState } from '../components/ChooseRangeState';
 import { EmptyState } from '../components/EmptyState';
 import { FilterDropdown } from '../components/FilterDropdown';
 import type { FilterOption } from '../components/FilterDropdown';
@@ -25,9 +25,25 @@ interface EventLogsProps {
 const ALL = '';
 // Each tenant is asked for 25 events, so a page of 25 always comes from one request.
 const PAGE_SIZE = 25;
-const TYPING_DELAY_MS = 400;
-const MAX_NAMED_FAILURES = 5;
 const COLUMNS = ['Timestamp', 'Tenant', 'Service', 'Event', 'Correlation ID'];
+
+interface EventFilters {
+  tenantId: string;
+  search: string;
+  correlationId: string;
+  preset: RangePreset;
+  customFrom: string;
+  customTo: string;
+}
+
+const INITIAL_FILTERS: EventFilters = {
+  tenantId: ALL,
+  search: '',
+  correlationId: '',
+  preset: DEFAULT_PRESET,
+  customFrom: '',
+  customTo: '',
+};
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString('en-CA', {
@@ -40,11 +56,6 @@ function formatTime(iso: string): string {
   });
 }
 
-function nameList(names: string[]): string {
-  const named = names.slice(0, MAX_NAMED_FAILURES).join(', ');
-  return names.length > MAX_NAMED_FAILURES ? `${named} and ${names.length - MAX_NAMED_FAILURES} more` : named;
-}
-
 // value-service matches exactly, and events are named service:event, so "form-service" reads one service and
 // "form-service:form-submitted" one of its events.
 function resolveSearch(text: string): { namespace?: string; name?: string } {
@@ -52,42 +63,20 @@ function resolveSearch(text: string): { namespace?: string; name?: string } {
   return { namespace: namespace.trim() || undefined, name: rest.join(':').trim() || undefined };
 }
 
-// The filter applies once typing pauses, since each change reads every tenant again.
-function useSettled(draft: string, onSettle: () => void): string {
-  const [settled, setSettled] = useState('');
-  useEffect(() => {
-    if (draft.trim() === settled) return;
-    const timer = setTimeout(() => {
-      setSettled(draft.trim());
-      onSettle();
-    }, TYPING_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [draft, settled, onSettle]);
-  return settled;
-}
-
 export function EventLogs({ session }: EventLogsProps) {
   const readable = useLogTenants(session, useApi('/api/tenants?pageSize=1000'), VALUE_READER_ROLE);
-  const [preset, setPreset] = useState<RangePreset>(DEFAULT_PRESET);
-  // When a preset range ends; it moves to now whenever the log is reloaded, so a page left open doesn't go stale.
-  const [rangeEnd, setRangeEnd] = useState(() => Date.now());
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
-  const [tenantId, setTenantId] = useState(ALL);
-  const [searchDraft, setSearchDraft] = useState('');
-  const [correlationDraft, setCorrelationDraft] = useState('');
-  const restartRange = useCallback(() => setRangeEnd(Date.now()), []);
-  const search = useSettled(searchDraft, restartRange);
-  const correlationId = useSettled(correlationDraft, restartRange);
+  const { draft, applied, edit, apply, refresh } = useAppliedFilters(INITIAL_FILTERS);
+  const [rangeError, setRangeError] = useState<string>();
 
   const selected = useMemo(
-    () => (tenantId === ALL ? readable.tenants : readable.tenants.filter((t) => t.id === tenantId)),
-    [readable.tenants, tenantId],
+    () => (applied.tenantId === ALL ? readable.tenants : readable.tenants.filter((t) => t.id === applied.tenantId)),
+    [readable.tenants, applied.tenantId],
   );
-  const { range, error: customError } = selectRange(preset, rangeEnd, customFrom, customTo);
+  const { range } = selectRange(applied.preset, applied.rangeEnd, applied.customFrom, applied.customTo);
   const from = range?.occurredFrom;
   const to = range?.occurredTo;
-  const { namespace, name } = resolveSearch(search);
+  const { namespace, name } = resolveSearch(applied.search);
+  const correlationId = applied.correlationId.trim();
   const query = useMemo(
     (): EventQuery | null =>
       from && to
@@ -103,22 +92,24 @@ export function EventLogs({ session }: EventLogsProps) {
     pageSize: PAGE_SIZE,
   });
   const tenantNames = new Map(readable.tenants.map((t) => [t.id, t.name]));
-  const failedNames = log.failedTenantIds.map((id) => tenantNames.get(id) ?? id);
   const tenantOptions: FilterOption[] = [
     { value: ALL, label: readable.admin ? 'All tenants' : 'All my tenants' },
     ...readable.tenants.map((t) => ({ value: t.id, label: t.name })),
   ];
+  const draftRangeError = selectRange(draft.preset, Date.now(), draft.customFrom, draft.customTo).error;
 
-  const chooseTenant = (value: string) => {
-    setTenantId(value);
-    restartRange();
+  const editRange = <K extends 'preset' | 'customFrom' | 'customTo'>(key: K, value: EventFilters[K]) => {
+    edit(key, value);
+    setRangeError(undefined);
   };
-  const choosePreset = (value: string) => {
-    setPreset((value || DEFAULT_PRESET) as RangePreset);
-    restartRange();
+  const filter = () => {
+    const custom = draft.preset === 'custom' ? customRange(draft.customFrom, draft.customTo) : null;
+    setRangeError(custom && 'error' in custom ? custom.error : undefined);
+    if (!(custom && 'error' in custom)) apply();
   };
+  const filterOnEnter = (key: string) => key === 'Enter' && filter();
   const retry = () => {
-    restartRange();
+    refresh();
     log.reload();
   };
 
@@ -136,13 +127,13 @@ export function EventLogs({ session }: EventLogsProps) {
       />
 
       <LoadState loading={readable.loading} error={readable.error} onRetry={readable.reload}>
-        <div className="filter-bar">
+        <div className="filter-bar filter-bar--fields">
           <FilterDropdown
             name="events-tenant"
             label="Tenant"
-            value={tenantId}
+            value={draft.tenantId}
             options={tenantOptions}
-            onChange={chooseTenant}
+            onChange={(value) => edit('tenantId', value)}
           />
           <GoabFormItem label="Service or event">
             <GoabInput
@@ -151,48 +142,59 @@ export function EventLogs({ session }: EventLogsProps) {
               leadingIcon="search"
               ariaLabel="Service or event"
               placeholder="For example form-service:form-submitted"
-              value={searchDraft}
+              value={draft.search}
               width="22rem"
-              onChange={(detail) => setSearchDraft(detail.value)}
+              onChange={(detail) => edit('search', detail.value)}
+              onKeyPress={(detail) => filterOnEnter(detail.key)}
             />
           </GoabFormItem>
           <FilterDropdown
             name="events-range"
             label="Time range"
-            value={preset}
+            value={draft.preset}
             options={RANGE_PRESETS}
-            onChange={choosePreset}
+            onChange={(value) => editRange('preset', (value || DEFAULT_PRESET) as RangePreset)}
           />
-          {preset === 'custom' && (
+          {draft.preset === 'custom' && (
             <>
               <GoabFormItem label="From">
                 <GoabDatePicker
                   name="events-from"
-                  value={customFrom}
-                  onChange={(detail) => setCustomFrom(detail.valueStr)}
+                  value={draft.customFrom}
+                  onChange={(detail) => editRange('customFrom', detail.valueStr)}
                 />
               </GoabFormItem>
-              <GoabFormItem label="To" error={customError}>
-                <GoabDatePicker name="events-to" value={customTo} onChange={(detail) => setCustomTo(detail.valueStr)} />
+              <GoabFormItem label="To" error={rangeError ?? draftRangeError}>
+                <GoabDatePicker
+                  name="events-to"
+                  value={draft.customTo}
+                  onChange={(detail) => editRange('customTo', detail.valueStr)}
+                />
               </GoabFormItem>
             </>
           )}
         </div>
-        <div className="filter-bar">
+        <div className="filter-bar filter-bar--fields">
           <GoabFormItem label="Correlation ID">
             <GoabInput
               name="events-correlation"
               ariaLabel="Correlation ID"
-              value={correlationDraft}
+              value={draft.correlationId}
               width="22rem"
-              onChange={(detail) => setCorrelationDraft(detail.value)}
+              onChange={(detail) => edit('correlationId', detail.value)}
+              onKeyPress={(detail) => filterOnEnter(detail.key)}
             />
           </GoabFormItem>
+          <div className="filter-bar__action">
+            <GoabButton type="primary" leadingIcon="filter" onClick={filter}>
+              Filter
+            </GoabButton>
+          </div>
         </div>
 
-        {failedNames.length > 0 && (
+        {log.failedTenantIds.length > 0 && (
           <GoabCallout type="important" heading="Some events couldn't be loaded">
-            Couldn't load events from {nameList(failedNames)}.
+            Some tenants couldn't be read, so the list may be incomplete.
             <div className="load-state__retry">
               <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={retry}>
                 Try again
@@ -202,7 +204,6 @@ export function EventLogs({ session }: EventLogsProps) {
         )}
 
         <LoadState loading={log.loading}>
-          {!query && <ChooseRangeState />}
           {query && log.rows.length === 0 && <EmptyState icon="pulse" heading="No events in this period" />}
           {log.rows.length > 0 && (
             <>
