@@ -30,91 +30,63 @@ export class MongoDirectoryRepository implements DirectoryRepository {
     this.resourceTagModel.on('index', handleIndexError);
   }
 
-  find(top: number, after: string, criteria: Criteria): Promise<Results<DirectoryEntity>> {
+  async find(top: number, after: string, criteria: Criteria): Promise<Results<DirectoryEntity>> {
     const skip = decodeAfter(after);
-    return new Promise<Results<DirectoryEntity>>((resolve, reject) => {
-      this.directoryModel
-        .find(criteria, null, { lean: true })
-        .skip(skip)
-        .limit(top)
-        .exec((err, docs) =>
-          err
-            ? reject(err)
-            : resolve({
-                results: docs.map((doc) => this.fromDoc(doc)),
-                page: {
-                  after,
-                  next: encodeNext(docs.length, top, skip),
-                  size: docs.length,
-                },
-              })
-        );
-    });
+    const docs = await this.directoryModel.find(criteria, null, { lean: true }).skip(skip).limit(top).exec();
+
+    return {
+      results: docs.map((doc) => this.fromDoc(doc)),
+      page: {
+        after,
+        next: encodeNext(docs.length, top, skip),
+        size: docs.length,
+      },
+    };
   }
 
-  get(id: string): Promise<DirectoryEntity> {
-    return new Promise<DirectoryEntity>((resolve, reject) =>
-      this.directoryModel.findOne({ name: id }, null, { lean: true }, (err, doc) =>
-        err ? reject(err) : resolve(this.fromDoc(doc))
-      )
-    );
+  async get(id: string): Promise<DirectoryEntity> {
+    const doc = await this.directoryModel.findOne({ name: id }, null, { lean: true }).exec();
+    return this.fromDoc(doc);
   }
 
   async save(entity: DirectoryEntity): Promise<DirectoryEntity> {
-    try {
-      return new Promise<DirectoryEntity>((resolve, reject) =>
-        this.directoryModel.findOneAndUpdate(
-          { name: entity.name || new Types.ObjectId() },
-          this.toDoc(entity),
-          { upsert: true, new: true, lean: true },
-          (err, doc) => {
-            if (err) {
-              reject(err);
-            } else {
-              resolve(this.fromDoc(doc));
-            }
-          }
-        )
-      );
-    } catch (err) {
-      return err.message;
-    }
+    const doc = await this.directoryModel
+      .findOneAndUpdate({ name: entity.name || new Types.ObjectId() }, this.toDoc(entity), {
+        upsert: true,
+        returnDocument: 'after',
+        lean: true,
+      })
+      .exec();
+    return this.fromDoc(doc);
   }
 
-  delete(entity: DirectoryEntity): Promise<boolean> {
-    return new Promise<boolean>((resolve, reject) =>
-      this.directoryModel.deleteOne({ name: entity.name }, (err, doc) => (err ? reject(err) : resolve(!!doc)))
-    );
+  async delete(entity: DirectoryEntity): Promise<boolean> {
+    const result = await this.directoryModel.deleteOne({ name: entity.name }).exec();
+    return !!result;
   }
 
-  getDirectories(name: string): Promise<DirectoryEntity> {
-    return new Promise<DirectoryEntity>((resolve, reject) =>
-      this.directoryModel.findOne({ name: name }, null, { lean: true }, (err, doc) =>
-        err ? reject(err) : resolve(this.fromDoc(doc))
-      )
-    );
+  async getDirectories(name: string): Promise<DirectoryEntity> {
+    const doc = await this.directoryModel.findOne({ name: name }, null, { lean: true }).exec();
+    return this.fromDoc(doc);
   }
 
-  update(directory: Directory): Promise<boolean> {
-    return new Promise<boolean>((resolve, reject) => {
-      const uniqueServices = [];
-      directory.services.forEach((entry) => {
-        if (!uniqueServices.map((uniqueService) => uniqueService.service).includes(entry.service)) {
-          uniqueServices.push(entry);
-        }
-      });
-      directory.services = uniqueServices;
-
-      return this.directoryModel.findOneAndUpdate({ name: directory.name }, directory, { upsert: true }, (err, doc) =>
-        err ? reject(err) : resolve(!!doc)
-      );
+  async update(directory: Directory): Promise<boolean> {
+    const uniqueServices = [];
+    directory.services.forEach((entry) => {
+      if (!uniqueServices.map((uniqueService) => uniqueService.service).includes(entry.service)) {
+        uniqueServices.push(entry);
+      }
     });
+    directory.services = uniqueServices;
+
+    const doc = await this.directoryModel
+      .findOneAndUpdate({ name: directory.name }, directory, { upsert: true })
+      .exec();
+    return !!doc;
   }
 
   async exists(name: string): Promise<boolean> {
-    const result = await this.directoryModel.findOne({
-      where: { name: name },
-    });
+    const result = await this.directoryModel.findOne({ name });
 
     return !!result === true;
   }
@@ -309,7 +281,7 @@ export class MongoDirectoryRepository implements DirectoryRepository {
             label: tag.label,
           },
         },
-        { upsert: true, new: true, lean: true }
+        { upsert: true, returnDocument: 'after', lean: true }
       )
       .exec();
 
@@ -329,7 +301,7 @@ export class MongoDirectoryRepository implements DirectoryRepository {
             description: resource.description,
           },
         },
-        { upsert: true, new: true, lean: true }
+        { upsert: true, returnDocument: 'after', lean: true }
       )
       .exec();
 
@@ -451,7 +423,7 @@ export class MongoDirectoryRepository implements DirectoryRepository {
           description: resource.description,
           type: resource.type,
         },
-        { lean: true, new: true }
+        { lean: true, returnDocument: 'after' }
       )
       .exec();
 

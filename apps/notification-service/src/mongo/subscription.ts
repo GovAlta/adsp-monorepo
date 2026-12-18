@@ -1,6 +1,6 @@
 import { AdspId } from '@abgov/adsp-service-sdk';
 import { decodeAfter, encodeNext, Results } from '@core-services/core-common';
-import { Document, model, Model, PipelineStage, Types } from 'mongoose';
+import { model, Model, PipelineStage, Types } from 'mongoose';
 import { Logger } from 'winston';
 import {
   NotificationConfiguration,
@@ -100,12 +100,12 @@ function toSubscriberSort(sort?: SubscriberSort): {
 }
 
 export class MongoSubscriptionRepository implements SubscriptionRepository {
-  private subscriberModel: Model<Document & SubscriberDoc>;
-  private subscriptionModel: Model<Document & SubscriptionDoc>;
+  private subscriberModel: Model<SubscriberDoc>;
+  private subscriptionModel: Model<SubscriptionDoc>;
 
   constructor(private logger: Logger) {
-    this.subscriberModel = model<Document & SubscriberDoc>('subscriber', subscriberSchema);
-    this.subscriptionModel = model<Document & SubscriptionDoc>('subscription', subscriptionSchema);
+    this.subscriberModel = model<SubscriberDoc>('subscriber', subscriberSchema);
+    this.subscriptionModel = model<SubscriptionDoc>('subscription', subscriptionSchema);
 
     const handleIndexError = (err: unknown) => {
       if (err) {
@@ -362,9 +362,9 @@ export class MongoSubscriptionRepository implements SubscriptionRepository {
 
   async saveSubscriber(subscriber: SubscriberEntity): Promise<SubscriberEntity> {
     const doc = await this.subscriberModel.findOneAndUpdate(
-      { _id: subscriber.id || new Types.ObjectId() },
+      { _id: subscriber.id || new Types.ObjectId().toHexString() },
       this.toDoc(subscriber),
-      { upsert: true, new: true, lean: true }
+      { upsert: true, returnDocument: 'after', lean: true }
     );
 
     return this.fromDoc(doc);
@@ -378,7 +378,7 @@ export class MongoSubscriptionRepository implements SubscriptionRepository {
         subscriberId: subscription.subscriberId,
       },
       this.toSubscriptionDoc(subscription),
-      { upsert: true, new: true, lean: true }
+      { upsert: true, returnDocument: 'after', lean: true }
     );
 
     return this.fromSubscriptionDoc(doc, subscription.type, subscription.subscriber);

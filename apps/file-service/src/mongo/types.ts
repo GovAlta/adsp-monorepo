@@ -1,9 +1,11 @@
-import { Document } from 'mongoose';
 import { FileRecord, FileSpace } from '../file';
 
-export interface FileSpaceDoc extends Document, Omit<FileSpace, 'id'> {}
+export interface FileSpaceDoc extends Omit<FileSpace, 'id'> {
+  _id: string;
+}
 
-export interface FileDoc extends Document, Omit<FileRecord, 'id' | 'tenantId'> {
+export interface FileDoc extends Omit<FileRecord, 'id' | 'tenantId'> {
+  _id: string;
   spaceId: string;
   typeId: string;
 }

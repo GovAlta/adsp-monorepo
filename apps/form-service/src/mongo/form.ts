@@ -39,7 +39,7 @@ export class MongoFormRepository implements FormRepository, OutstandingDraftRepo
     });
   }
 
-  find(top: number, after: string, criteria: FormCriteria, sort?: ResultsSort): Promise<Results<FormEntity>> {
+  async find(top: number, after: string, criteria: FormCriteria, sort?: ResultsSort): Promise<Results<FormEntity>> {
     const skip = decodeAfter(after);
     const baseQuery: Record<string, unknown> = {};
 
@@ -89,16 +89,18 @@ export class MongoFormRepository implements FormRepository, OutstandingDraftRepo
       Object.assign(query, toDataCriteriaQuery(criteria.dataCriteria, 'data'));
     }
 
-    const results = new Promise<FormEntity[]>((resolve, reject) => {
-      this.model
-        .find(query, null, { lean: true })
-        .sort(toSortQuery(sort, SORT_FIELDS, 'data'))
-        .skip(skip)
-        .limit(top)
-        .exec((err, docs) =>
-          err ? reject(toSortError(err, sort)) : resolve(Promise.all(docs.map((doc) => this.fromDoc(doc)))),
-        );
-    });
+    const results = this.model
+      .find(query, null, { lean: true })
+      .sort(toSortQuery(sort, SORT_FIELDS, 'data'))
+      .skip(skip)
+      .limit(top)
+      .exec()
+      .then(
+        (docs) => Promise.all(docs.map((doc) => this.fromDoc(doc))),
+        (err) => {
+          throw toSortError(err, sort);
+        },
+      );
     const total = this.model.countDocuments(baseQuery).exec();
 
     return Promise.all([results, total]).then(([docs, total]) => ({
@@ -112,17 +114,9 @@ export class MongoFormRepository implements FormRepository, OutstandingDraftRepo
     }));
   }
 
-  get(tenantId: AdspId, id: string): Promise<FormEntity> {
-    return new Promise<FormEntity>((resolve, reject) => {
-      this.model.findOne({ tenantId: tenantId.toString(), id }, null, { lean: true }).exec(async (err, doc) => {
-        if (err) {
-          reject(err);
-        } else {
-          const entity = doc ? this.fromDoc(doc) : null;
-          resolve(entity);
-        }
-      });
-    });
+  async get(tenantId: AdspId, id: string): Promise<FormEntity> {
+    const doc = await this.model.findOne({ tenantId: tenantId.toString(), id }, null, { lean: true }).exec();
+    return doc ? this.fromDoc(doc) : null;
   }
 
   async save(entity: FormEntity): Promise<FormEntity> {
@@ -132,7 +126,7 @@ export class MongoFormRepository implements FormRepository, OutstandingDraftRepo
       const doc = await this.model.findOneAndUpdate(
         { tenantId: entity.tenantId.toString(), id: entity.id },
         { $setOnInsert: insertDoc, $set: { data, files, status, lastAccessed, locked, submitted, hash } },
-        { upsert: true, new: true, lean: true },
+        { upsert: true, returnDocument: 'after', lean: true },
       );
 
       return this.fromDoc(doc);
@@ -145,12 +139,9 @@ export class MongoFormRepository implements FormRepository, OutstandingDraftRepo
     }
   }
 
-  delete(entity: FormEntity): Promise<boolean> {
-    return new Promise<boolean>((resolve, reject) => {
-      this.model
-        .findOneAndDelete({ tenantId: entity.tenantId.toString(), id: entity.id })
-        .exec((err, doc) => (err ? reject(err) : resolve(!!doc)));
-    });
+  async delete(entity: FormEntity): Promise<boolean> {
+    const doc = await this.model.findOneAndDelete({ tenantId: entity.tenantId.toString(), id: entity.id }).exec();
+    return !!doc;
   }
 
   async countOutstandingDrafts(inactiveBefore: Date): Promise<OutstandingDraftCount[]> {

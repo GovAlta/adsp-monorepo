@@ -1,5 +1,5 @@
 import { Doc, InvalidOperationError, InvalidValueError, NotFoundError } from '@core-services/core-common';
-import { Document, isValidObjectId, Model, model, Types } from 'mongoose';
+import { isValidObjectId, Model, model, Types } from 'mongoose';
 import { Logger } from 'winston';
 import { TenantEntity, Tenant } from '../tenant/models';
 import { TenantRepository } from '../tenant/repository';
@@ -16,10 +16,10 @@ function asQueryString(value: unknown, criterion: string): string {
 }
 
 export class MongoTenantRepository implements TenantRepository {
-  private tenantModel: Model<Doc<Tenant> & Document>;
+  private tenantModel: Model<Doc<Tenant>>;
 
   constructor(private logger: Logger) {
-    this.tenantModel = model<Doc<Tenant> & Document>('tenant', tenantSchema);
+    this.tenantModel = model<Doc<Tenant>>('tenant', tenantSchema);
     this.tenantModel.on('index', (err: unknown) => {
       if (err) {
         this.logger.error(`Error encountered ensuring index: ${err}`);
@@ -30,11 +30,11 @@ export class MongoTenantRepository implements TenantRepository {
   async save(tenant: TenantEntity): Promise<TenantEntity> {
     try {
       const doc = await this.tenantModel.findOneAndUpdate(
-        { _id: tenant.id || new Types.ObjectId() },
+        { _id: tenant.id || new Types.ObjectId().toHexString() },
         this.toDoc(tenant),
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           lean: true,
         },
       );

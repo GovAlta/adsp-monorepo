@@ -192,13 +192,11 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
     const tenant = tenantId?.toString() || { $exists: false };
     const query = { namespace, name, tenant };
 
-    const latestDoc = await new Promise<ConfigurationRevisionDoc>((resolve, reject) => {
-      this.revisionModel
-        .find(query, null, { lean: true })
-        .sort({ revision: -1 })
-        .limit(1)
-        .exec((err, results: ConfigurationRevisionDoc[]) => (err ? reject(err) : resolve(results[0])));
-    });
+    const [latestDoc] = await this.revisionModel
+      .find(query, null, { lean: true })
+      .sort({ revision: -1 })
+      .limit(1)
+      .exec();
 
     const latest = this.fromDoc<C>(latestDoc);
 
@@ -240,8 +238,9 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
     };
 
     if (criteria) {
-      if (criteria.revision !== undefined) {
-        query.revision = criteria.revision;
+      // Criteria are parsed from the request, so only use simple values; an object could contain query operators.
+      if (typeof criteria.revision === 'string' || typeof criteria.revision === 'number') {
+        query.revision = Number(criteria.revision);
       }
 
       Object.entries(criteria).forEach(([key, value]) => {
@@ -249,7 +248,7 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
           if (typeof value === 'string') {
             const escapedValue = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             query[`configuration.${key}`] = { $regex: escapedValue, $options: 'i' };
-          } else {
+          } else if (typeof value === 'number' || typeof value === 'boolean') {
             query[`configuration.${key}`] = value;
           }
         }
@@ -257,14 +256,12 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
     }
     const skip = decodeAfter(after);
 
-    const docs = await new Promise<ConfigurationRevisionDoc[]>((resolve, reject) => {
-      this.revisionModel
-        .find(query, null, { lean: true })
-        .sort({ revision: -1 })
-        .skip(skip)
-        .limit(top)
-        .exec((err, results: ConfigurationRevisionDoc[]) => (err ? reject(err) : resolve(results)));
-    });
+    const docs = await this.revisionModel
+      .find(query, null, { lean: true })
+      .sort({ revision: -1 })
+      .skip(skip)
+      .limit(top)
+      .exec();
     return {
       results: docs.map((doc) => this.fromDoc<C>(doc)),
       page: {
@@ -297,20 +294,18 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
       update.tenant = entity.tenantId.toString();
     }
 
-    const doc = await new Promise<ConfigurationRevisionDoc<C>>((resolve, reject) => {
-      this.revisionModel
-        .findOneAndUpdate(
-          query,
-          {
-            $set: {
-              ...update,
-              configuration: renamePrefixProperties(revision.configuration, '$', this.META_PREFIX),
-            },
+    const doc = await this.revisionModel
+      .findOneAndUpdate(
+        query,
+        {
+          $set: {
+            ...update,
+            configuration: renamePrefixProperties(revision.configuration, '$', this.META_PREFIX),
           },
-          { upsert: true, new: true, lean: true },
-        )
-        .exec((err, res) => (err ? reject(err) : resolve(res as ConfigurationRevisionDoc<C>)));
-    });
+        },
+        { upsert: true, returnDocument: 'after', lean: true },
+      )
+      .exec();
     return this.fromDoc(doc);
   }
 
@@ -414,7 +409,7 @@ export class MongoConfigurationRepository implements ConfigurationRepository {
     let doc: ConfigurationRevisionDoc;
 
     const updated = await this.activeRevisionModel
-      .findOneAndUpdate(query, update, { upsert: true, new: true, lean: true })
+      .findOneAndUpdate(query, update, { upsert: true, returnDocument: 'after', lean: true })
       .exec();
 
     if (updated) {
