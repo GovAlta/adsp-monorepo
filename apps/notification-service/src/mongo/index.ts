@@ -14,38 +14,25 @@ interface MongoRepositoryProps {
   MONGO_TLS: boolean;
 }
 
-export const createRepositories = ({
+export const createRepositories = async ({
   logger,
   MONGO_URI,
   MONGO_DB,
   MONGO_USER,
   MONGO_PASSWORD,
   MONGO_TLS,
-}: MongoRepositoryProps): Promise<Repositories & { botRepository: BotRepository }> =>
-  new Promise((resolve, reject) => {
-    const mongoConnectionString = `${MONGO_URI}/${MONGO_DB}?retryWrites=false&ssl=${MONGO_TLS}`;
-    connect(
-      mongoConnectionString,
-      {
-        user: MONGO_USER,
-        pass: MONGO_PASSWORD,
-        autoIndex: true,
-      },
-      (err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve({
-            subscriptionRepository: new MongoSubscriptionRepository(logger),
-            botRepository: new MongoBotRepository(logger),
-            // NOTE: Typescript seems to have issues with exported enums where enum is null at runtime.
-            // Possible that express js module doesn't actually export anything for ConnectionStates and
-            // type definition is wrong (or intended to be substituted at transpile time... but doesn't happen)
-            isConnected: () => connection.readyState === (ConnectionStates?.connected || 1),
-          });
-
-          logger.info(`Connected to MongoDB at: ${mongoConnectionString}`);
-        }
-      }
-    );
+}: MongoRepositoryProps): Promise<Repositories & { botRepository: BotRepository }> => {
+  const mongoConnectionString = `${MONGO_URI}/${MONGO_DB}?retryWrites=false&ssl=${MONGO_TLS}`;
+  await connect(mongoConnectionString, {
+    user: MONGO_USER,
+    pass: MONGO_PASSWORD,
+    autoIndex: true,
   });
+  logger.info(`Connected to MongoDB at: ${mongoConnectionString}`);
+
+  return {
+    subscriptionRepository: new MongoSubscriptionRepository(logger),
+    botRepository: new MongoBotRepository(logger),
+    isConnected: () => connection.readyState === ConnectionStates.connected,
+  };
+};

@@ -1,5 +1,5 @@
 import { Doc, Results } from '@core-services/core-common';
-import { Model, model, Document } from 'mongoose';
+import { Model, model } from 'mongoose';
 import { Logger } from 'winston';
 import { NoticeApplication } from '../app/types/index';
 import { NoticeApplicationEntity } from '../app/model/notice';
@@ -7,9 +7,9 @@ import { NoticeRepository } from '../app/repository/notice';
 import { noticeApplicationSchema } from './schema';
 
 export default class MongoNoticeRepository implements NoticeRepository {
-  model: Model<NoticeApplication & Document>;
+  model: Model<Doc<NoticeApplication>>;
   constructor(private logger: Logger) {
-    this.model = model<NoticeApplication & Document>('Notice', noticeApplicationSchema);
+    this.model = model<Doc<NoticeApplication>>('Notice', noticeApplicationSchema);
     this.model.on('index', (err: unknown) => {
       if (err) {
         this.logger.error(`Error encountered ensuring index: ${err}`);
@@ -43,35 +43,31 @@ export default class MongoNoticeRepository implements NoticeRepository {
       criteria = { ...criteria, tenantId: filter.tenantId };
     }
 
-    const total = await this.model.find(criteria, null, { lean: true }).count();
+    const total = await this.model.countDocuments(criteria).exec();
     const next = after + top < total ? `after=${after + top}&top=${top}` : null;
-    return new Promise<Results<NoticeApplicationEntity>>((resolve, reject) => {
-      this.model
-        .find(criteria, null, { lean: true })
-        .sort({ createdAt: -1 })
-        .skip(after)
-        .limit(top)
-        .exec((err, docs) =>
-          err
-            ? reject(err)
-            : resolve({
-                results: docs.map((doc) => this.fromDoc(doc)),
-                page: {
-                  after,
-                  next,
-                  size: docs.length,
-                  total,
-                },
-              })
-        );
-    });
+    const docs = await this.model
+      .find(criteria, null, { lean: true })
+      .sort({ createdAt: -1 })
+      .skip(after)
+      .limit(top)
+      .exec();
+
+    return {
+      results: docs.map((doc) => this.fromDoc(doc)),
+      page: {
+        after,
+        next,
+        size: docs.length,
+        total,
+      },
+    };
   }
 
   async save(entity: NoticeApplicationEntity): Promise<NoticeApplicationEntity> {
     if (entity.id) {
       const doc = await this.model.findOneAndUpdate({ _id: entity.id }, this.toDoc(entity), {
         upsert: true,
-        new: true,
+        returnDocument: 'after',
         lean: true,
       });
 

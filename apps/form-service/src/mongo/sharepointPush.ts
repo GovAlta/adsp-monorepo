@@ -27,7 +27,7 @@ export class MongoSharePointPushRepository implements SharePointPushRepository {
       .findOneAndUpdate(
         { nextAttemptAt: { $lte: now } },
         { $set: { nextAttemptAt: new Date(now.getTime() + leaseMs) }, $inc: { attempts: 1 } },
-        { new: true, lean: true, sort: { nextAttemptAt: 1 } },
+        { returnDocument: 'after', lean: true, sort: { nextAttemptAt: 1 } },
       )
       .exec();
     return doc ? this.fromDoc(doc) : null;

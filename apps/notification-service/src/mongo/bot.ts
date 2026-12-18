@@ -27,7 +27,7 @@ export class MongoBotRepository implements BotRepository {
       const doc = await this.botModel.findOneAndUpdate(
         { channelId: record.channelId, tenantId: record.tenantId, conversationId: record.conversationId },
         this.toDoc(record),
-        { lean: true, new: true, upsert: true }
+        { lean: true, returnDocument: 'after', upsert: true }
       );
 
       return this.fromDoc(doc);

@@ -100,7 +100,7 @@ export class MongoFormRegistrationRepository implements FormRegistrationReposito
     const doc = await this.registrationModel.findOneAndUpdate(
       { tenantId: entity.tenantId.toString(), id: entity.id },
       this.toDoc(entity),
-      { upsert: true, new: true, lean: true },
+      { upsert: true, returnDocument: 'after', lean: true },
     );
     return this.fromDoc(entity.tenantId, doc);
   }
@@ -117,7 +117,7 @@ export class MongoFormRegistrationRepository implements FormRegistrationReposito
           ...isUnlocked(),
         },
         { $set: { reviewLock: { id: lockId, until } } },
-        { new: true, lean: true },
+        { returnDocument: 'after', lean: true },
       )
       .exec();
     return doc ? lockId : null;
@@ -157,7 +157,7 @@ export class MongoFormRegistrationRepository implements FormRegistrationReposito
           },
           $unset: { reviewLock: '' },
         },
-        { new: true, lean: true },
+        { returnDocument: 'after', lean: true },
       )
       .exec();
     return doc ? this.fromDoc(entity.tenantId, doc) : null;

@@ -19,34 +19,24 @@ interface MongoRepositoryProps {
 
 type Repositories = TenantRepositories;
 
-export const createRepositories = ({
+export const createRepositories = async ({
   logger,
   MONGO_URI,
   MONGO_DB,
   MONGO_USER,
   MONGO_PASSWORD,
   MONGO_TLS,
-}: MongoRepositoryProps): Promise<Repositories> =>
-  new Promise((resolve, reject) => {
-    const mongoConnectionString = `${MONGO_URI}/${MONGO_DB}?retryWrites=false&ssl=${MONGO_TLS}`;
-    connect(
-      mongoConnectionString,
-      {
-        user: MONGO_USER,
-        pass: MONGO_PASSWORD,
-        autoIndex: true,
-      },
-      (err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve({
-            tenantRepository: new MongoTenantRepository(logger),
-            isConnected: () => connection.readyState === ConnectionStates.connected,
-          });
-
-          logger.info(`Connected to MongoDB at: ${mongoConnectionString}`);
-        }
-      }
-    );
+}: MongoRepositoryProps): Promise<Repositories> => {
+  const mongoConnectionString = `${MONGO_URI}/${MONGO_DB}?retryWrites=false&ssl=${MONGO_TLS}`;
+  await connect(mongoConnectionString, {
+    user: MONGO_USER,
+    pass: MONGO_PASSWORD,
+    autoIndex: true,
   });
+  logger.info(`Connected to MongoDB at: ${mongoConnectionString}`);
+
+  return {
+    tenantRepository: new MongoTenantRepository(logger),
+    isConnected: () => connection.readyState === ConnectionStates.connected,
+  };
+};

@@ -114,18 +114,19 @@ export class MongoFormSubmissionRepository implements FormSubmissionRepository {
       Object.assign(query, toDataCriteriaQuery(criteria.dataCriteria, 'formData'));
     }
 
-    const results = new Promise<FormSubmissionEntity[]>((resolve, reject) => {
-      this.submissionModel
+    const findEntities = async (): Promise<FormSubmissionEntity[]> => {
+      const docs = await this.submissionModel
         .find(query, null, { lean: true })
         .sort(toSortQuery(sort, SORT_FIELDS, 'formData'))
         .skip(skip)
         .limit(top)
-        .exec((err, docs) =>
-          err
-            ? reject(toSortError(err, sort))
-            : resolve(Promise.all(docs.map((doc) => this.fromDoc(criteria.tenantIdEquals, doc)))),
-        );
-    });
+        .exec()
+        .catch((err) => {
+          throw toSortError(err, sort);
+        });
+      return Promise.all(docs.map((doc) => this.fromDoc(criteria.tenantIdEquals, doc)));
+    };
+    const results = findEntities();
     const total = this.submissionModel.countDocuments(baseQuery).exec();
 
     return Promise.all([results, total]).then(([docs, total]) => ({
@@ -139,22 +140,14 @@ export class MongoFormSubmissionRepository implements FormSubmissionRepository {
     }));
   }
 
-  get(tenantId: AdspId, id: string, formId?: string): Promise<FormSubmissionEntity> {
-    return new Promise<FormSubmissionEntity>((resolve, reject) => {
-      const query = { tenantId: tenantId.toString(), id };
-      if (formId) {
-        query['formId'] = formId;
-      }
+  async get(tenantId: AdspId, id: string, formId?: string): Promise<FormSubmissionEntity> {
+    const query = { tenantId: tenantId.toString(), id };
+    if (formId) {
+      query['formId'] = formId;
+    }
 
-      this.submissionModel.findOne(query, null, { lean: true }).exec(async (err, doc) => {
-        if (err) {
-          reject(err);
-        } else {
-          const entity = doc ? this.fromDoc(tenantId, doc) : null;
-          resolve(entity);
-        }
-      });
-    });
+    const doc = await this.submissionModel.findOne(query, null, { lean: true }).exec();
+    return doc ? this.fromDoc(tenantId, doc) : null;
   }
 
   async save(entity: FormSubmissionEntity): Promise<FormSubmissionEntity> {
@@ -162,7 +155,7 @@ export class MongoFormSubmissionRepository implements FormSubmissionRepository {
       const doc = await this.submissionModel.findOneAndUpdate(
         { tenantId: entity.tenantId.toString(), id: entity.id },
         this.toDoc(entity),
-        { upsert: true, new: true, lean: true },
+        { upsert: true, returnDocument: 'after', lean: true },
       );
 
       return this.fromDoc(entity.tenantId, doc);
@@ -175,12 +168,11 @@ export class MongoFormSubmissionRepository implements FormSubmissionRepository {
     }
   }
 
-  delete(entity: FormSubmissionEntity): Promise<boolean> {
-    return new Promise<boolean>((resolve, reject) => {
-      this.submissionModel
-        .findOneAndDelete({ tenantId: entity.tenantId.toString(), id: entity.id })
-        .exec((err, doc) => (err ? reject(err) : resolve(!!doc)));
-    });
+  async delete(entity: FormSubmissionEntity): Promise<boolean> {
+    const doc = await this.submissionModel
+      .findOneAndDelete({ tenantId: entity.tenantId.toString(), id: entity.id })
+      .exec();
+    return !!doc;
   }
 
   private toDoc(entity: FormSubmissionEntity): FormSubmissionDoc {
