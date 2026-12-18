@@ -64,16 +64,10 @@ const definition = (overrides: Partial<FormDefinitionRecord> = {}): FormDefiniti
 const betaDefinition = (overrides: Partial<FormDefinitionRecord> = {}) =>
   definition({ id: 'permit', name: 'Permit', tenantName: 'Beta', tenantRealm: 'beta-realm', ...overrides });
 
-const menuActions = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll('tbody goa-popover goa-button')).map((button) => button.textContent);
+const menuLinks = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll<HTMLAnchorElement>('tbody goa-popover goa-link a'));
 
-const chooseAction = (container: HTMLElement, label: string) =>
-  fireEvent(
-    Array.from(container.querySelectorAll('tbody goa-popover goa-button')).find(
-      (button) => button.textContent === label,
-    ) as Element,
-    new CustomEvent('_click'),
-  );
+const menuActions = (container: HTMLElement) => menuLinks(container).map((link) => link.textContent);
 
 const cellsOf = (row: Element) => Array.from(row.querySelectorAll('td'));
 
@@ -95,9 +89,7 @@ const badges = (container: HTMLElement) =>
 
 function givenReads(byRealm: Record<string, FormDefinitionRecord[]>, failing: string[] = []) {
   const read = async (tenant: ReaderTenant): Promise<FormDefinitionBatch> =>
-    failing.includes(tenant.realm)
-      ? failureOf(tenant)
-      : { definitions: byRealm[tenant.realm] ?? [], failures: [] };
+    failing.includes(tenant.realm) ? failureOf(tenant) : { definitions: byRealm[tenant.realm] ?? [], failures: [] };
   jest.mocked(fetchWorkspaceFormDefinitions).mockImplementation(read);
   jest.mocked(fetchTenantFormDefinitions).mockImplementation(([tenant]) => read(tenant));
 }
@@ -122,12 +114,9 @@ const search = (container: HTMLElement, value: string) =>
   });
 
 describe('FormStatistics', () => {
-  let open: jest.SpyInstance;
-
   beforeEach(() => {
     jest.clearAllMocks();
     global.fetch = jest.fn() as unknown as typeof fetch;
-    open = jest.spyOn(window, 'open').mockImplementation(() => null);
     jest.mocked(useReaderTenants).mockReturnValue(readerTenants());
     jest.mocked(useApi).mockImplementation(((url: string | null) => (url ? tenantListing : idle)) as typeof useApi);
     jest.mocked(useLinks).mockReturnValue({
@@ -139,8 +128,6 @@ describe('FormStatistics', () => {
       groups: [],
     });
   });
-
-  afterEach(() => open.mockRestore());
 
   describe('reading', () => {
     test('reads each tenant where the user holds the form-admin role, with their own token', async () => {
@@ -233,11 +220,13 @@ describe('FormStatistics', () => {
     });
 
     test('does not say there are no definitions while tenants are still loading', async () => {
-      jest.mocked(fetchTenantFormDefinitions).mockImplementation(([tenant]) =>
-        tenant.realm === 'alpha-realm'
-          ? Promise.resolve({ definitions: [], failures: [] })
-          : new Promise<FormDefinitionBatch>(() => undefined),
-      );
+      jest
+        .mocked(fetchTenantFormDefinitions)
+        .mockImplementation(([tenant]) =>
+          tenant.realm === 'alpha-realm'
+            ? Promise.resolve({ definitions: [], failures: [] })
+            : new Promise<FormDefinitionBatch>(() => undefined),
+        );
 
       render(<FormStatistics session={userSession} />);
 
@@ -394,31 +383,27 @@ describe('FormStatistics', () => {
       expect(trigger?.getAttribute('arialabel')).toBe('Open Intake in another app');
     });
 
-    test('shows the links as blue primary buttons with an icon for each app', async () => {
+    test('shows the links as blue links with an open icon that open in a new tab', async () => {
       const { container } = await renderPage();
 
-      const buttons = Array.from(container.querySelectorAll('tbody goa-popover goa-button'));
-      expect(buttons.map((button) => button.getAttribute('type'))).toEqual(['primary', 'primary', 'primary']);
-      expect(buttons.map((button) => button.getAttribute('leadingicon'))).toEqual([
-        'business',
-        'document-text',
-        'shield-checkmark',
+      const links = Array.from(container.querySelectorAll('tbody goa-popover goa-link'));
+      expect(links.map((link) => link.getAttribute('trailingicon'))).toEqual(['open', 'open', 'open']);
+      expect(menuLinks(container).map((link) => [link.target, link.rel])).toEqual([
+        ['_blank', 'noopener noreferrer'],
+        ['_blank', 'noopener noreferrer'],
+        ['_blank', 'noopener noreferrer'],
       ]);
+      expect(container.querySelector('tbody goa-popover goa-button')).toBeNull();
     });
 
-    test('opens the chosen link by realm in a new tab', async () => {
+    test('links each app by realm and definition', async () => {
       const { container } = await renderPage();
 
-      chooseAction(container, 'Tenant Management');
-      chooseAction(container, 'Form App');
-      chooseAction(container, 'Form Admin');
-
-      expect(open.mock.calls.map(([href]) => href)).toEqual([
+      expect(menuLinks(container).map((link) => link.getAttribute('href'))).toEqual([
         'https://tmw.example/admin/services/form?realm=alpha-realm',
         'https://form.example/alpha-realm/intake',
         'https://form-admin.example/alpha-realm/definitions/intake',
       ]);
-      expect(open).toHaveBeenCalledWith(expect.any(String), '_blank', 'noopener,noreferrer');
     });
 
     test('leaves out the links to apps the directory does not list', async () => {
@@ -456,9 +441,9 @@ describe('FormStatistics', () => {
         'alpha-realm': [definition({ id: 'a b', tenantRealm: 'r/1', access: 'anonymous' })],
       });
 
-      chooseAction(container, 'Form App');
-
-      expect(open).toHaveBeenCalledWith('https://form.example/r%2F1/a%20b', '_blank', 'noopener,noreferrer');
+      expect(menuLinks(container).map((link) => link.getAttribute('href'))).toEqual([
+        'https://form.example/r%2F1/a%20b',
+      ]);
     });
   });
 
@@ -620,13 +605,7 @@ describe('FormStatistics', () => {
 
       goToPage(container, 2);
 
-      expect(rowTexts().map(([name]) => name)).toEqual([
-        'Form 25',
-        'Form 26',
-        'Form 27',
-        'Form 28',
-        'Form 29',
-      ]);
+      expect(rowTexts().map(([name]) => name)).toEqual(['Form 25', 'Form 26', 'Form 27', 'Form 28', 'Form 29']);
     });
 
     test('goes back to the first page when the filter changes', async () => {

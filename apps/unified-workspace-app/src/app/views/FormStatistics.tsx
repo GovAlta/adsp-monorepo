@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   GoabBadge,
-  GoabButton,
   GoabCallout,
   GoabDropdown,
   GoabDropdownItem,
   GoabIconButton,
+  GoabLink,
   GoabPagination,
   GoabPopover,
   GoabText,
@@ -38,8 +38,6 @@ import { useApi } from '../useApi';
 const ALL_TENANTS = 'all';
 const MAX_NAMED_FAILURES = 5;
 const ROWS_PER_PAGE = 25;
-
-const openInNewTab = (href: string) => window.open(href, '_blank', 'noopener,noreferrer');
 
 const formatCount = (count: number | null) => (count === null ? '–' : count.toLocaleString());
 
@@ -77,25 +75,20 @@ function DefinitionActions({
   const id = encodeURIComponent(definition.id);
   const formAdmin = platformAdmin || roles.includes(FORM_ADMIN_ROLE);
   const canOpenFormApp =
-    definition.access === 'anonymous' ||
-    formAdmin ||
-    definition.applicantRoles.some((role) => roles.includes(role));
+    definition.access === 'anonymous' || formAdmin || definition.applicantRoles.some((role) => roles.includes(role));
   const links = [
     {
       label: 'Tenant Management',
-      icon: 'business' as const,
       href: (platformUser || roles.includes(TENANT_ADMIN_ROLE)) && tenantAdminUrl,
       path: `/admin/services/form?realm=${realm}`,
     },
     {
       label: 'Form App',
-      icon: 'document-text' as const,
       href: canOpenFormApp && formAppUrl,
       path: `/${realm}/${id}`,
     },
     {
       label: 'Form Admin',
-      icon: 'shield-checkmark' as const,
       href: formAdmin && formAdminUrl,
       path: `/${realm}/definitions/${id}`,
     },
@@ -103,35 +96,25 @@ function DefinitionActions({
 
   if (links.length === 0) return null;
 
-  const open = (href: string) => {
-    openInNewTab(href);
-    setPopoverKey((key) => key + 1);
-  };
+  const closePopover = () => setPopoverKey((key) => key + 1);
 
   return (
     <GoabPopover
       key={popoverKey}
       minWidth="14rem"
       maxWidth="18rem"
-      target={
-        <GoabIconButton icon="ellipsis-vertical" ariaLabel={`Open ${definition.name} in another app`} />
-      }
+      target={<GoabIconButton icon="ellipsis-vertical" ariaLabel={`Open ${definition.name} in another app`} />}
     >
       <div className="form-statistics__menu-body">
         <GoabText tag="div" size="body-xs" color="secondary" mt="none" mb="none">
           Open in
         </GoabText>
-        {links.map(({ label, icon, href }) => (
-          <GoabButton
-            key={label}
-            type="primary"
-            size="compact"
-            leadingIcon={icon}
-            trailingIcon="open"
-            onClick={() => open(href)}
-          >
-            {label}
-          </GoabButton>
+        {links.map(({ label, href }) => (
+          <GoabLink key={label} trailingIcon="open">
+            <a href={href} target="_blank" rel="noopener noreferrer" onClick={closePopover}>
+              {label}
+            </a>
+          </GoabLink>
         ))}
       </div>
     </GoabPopover>
@@ -183,7 +166,8 @@ export function FormStatistics({ session }: { session: SessionResponse }) {
   const sorted = useMemo(
     () =>
       [...definitions].sort(
-        (a, b) => a.tenantName.localeCompare(b.tenantName) || a.name.localeCompare(b.name, undefined, { numeric: true }),
+        (a, b) =>
+          a.tenantName.localeCompare(b.tenantName) || a.name.localeCompare(b.name, undefined, { numeric: true }),
       ),
     [definitions],
   );
@@ -206,8 +190,8 @@ export function FormStatistics({ session }: { session: SessionResponse }) {
       (!query || name.toLowerCase().includes(query) || tenantName.toLowerCase().includes(query)),
   );
   const visibleRows = rows.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
-  const tenantOptions = Array.from(new Map(definitions.map((d) => [d.tenantRealm, d.tenantName]))).sort(([, a], [, b]) =>
-    a.localeCompare(b),
+  const tenantOptions = Array.from(new Map(definitions.map((d) => [d.tenantRealm, d.tenantName]))).sort(
+    ([, a], [, b]) => a.localeCompare(b),
   );
   const countsKnown = definitions.every(({ submissionCount }) => submissionCount !== null);
   const totalSubmissions = definitions.reduce((sum, { submissionCount }) => sum + (submissionCount ?? 0), 0);

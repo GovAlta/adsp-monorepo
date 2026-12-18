@@ -421,9 +421,6 @@ button {
   gap: var(--goa-space-2xs);
   min-width: 0;
 }
-.form-statistics__menu-body goa-button {
-  max-width: 100%;
-}
 .form-statistics__table td {
   vertical-align: middle;
 }
