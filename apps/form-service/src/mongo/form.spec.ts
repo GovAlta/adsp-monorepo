@@ -399,4 +399,53 @@ describe('MongoFormRepository', () => {
       expect(await repo.countOutstandingDrafts(inactiveBefore)).toEqual([]);
     });
   });
+
+  describe('countSubmittedByDefinition', () => {
+    const otherTenantId = adspId`urn:ads:platform:tenant-service:v2:/tenants/other`;
+    const submitted = (definitionId: string, overrides: Partial<FormEntity> = {}): Partial<FormEntity> =>
+      ({ definition: { id: definitionId }, status: FormStatus.Submitted, ...overrides }) as Partial<FormEntity>;
+
+    it('counts the submitted forms of each requested definition in the tenant', async () => {
+      await saveForms(
+        submitted('definition-a'),
+        submitted('definition-a'),
+        submitted('definition-b'),
+        submitted('definition-c'),
+      );
+
+      const counts = await repo.countSubmittedByDefinition(tenantId, ['definition-a', 'definition-b', 'definition-d']);
+
+      expect(counts).toEqual({ 'definition-a': 2, 'definition-b': 1 });
+    });
+
+    it('does not count drafts, locked or archived forms, or dry runs', async () => {
+      await saveForms(
+        submitted('definition-a'),
+        submitted('definition-a', { status: FormStatus.Draft }),
+        submitted('definition-a', { status: FormStatus.Locked, locked: new Date() }),
+        submitted('definition-a', { status: FormStatus.Archived }),
+        submitted('definition-a', { dryRun: true }),
+      );
+
+      expect(await repo.countSubmittedByDefinition(tenantId, ['definition-a'])).toEqual({ 'definition-a': 1 });
+    });
+
+    it('does not count the forms of other tenants', async () => {
+      await saveForms(submitted('definition-a'), submitted('definition-a', { tenantId: otherTenantId }));
+
+      expect(await repo.countSubmittedByDefinition(tenantId, ['definition-a'])).toEqual({ 'definition-a': 1 });
+    });
+
+    it('counts a form that has no submission record', async () => {
+      await saveForms(submitted('definition-a'));
+
+      expect(await repo.countSubmittedByDefinition(tenantId, ['definition-a'])).toEqual({ 'definition-a': 1 });
+    });
+
+    it('returns no counts when no definitions are asked for', async () => {
+      await saveForms(submitted('definition-a'));
+
+      expect(await repo.countSubmittedByDefinition(tenantId, [])).toEqual({});
+    });
+  });
 });

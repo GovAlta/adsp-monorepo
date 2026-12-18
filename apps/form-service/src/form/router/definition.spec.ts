@@ -118,6 +118,7 @@ describe('definition router', () => {
       calendarService: calendarServiceMock,
       logger: loggerMock as unknown as Logger,
       registrationRepository: registrationRepositoryMock,
+      submissionCountRepository: submissionCountRepositoryMock,
       eventService: { send: jest.fn() },
       auditService: auditServiceMock,
       notificationService: notificationServiceMock as unknown as NotificationService,
@@ -128,7 +129,7 @@ describe('definition router', () => {
 
   describe('getFormDefinitions', () => {
     it('can create handler', () => {
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       expect(handler).toBeTruthy();
     });
 
@@ -141,7 +142,7 @@ describe('definition router', () => {
       const res = { send: jest.fn() };
       const next = jest.fn();
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.send).not.toHaveBeenCalled();
@@ -155,6 +156,7 @@ describe('definition router', () => {
           page: { size: 1 },
         },
       });
+      submissionCountRepositoryMock.countSubmittedByDefinition.mockResolvedValue({ test: 4 });
 
       const req = {
         user: { tenantId, id: 'tester', roles: [FormServiceRoles.Admin] },
@@ -164,13 +166,107 @@ describe('definition router', () => {
       const res = { send: jest.fn() };
       const next = jest.fn();
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(submissionCountRepositoryMock.countSubmittedByDefinition).toHaveBeenCalledWith(tenantId, ['test']);
+      expect(res.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          results: expect.arrayContaining([expect.objectContaining({ id: 'test', submissionCount: 4 })]),
+        }),
+      );
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('reports zero submissions for a definition without any', async () => {
+      axiosMock.get.mockResolvedValue({
+        data: {
+          results: [{ latest: { revision: 1, configuration: definition }, active: null }],
+          page: { size: 1 },
+        },
+      });
+      submissionCountRepositoryMock.countSubmittedByDefinition.mockResolvedValue({});
+
+      const req = {
+        user: { tenantId, id: 'tester', roles: [FormServiceRoles.Admin] },
+        query: {},
+        tenant: { id: tenantId },
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.send).toHaveBeenCalledWith(
-        expect.objectContaining({ results: expect.arrayContaining([expect.objectContaining({ id: 'test' })]) }),
+        expect.objectContaining({
+          results: expect.arrayContaining([expect.objectContaining({ id: 'test', submissionCount: 0 })]),
+        }),
+      );
+    });
+
+    it('lets a core user with the admin role list the definitions of the requested tenant', async () => {
+      axiosMock.get.mockResolvedValue({
+        data: {
+          results: [{ latest: { revision: 1, configuration: definition }, active: null }],
+          page: { size: 1 },
+        },
+      });
+      submissionCountRepositoryMock.countSubmittedByDefinition.mockResolvedValue({ test: 2 });
+
+      const req = {
+        user: { id: 'core-service', roles: [FormServiceRoles.Admin], isCore: true },
+        query: {},
+        tenant: { id: tenantId },
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(axiosMock.get).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ params: expect.objectContaining({ tenantId: tenantId.toString() }) }),
+      );
+      expect(submissionCountRepositoryMock.countSubmittedByDefinition).toHaveBeenCalledWith(tenantId, ['test']);
+      expect(res.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          results: expect.arrayContaining([expect.objectContaining({ id: 'test', submissionCount: 2 })]),
+        }),
       );
       expect(next).not.toHaveBeenCalled();
+    });
+
+    it('calls next with an invalid operation error for a core user without a tenant', async () => {
+      const req = {
+        user: { id: 'core-service', roles: [FormServiceRoles.Admin], isCore: true },
+        query: {},
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(res.send).not.toHaveBeenCalled();
+      expect(axiosMock.get).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+    });
+
+    it('calls next with unauthorized for a core user without the admin role', async () => {
+      const req = {
+        user: { id: 'core-service', roles: [], isCore: true },
+        query: {},
+        tenant: { id: tenantId },
+      };
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
+      await handler(req as unknown as Request, res as unknown as Response, next);
+
+      expect(next).toHaveBeenCalledWith(expect.any(UnauthorizedUserError));
     });
 
     it('can get definitions with name search', async () => {
@@ -189,7 +285,7 @@ describe('definition router', () => {
       const res = { send: jest.fn() };
       const next = jest.fn();
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(axiosMock.get).toHaveBeenCalledWith(
@@ -219,7 +315,7 @@ describe('definition router', () => {
       const res = { send: jest.fn() };
       const next = jest.fn();
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(axiosMock.get).toHaveBeenCalledWith(
@@ -249,7 +345,7 @@ describe('definition router', () => {
       const res = { send: jest.fn() };
       const next = jest.fn();
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(axiosMock.get).toHaveBeenCalledWith(
@@ -277,7 +373,7 @@ describe('definition router', () => {
       const res = { send: jest.fn() };
       const next = jest.fn();
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.send).toHaveBeenCalledWith(
@@ -300,7 +396,7 @@ describe('definition router', () => {
       const next = jest.fn();
 
       // Act
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       // Assert
@@ -327,7 +423,7 @@ describe('definition router', () => {
       const next = jest.fn();
 
       // Act
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       // Assert
@@ -354,7 +450,7 @@ describe('definition router', () => {
       const next = jest.fn();
 
       // Act
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       // Assert
@@ -2421,7 +2517,7 @@ describe('definition router', () => {
     const handlers: [string, () => RequestHandler, Record<string, unknown>, () => void][] = [
       [
         'getFormDefinitions',
-        () => getFormDefinitions(directoryMock, tokenProviderMock),
+        () => getFormDefinitions(directoryMock, tokenProviderMock, submissionCountRepositoryMock),
         {},
         () =>
           axiosMock.get.mockResolvedValue({
@@ -2556,6 +2652,10 @@ const registrationRepositoryMock = {
   releaseReviewLock: jest.fn(),
   updateIfPending: jest.fn(),
   deleteAll: jest.fn(),
+};
+
+const submissionCountRepositoryMock = {
+  countSubmittedByDefinition: jest.fn(),
 };
 
 const auditServiceMock = {

@@ -1,11 +1,14 @@
 import { useMemo } from 'react';
 import { useTenantConnections } from './TenantConnectionsContext';
+import { responseError } from './apiError';
 import { fetchPerTenant, type TenantFailure } from './tenantFetchAll';
+import { tenantFetch } from './tokenHandler';
 import { useApi } from './useApi';
 
 export const VALUE_READER_ROLE = 'urn:ads:platform:value-service:value-reader';
 export const FEEDBACK_READER_ROLE = 'urn:ads:platform:feedback-service:feedback-reader';
 export const FORM_ADMIN_ROLE = 'urn:ads:platform:form-service:form-admin';
+export const TENANT_ADMIN_ROLE = 'urn:ads:platform:tenant-service:tenant-admin';
 
 export interface ReaderTenant {
   id: string;
@@ -33,51 +36,126 @@ export function useReaderTenants(role: string, enabled: boolean) {
   };
 }
 
-export interface FormRecord {
+export type FormAccess = 'anonymous' | 'restricted' | 'signed-in';
+
+export interface FormDefinitionRecord {
   id: string;
   name: string;
+  description: string;
   tenantName: string;
-  tenantId: string;
-  submissionCount: number;
-  dispositionCount?: number;
-  createdAt: string;
-  status: 'published' | 'draft' | 'archived';
+  tenantRealm: string;
+  submissionCount: number | null;
+  lastUpdated: string | null;
+  access: FormAccess;
+  applicantRoles: string[];
 }
 
-interface RawForm {
+interface RawFormDefinition {
   id: string;
   name?: string;
-  status?: string;
-  submissionCount?: number;
-  dispositionCount?: number;
+  description?: string;
   created?: string;
-  createdAt?: string;
+  anonymousApply?: boolean;
+  applicantRoles?: string[];
+  registration?: { enabled?: boolean };
+  submissionCount?: number | null;
 }
 
-export async function fetchTenantForms(
+function accessOf({ anonymousApply, registration }: RawFormDefinition): FormAccess {
+  if (anonymousApply) return 'anonymous';
+  return registration?.enabled ? 'restricted' : 'signed-in';
+}
+
+interface RawFormDefinitionPage {
+  results?: RawFormDefinition[];
+  page?: { next?: string };
+}
+
+const DEFINITIONS_PAGE_SIZE = 100;
+
+const definitionsPath = (after?: string) =>
+  `/form/v1/definitions?top=${DEFINITIONS_PAGE_SIZE}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
+
+async function readDefinitions(tenant: ReaderTenant, first: Response): Promise<RawFormDefinition[]> {
+  const definitions: RawFormDefinition[] = [];
+  let page = (await first.json()) as RawFormDefinitionPage;
+  for (;;) {
+    definitions.push(...(page.results ?? []));
+    const after = page.page?.next;
+    if (!after) return definitions;
+    const res = await tenantFetch(tenant.id, 'form-service', definitionsPath(after));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    page = (await res.json()) as RawFormDefinitionPage;
+  }
+}
+
+export interface FormDefinitionBatch {
+  definitions: FormDefinitionRecord[];
+  failures: TenantFailure[];
+}
+
+export async function fetchWorkspaceFormDefinitions(tenant: ReaderTenant): Promise<FormDefinitionBatch> {
+  const failed = (status: number | 'error'): FormDefinitionBatch => ({
+    definitions: [],
+    failures: [{ tenantId: tenant.id, tenantName: tenant.name, status }],
+  });
+  let res: Response;
+  try {
+    res = await fetch(`/api/form-statistics?tenantRealm=${encodeURIComponent(tenant.realm)}`);
+  } catch {
+    return failed('error');
+  }
+  if (res.status === 401 || res.status === 403) throw new Error(await responseError(res));
+  if (!res.ok) return failed(res.status);
+  try {
+    const { definitions } = (await res.json()) as { definitions: FormDefinitionRecord[] };
+    return { definitions, failures: [] };
+  } catch {
+    return failed('error');
+  }
+}
+
+const MAX_CONCURRENT_TENANTS = 6;
+
+export async function readFormDefinitions(
   tenants: ReaderTenant[],
-): Promise<{ forms: FormRecord[]; failures: TenantFailure[] }> {
+  read: (tenant: ReaderTenant) => Promise<FormDefinitionBatch>,
+  onBatch: (batch: FormDefinitionBatch) => void,
+): Promise<void> {
+  const queue = [...tenants];
+  const worker = async () => {
+    for (let tenant = queue.shift(); tenant; tenant = queue.shift()) {
+      onBatch(await read(tenant));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_TENANTS, tenants.length) }, worker));
+}
+
+export async function fetchTenantFormDefinitions(
+  tenants: ReaderTenant[],
+): Promise<FormDefinitionBatch> {
   const outcomes = await Promise.all(
     tenants.map((tenant) =>
-      fetchPerTenant([tenant], 'form-service', '/form/v1/forms?top=100', async (res) => {
-        const { results } = (await res.json()) as { results?: RawForm[] };
-        return (results ?? []).map(
-          (form): FormRecord => ({
-            id: form.id,
-            name: form.name ?? form.id,
+      fetchPerTenant([tenant], 'form-service', definitionsPath(), async (res) => {
+        const results = await readDefinitions(tenant, res);
+        return results.map(
+          (definition): FormDefinitionRecord => ({
+            id: definition.id,
+            name: definition.name ?? definition.id,
+            description: definition.description ?? '',
             tenantName: tenant.name,
-            tenantId: tenant.realm,
-            submissionCount: form.submissionCount ?? 0,
-            dispositionCount: form.dispositionCount,
-            createdAt: form.created ?? form.createdAt ?? new Date().toISOString(),
-            status: (form.status as FormRecord['status']) ?? 'published',
+            tenantRealm: tenant.realm,
+            submissionCount: typeof definition.submissionCount === 'number' ? definition.submissionCount : null,
+            lastUpdated: definition.created ?? null,
+            access: accessOf(definition),
+            applicantRoles: definition.applicantRoles ?? [],
           }),
         );
       }),
     ),
   );
   return {
-    forms: outcomes.flatMap((outcome) => outcome.results),
+    definitions: outcomes.flatMap((outcome) => outcome.results),
     failures: outcomes.flatMap((outcome) => outcome.failures),
   };
 }

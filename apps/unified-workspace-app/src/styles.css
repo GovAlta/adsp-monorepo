@@ -410,6 +410,58 @@ button {
 .table-scroll {
   overflow-x: auto;
 }
+.form-statistics__menu {
+  text-align: right;
+  white-space: nowrap;
+}
+.form-statistics__menu-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--goa-space-2xs);
+  min-width: 0;
+}
+.form-statistics__menu-body goa-button {
+  max-width: 100%;
+}
+.form-statistics__table td {
+  vertical-align: middle;
+}
+.form-statistics__description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: var(--goa-space-3xs);
+  font-size: var(--goa-font-size-2);
+  color: var(--goa-color-text-secondary);
+}
+.form-statistics__table th:first-child {
+  width: 22%;
+}
+.form-statistics__table th:nth-child(2) {
+  width: 28%;
+}
+.page-header__actions:has(.form-statistics__filters) {
+  flex: 0 1 46rem;
+}
+.form-statistics__filters {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.form-statistics__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--goa-space-m);
+}
+.form-statistics__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--goa-space-xs);
+}
 .load-state__retry {
   margin-top: var(--goa-space-s);
 }

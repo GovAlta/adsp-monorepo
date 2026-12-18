@@ -115,6 +115,7 @@ export function createLinksRouter(): Router {
       tenantAdminUrl: findServiceUrl('tenant-app') ?? null,
       subscriberAppUrl: findServiceUrl('subscriber-app') ?? null,
       formAdminUrl: findServiceUrl('form-admin-app') ?? null,
+      formAppUrl: findServiceUrl('form-app') ?? null,
       groups,
     });
   });

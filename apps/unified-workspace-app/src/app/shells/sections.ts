@@ -25,7 +25,7 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   { hash: 'services', label: 'Services', icon: 'settings', group: 'workspace', access: 'user' },
   { hash: 'announcements', label: 'Announcements', icon: 'megaphone', group: 'workspace', access: 'user' },
   { hash: 'subscriptions', label: 'Subscriptions', icon: 'notifications', group: 'operations', access: 'user' },
-  { hash: 'forms', label: 'Form Admin', icon: 'document-text', group: 'operations', access: 'platform' },
+  { hash: 'forms', label: 'Form Statistics', icon: 'document-text', group: 'operations', access: 'platform' },
   { hash: 'adoption', label: 'Service Adoption', icon: 'analytics', group: 'operations', access: 'platform' },
   { hash: 'events', label: 'Event Logs', icon: 'pulse', group: 'operations', access: 'platform' },
   { hash: 'audit', label: 'Audit Log', icon: 'clipboard', group: 'operations', access: 'platform' },

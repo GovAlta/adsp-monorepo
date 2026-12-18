@@ -43,6 +43,11 @@ describe('visibleSections', () => {
     expect(hashes(visibleSections(session))).not.toContain('adoption');
   });
 
+  test('hides form statistics from users without a platform role, and shows it to operators', () => {
+    expect(hashes(visibleSections(session))).not.toContain('forms');
+    expect(hashes(visibleSections({ ...session, platformRole: 'operator' }))).toContain('forms');
+  });
+
   test('lists service adoption under operations', () => {
     expect(WORKSPACE_SECTIONS.find((section) => section.hash === 'adoption')).toMatchObject({
       group: 'operations',

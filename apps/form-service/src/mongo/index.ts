@@ -58,6 +58,7 @@ export const createRepositories = ({
             formRepository,
             outstandingDraftRepository: formRepository,
             formSubmissionRepository,
+            submissionCountRepository: formRepository,
             formRegistrationRepository: new MongoFormRegistrationRepository(logger),
             sharepointPushRepository: new MongoSharePointPushRepository(logger),
             // NOTE: Typescript seems to have issues with exported enums where enum is null at runtime.

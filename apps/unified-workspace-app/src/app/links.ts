@@ -17,6 +17,7 @@ export interface WorkspaceLinks {
   tenantAdminUrl: string | null;
   subscriberAppUrl: string | null;
   formAdminUrl: string | null;
+  formAppUrl: string | null;
   groups: LinkGroup[];
 }
 
@@ -25,6 +26,7 @@ const NO_LINKS: WorkspaceLinks = {
   tenantAdminUrl: null,
   subscriberAppUrl: null,
   formAdminUrl: null,
+  formAppUrl: null,
   groups: [],
 };
 

@@ -26,7 +26,7 @@ jest.mock('../views/Services', () => mockView('Services'));
 jest.mock('../views/Catalogue', () => mockView('Catalogue'));
 jest.mock('../views/Announcements', () => mockView('Announcements'));
 jest.mock('../views/Subscriptions', () => mockView('Subscriptions'));
-jest.mock('../views/FormAdmin', () => mockView('FormAdmin'));
+jest.mock('../views/FormStatistics', () => mockView('FormStatistics'));
 jest.mock('../views/EventLogs', () => mockView('EventLogs'));
 jest.mock('../views/AuditLog', () => mockView('AuditLog'));
 jest.mock('../views/Reports', () => mockView('Reports'));
@@ -104,6 +104,22 @@ describe('AuthenticatedShell', () => {
     render(<AuthenticatedShell session={adminSession} />);
 
     expect(screen.getByText('Catalogue view')).toBeTruthy();
+  });
+
+  test('shows not found for form statistics without a platform role', () => {
+    window.location.hash = '#forms';
+
+    render(<AuthenticatedShell session={baseSession} />);
+
+    expect(screen.getByText('Page not found')).toBeTruthy();
+  });
+
+  test('opens form statistics for a platform admin', () => {
+    window.location.hash = '#forms';
+
+    render(<AuthenticatedShell session={adminSession} />);
+
+    expect(screen.getByText('FormStatistics view')).toBeTruthy();
   });
 
   test('opens the service adoption page for a platform admin', () => {

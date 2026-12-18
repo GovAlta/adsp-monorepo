@@ -11,7 +11,7 @@ import {
   OutstandingDraftCount,
   ResultsSort,
 } from '../form';
-import { FormDefinitionRepository, OutstandingDraftRepository } from '../form';
+import { FormDefinitionRepository, OutstandingDraftRepository, SubmissionCountRepository } from '../form';
 import { NotificationService, Subscriber } from '../notification';
 import { toDataCriteriaQuery } from './criteria';
 import { toSortError, toSortQuery } from './sort';
@@ -23,7 +23,7 @@ const SORT_FIELDS = {
   status: 'status',
 };
 
-export class MongoFormRepository implements FormRepository, OutstandingDraftRepository {
+export class MongoFormRepository implements FormRepository, OutstandingDraftRepository, SubmissionCountRepository {
   private model: Model<Document & FormDoc>;
 
   constructor(
@@ -178,6 +178,24 @@ export class MongoFormRepository implements FormRepository, OutstandingDraftRepo
       .exec();
 
     return rows.map(({ _id, count }) => ({ ..._id, count }));
+  }
+
+  async countSubmittedByDefinition(tenantId: AdspId, definitionIds: string[]): Promise<Record<string, number>> {
+    const rows = await this.model
+      .aggregate<{ _id: string; count: number }>([
+        {
+          $match: {
+            tenantId: tenantId.toString(),
+            definitionId: { $in: definitionIds },
+            status: FormStatus.Submitted,
+            dryRun: { $ne: true },
+          },
+        },
+        { $group: { _id: '$definitionId', count: { $sum: 1 } } },
+      ])
+      .exec();
+
+    return Object.fromEntries(rows.map(({ _id, count }) => [_id, count]));
   }
 
   private toDoc(entity: FormEntity): FormDoc {
