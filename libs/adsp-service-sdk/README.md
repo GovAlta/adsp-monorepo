@@ -133,9 +133,9 @@ the histogram but do not supply exemplars. `isCollectorFilteredRequest` matches 
 tracing paths set `http.target` without the query string, so `GET /health?check=true` is filtered
 but `GET /health/ready` is not.
 
-`HttpDurationExemplars.createExporter` follows the [upstream Node HTTP exporter](https://github.com/open-telemetry/opentelemetry-js/blob/experimental/v0.221.0/experimental/packages/opentelemetry-exporter-metrics-otlp-http/src/platform/node/OTLPMetricExporter.ts)
+`HttpDurationExemplars.createExporter` follows the [upstream Node HTTP exporter](https://github.com/open-telemetry/opentelemetry-js/blob/experimental/v0.222.0/experimental/packages/opentelemetry-exporter-metrics-otlp-http/src/platform/node/OTLPMetricExporter.ts)
 with a custom serializer. Upgrade `@opentelemetry/exporter-metrics-otlp-http`, `@opentelemetry/otlp-exporter-base`
-and `@opentelemetry/otlp-transformer` together from the 0.221 line and recheck the delegate and wire format.
+and `@opentelemetry/otlp-transformer` together from the 0.222 line and recheck the delegate and wire format.
 
 Opt out of all auto-instrumentation, or of individual instrumentations (`http`, `express`, `mongoose`, `pg`,
 `redis`, `amqplib`):
