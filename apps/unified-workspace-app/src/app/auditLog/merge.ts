@@ -1,5 +1,8 @@
 import type { AuditRow, AuditTenant, LogRow, LogSource } from './types';
 
+// A page of 25 across many tenants rarely needs more than a few rows from each, so each is first asked for 5; a tenant
+// that runs out before the page is full is then asked for 25.
+const FIRST_TENANT_PAGE_SIZE = 5;
 const TENANT_PAGE_SIZE = 25;
 const SINGLE_TENANT_PAGE_SIZE = 50;
 
@@ -40,10 +43,14 @@ export function createAuditMerge<R extends LogRow, Q>(
     failed: false,
   }));
   const pageSize = tenants.length === 1 ? SINGLE_TENANT_PAGE_SIZE : TENANT_PAGE_SIZE;
+  const firstPageSize = tenants.length === 1 ? SINGLE_TENANT_PAGE_SIZE : FIRST_TENANT_PAGE_SIZE;
 
-  async function refill(top: number): Promise<void> {
+  // Every tenant starts in the first refill, so a refill asks either all new tenants or only ones that ran out. No tenant
+  // is asked for more than `count` rows, so a short list (Overview) asks for less.
+  async function refill(count: number): Promise<void> {
     const empty = states.filter((s) => !s.failed && s.buffer.length === 0 && (!s.started || s.next));
     if (empty.length === 0) return;
+    const top = Math.min(empty[0].started ? pageSize : firstPageSize, count);
     const requests = empty.map((s) => ({ tenant: s.tenant, after: s.next }));
     const pages = new Map((await source(requests, query, top, signal)).map((p) => [p.tenantId, p]));
     for (const state of empty) {
@@ -62,8 +69,7 @@ export function createAuditMerge<R extends LogRow, Q>(
   async function take(count: number): Promise<AuditBatch<R>> {
     const rows: R[] = [];
     while (rows.length < count) {
-      // A tenant can contribute at most `count` rows, so a short list (Overview) asks for less.
-      await refill(Math.min(pageSize, count));
+      await refill(count);
       const candidates = states.filter((s) => s.buffer.length > 0);
       if (candidates.length === 0) break;
       const newest = candidates.reduce((a, b) => (newerFirst(a.buffer[0], b.buffer[0]) <= 0 ? a : b));

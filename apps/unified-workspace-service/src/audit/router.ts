@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { getServiceToken } from '../adsp/client';
-import type { RecordTenantAccess } from '../audit';
 import { logger } from '../logger';
 import { readCatalog } from './catalog';
 import { parsePagesRequest } from './pagesRequest';
 import { readPages } from './tenantPage';
 
-// Returns each tenant's next page; the app merges them, so the order is decided in one place.
-export function createAuditRouter(recordAccess: RecordTenantAccess): Router {
+// Returns each tenant's next page; the app merges them, so the order is decided in one place. audit-service records
+// each read itself, so the workspace adds no entry of its own.
+export function createAuditRouter(): Router {
   const router = Router();
 
   router.post('/pages', async (req, res) => {
@@ -30,16 +30,6 @@ export function createAuditRouter(recordAccess: RecordTenantAccess): Router {
       callerGone = !res.writableFinished;
     });
     const pages = await readPages(token, tenants, query, top, () => callerGone);
-    for (const page of pages) {
-      if (page.status === 'ok') {
-        recordAccess(req.user, {
-          tenantId: page.tenantId,
-          page: 'audit-log',
-          status: 'success',
-          recordCount: page.events.length,
-        });
-      }
-    }
     res.set('Cache-Control', 'no-store');
     return res.json({ pages });
   });

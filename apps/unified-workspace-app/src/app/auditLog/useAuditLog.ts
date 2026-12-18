@@ -39,9 +39,12 @@ export function useAuditLog<R extends LogRow = AuditRow, Q = AuditQuery>({
   latest.current = { tenants, query };
   const tenantKey = tenants.map((t) => t.id).join(',');
   const queryKey = JSON.stringify(query);
+  const loadKey = `${version}|${tenantKey}|${queryKey}`;
+  const [startedKey, setStartedKey] = useState(loadKey);
 
   useEffect(() => {
     const { tenants: selected, query: selectedQuery } = latest.current;
+    setStartedKey(loadKey);
     setRows([]);
     setHasMore(false);
     setFailedTenantIds([]);
@@ -64,7 +67,7 @@ export function useAuditLog<R extends LogRow = AuditRow, Q = AuditQuery>({
       setLoading(false);
     });
     return () => controller.abort();
-  }, [tenantKey, queryKey, source, pageSize, version]);
+  }, [loadKey, source, pageSize]);
 
   const loadMore = useCallback(() => {
     const merge = current.current;
@@ -81,5 +84,7 @@ export function useAuditLog<R extends LogRow = AuditRow, Q = AuditQuery>({
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
-  return { rows, loading, loadingMore, hasMore, failedTenantIds, loadMore, reload };
+  // The load starts in an effect, a render after its query arrives; until then the previous result isn't current.
+  const pending = query !== null && startedKey !== loadKey;
+  return { rows, loading: loading || pending, loadingMore, hasMore, failedTenantIds, loadMore, reload };
 }

@@ -56,11 +56,7 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   app.use('/api/catalogue', createCatalogueRouter());
 
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
-  app.use(
-    '/api/audit',
-    requirePlatformAdminAudited(recordAccess, 'audit-log', firstTenantInBody),
-    createAuditRouter(recordAccess),
-  );
+  app.use('/api/audit', requirePlatformAdminAudited(recordAccess, 'audit-log', firstTenantInBody), createAuditRouter());
   app.use(
     '/api/feedback',
     requirePlatformAdminAudited(recordAccess, 'feedback', firstTenantInBody),

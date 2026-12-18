@@ -1,14 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
-import { GoabButton, GoabCallout, GoabDatePicker, GoabFormItem, GoabInput, GoabText } from '@abgov/react-components';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  GoabButton,
+  GoabCallout,
+  GoabCheckbox,
+  GoabDatePicker,
+  GoabFormItem,
+  GoabInput,
+  GoabText,
+} from '@abgov/react-components';
 import { isPlatformAdmin } from '../access';
-import { DEFAULT_PRESET, RANGE_PRESETS, selectRange } from '../auditLog/timeRange';
+import { customRange, DEFAULT_PRESET, RANGE_PRESETS, selectRange } from '../auditLog/timeRange';
 import type { RangePreset } from '../auditLog/timeRange';
-import { CATEGORIES, SEVERITIES } from '../auditLog/types';
+import { CATEGORIES, SEVERITIES, WORKSPACE_READ_ACTIONS } from '../auditLog/types';
 import type { AuditCatalog, AuditQuery } from '../auditLog/types';
+import { useAppliedFilters } from '../auditLog/useAppliedFilters';
 import { useAuditLog } from '../auditLog/useAuditLog';
 import { useAuditTenants } from '../auditLog/useAuditTenants';
 import { DataTable } from '../components/DataTable';
-import { ChooseRangeState } from '../components/ChooseRangeState';
 import { EmptyState } from '../components/EmptyState';
 import { FilterDropdown } from '../components/FilterDropdown';
 import type { FilterOption } from '../components/FilterDropdown';
@@ -16,6 +24,7 @@ import { LevelBadge } from '../components/LevelBadge';
 import { LoadState } from '../components/LoadState';
 import { MissingRoleState } from '../components/MissingRoleState';
 import { PageHeader } from '../components/PageHeader';
+import { formatDateTime } from '../format';
 import type { SessionResponse } from '../types';
 import { useApi } from '../useApi';
 
@@ -26,23 +35,38 @@ interface AuditLogProps {
 const ALL = '';
 // Each tenant is asked for 25 events, so a page of 25 always comes from one request.
 const PAGE_SIZE = 25;
-const TYPING_DELAY_MS = 400;
 const COLUMNS = ['Timestamp', 'Tenant', 'Actor', 'Service', 'Action', 'Severity'];
+
+interface AuditFilters {
+  tenantId: string;
+  search: string;
+  namespace: string;
+  action: string;
+  preset: RangePreset;
+  customFrom: string;
+  customTo: string;
+  severity: string;
+  category: string;
+  showReads: boolean;
+}
+
+const INITIAL_FILTERS: AuditFilters = {
+  tenantId: ALL,
+  search: '',
+  namespace: '',
+  action: '',
+  preset: DEFAULT_PRESET,
+  customFrom: '',
+  customTo: '',
+  severity: ALL,
+  category: ALL,
+  showReads: false,
+};
 
 const anyOf = (label: string, values: readonly string[]): FilterOption[] => [
   { value: ALL, label },
   ...values.map((value) => ({ value, label: value })),
 ];
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-CA', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 // audit-service matches exactly, so a typed name is looked up in its action catalog to know which filter it is.
 function resolveSearch(catalog: AuditCatalog, text: string): { namespace?: string; action?: string; error?: string } {
@@ -52,7 +76,7 @@ function resolveSearch(catalog: AuditCatalog, text: string): { namespace?: strin
   const service = catalog.find(({ namespace }) => namespace.toLowerCase() === term);
   if (service) return { namespace: service.namespace };
   const owners = catalog.filter(({ actions }) => actions.some((action) => action.toLowerCase() === term));
-  if (owners.length === 0) return { error: `No service or action called \u201c${text.trim()}\u201d.` };
+  if (owners.length === 0) return { error: `No service or action called “${text.trim()}”.` };
   const action = owners[0].actions.find((name) => name.toLowerCase() === term);
   return owners.length === 1 ? { namespace: owners[0].namespace, action } : { action };
 }
@@ -60,60 +84,50 @@ function resolveSearch(catalog: AuditCatalog, text: string): { namespace?: strin
 export function AuditLog({ session }: AuditLogProps) {
   const admin = isPlatformAdmin(session);
   const audit = useAuditTenants(session, useApi('/api/tenants?pageSize=1000'));
-  const [preset, setPreset] = useState<RangePreset>(DEFAULT_PRESET);
-  // When a preset range ends; it moves to now whenever the log is reloaded, so a page left open doesn't go stale.
-  const [rangeEnd, setRangeEnd] = useState(() => Date.now());
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
-  const [tenantId, setTenantId] = useState(ALL);
-  const [searchDraft, setSearchDraft] = useState('');
-  const [search, setSearch] = useState('');
+  const { draft, applied, edit, apply, refresh } = useAppliedFilters(INITIAL_FILTERS);
   const [catalog, setCatalog] = useState<AuditCatalog>([]);
-  const [severity, setSeverity] = useState(ALL);
-  const [category, setCategory] = useState(ALL);
-  const restartRange = () => setRangeEnd(Date.now());
-  const andRestartRange = (set: (value: string) => void) => (value: string) => {
-    set(value);
-    restartRange();
-  };
+  const [searchError, setSearchError] = useState<string>();
+  const [rangeError, setRangeError] = useState<string>();
 
-  // Each reload reads every tenant, so the search applies once typing pauses rather than on every key.
-  useEffect(() => {
-    if (searchDraft.trim() === search) return;
-    const timer = setTimeout(() => {
-      setSearch(searchDraft.trim());
-      setRangeEnd(Date.now());
-    }, TYPING_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [searchDraft, search]);
-
-  const selected = useMemo(
-    () => (tenantId === ALL ? audit.tenants : audit.tenants.filter((t) => t.id === tenantId)),
-    [audit.tenants, tenantId],
+  const tenantsFor = useCallback(
+    (id: string) => (id === ALL ? audit.tenants : audit.tenants.filter((t) => t.id === id)),
+    [audit.tenants],
   );
+  const selected = useMemo(() => tenantsFor(applied.tenantId), [tenantsFor, applied.tenantId]);
+  const chosen = useMemo(() => tenantsFor(draft.tenantId), [tenantsFor, draft.tenantId]);
   const { loading: tenantsLoading, catalog: readCatalog } = audit;
   useEffect(() => {
     if (tenantsLoading) return;
     let active = true;
-    readCatalog(selected).then((services) => active && setCatalog(services));
+    readCatalog(chosen).then((services) => active && setCatalog(services));
     return () => {
       active = false;
     };
-  }, [tenantsLoading, readCatalog, selected]);
+  }, [tenantsLoading, readCatalog, chosen]);
 
-  const { range, error: customError } = selectRange(preset, rangeEnd, customFrom, customTo);
+  const { range } = selectRange(applied.preset, applied.rangeEnd, applied.customFrom, applied.customTo);
   const from = range?.occurredFrom;
   const to = range?.occurredTo;
-  const { namespace = '', action = '', error: searchError } = resolveSearch(catalog, search);
+  const { namespace, action, severity, category, showReads } = applied;
+  const { workspaceActorId } = session;
   const query = useMemo((): AuditQuery | null => {
     if (!from || !to) return null;
-    const filters = { namespace, action, severity, category };
+    // An action searched for by name is shown even when it's one of the workspace's own reads.
+    const hideWorkspaceReads = !showReads && !action && workspaceActorId;
+    const filters = {
+      namespace,
+      action,
+      severity,
+      category,
+      excludeActions: hideWorkspaceReads ? WORKSPACE_READ_ACTIONS : undefined,
+      excludeActionsBy: hideWorkspaceReads ? workspaceActorId : undefined,
+    };
     return {
       occurredFrom: from,
       occurredTo: to,
       ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)),
     };
-  }, [from, to, namespace, action, severity, category]);
+  }, [from, to, namespace, action, severity, category, showReads, workspaceActorId]);
 
   const log = useAuditLog({
     tenants: selected,
@@ -122,18 +136,26 @@ export function AuditLog({ session }: AuditLogProps) {
     pageSize: PAGE_SIZE,
   });
   const tenantNames = new Map(audit.tenants.map((t) => [t.id, t.name]));
-  const failedNames = log.failedTenantIds.map((id) => tenantNames.get(id) ?? id);
   const tenantOptions: FilterOption[] = [
     { value: ALL, label: admin ? 'All tenants' : 'All my tenants' },
     ...audit.tenants.map((t) => ({ value: t.id, label: t.name })),
   ];
+  const draftRangeError = selectRange(draft.preset, Date.now(), draft.customFrom, draft.customTo).error;
 
-  const choosePreset = (value: string) => {
-    setPreset((value || DEFAULT_PRESET) as RangePreset);
-    restartRange();
+  const editRange = <K extends 'preset' | 'customFrom' | 'customTo'>(key: K, value: AuditFilters[K]) => {
+    edit(key, value);
+    setRangeError(undefined);
+  };
+  const filter = () => {
+    const search = resolveSearch(catalog, draft.search);
+    const custom = draft.preset === 'custom' ? customRange(draft.customFrom, draft.customTo) : null;
+    setSearchError(search.error);
+    setRangeError(custom && 'error' in custom ? custom.error : undefined);
+    if (search.error || (custom && 'error' in custom)) return;
+    apply({ namespace: search.namespace ?? '', action: search.action ?? '' });
   };
   const retry = () => {
-    restartRange();
+    refresh();
     log.reload();
   };
 
@@ -151,13 +173,13 @@ export function AuditLog({ session }: AuditLogProps) {
       />
 
       <LoadState loading={audit.loading} error={audit.error} onRetry={audit.reload}>
-        <div className="filter-bar">
+        <div className="filter-bar filter-bar--fields">
           <FilterDropdown
             name="audit-tenant"
             label="Tenant"
-            value={tenantId}
+            value={draft.tenantId}
             options={tenantOptions}
-            onChange={andRestartRange(setTenantId)}
+            onChange={(value) => edit('tenantId', value)}
           />
           <GoabFormItem label="Service or action" error={searchError}>
             <GoabInput
@@ -165,53 +187,74 @@ export function AuditLog({ session }: AuditLogProps) {
               type="search"
               leadingIcon="search"
               placeholder="For example user.login"
-              value={searchDraft}
+              value={draft.search}
               width="22rem"
-              onChange={(detail) => setSearchDraft(detail.value)}
+              onChange={(detail) => {
+                edit('search', detail.value);
+                setSearchError(undefined);
+              }}
+              onKeyPress={(detail) => detail.key === 'Enter' && filter()}
             />
           </GoabFormItem>
           <FilterDropdown
             name="audit-range"
             label="Time range"
-            value={preset}
+            value={draft.preset}
             options={RANGE_PRESETS}
-            onChange={choosePreset}
+            onChange={(value) => editRange('preset', (value || DEFAULT_PRESET) as RangePreset)}
           />
-          {preset === 'custom' && (
+          {draft.preset === 'custom' && (
             <>
               <GoabFormItem label="From">
                 <GoabDatePicker
                   name="audit-from"
-                  value={customFrom}
-                  onChange={(detail) => setCustomFrom(detail.valueStr)}
+                  value={draft.customFrom}
+                  onChange={(detail) => editRange('customFrom', detail.valueStr)}
                 />
               </GoabFormItem>
-              <GoabFormItem label="To" error={customError}>
-                <GoabDatePicker name="audit-to" value={customTo} onChange={(detail) => setCustomTo(detail.valueStr)} />
+              <GoabFormItem label="To" error={rangeError ?? draftRangeError}>
+                <GoabDatePicker
+                  name="audit-to"
+                  value={draft.customTo}
+                  onChange={(detail) => editRange('customTo', detail.valueStr)}
+                />
               </GoabFormItem>
             </>
           )}
         </div>
-        <div className="filter-bar">
+        <div className="filter-bar filter-bar--fields">
           <FilterDropdown
             name="audit-severity"
             label="Severity"
-            value={severity}
+            value={draft.severity}
             options={anyOf('Any severity', SEVERITIES)}
-            onChange={andRestartRange(setSeverity)}
+            onChange={(value) => edit('severity', value)}
           />
           <FilterDropdown
             name="audit-category"
             label="Category"
-            value={category}
+            value={draft.category}
             options={anyOf('Any category', CATEGORIES)}
-            onChange={andRestartRange(setCategory)}
+            onChange={(value) => edit('category', value)}
+          />
+          <div className="filter-bar__action">
+            <GoabButton type="primary" leadingIcon="filter" onClick={filter}>
+              Filter
+            </GoabButton>
+          </div>
+        </div>
+        <div className="filter-bar">
+          <GoabCheckbox
+            name="audit-show-reads"
+            text="Show audit view events from AUW"
+            checked={draft.showReads}
+            onChange={(detail) => edit('showReads', detail.checked)}
           />
         </div>
 
-        {failedNames.length > 0 && (
+        {log.failedTenantIds.length > 0 && (
           <GoabCallout type="important" heading="Some audit events couldn't be loaded">
-            Couldn't load audit events from {failedNames.join(', ')}.
+            Some tenants couldn't be read, so the list may be incomplete.
             <div className="load-state__retry">
               <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={retry}>
                 Try again
@@ -221,7 +264,6 @@ export function AuditLog({ session }: AuditLogProps) {
         )}
 
         <LoadState loading={log.loading}>
-          {!query && <ChooseRangeState />}
           {query && log.rows.length === 0 && <EmptyState icon="clipboard" heading="No audit events in this period" />}
           {log.rows.length > 0 && (
             <>
@@ -241,7 +283,7 @@ export function AuditLog({ session }: AuditLogProps) {
                 <tbody>
                   {log.rows.map((row) => (
                     <tr key={`${row.tenantId}:${row.id}`}>
-                      <td>{formatTime(row.occurredAt)}</td>
+                      <td>{formatDateTime(row.occurredAt)}</td>
                       <td>{tenantNames.get(row.tenantId) ?? row.tenantId}</td>
                       <td>{row.actor ?? '–'}</td>
                       <td>{row.namespace}</td>

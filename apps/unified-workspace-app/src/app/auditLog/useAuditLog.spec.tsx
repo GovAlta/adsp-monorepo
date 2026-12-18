@@ -16,6 +16,29 @@ const page = (rows: AuditRow[], next?: string): TenantPage[] => [{ tenantId: 'A'
 const mockSource = () => jest.fn<ReturnType<AuditSource>, Parameters<AuditSource>>();
 
 describe('useAuditLog', () => {
+  it.each([
+    ['a query arrives', null, query],
+    ['the query changes', query, { ...query, severity: 'warning' }],
+  ])('is loading from the render in which %s', async (_case, before: AuditQuery | null, after: AuditQuery) => {
+    const source = mockSource().mockResolvedValue(page([row('e1', 9)]));
+    const loadingByRender: boolean[] = [];
+    const { result, rerender } = renderHook(
+      (props) => {
+        const state = useAuditLog(props);
+        loadingByRender.push(state.loading);
+        return state;
+      },
+      { initialProps: { tenants, source, query: before, pageSize: 25 } },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    loadingByRender.length = 0;
+
+    rerender({ tenants, source, query: after, pageSize: 25 });
+
+    expect(loadingByRender[0]).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+  });
+
   it('loads the first page, then appends the next one', async () => {
     const source = mockSource()
       .mockResolvedValueOnce(page([row('e1', 9), row('e2', 8)], 'c2'))

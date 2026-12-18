@@ -33,6 +33,8 @@ paths:
         - $ref: '#/components/parameters/Scope'
         - $ref: '#/components/parameters/OccurredFrom'
         - $ref: '#/components/parameters/OccurredTo'
+        - $ref: '#/components/parameters/ExcludeActions'
+        - $ref: '#/components/parameters/ExcludeActionsBy'
       responses:
         '200':
           $ref: '#/components/responses/AuditEventPage'
@@ -249,6 +251,8 @@ paths:
         - $ref: '#/components/parameters/Scope'
         - $ref: '#/components/parameters/OccurredFrom'
         - $ref: '#/components/parameters/OccurredTo'
+        - $ref: '#/components/parameters/ExcludeActions'
+        - $ref: '#/components/parameters/ExcludeActionsBy'
       responses:
         '200':
           $ref: '#/components/responses/AuditEventPage'
@@ -323,6 +327,8 @@ paths:
         - $ref: '#/components/parameters/Scope'
         - $ref: '#/components/parameters/OccurredFrom'
         - $ref: '#/components/parameters/OccurredTo'
+        - $ref: '#/components/parameters/ExcludeActions'
+        - $ref: '#/components/parameters/ExcludeActionsBy'
       responses:
         '200':
           $ref: '#/components/responses/AuditEventCsv'
@@ -358,6 +364,8 @@ paths:
         - $ref: '#/components/parameters/Scope'
         - $ref: '#/components/parameters/OccurredFrom'
         - $ref: '#/components/parameters/OccurredTo'
+        - $ref: '#/components/parameters/ExcludeActions'
+        - $ref: '#/components/parameters/ExcludeActionsBy'
       responses:
         '200':
           $ref: '#/components/responses/AuditEventCsv'
@@ -490,6 +498,17 @@ components:
       name: occurredTo
       description: Inclusive upper bound. Must not be before occurredFrom.
       schema: { type: string, format: date-time }
+    ExcludeActions:
+      in: query
+      name: excludeActions
+      description: Leaves out events with these actions, as up to 20 comma-separated namespace:action pairs.
+      schema: { type: string, minLength: 3 }
+      example: audit-service:events.list-all,unified-workspace-service:tenant-data.viewed
+    ExcludeActionsBy:
+      in: query
+      name: excludeActionsBy
+      description: With excludeActions, leaves out those actions only when this actor ID made them.
+      schema: { type: string, minLength: 1, maxLength: 256 }
   responses:
     AuditEventCsv:
       description: The matching events as CSV, with one header row.

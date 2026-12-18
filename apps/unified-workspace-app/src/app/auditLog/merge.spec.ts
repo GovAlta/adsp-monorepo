@@ -40,27 +40,27 @@ describe('createAuditMerge', () => {
     expect(batch.hasMore).toBe(false);
   });
 
-  it('asks every tenant for 25 in one call, or 50 when there is one tenant', async () => {
+  it('first asks every tenant for 5 in one call, or one tenant for 50', async () => {
     const many = fakeSource({ A: [], B: [] });
     const one = fakeSource({ A: [] });
 
-    await createAuditMerge(tenants('A', 'B'), many, query).take(50);
+    await createAuditMerge(tenants('A', 'B'), many, query).take(25);
     await createAuditMerge(tenants('A'), one, query).take(50);
 
     expect(many).toHaveBeenCalledTimes(1);
-    expect(many.mock.calls[0][2]).toBe(25);
+    expect(many.mock.calls[0][2]).toBe(5);
     expect(one.mock.calls[0][2]).toBe(50);
   });
 
   it('asks each tenant for no more than the rows it was asked for', async () => {
     const source = fakeSource({ A: [], B: [] });
 
-    await createAuditMerge(tenants('A', 'B'), source, query).take(10);
+    await createAuditMerge(tenants('A', 'B'), source, query).take(3);
 
-    expect(source.mock.calls[0][2]).toBe(10);
+    expect(source.mock.calls[0][2]).toBe(3);
   });
 
-  it("fetches a tenant's next page only when its buffer runs out", async () => {
+  it('asks only a tenant that runs out for its next page, and for 25', async () => {
     const busy = Array.from({ length: 30 }, (_, i) => row('A', 23, `a${String(i).padStart(2, '0')}`));
     const source = fakeSource({ A: busy, B: [row('B', 1)] });
 
@@ -68,7 +68,8 @@ describe('createAuditMerge', () => {
 
     expect(batch.rows).toHaveLength(31);
     expect(source).toHaveBeenCalledTimes(2);
-    expect(source.mock.calls[1][0]).toEqual([{ tenant: { id: 'A', name: 'A' }, after: '25' }]);
+    expect(source.mock.calls[1][0]).toEqual([{ tenant: { id: 'A', name: 'A' }, after: '5' }]);
+    expect(source.mock.calls[1][2]).toBe(25);
   });
 
   it('continues where it left off, without repeating rows, even with equal timestamps', async () => {

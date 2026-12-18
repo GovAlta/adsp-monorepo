@@ -4,6 +4,8 @@ export interface SessionResponse {
   tenants: TenantSummary[];
   platformRole?: 'admin' | 'operator' | 'none';
   cookieCheckUrl?: string;
+  // The actor audit-service records for the workspace's own reads.
+  workspaceActorId?: string;
 }
 
 export interface TenantSummary {
