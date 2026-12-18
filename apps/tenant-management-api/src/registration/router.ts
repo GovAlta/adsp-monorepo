@@ -17,6 +17,8 @@ import {
   ADSP_ADMIN_ROLE,
   ApplicationRegistration,
   CORE_REGISTERING_TENANT,
+  CreateClientRequest,
+  CreateClientRoleRequest,
   CreateRegistrationRequest,
   findOverlap,
   findRegistrationIssues,
@@ -30,12 +32,16 @@ import {
   TenantCatalogue,
   TenantScope,
   UpdateRegistrationRequest,
+  validateClientRoleName,
+  validateCreateClientRequest,
   validateRegistration,
 } from '@core-services/permission-catalogue';
 import { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import { body } from 'express-validator';
 import { Logger } from 'winston';
 import {
+  ClientCreatedAuditAction,
+  ClientRoleCreatedAuditAction,
   RegistrationCreatedAuditAction,
   RegistrationDeletedAuditAction,
   RegistrationDisabledAuditAction,
@@ -43,8 +49,15 @@ import {
   RegistrationUpdatedAuditAction,
   toRegistrationAuditDetails,
 } from './audit';
-import { isRegistrableClient } from './clients';
-import { CreateRegistrationKeycloak, KeycloakAccessError, RealmClient, RegistrationKeycloak } from './keycloak';
+import { isRegistrableClient, toApplicationClientRepresentation } from './clients';
+import {
+  CreateRegistrationKeycloak,
+  KeycloakAccessError,
+  KeycloakConflictError,
+  RealmClient,
+  RegistrationKeycloak,
+  toRealmClient,
+} from './keycloak';
 import type { RegistrationStore } from './store';
 
 export const REGISTRATION_API_PATH = '/api/application-registration/v1';
@@ -118,7 +131,12 @@ const handle =
     } catch (err) {
       next(
         err instanceof KeycloakAccessError
-          ? new UnauthorizedUserError('read the clients of the realm', context.user)
+          ? new UnauthorizedUserError(
+              err.operation === 'read'
+                ? 'read the clients of the realm'
+                : 'create clients and client roles in the realm',
+              context.user,
+            )
           : err,
       );
     }
@@ -137,11 +155,16 @@ export function createRegistrationRouter({
   router.use(resolveContext(createKeycloak));
 
   // The audit service keeps each event in one tenant, so a core registration change is in the logs only.
-  const record = (action: AuditAction, context: RegistrationContext, clientId: string, changeSet?: AuditChangeSet) => {
+  const record = (
+    action: AuditAction,
+    context: RegistrationContext,
+    clientId: string,
+    { changeSet, role }: { changeSet?: AuditChangeSet; role?: string } = {},
+  ) => {
     if (context.tenantId) {
       void auditService.record(
         action,
-        toRegistrationAuditDetails(context.user, { tenantId: context.tenantId, clientId }, { changeSet }),
+        toRegistrationAuditDetails(context.user, { tenantId: context.tenantId, clientId, role }, { changeSet }),
       );
     }
   };
@@ -238,8 +261,27 @@ export function createRegistrationRouter({
     return requested ?? current ?? ({ type: 'selected', tenantIds: [] } as TenantScope);
   };
 
-  const rejectInvalid = (res: Response, errors: ReturnType<typeof validateRegistration>) => {
-    res.status(400).send({ errorMessage: 'The application registration is not valid.', errors });
+  const rejectInvalid = (
+    res: Response,
+    errors: ReturnType<typeof validateRegistration>,
+    errorMessage = 'The application registration is not valid.',
+  ) => {
+    res.status(400).send({ errorMessage, errors });
+  };
+
+  // Core admins get their platform app clients from ADSP provisioning, so only a tenant admin creates clients here.
+  const assertTenantContext = (context: RegistrationContext) => {
+    if (!context.tenantId) {
+      throw new UnauthorizedUserError('create clients and client roles in the core realm', context.user);
+    }
+  };
+
+  const createInKeycloak = async <T>(call: () => Promise<T>, conflictMessage: string): Promise<T> => {
+    try {
+      return await call();
+    } catch (err) {
+      throw err instanceof KeycloakConflictError ? new ConflictError(conflictMessage) : err;
+    }
   };
 
   const tenantScopeValidation = body('tenantScope')
@@ -282,6 +324,73 @@ export function createRegistrationRouter({
         })),
       );
       res.send({ clients: result });
+    }),
+  );
+
+  router.post(
+    '/clients',
+    createValidationHandler(
+      body('clientId').isString(),
+      body('name').isString(),
+      body('redirectUris').isArray(),
+      body('redirectUris.*').isString(),
+    ),
+    handle(async (req, res, context) => {
+      assertTenantContext(context);
+      const { clientId, name, redirectUris }: CreateClientRequest = req.body;
+      const request = { clientId, name, redirectUris };
+      const representation = toApplicationClientRepresentation(request);
+      const errors = validateCreateClientRequest(request);
+      if (!errors.length && !isRegistrableClient(toRealmClient(representation), { inCore: false })) {
+        errors.push({
+          path: 'clientId',
+          message: `The client ID '${clientId}' is reserved for Keycloak or ADSP platform apps. Use a different client ID.`,
+        });
+      }
+      if (errors.length) {
+        rejectInvalid(res, errors, 'The client is not valid.');
+        return;
+      }
+
+      await createInKeycloak(
+        () => context.keycloak.createClient(representation),
+        `A client with the ID '${clientId}' already exists.`,
+      );
+      record(ClientCreatedAuditAction, context, clientId);
+      logger.info(
+        `Public client ${clientId} created by ${formatUser(context.user)}. Redirect URIs: ${redirectUris.join(', ')}.`,
+        logMeta(context),
+      );
+      const created: RegistrableClient = { clientId, name, roles: [] };
+      res.status(201).send(created);
+    }),
+  );
+
+  router.post(
+    '/clients/:clientId/roles',
+    createValidationHandler(body('name').isString()),
+    handle(async (req, res, context) => {
+      assertTenantContext(context);
+      const { clientId } = req.params;
+      const { name }: CreateClientRoleRequest = req.body;
+      const errors = validateClientRoleName(name);
+      if (errors.length) {
+        rejectInvalid(res, errors, 'The client role is not valid.');
+        return;
+      }
+
+      const client = findRegistrableClient(context, await context.keycloak.listClients(), clientId);
+      await createInKeycloak(
+        () => context.keycloak.createClientRole(client.id, name),
+        `The client already has the role '${name}'.`,
+      );
+      record(ClientRoleCreatedAuditAction, context, clientId, { role: name });
+      logger.info(
+        `Client role ${name} created on client ${clientId} by ${formatUser(context.user)}.`,
+        logMeta(context),
+      );
+      const created: CreateClientRoleRequest = { name };
+      res.status(201).send(created);
     }),
   );
 
@@ -349,8 +458,7 @@ export function createRegistrationRouter({
         return next;
       });
       record(RegistrationCreatedAuditAction, context, clientId, {
-        before: null,
-        after: auditedOf(registration),
+        changeSet: { before: null, after: auditedOf(registration) },
       });
       logger.info(
         `Application registration for client ${clientId} created by ${formatUser(user)}. ` +
@@ -407,8 +515,7 @@ export function createRegistrationRouter({
         return next;
       });
       record(RegistrationUpdatedAuditAction, context, clientId, {
-        before: auditedOf(before),
-        after: auditedOf(registration),
+        changeSet: { before: auditedOf(before), after: auditedOf(registration) },
       });
       if (before.enabled !== enabled) {
         record(enabled ? RegistrationEnabledAuditAction : RegistrationDisabledAuditAction, context, clientId);
@@ -439,8 +546,7 @@ export function createRegistrationRouter({
         return null;
       });
       record(RegistrationDeletedAuditAction, context, clientId, {
-        before: auditedOf(before),
-        after: null,
+        changeSet: { before: auditedOf(before), after: null },
       });
       logger.info(
         `Application registration for client ${clientId} deleted by ${formatUser(user)}. ` +

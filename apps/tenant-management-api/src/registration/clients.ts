@@ -1,3 +1,5 @@
+import type ClientRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientRepresentation';
+import type { CreateClientRequest } from '@core-services/permission-catalogue';
 import { environment } from '../environments/environment';
 import { ADSP_CLI_CI_CLIENT_ID } from '../keycloak/configuration';
 import type { RealmClient } from './keycloak';
@@ -43,4 +45,35 @@ export function isRegistrableClient(
     !KEYCLOAK_BUILT_IN_CLIENTS.includes(clientId) &&
     inCore === isReservedClientId(clientId)
   );
+}
+
+/**
+ * The client that a tenant admin creates on the Application registrations tab: a public client that signs users in
+ * with the standard flow only, with PKCE, so it passes isRegistrableClient when its ID is not reserved.
+ */
+export function toApplicationClientRepresentation({
+  clientId,
+  name,
+  redirectUris,
+}: CreateClientRequest): ClientRepresentation {
+  return {
+    clientId,
+    name,
+    description: 'Created on the Application registrations tab of the tenant admin web application.',
+    enabled: true,
+    protocol: 'openid-connect',
+    publicClient: true,
+    bearerOnly: false,
+    standardFlowEnabled: true,
+    implicitFlowEnabled: false,
+    directAccessGrantsEnabled: false,
+    serviceAccountsEnabled: false,
+    redirectUris,
+    // + lets the origins of the redirect URIs call the token endpoint, and lets the app return to them after logout.
+    webOrigins: ['+'],
+    attributes: {
+      'pkce.code.challenge.method': 'S256',
+      'post.logout.redirect.uris': '+',
+    },
+  };
 }

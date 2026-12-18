@@ -6,6 +6,7 @@ import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import * as express from 'express';
 import { join } from 'path';
 import * as request from 'supertest';
+import { KeycloakAccessError, KeycloakConflictError } from './keycloak';
 import { createRegistrationRouter, REGISTRATION_API_PATH } from './router';
 import type { RegistrationStore } from './store';
 
@@ -38,7 +39,12 @@ describe('application registration router documented behaviour', () => {
   ];
 
   const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn(), registry: jest.fn() };
-  const keycloak = { listClients: jest.fn(), listClientRoles: jest.fn() };
+  const keycloak = {
+    listClients: jest.fn(),
+    listClientRoles: jest.fn(),
+    createClient: jest.fn(),
+    createClientRole: jest.fn(),
+  };
 
   function createApp(user: unknown = admin) {
     const app = express();
@@ -116,6 +122,31 @@ describe('application registration router documented behaviour', () => {
   it('GET /clients', async () => {
     await api().get(`${REGISTRATION_API_PATH}/clients`).expect(200);
     await api(outsider).get(`${REGISTRATION_API_PATH}/clients`).expect(403);
+  });
+
+  it('POST /clients', async () => {
+    const path = `${REGISTRATION_API_PATH}/clients`;
+    const body = { clientId: 'case-portal', name: 'Case Portal', redirectUris: ['https://case.alberta.ca/*'] };
+    keycloak.createClient.mockResolvedValueOnce({ id: 'k3', clientId: 'case-portal' });
+    await api().post(path).send(body).expect(201);
+    await api()
+      .post(path)
+      .send({ ...body, clientId: 'urn:ads:platform:case-app' })
+      .expect(400);
+    await api(outsider).post(path).send(body).expect(403);
+    keycloak.createClient.mockRejectedValueOnce(new KeycloakAccessError('create'));
+    await api().post(path).send(body).expect(403);
+    keycloak.createClient.mockRejectedValueOnce(new KeycloakConflictError());
+    await api().post(path).send(body).expect(409);
+  });
+
+  it('POST /clients/{clientId}/roles', async () => {
+    const path = `${REGISTRATION_API_PATH}/clients/intake-portal/roles`;
+    await api().post(path).send({ name: 'clerk' }).expect(201);
+    await api().post(path).send({ name: '' }).expect(400);
+    await api(outsider).post(path).send({ name: 'clerk' }).expect(403);
+    keycloak.createClientRole.mockRejectedValueOnce(new KeycloakConflictError());
+    await api().post(path).send({ name: 'applicant' }).expect(409);
   });
 
   it('GET /registrations', async () => {

@@ -37,7 +37,12 @@ describe('applyRegistrationMiddleware', () => {
     token: { bearer: 't' },
   };
   const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
-  const keycloak = { listClients: jest.fn().mockResolvedValue([]), listClientRoles: jest.fn() };
+  const keycloak = {
+    listClients: jest.fn().mockResolvedValue([]),
+    listClientRoles: jest.fn(),
+    createClient: jest.fn(),
+    createClientRole: jest.fn(),
+  };
 
   afterEach(() => jest.restoreAllMocks());
 
@@ -95,7 +100,12 @@ describe('applyRegistrationMiddleware with a core service account', () => {
       tokenProvider: { getAccessToken: jest.fn() },
       auditService: { record: jest.fn() } as never,
       tenantHandler: (_req, _res, next) => next(),
-      createKeycloak: () => ({ listClients: jest.fn(), listClientRoles: jest.fn() }),
+      createKeycloak: () => ({
+        listClients: jest.fn(),
+        listClientRoles: jest.fn(),
+        createClient: jest.fn(),
+        createClientRole: jest.fn(),
+      }),
       tenantRepository: { find: jest.fn().mockResolvedValue([]) },
     });
     app.use(createErrorHandler(logger as never));

@@ -56,17 +56,28 @@ export const RegistrationDeletedAuditAction = action(
   true,
 );
 
+export const ClientCreatedAuditAction = action(
+  'application-registration.client-created',
+  'A public client was created in the tenant realm from the Application registrations tab.',
+);
+export const ClientRoleCreatedAuditAction = action(
+  'application-registration.client-role-created',
+  'A client role was created on an application client from the Application registrations tab.',
+);
+
 export const RegistrationAuditActions: AuditAction[] = [
   RegistrationCreatedAuditAction,
   RegistrationUpdatedAuditAction,
   RegistrationEnabledAuditAction,
   RegistrationDisabledAuditAction,
   RegistrationDeletedAuditAction,
+  ClientCreatedAuditAction,
+  ClientRoleCreatedAuditAction,
 ];
 
 export function toRegistrationAuditDetails(
   user: User,
-  { tenantId, clientId }: { tenantId?: AdspId; clientId: string },
+  { tenantId, clientId, role }: { tenantId?: AdspId; clientId: string; role?: string },
   { changeSet }: { changeSet?: AuditChangeSet } = {},
 ): AuditRecordDetails {
   return {
@@ -74,7 +85,7 @@ export function toRegistrationAuditDetails(
     actor: toAuditActor(user),
     resource: { type: RESOURCE_TYPE, id: clientId, name: clientId },
     correlationId: clientId,
-    metadata: { clientId },
+    metadata: role ? { clientId, role } : { clientId },
     changeSet,
   };
 }

@@ -21,7 +21,8 @@ components:
       description: >
         User is a core user without the adsp-admin realm role, or a tenant user without the
         urn:ads:platform:tenant-service:tenant-admin role. Or Keycloak refused to show the clients of the realm to the
-        user's token.
+        user's token. For a create of a client or a client role, the user is a core user, or Keycloak refused the create
+        to the user's token.
       content:
         application/json:
           schema:
@@ -68,6 +69,20 @@ components:
       properties:
         errorMessage:
           type: string
+    RegistrationFieldErrors:
+      type: object
+      properties:
+        errorMessage:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type: string
+              message:
+                type: string
     RegistrationRoles:
       type: object
       description: >
@@ -351,6 +366,157 @@ paths:
           $ref: '#/components/responses/RegistrationUnauthorized'
         403:
           $ref: '#/components/responses/RegistrationForbidden'
+    post:
+      tags:
+        - Application registration
+      description: >
+        Creates a public OpenID Connect client in the realm of a tenant user. The client has the standard flow on, PKCE
+        with S256, and no service account. So the client passes the rules of GET /clients. The client ID must not be
+        reserved, as GET /clients describes, and must not be the ID of a Keycloak built-in client. Each redirect URI is
+        an http or https URL. Only the last character of a redirect URI can be *. The API calls Keycloak with the user's
+        own token, so the user needs the manage-clients role of the realm-management client. Requires a tenant user with
+        the urn:ads:platform:tenant-service:tenant-admin role. A core user gets 403.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clientId:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                redirectUris:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+              required: [clientId, name, redirectUris]
+            example:
+              clientId: intake-portal
+              name: Intake Portal
+              redirectUris:
+                - https://intake.alberta.ca/*
+      responses:
+        201:
+          description: Client created. It has no client roles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clientId:
+                    type: string
+                  name:
+                    type: string
+                  roles:
+                    type: array
+                    items:
+                      type: string
+              example:
+                clientId: intake-portal
+                name: Intake Portal
+                roles: []
+        400:
+          description: >
+            The request is not valid, or the client ID is reserved. errors lists each field that is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationFieldErrors'
+              example:
+                errorMessage: The client is not valid.
+                errors:
+                  - path: clientId
+                    message: >-
+                      The client ID 'urn:ads:platform:form-app' is reserved for Keycloak or ADSP platform apps. Use a
+                      different client ID.
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+        409:
+          description: The realm already has a client with this client ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationError'
+              example:
+                errorMessage: "A client with the ID 'intake-portal' already exists."
+
+  /api/application-registration/v1/clients/{clientId}/roles:
+    parameters:
+      - $ref: '#/components/parameters/RegistrationClientId'
+    post:
+      tags:
+        - Application registration
+      description: >
+        Creates a client role on a client of the realm of a tenant user. The client must be a client that the user can
+        register, as GET /clients describes. The client can have a registration or not. The API calls Keycloak with the
+        user's own token, so the user needs the manage-clients role of the realm-management client. Requires a tenant
+        user with the urn:ads:platform:tenant-service:tenant-admin role. A core user gets 403.
+      x-adsp-roles:
+        anyOf:
+          - urn:ads:platform:tenant-service:tenant-admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+              required: [name]
+            example:
+              name: intake-clerk
+      responses:
+        201:
+          description: Client role created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+              example:
+                name: intake-clerk
+        400:
+          description: >
+            The role name is not valid, or the client is not a client that the user can register. When the role name is
+            not valid, errors lists the error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationFieldErrors'
+              example:
+                errorMessage: The client role is not valid.
+                errors:
+                  - path: name
+                    message: Enter a role name.
+        401:
+          $ref: '#/components/responses/RegistrationUnauthorized'
+        403:
+          $ref: '#/components/responses/RegistrationForbidden'
+        409:
+          description: The client already has a role with this name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationError'
+              example:
+                errorMessage: "The client already has the role 'intake-clerk'."
 
   /api/application-registration/v1/registrations:
     get:
