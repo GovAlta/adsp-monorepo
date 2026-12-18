@@ -63,47 +63,31 @@ export class MongoFileRepository implements FileRepository, StoredFileRepository
     };
   }
 
-  get(id: string, tenantId?: AdspId): Promise<FileEntity> {
+  async get(id: string, tenantId?: AdspId): Promise<FileEntity> {
     const query: { _id: string; spaceId?: string } = { _id: id };
     if (tenantId) {
       query.spaceId = tenantId.toString();
     }
 
-    return new Promise<FileEntity>((resolve, reject) =>
-      this.model.findOne(query, null, { lean: true }, async (err, doc) => {
-        if (err) {
-          reject(err);
-        } else if (!doc || !doc.spaceId) {
-          resolve(null);
-        } else {
-          const type = await this.typeRepository.getType(AdspId.parse(doc.spaceId), doc.typeId);
-          resolve(this.fromDoc(type, doc));
-        }
-      })
-    );
+    const doc = await this.model.findOne(query, null, { lean: true }).exec();
+    if (!doc?.spaceId) {
+      return null;
+    }
+
+    const type = await this.typeRepository.getType(AdspId.parse(doc.spaceId), doc.typeId);
+    return this.fromDoc(type, doc);
   }
 
-  save(entity: FileEntity, update?: Partial<FileEntity>): Promise<FileEntity> {
-    return new Promise<FileEntity>((resolve, reject) =>
-      this.model.findOneAndUpdate(
-        { _id: entity.id },
-        this.toDoc(update || entity),
-        { upsert: true, new: true, lean: true, omitUndefined: true },
-        (err, doc) => {
-          if (err) {
-            reject(err);
-          } else {
-            resolve(this.fromDoc(entity.type, doc));
-          }
-        }
-      )
-    );
+  async save(entity: FileEntity, update?: Partial<FileEntity>): Promise<FileEntity> {
+    const doc = await this.model
+      .findOneAndUpdate({ _id: entity.id }, this.toDoc(update || entity), { upsert: true, returnDocument: 'after', lean: true })
+      .exec();
+    return this.fromDoc(entity.type, doc);
   }
 
-  delete(entity: FileEntity): Promise<boolean> {
-    return new Promise<boolean>((resolve, reject) =>
-      this.model.findOneAndDelete({ _id: entity.id }, null, (err, doc) => (err ? reject(err) : resolve(!!doc)))
-    );
+  async delete(entity: FileEntity): Promise<boolean> {
+    const doc = await this.model.findOneAndDelete({ _id: entity.id }).exec();
+    return !!doc;
   }
 
   async getStoredTotals(): Promise<StoredFileTotal[]> {

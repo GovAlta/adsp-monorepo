@@ -1,14 +1,14 @@
 import { Doc } from '@core-services/core-common';
-import { Model, model, Document } from 'mongoose';
+import { Model, model } from 'mongoose';
 import { Logger } from 'winston';
 import { ServiceStatusApplication, ServiceStatusApplicationFilter, ServiceStatusApplicationEntity } from '../app';
 import { ServiceStatusRepository } from '../app/repository/serviceStatus';
 import { serviceStatusApplicationSchema } from './schema';
 
 export default class MongoServiceStatusRepository implements ServiceStatusRepository {
-  model: Model<ServiceStatusApplication & Document>;
+  model: Model<Doc<ServiceStatusApplication>>;
   constructor(private logger: Logger) {
-    this.model = model<ServiceStatusApplication & Document>('ServiceStatus', serviceStatusApplicationSchema);
+    this.model = model<Doc<ServiceStatusApplication>>('ServiceStatus', serviceStatusApplicationSchema);
     this.model.on('index', (err: unknown) => {
       if (err) {
         this.logger.error(`Error encountered ensuring index: ${err}`);
@@ -52,7 +52,7 @@ export default class MongoServiceStatusRepository implements ServiceStatusReposi
     if (entity._id) {
       const doc = await this.model.findOneAndUpdate({ _id: entity._id }, this.toDoc(entity), {
         upsert: true,
-        new: true,
+        returnDocument: 'after',
         lean: true,
       });
 

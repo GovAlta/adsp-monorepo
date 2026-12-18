@@ -1,5 +1,5 @@
 import { Doc } from '@core-services/core-common';
-import { Model, model, Document } from 'mongoose';
+import { Model, model } from 'mongoose';
 import { Logger } from 'winston';
 import { EndpointStatusEntry, EndpointStatusEntryRepositoryOptions } from '../app';
 import { EndpointStatusEntryEntity } from '../app/model/endpointStatusEntry';
@@ -13,12 +13,12 @@ export const defaultStatusEntryOptions: EndpointStatusEntryRepositoryOptions = {
 };
 
 export default class MongoEndpointStatusEntryRepository implements EndpointStatusEntryRepository {
-  model: Model<EndpointStatusEntry & Document>;
+  model: Model<Doc<EndpointStatusEntry>>;
   constructor(
     private logger: Logger,
     private opts: EndpointStatusEntryRepositoryOptions = defaultStatusEntryOptions,
   ) {
-    this.model = model<EndpointStatusEntry & Document>('EndpointStatusEntry', endpointStatusEntrySchema);
+    this.model = model<Doc<EndpointStatusEntry>>('EndpointStatusEntry', endpointStatusEntrySchema);
     this.model.on('index', (err: unknown) => {
       if (err) {
         this.logger.error(`Error encountered ensuring index: ${err}`);
@@ -46,7 +46,7 @@ export default class MongoEndpointStatusEntryRepository implements EndpointStatu
   }
 
   async findRecent(tenantId: string, minutes = this.opts.ageInMinutes): Promise<EndpointStatusEntryEntity[]> {
-    const since = new Date(Date.now() - minutes * 60_000); // X minutes ago
+    const since = Date.now() - minutes * 60_000; // X minutes ago
     const docs = await this.model.find({ tenantId, timestamp: { $gte: since } }); // only docs newer than `since`.sort({ timestamp: -1 });
 
     const entries = docs.map((doc) => this.fromDoc(doc));

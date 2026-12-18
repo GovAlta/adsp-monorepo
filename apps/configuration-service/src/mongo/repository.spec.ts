@@ -449,7 +449,7 @@ describe('MongoConfigurationRepository', () => {
       const findMock = {
         sort: jest.fn().mockReturnThis(),
         limit: jest.fn().mockReturnThis(),
-        exec: jest.fn().mockImplementation((cb) => cb(null, [{ configuration: {} }])),
+        exec: jest.fn().mockResolvedValue([{ configuration: {} }]),
       };
       revisionModelMock.find.mockReturnValue(findMock);
 
@@ -504,9 +504,7 @@ describe('MongoConfigurationRepository', () => {
         limit: jest.fn().mockReturnThis(),
         exec: jest
           .fn()
-          .mockImplementation((cb) =>
-            cb(null, [{ revision: 1, configuration: {}, created: new Date(), lastUpdated: new Date() }]),
-          ),
+          .mockResolvedValue([{ revision: 1, configuration: {}, created: new Date(), lastUpdated: new Date() }]),
       };
       revisionModelMock.find.mockReturnValue(findMock);
 
@@ -539,9 +537,7 @@ describe('MongoConfigurationRepository', () => {
       const findOneAndUpdateMock = {
         exec: jest
           .fn()
-          .mockImplementation((cb) =>
-            cb(null, { revision: 1, configuration: {}, created: new Date(), lastUpdated: new Date() }),
-          ),
+          .mockResolvedValue({ revision: 1, configuration: {}, created: new Date(), lastUpdated: new Date() }),
       };
       revisionModelMock.findOneAndUpdate.mockReturnValue(findOneAndUpdateMock);
 
@@ -551,7 +547,7 @@ describe('MongoConfigurationRepository', () => {
       expect(revisionModelMock.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ namespace, name, revision: 1, tenant: tenantId.toString() }),
         expect.any(Object),
-        expect.objectContaining({ upsert: true, new: true, lean: true }),
+        expect.objectContaining({ upsert: true, returnDocument: 'after', lean: true }),
       );
     });
   });
@@ -640,7 +636,7 @@ describe('MongoConfigurationRepository', () => {
       expect(activeRevisionModelMock.findOneAndUpdate).toHaveBeenCalledWith(
         { namespace: 'platform', name: 'permission-catalogue', tenant: { $exists: false } },
         { $max: { active: 5 } },
-        { upsert: true, new: true, lean: true },
+        { upsert: true, returnDocument: 'after', lean: true },
       );
       expect(result.revision).toBe(6);
     });
@@ -829,7 +825,7 @@ describe('MongoConfigurationRepository', () => {
       const findMock = {
         sort: jest.fn().mockReturnThis(),
         limit: jest.fn().mockReturnThis(),
-        exec: jest.fn().mockImplementation((cb) => cb(null, [{ configuration: {} }])),
+        exec: jest.fn().mockResolvedValue([{ configuration: {} }]),
       };
       revisionModelMock.find.mockReturnValue(findMock);
 
@@ -850,7 +846,7 @@ describe('MongoConfigurationRepository', () => {
         sort: jest.fn().mockReturnThis(),
         skip: jest.fn().mockReturnThis(),
         limit: jest.fn().mockReturnThis(),
-        exec: jest.fn().mockImplementation((cb) => cb(null, [])),
+        exec: jest.fn().mockResolvedValue([]),
       };
       revisionModelMock.find.mockReturnValue(findMock);
 
@@ -875,7 +871,7 @@ describe('MongoConfigurationRepository', () => {
         sort: jest.fn().mockReturnThis(),
         skip: jest.fn().mockReturnThis(),
         limit: jest.fn().mockReturnThis(),
-        exec: jest.fn().mockImplementation((cb) => cb(null, [])),
+        exec: jest.fn().mockResolvedValue([]),
       };
       revisionModelMock.find.mockReturnValue(findMock);
 
@@ -904,7 +900,7 @@ describe('MongoConfigurationRepository', () => {
         sort: jest.fn().mockReturnThis(),
         skip: jest.fn().mockReturnThis(),
         limit: jest.fn().mockReturnThis(),
-        exec: jest.fn().mockImplementation((cb) => cb(null, [])),
+        exec: jest.fn().mockResolvedValue([]),
       };
       revisionModelMock.find.mockReturnValue(findMock);
 
@@ -918,6 +914,49 @@ describe('MongoConfigurationRepository', () => {
         null,
         expect.any(Object),
       );
+    });
+
+    it('ignores criteria that could contain query operators', async () => {
+      const entity = { namespace: 'test-namespace', name: 'test-name' } as unknown as ConfigurationEntity<unknown>;
+      const criteria = {
+        revision: { $ne: 1 },
+        objectVal: { $regex: '.*' },
+        arrayVal: [{ $gt: '' }],
+        booleanVal: false,
+      } as unknown as RevisionCriteria;
+
+      const findMock = {
+        sort: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([]),
+      };
+      revisionModelMock.find.mockReturnValue(findMock);
+
+      await repository.getRevisions(entity, 10, undefined, criteria);
+
+      const [query] = revisionModelMock.find.mock.calls.at(-1);
+      expect(query).toEqual({
+        namespace: 'test-namespace',
+        name: 'test-name',
+        tenant: { $exists: false },
+        'configuration.booleanVal': false,
+      });
+    });
+
+    it('can get a revision given as text', async () => {
+      const entity = { namespace: 'test-namespace', name: 'test-name' } as unknown as ConfigurationEntity<unknown>;
+      revisionModelMock.find.mockReturnValue({
+        sort: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        exec: jest.fn().mockResolvedValue([]),
+      });
+
+      await repository.getRevisions(entity, 10, undefined, { revision: '3' } as unknown as RevisionCriteria);
+
+      const [query] = revisionModelMock.find.mock.calls.at(-1);
+      expect(query.revision).toBe(3);
     });
   });
 });
