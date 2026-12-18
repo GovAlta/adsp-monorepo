@@ -17,6 +17,8 @@ export interface WorkspaceLinks {
   tenantAdminUrl: string | null;
   subscriberAppUrl: string | null;
   formAdminUrl: string | null;
+  // Tenant metrics gateway, which opens a tenant's usage dashboard in tenant Grafana.
+  tenantMetricsUrl: string | null;
   groups: LinkGroup[];
 }
 
@@ -25,6 +27,7 @@ const NO_LINKS: WorkspaceLinks = {
   tenantAdminUrl: null,
   subscriberAppUrl: null,
   formAdminUrl: null,
+  tenantMetricsUrl: null,
   groups: [],
 };
 

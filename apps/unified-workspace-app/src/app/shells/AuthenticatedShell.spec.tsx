@@ -130,7 +130,15 @@ describe('AuthenticatedShell', () => {
     expect(screen.getByText('PlatformAdmin view')).toBeTruthy();
   });
 
-  test.each(['audit', 'platform', 'reports'])('shows not found for the %s page without a platform role', (hash) => {
+  test('opens reports for a user without a platform role', () => {
+    window.location.hash = '#reports';
+
+    render(<AuthenticatedShell session={baseSession} />);
+
+    expect(screen.getByText('Reports view')).toBeTruthy();
+  });
+
+  test.each(['audit', 'platform'])('shows not found for the %s page without a platform role', (hash) => {
     window.location.hash = `#${hash}`;
 
     render(<AuthenticatedShell session={baseSession} />);

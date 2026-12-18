@@ -7,7 +7,6 @@ import { requirePlatformAdmin, requirePlatformRole, requireSignIn } from './acce
 import { firstTenantInBody, requirePlatformAdminAudited, tenantInQuery, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
-import { createMetricsRouter } from './metrics/router';
 import { createAuditRouter } from './audit/router';
 import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
@@ -55,7 +54,6 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   app.use('/api/links', createLinksRouter());
   app.use('/api/catalogue', createCatalogueRouter());
 
-  app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
   app.use(
     '/api/audit',
     requirePlatformAdminAudited(recordAccess, 'audit-log', firstTenantInBody),
