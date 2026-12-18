@@ -1,4 +1,9 @@
-import type { RegistrableClient, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
+import type {
+  CreateClientRoleRequest,
+  RegistrableClient,
+  RegistrationView,
+  TenantCatalogue,
+} from '@core-services/permission-catalogue';
 import axios from 'axios';
 import {
   RegistrationApi,
@@ -19,6 +24,8 @@ const ROLE_MESSAGE =
   'You need the tenant-admin role of the urn:ads:platform:tenant-service client. Ask an admin of your tenant to give you this role in Keycloak. Then sign out and sign in again.';
 const KEYCLOAK_MESSAGE =
   'Keycloak does not let your account read the clients of this realm. Ask an admin of your tenant to give you the view-clients role of the realm-management client in Keycloak. Then sign out and sign in again.';
+const CREATE_KEYCLOAK_MESSAGE =
+  'Keycloak does not let your account create clients or client roles in this realm. Ask an admin of your tenant to give you the manage-clients role of the realm-management client in Keycloak. Then sign out and sign in again.';
 const CORE_ROLE_MESSAGE = 'You need the adsp-admin role in the core realm to manage core registrations.';
 const CORE_KEYCLOAK_MESSAGE =
   'Keycloak does not let your account read the clients of the core realm. Ask a core realm admin to give you the view-clients role of the realm-management client. Then sign out and sign in again.';
@@ -41,10 +48,14 @@ function toError(err: unknown, isListRequest: boolean, mode: RegistrationApiMode
     return new Error(SIGN_IN_MESSAGE);
   }
   if (status === 403) {
-    // The API words a Keycloak refusal as "not permitted to read the clients of the realm".
+    // The API words a Keycloak refusal as "not permitted to read the clients of the realm", or "to create clients
+    // and client roles in the realm".
     const isKeycloak = String(message).includes('read the clients of the realm');
     if (mode === 'core') {
       return new Error(isKeycloak ? CORE_KEYCLOAK_MESSAGE : CORE_ROLE_MESSAGE);
+    }
+    if (String(message).includes('create clients and client roles in the realm')) {
+      return new Error(CREATE_KEYCLOAK_MESSAGE);
     }
     return new Error(isKeycloak ? KEYCLOAK_MESSAGE : ROLE_MESSAGE);
   }
@@ -95,6 +106,13 @@ export function createRegistrationApi(
   return {
     getCatalogue: () => request<TenantCatalogue>('get', '/catalogue'),
     getClients: async () => (await request<{ clients: RegistrableClient[] }>('get', '/clients')).clients,
+    createClient: (createRequest) => request<RegistrableClient>('post', '/clients', createRequest),
+    createClientRole: async (clientId, name) =>
+      (
+        await request<CreateClientRoleRequest>('post', `/clients/${encodeURIComponent(clientId)}/roles`, {
+          name,
+        } as CreateClientRoleRequest)
+      ).name,
     list: async () => (await request<{ registrations: RegistrationView[] }>('get', '/registrations')).registrations,
     create: (createRequest) => request<RegistrationView>('post', '/registrations', createRequest),
     update: (clientId, updateRequest) => request<RegistrationView>('put', registrationPath(clientId), updateRequest),

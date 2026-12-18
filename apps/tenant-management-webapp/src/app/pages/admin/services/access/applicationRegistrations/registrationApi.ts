@@ -1,5 +1,6 @@
 import type {
   CatalogueError,
+  CreateClientRequest,
   CreateRegistrationRequest,
   RegistrableClient,
   RegistrationView,
@@ -15,6 +16,10 @@ export interface RegistrationTenant {
 export interface RegistrationApi {
   getCatalogue(): Promise<TenantCatalogue>;
   getClients(): Promise<RegistrableClient[]>;
+  /** Creates a public client in the tenant's realm. It has no roles. */
+  createClient(request: CreateClientRequest): Promise<RegistrableClient>;
+  /** Creates a client role and returns its name. */
+  createClientRole(clientId: string, name: string): Promise<string>;
   list(): Promise<RegistrationView[]>;
   create(request: CreateRegistrationRequest): Promise<RegistrationView>;
   update(clientId: string, request: UpdateRegistrationRequest): Promise<RegistrationView>;

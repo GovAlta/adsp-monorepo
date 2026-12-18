@@ -12,7 +12,12 @@ import {
   GoabText,
 } from '@abgov/react-components';
 import type { GoabRadioGroupOnChangeDetail } from '@abgov/ui-components-common';
-import type { RegistrableClient, RegistrationView, TenantCatalogue } from '@core-services/permission-catalogue';
+import type {
+  CreateClientRequest,
+  RegistrableClient,
+  RegistrationView,
+  TenantCatalogue,
+} from '@core-services/permission-catalogue';
 import { useDispatch, useSelector } from 'react-redux';
 import type { AppDispatch, RootState } from '@store/index';
 import { getAccessToken } from '@store/tenant/actions';
@@ -91,6 +96,13 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
     onEditingChange?.(!!editing);
   }, [editing, onEditingChange]);
 
+  const canCreateClients = mode === 'tenant';
+  const createClient = async (request: CreateClientRequest) => {
+    const created = await api.createClient(request);
+    setClients((current) => [...(current ?? []), created].sort((a, b) => a.clientId.localeCompare(b.clientId)));
+    return created;
+  };
+
   const confirmDelete = async () => {
     const target = deleting;
     setDeleting(undefined);
@@ -117,6 +129,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
         target={editing}
         catalogue={catalogue}
         tenants={tenants}
+        canCreateRoles={canCreateClients}
         onSignIn={onSignIn}
         onDone={(_saved, doneNotice) => {
           setEditing(undefined);
@@ -228,6 +241,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
           mode={mode}
           clients={clients}
           error={clientsError}
+          onCreateClient={canCreateClients ? createClient : undefined}
           onCancel={() => setAdding(false)}
           onContinue={(client) => {
             setAdding(false);
