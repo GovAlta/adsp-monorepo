@@ -1,8 +1,6 @@
 import { useMemo } from 'react';
 import { useTenantConnections } from './TenantConnectionsContext';
-import { responseFailure } from './apiError';
 import { fetchPerTenant, type TenantFailure } from './tenantFetchAll';
-import { tenantFetch } from './tokenHandler';
 import { useApi } from './useApi';
 
 export const VALUE_READER_ROLE = 'urn:ads:platform:value-service:value-reader';
@@ -33,49 +31,6 @@ export function useReaderTenants(role: string, enabled: boolean) {
     error: tenantsApi.error,
     missingRole: enabled && !tenantsApi.loading && !tenantsApi.error && tenants.length === 0,
   };
-}
-
-export interface FeedbackRecord {
-  id: string;
-  site: string;
-  view: string;
-  rating: number;
-  ratingLabel: string;
-  comment: string;
-  technicalIssue: string;
-  status: string;
-  submittedBy: string;
-  submittedAt: string;
-  includesComment: boolean;
-  includesTechnicalIssue: boolean;
-}
-
-interface RawFeedback {
-  timestamp: string;
-  context: { site?: string; view?: string; includesComment: boolean; includesTechnicalIssue: boolean };
-  value: { rating?: string; ratingValue?: number; comment?: string; technicalIssue?: string };
-}
-
-export async function fetchTenantFeedback(tenant: ReaderTenant, top: number): Promise<FeedbackRecord[]> {
-  const res = await tenantFetch(tenant.id, 'feedback-service', `/feedback/v1/feedback?top=${Math.min(top, 500)}`);
-  if (!res.ok) throw await responseFailure(res);
-  const { feedback } = (await res.json()) as { feedback?: RawFeedback[] };
-  return (feedback ?? []).map(
-    (item, index): FeedbackRecord => ({
-      id: `real-${index}`,
-      site: item.context.site ?? '',
-      view: item.context.view ?? '',
-      rating: item.value.ratingValue ?? 0,
-      ratingLabel: item.value.rating ?? '',
-      comment: item.value.comment ?? '',
-      technicalIssue: item.value.technicalIssue ?? '',
-      status: 'new',
-      submittedBy: '',
-      submittedAt: item.timestamp,
-      includesComment: item.context.includesComment,
-      includesTechnicalIssue: item.context.includesTechnicalIssue,
-    }),
-  );
 }
 
 export interface FormRecord {

@@ -1,4 +1,4 @@
-import { formatRelativeTime } from './format';
+import { formatDateTime, formatRelativeTime } from './format';
 
 const agoMinutes = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
 
@@ -17,5 +17,15 @@ describe('formatRelativeTime', () => {
 
   test('uses days after a day', () => {
     expect(formatRelativeTime(agoMinutes(60 * 24 * 3))).toBe('3d ago');
+  });
+});
+
+describe('formatDateTime', () => {
+  test('shows the date and time to the minute', () => {
+    const shown = formatDateTime('2026-12-15T18:05:42.000Z');
+
+    expect(shown).toMatch(/Dec/);
+    expect(shown).toMatch(/2026/);
+    expect(shown).not.toMatch(/42/);
   });
 });

@@ -10,7 +10,7 @@ which keeps their session and forwards their core realm token with each `/api` r
 - The forwarded token is verified against the core realm's signing keys (`src/auth.ts`); a request without one is
   anonymous, and an invalid one gets 401.
 - Routes that read data across tenants also need a platform role (`requirePlatformRole` in `src/access.ts`). The Audit
-  Log and Event Logs routes need the platform admin role (`requirePlatformAdmin`).
+  Log, Event Logs and Feedback routes need the platform admin role (`requirePlatformAdmin`).
 
 ## Audit Log
 
@@ -47,6 +47,25 @@ token for each tenant, through Token Handler's `value-service` target.
   tenant it names.
 - Events are returned with only the timestamp, service, event name and correlation ID, never the payload.
 
+## Feedback
+
+Platform admins read every tenant's feedback through these routes. Everyone else reads it in the app, with their own
+token for each tenant, through Token Handler's `feedback-service` target.
+
+| Route                      | Purpose                                                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `POST /api/feedback/pages` | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50 |
+| `GET /api/feedback/sites`  | The sites in one tenant's feedback configuration, with `?tenantId=`                                               |
+
+- Both read with the service account and call with axios for the same reason as the Audit Log. Feedback needs the core
+  `feedback-reader` role of `urn:ads:platform:feedback-service`; the sites come from the tenant's
+  `platform:feedback-service` configuration.
+- The query takes `occurredFrom` and `occurredTo` (at most 366 days apart, so 12 months of custom dates fit), and optionally a `site`.
+- Each tenant read is recorded as `tenant-data.viewed` in that tenant. A refused request is recorded once, in the first
+  tenant it names.
+- Feedback is returned with only the time, site, view, rating, comment and technical issue, never the correlation ID.
+  feedback-service removes personal information from comments before it stores them.
+
 ## Announcements and broadcasts
 
 Announcements are stored in the `unified-workspace-service:announcements` configuration, which anyone can read.
@@ -81,6 +100,7 @@ separately in each environment.
 | Register the broadcast notification type | `urn:ads:platform:configuration-service` | `configuration-admin`  |
 | Send a broadcast                         | `urn:ads:platform:event-service`         | `event-sender`         |
 | Read delivery status and Event Logs      | `urn:ads:platform:value-service`         | `value-reader`         |
+| Read Feedback                            | `urn:ads:platform:feedback-service`      | `feedback-reader`      |
 | List deleted tenants (platform admins)   | `urn:ads:platform:tenant-service`        | `tenant-service-admin` |
 
 ## Configuration

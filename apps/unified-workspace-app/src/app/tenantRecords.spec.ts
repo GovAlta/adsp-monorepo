@@ -1,11 +1,5 @@
 import { renderHook } from '@testing-library/react';
-import {
-  FEEDBACK_READER_ROLE,
-  FORM_ADMIN_ROLE,
-  fetchTenantFeedback,
-  fetchTenantForms,
-  useReaderTenants,
-} from './tenantRecords';
+import { FEEDBACK_READER_ROLE, FORM_ADMIN_ROLE, fetchTenantForms, useReaderTenants } from './tenantRecords';
 import { useTenantConnections } from './TenantConnectionsContext';
 import { tenantFetch } from './tokenHandler';
 import { useApi } from './useApi';
@@ -71,25 +65,6 @@ describe('useReaderTenants', () => {
 
 describe('reading a tenant with its own token', () => {
   beforeEach(() => jest.mocked(tenantFetch).mockReset());
-
-  it('maps feedback to items', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(
-      respond({
-        feedback: [
-          {
-            timestamp: 't',
-            context: { site: 'site-a', view: 'home', includesComment: true, includesTechnicalIssue: false },
-            value: { rating: 'Good', ratingValue: 4, comment: 'Nice', technicalIssue: '' },
-          },
-        ],
-      }),
-    );
-
-    const items = await fetchTenantFeedback(alpha, 200);
-
-    expect(items).toEqual([expect.objectContaining({ site: 'site-a', rating: 4, comment: 'Nice', status: 'new' })]);
-    expect(tenantFetch).toHaveBeenCalledWith(alpha.id, 'feedback-service', '/feedback/v1/feedback?top=200');
-  });
 
   it('maps forms to definitions with the tenant they belong to', async () => {
     jest
