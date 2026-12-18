@@ -185,6 +185,29 @@ describe('client secret rotation notify job', () => {
       expect(keycloak.isPolicyEnabled).toHaveBeenCalledTimes(1);
       expect(logger.error).toHaveBeenCalledTimes(1);
     });
+
+    it('warns instead of erroring when the realm no longer exists, and still processes other realms', async () => {
+      const missing = Object.assign(new Error('Network response was not OK.'), {
+        response: { status: 404, url: 'https://kc.test' },
+        responseData: { error: 'Realm not found.' },
+      });
+      tenantRepository.find.mockResolvedValue([{ ...tenant, name: 'gone', realm: 'gone-realm' }, tenant]);
+      keycloak.isPolicyEnabled.mockRejectedValueOnce(missing).mockResolvedValue(true);
+
+      await run()();
+
+      expect(keycloak.isPolicyEnabled).toHaveBeenCalledTimes(2);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('gone-realm'), expect.anything());
+    });
+
+    it('still logs an error for other 404s', async () => {
+      keycloak.isPolicyEnabled.mockRejectedValue(httpError(404));
+
+      await run()();
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('leaves the marker unset when the digest fails so the next run retries', async () => {

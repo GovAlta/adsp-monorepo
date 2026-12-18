@@ -81,6 +81,13 @@ export function isTransientError(err: unknown): boolean {
   return NETWORK_ERROR.test(`${err}`);
 }
 
+/** Keycloak answers 404 "Realm not found" when the tenant's realm no longer exists, which retrying cannot fix. */
+export function isRealmMissingError(err: unknown): boolean {
+  const { response, responseData } = (err ?? {}) as { response?: { status?: number }; responseData?: unknown };
+  const body = typeof responseData === 'string' ? responseData : JSON.stringify(responseData ?? '');
+  return response?.status === 404 && /realm not found/i.test(body);
+}
+
 async function withRetry<T>(
   operation: () => Promise<T>,
   delayMs: number,
@@ -248,7 +255,14 @@ export function createClientSecretNotifyJob({
           // A token per realm, so it carries only that realm's roles.
           notices += await notifyRealm(await retry(() => createKeycloak(tenant.realm), tenant.realm), tenant);
         } catch (err) {
-          logger.error(`Failed to process realm ${tenant.realm}: ${describeError(err)}`, LOG_CONTEXT);
+          if (isRealmMissingError(err)) {
+            logger.warn(
+              `Skipping tenant ${tenant.name} (${tenant.id}): realm ${tenant.realm} was not found in Keycloak.`,
+              LOG_CONTEXT,
+            );
+          } else {
+            logger.error(`Failed to process realm ${tenant.realm}: ${describeError(err)}`, LOG_CONTEXT);
+          }
         }
       }
       logger.info(`Sent ${notices} client secret rotation notice(s) across ${tenants.length} tenant(s).`, LOG_CONTEXT);
