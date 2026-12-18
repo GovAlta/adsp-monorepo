@@ -149,6 +149,7 @@ describe('WorkspaceLayout', () => {
       null,
       null,
       null,
+      null,
     ]);
   });
 

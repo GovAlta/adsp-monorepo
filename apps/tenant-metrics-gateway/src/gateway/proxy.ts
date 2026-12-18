@@ -137,7 +137,12 @@ export function createOpenHandler({ dashboardPath, tenantVariable = 'tenant' }: 
     const { tenant } = req.query;
     const requested = typeof tenant === 'string' ? toTenantMetricLabel(tenant) : undefined;
     if (tenant !== undefined && !grants.some(({ tenantId }) => tenantId === requested)) {
-      noAccess(req, res, 403, "You don't have access to metrics of this tenant.");
+      noAccess(
+        req,
+        res,
+        403,
+        "You don't have access to this tenant's usage metrics. Ask a tenant admin to give you the tenant-metrics-viewer role.",
+      );
       return;
     }
 

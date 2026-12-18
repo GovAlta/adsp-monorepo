@@ -92,6 +92,7 @@ separately in each environment.
 | `KEYCLOAK_ISSUER`                                              | Issuer URL of the core realm                                                              |
 | `KEYCLOAK_SERVICE_CLIENT_ID`, `KEYCLOAK_SERVICE_CLIENT_SECRET` | The service account used for platform-only views                                          |
 | `PLATFORM_ROLE_CLIENT_ID`                                      | Keycloak client whose `platform-admin` and `platform-operator` roles give a platform role |
+| `TENANT_METRICS_URL`                                           | Tenant metrics gateway URL for the Reports page's usage dashboard links; empty hides them |
 
 The service doesn't start unless `DIRECTORY_URL` and `KEYCLOAK_ISSUER` are URLs and `KEYCLOAK_SERVICE_CLIENT_SECRET` is
 at least 16 characters.
