@@ -57,7 +57,7 @@ export default function (): JSX.Element {
           )}
 
           {hasAdspAdmin(session) && (
-            <Tab label="Permission Catalogue" testId="permission-catalogue">
+            <Tab label="Permission catalogue" testId="permission-catalogue">
               <PermissionCatalogueTab />
             </Tab>
           )}

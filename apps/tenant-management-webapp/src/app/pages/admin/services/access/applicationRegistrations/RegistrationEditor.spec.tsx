@@ -268,6 +268,21 @@ describe('RegistrationEditor', () => {
     );
   });
 
+  it('disables save while the save request is in flight', async () => {
+    const api = createApi();
+    let finishSave: (saved: RegistrationView) => void;
+    api.update.mockReturnValueOnce(new Promise((resolve) => (finishSave = resolve)));
+    const onDone = jest.fn();
+    render(<RegistrationEditor api={api} target={{ view: view() }} catalogue={catalogue} onDone={onDone} />);
+    expect(goaElement('registration-save').hasAttribute('disabled')).toBe(false);
+
+    click('registration-save');
+
+    await waitFor(() => expect(goaElement('registration-save').getAttribute('disabled')).toBe('true'));
+    finishSave(view());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(true));
+  });
+
   it('checks the box of each permission that the selected role has, and only those', () => {
     render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
     const checkbox = (id: string) => goaElement(`registration-permission-${id}`);
