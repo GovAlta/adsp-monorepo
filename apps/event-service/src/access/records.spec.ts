@@ -519,8 +519,8 @@ describe('toAccessAuditRecord', () => {
     it.each([
       ['LOGIN', 'user.login'],
       ['LOGOUT', 'user.logout'],
-      ['USER_DISABLED_BY_TEMPORARY_LOCKOUT', 'user.locked-out'],
-      ['USER_DISABLED_BY_PERMANENT_LOCKOUT', 'user.locked-out'],
+      ['USER_DISABLED_BY_TEMPORARY_LOCKOUT', 'user.locked-out-temporarily'],
+      ['USER_DISABLED_BY_PERMANENT_LOCKOUT', 'user.locked-out-permanently'],
       ['UPDATE_PASSWORD', 'user.password-changed'],
       ['RESET_PASSWORD', 'user.password-changed'],
     ])('records %s as %s with the user as actor and resource', (name, action) => {

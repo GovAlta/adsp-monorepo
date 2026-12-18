@@ -21,7 +21,8 @@ describe('access service audit actions', () => {
     ['user.login-failed', 'warning'],
     ['user.login', 'info'],
     ['user.logout', 'info'],
-    ['user.locked-out', 'warning'],
+    ['user.locked-out-temporarily', 'warning'],
+    ['user.locked-out-permanently', 'warning'],
     ['user.impersonated', 'warning'],
     ['service-account.updated', 'warning'],
     ['user.group-added', 'warning'],
@@ -45,7 +46,7 @@ describe('access service audit actions', () => {
   });
 
   it('registers only the cataloged actions', () => {
-    expect(Object.keys(catalog)).toHaveLength(31);
+    expect(Object.keys(catalog)).toHaveLength(32);
   });
 
   it.each(AccessAuditActions.map(({ name }) => name))('registers %s as a version 1 security action', (action) => {
