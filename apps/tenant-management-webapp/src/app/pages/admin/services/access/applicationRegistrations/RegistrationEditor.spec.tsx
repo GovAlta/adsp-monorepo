@@ -66,7 +66,12 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
   update: jest.fn().mockResolvedValue(view()),
   delete: jest.fn(),
   listTenants: jest.fn().mockResolvedValue([]),
+  createClient: jest.fn(),
+  createClientRole: jest.fn(async (_clientId: string, name: string) => name),
 });
+const type = (testId: string, value: string) =>
+  fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
+const fieldError = (testId: string) => goaElement(testId).closest('goa-form-item')?.getAttribute('error');
 
 describe('RegistrationEditor', () => {
   it('goes back to the list from a GoA back link, not a button', () => {
@@ -110,6 +115,97 @@ describe('RegistrationEditor', () => {
       screen.getByText('This client has no roles yet. Create its roles in Keycloak, then open this page again.'),
     ).toBeTruthy();
     expect(goaElement('registration-role')).toBeNull();
+  });
+
+  describe('when the admin can create roles', () => {
+    const renderEditor = (api: RegistrationApi, roles: string[] = []) =>
+      render(
+        <RegistrationEditor
+          api={api}
+          target={{ client: { clientId: 'case-app', roles } }}
+          catalogue={catalogue}
+          canCreateRoles={true}
+          onDone={jest.fn()}
+        />,
+      );
+
+    it('shows the add role control in place of the no roles callout', () => {
+      renderEditor(createApi());
+
+      expect(goaElement('registration-no-roles').textContent).toBe('This client has no roles yet. Add its first role.');
+      expect(goaElement('registration-new-role')).toBeTruthy();
+      expect(screen.queryByText(/Create its roles in Keycloak/)).toBeNull();
+    });
+
+    it('creates the role and shows it as not mapped in the role dropdown, selected', async () => {
+      const api = createApi();
+      renderEditor(api);
+
+      type('registration-new-role', 'clerk');
+      click('registration-new-role-add');
+
+      await waitFor(() => expect(goaElement('registration-role')).toBeTruthy());
+      expect(api.createClientRole).toHaveBeenCalledWith('case-app', 'clerk');
+      expect(optionLabels('registration-role')).toEqual(['clerk (not mapped)']);
+      expect(goaElement('registration-role').getAttribute('value')).toBe('clerk');
+    });
+
+    it('also shows the control next to the roles of a client that has roles', async () => {
+      const api = createApi();
+      renderEditor(api, ['worker']);
+
+      type('registration-new-role', 'supervisor');
+      click('registration-new-role-add');
+
+      await waitFor(() =>
+        expect(optionLabels('registration-role')).toEqual(['worker (not mapped)', 'supervisor (not mapped)']),
+      );
+    });
+
+    it('shows the message of a role name that the client has, and does not call the API', () => {
+      const api = createApi();
+      renderEditor(api, ['worker']);
+
+      type('registration-new-role', 'worker');
+      click('registration-new-role-add');
+
+      expect(fieldError('registration-new-role')).toBe("The client already has the role 'worker'.");
+      expect(api.createClientRole).not.toHaveBeenCalled();
+    });
+
+    it('shows the message of the API on the field when the create fails', async () => {
+      const api = createApi();
+      api.createClientRole.mockRejectedValue(
+        new Error('Keycloak does not let your account create clients or client roles in this realm.'),
+      );
+      renderEditor(api);
+
+      type('registration-new-role', 'clerk');
+      click('registration-new-role-add');
+
+      await waitFor(() =>
+        expect(fieldError('registration-new-role')).toBe(
+          'Keycloak does not let your account create clients or client roles in this realm.',
+        ),
+      );
+      expect(goaElement('registration-role')).toBeNull();
+    });
+
+    it('asks for a role name before it calls the API', () => {
+      const api = createApi();
+      renderEditor(api);
+
+      click('registration-new-role-add');
+
+      expect(fieldError('registration-new-role')).toBe('Enter a role name.');
+      expect(api.createClientRole).not.toHaveBeenCalled();
+    });
+  });
+
+  it('shows no add role control when the admin cannot create roles', () => {
+    render(<RegistrationEditor api={createApi()} target={{ view: view() }} catalogue={catalogue} onDone={jest.fn()} />);
+
+    expect(goaElement('registration-new-role')).toBeNull();
   });
 
   it('says what to do when the client is no longer in the realm', () => {

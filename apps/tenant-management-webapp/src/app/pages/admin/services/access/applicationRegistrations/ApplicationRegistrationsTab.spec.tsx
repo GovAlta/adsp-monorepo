@@ -16,6 +16,8 @@ const click = (testId: string) => {
     fireEvent(el, new CustomEvent('_click'));
   }
 };
+const type = (testId: string, value: string) =>
+  fireEvent(goaElement(testId), new CustomEvent('_change', { detail: { name: testId, value } }));
 const row = (clientId: string) => screen.getByTestId(`registration-row-${clientId}`);
 const permissionIds = (el: Element) => Array.from(el.querySelectorAll('li strong')).map((id) => id.textContent);
 const codes = (el: Element) => Array.from(el.querySelectorAll('code')).map((code) => code.textContent);
@@ -77,6 +79,8 @@ const createApi = (): jest.Mocked<RegistrationApi> => ({
   update: jest.fn(),
   delete: jest.fn().mockResolvedValue(undefined),
   listTenants: jest.fn().mockResolvedValue([]),
+  createClient: jest.fn(),
+  createClientRole: jest.fn(),
 });
 
 describe('ApplicationRegistrationsTab', () => {
@@ -209,6 +213,36 @@ describe('ApplicationRegistrationsTab', () => {
     expect(screen.getByTestId('registration-editor').textContent).toContain('case-app');
   });
 
+  it('creates a client in the dialog, selects it, and opens the editor where the admin adds its first role', async () => {
+    const api = createApi();
+    api.createClient.mockResolvedValue({ clientId: 'benefits-portal', name: 'Benefits Portal', roles: [] });
+    api.createClientRole.mockResolvedValue('applicant');
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
+    await waitFor(() => expect(row('form-admin-app')).toBeTruthy());
+
+    click('registration-add');
+    await waitFor(() => expect(goaElement('registration-new-client')).toBeTruthy());
+    click('registration-new-client');
+    type('registration-new-client-id', 'benefits-portal');
+    type('registration-new-client-name', 'Benefits Portal');
+    type('registration-new-client-redirect-uris', 'https://benefits.alberta.ca/*');
+    click('registration-new-client-create');
+
+    await waitFor(() => expect(goaElement('registration-add-client')?.getAttribute('value')).toBe('benefits-portal'));
+    expect(api.createClient).toHaveBeenCalledWith({
+      clientId: 'benefits-portal',
+      name: 'Benefits Portal',
+      redirectUris: ['https://benefits.alberta.ca/*'],
+    });
+    click('registration-add-continue');
+
+    await waitFor(() => expect(goaElement('registration-new-role')).toBeTruthy());
+    type('registration-new-role', 'applicant');
+    click('registration-new-role-add');
+    await waitFor(() => expect(goaElement('registration-role')).toBeTruthy());
+    expect(api.createClientRole).toHaveBeenCalledWith('benefits-portal', 'applicant');
+  });
+
   it('loads the client list when the tab opens, and opens the dialog without waiting for it', async () => {
     const api = createApi();
     render(<ApplicationRegistrationsTab tenantApi={api} />);
@@ -321,6 +355,21 @@ describe('ApplicationRegistrationsTab', () => {
       expect(text).toContain('adsp-admin');
       expect(text).toContain('view-clients');
       expect(text).toContain('realm-management');
+    });
+
+    it('shows no control to create a client or a role in the core view', async () => {
+      const coreApi = createCoreApi();
+      render(<ApplicationRegistrationsTab coreApi={coreApi} />);
+      await waitFor(() => expect(row('urn:ads:platform:form-app')).toBeTruthy());
+
+      click('registration-add');
+      await waitFor(() => expect(goaElement('registration-add-client')).toBeTruthy());
+      expect(goaElement('registration-new-client')).toBeNull();
+      click('registration-add-cancel');
+
+      click('registration-edit-urn:ads:platform:form-app');
+      await waitFor(() => expect(screen.getByTestId('registration-editor')).toBeTruthy());
+      expect(goaElement('registration-new-role')).toBeNull();
     });
 
     it('shows no switch for a tenant admin without a core admin session', async () => {

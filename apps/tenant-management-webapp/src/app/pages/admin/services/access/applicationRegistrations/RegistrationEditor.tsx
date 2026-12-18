@@ -11,6 +11,7 @@ import {
   GoabDropdownItem,
   GoabFormItem,
   GoabLink,
+  GoabText,
 } from '@abgov/react-components';
 import type { GoabCheckboxOnChangeDetail, GoabDropdownOnChangeDetail } from '@abgov/ui-components-common';
 import {
@@ -30,6 +31,7 @@ import {
   RegistrationTenant,
   RegistrationValidationError,
 } from './registrationApi';
+import { AddRoleControl } from './AddRoleControl';
 import { endpointText, PermissionList } from './PermissionList';
 import { TenantScopeControl } from './TenantScopeControl';
 import { removeUnknown, setGroup } from './registrationEdits';
@@ -42,6 +44,8 @@ interface RegistrationEditorProps {
   catalogue: TenantCatalogue;
   // Set for a core registration: the editor then shows the tenant scope and saves it.
   tenants?: RegistrationTenant[];
+  /** Set when the admin can create client roles on the client. */
+  canCreateRoles?: boolean;
   onSignIn?: () => void;
   onDone: (saved: boolean, notice?: string) => void;
 }
@@ -54,12 +58,15 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
   target,
   catalogue,
   tenants,
+  canCreateRoles = false,
   onSignIn,
   onDone,
 }) => {
   const clientId = targetClientId(target);
   const [saved, setSaved] = useState<RegistrationView | undefined>('view' in target ? target.view : undefined);
-  const clientRoles = saved ? saved.clientRoles : 'client' in target ? target.client.roles : [];
+  const [addedRoles, setAddedRoles] = useState<string[]>([]);
+  const loadedRoles = saved ? saved.clientRoles : 'client' in target ? target.client.roles : [];
+  const clientRoles = Array.from(new Set([...loadedRoles, ...addedRoles]));
   const clientMissing = !!saved?.issues.clientMissing;
   const [roles, setRoles] = useState<RegistrationRoles>(saved?.roles ?? {});
   const [enabled, setEnabled] = useState(saved?.enabled ?? false);
@@ -144,6 +151,13 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
 
   const clientName = saved?.clientName ?? ('client' in target ? target.client.name : undefined);
 
+  const addRole = async (name: string) => {
+    const created = await api.createClientRole(clientId, name);
+    setAddedRoles((current) => [...current, created]);
+    setSelectedRole(created);
+  };
+  const addRoleControl = canCreateRoles && <AddRoleControl clientId={clientId} roles={clientRoles} onAdd={addRole} />;
+
   return (
     <section data-testid="registration-editor">
       <GoabLink leadingIcon="arrow-back" testId="registration-editor-back">
@@ -219,7 +233,9 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
           <CardHeader>
             <h3>Role permissions</h3>
             <Secondary>
-              Roles of the {clientId} client in Keycloak. To add a role, create it on the client in Keycloak.
+              {canCreateRoles
+                ? `Roles of the ${clientId} client in Keycloak.`
+                : `Roles of the ${clientId} client in Keycloak. To add a role, create it on the client in Keycloak.`}
             </Secondary>
           </CardHeader>
 
@@ -227,6 +243,13 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
             <GoabCallout type="information" size="medium" testId="registration-client-missing">
               This client is no longer in the realm. Its registration grants nothing. Delete it from the list.
             </GoabCallout>
+          ) : clientRoles.length === 0 && canCreateRoles ? (
+            <>
+              <GoabText as="p" mt="none" mb="l" testId="registration-no-roles">
+                This client has no roles yet. Add its first role.
+              </GoabText>
+              {addRoleControl}
+            </>
           ) : clientRoles.length === 0 ? (
             <GoabCallout type="information" size="medium" testId="registration-no-roles">
               This client has no roles yet. Create its roles in Keycloak, then open this page again.
@@ -264,6 +287,7 @@ export const RegistrationEditor: FunctionComponent<RegistrationEditorProps> = ({
                   </GoabDropdown>
                 </GoabFormItem>
               </Selectors>
+              {addRoleControl}
 
               <Summary data-testid="registration-summary">
                 <SummaryHeader>

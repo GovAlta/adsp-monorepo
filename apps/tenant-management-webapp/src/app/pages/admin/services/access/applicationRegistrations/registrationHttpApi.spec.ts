@@ -133,6 +133,35 @@ describe('createRegistrationApi', () => {
     );
   });
 
+  it('tells the user to ask for manage-clients when Keycloak refuses a create', async () => {
+    axiosMock.request.mockRejectedValueOnce(
+      httpError(403, { errorMessage: 'User (ID: u) not permitted to create clients and client roles in the realm.' }),
+    );
+
+    await expect(api.createClientRole('intake-portal', 'clerk')).rejects.toThrow(
+      'Keycloak does not let your account create clients or client roles in this realm. Ask an admin of your tenant to give you the manage-clients role of the realm-management client in Keycloak. Then sign out and sign in again.',
+    );
+  });
+
+  it('creates a client with POST', async () => {
+    const request = { clientId: 'case-portal', name: 'Case Portal', redirectUris: ['https://case.alberta.ca/*'] };
+    axiosMock.request.mockResolvedValueOnce({ data: { clientId: 'case-portal', name: 'Case Portal', roles: [] } });
+
+    expect(await api.createClient(request)).toEqual({ clientId: 'case-portal', name: 'Case Portal', roles: [] });
+    expect(axiosMock.request).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'post', url: `${base}/clients`, data: request }),
+    );
+  });
+
+  it('creates a client role with POST at the encoded client ID, and returns its name', async () => {
+    axiosMock.request.mockResolvedValueOnce({ data: { name: 'clerk' } });
+
+    expect(await api.createClientRole('team/app', 'clerk')).toBe('clerk');
+    expect(axiosMock.request).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'post', url: `${base}/clients/team%2Fapp/roles`, data: { name: 'clerk' } }),
+    );
+  });
+
   it.each([
     ['list', () => api.list()],
     ['getCatalogue', () => api.getCatalogue()],
