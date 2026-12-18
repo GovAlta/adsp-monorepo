@@ -35,10 +35,10 @@ export async function getServiceToken(): Promise<string> {
   return cachedToken;
 }
 
-export async function adspGet<T>(url: string, token?: string): Promise<T> {
+export async function adspGet<T>(url: string, token?: string, timeoutMs = 10_000): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     throw new Error(`ADSP API ${url} returned HTTP ${res.status}: ${body.substring(0, 200)}`);

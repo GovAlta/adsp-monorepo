@@ -122,6 +122,7 @@ describe('Subscriptions', () => {
       tenantAdminUrl: null,
       subscriberAppUrl: 'https://subscriber.example.ca',
       formAdminUrl: null,
+      formAppUrl: null,
       groups: [],
     });
   });
@@ -204,6 +205,7 @@ describe('Subscriptions', () => {
       tenantAdminUrl: null,
       subscriberAppUrl: null,
       formAdminUrl: null,
+      formAppUrl: null,
       groups: [],
     });
     const { container } = await renderSubscriptions();

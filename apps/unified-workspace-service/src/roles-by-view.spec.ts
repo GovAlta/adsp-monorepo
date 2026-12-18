@@ -65,7 +65,7 @@ describe('cross-tenant reads', () => {
     '/api/events/pages',
     '/api/feedback/pages',
     '/api/feedback/sites?tenantId=urn:t1',
-    '/api/forms',
+    '/api/form-statistics',
   ])('refuses a platform operator on %s', async (path) => {
     const res = await get('operator', path);
 
@@ -73,10 +73,10 @@ describe('cross-tenant reads', () => {
     expect(res.body.error).toBe('Platform admin role required.');
   });
 
-  it('reads the forms of every tenant for an admin', async () => {
-    await get('admin', '/api/forms');
+  it('reads the definitions of a tenant for an admin', async () => {
+    const res = await get('admin', '/api/form-statistics?tenantRealm=r1');
 
-    const formCalls = jest.mocked(adspGet).mock.calls.filter(([url]) => String(url).includes('/forms?'));
-    expect(formCalls).toHaveLength(2);
+    expect(res.status).toBe(200);
+    expect(res.body.definitions).toEqual([]);
   });
 });

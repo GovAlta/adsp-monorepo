@@ -10,7 +10,7 @@ which keeps their session and forwards their core realm token with each `/api` r
 - The forwarded token is verified against the core realm's signing keys (`src/auth.ts`); a request without one is
   anonymous, and an invalid one gets 401.
 - Routes that read data across tenants also need a platform role (`requirePlatformRole` in `src/access.ts`). The Audit
-  Log, Event Logs and Feedback routes need the platform admin role (`requirePlatformAdmin`).
+  Log, Event Logs, Feedback and Form Statistics routes need the platform admin role (`requirePlatformAdmin`).
 
 ## Audit Log
 
@@ -66,6 +66,22 @@ token for each tenant, through Token Handler's `feedback-service` target.
 - Feedback is returned with only the time, site, view, rating, comment and technical issue, never the correlation ID.
   feedback-service removes personal information from comments before it stores them.
 
+## Form Statistics
+
+Platform admins read every tenant's form definitions and their submission counts through this route. Everyone else reads
+them in the app, with their own token for each tenant, through Token Handler's `form-service` target.
+
+| Route                                  | Purpose                                                          |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| `GET /api/form-statistics?tenantRealm` | The form definitions of one tenant, with their submission counts |
+
+- It needs the platform admin role. It reads form-service's `/form/v1/definitions` for the tenant with the service
+  account, which needs the core `form-admin` role of `urn:ads:platform:form-service`.
+- Each definition is returned with only its ID, name, description, created date, submission count, who can fill it in
+  (anonymous, restricted or signed-in) and its applicant roles. Submitted forms and their data are never read.
+- The count is of submitted forms, excluding dry runs.
+- The app reads each tenant separately, so one slow or failing tenant doesn't hold back the others.
+
 ## Announcements and broadcasts
 
 Announcements are stored in the `unified-workspace-service:announcements` configuration, which anyone can read.
@@ -102,6 +118,7 @@ separately in each environment.
 | Read delivery status and Event Logs      | `urn:ads:platform:value-service`         | `value-reader`         |
 | Read Feedback                            | `urn:ads:platform:feedback-service`      | `feedback-reader`      |
 | List deleted tenants (platform admins)   | `urn:ads:platform:tenant-service`        | `tenant-service-admin` |
+| Read form definitions (platform admins)  | `urn:ads:platform:form-service`          | `form-admin`           |
 
 ## Configuration
 

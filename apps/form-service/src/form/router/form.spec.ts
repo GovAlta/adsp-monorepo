@@ -149,6 +149,10 @@ describe('form router', () => {
     dispositionSubmission: jest.fn(),
   };
 
+  const submissionCountMock = {
+    countSubmittedByDefinition: jest.fn(),
+  };
+
   const eventServiceMock = {
     send: jest.fn(),
   };
@@ -325,7 +329,7 @@ describe('form router', () => {
 
   describe('getFormDefinitions', () => {
     it('can create handler', () => {
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountMock);
       expect(handler).toBeTruthy();
     });
 
@@ -343,7 +347,7 @@ describe('form router', () => {
       const res = { send: jest.fn() };
       const next = jest.fn();
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
       expect(res.send).not.toHaveBeenCalled();
@@ -368,14 +372,16 @@ describe('form router', () => {
       axiosMock.get.mockResolvedValueOnce({
         data: { page: { total: 1 }, results: [{ latest: { configuration: definition } }] },
       });
+      submissionCountMock.countSubmittedByDefinition.mockResolvedValueOnce({ [definition.id]: 3 });
 
-      const handler = getFormDefinitions(directoryMock, tokenProviderMock);
+      const handler = getFormDefinitions(directoryMock, tokenProviderMock, submissionCountMock);
       await handler(req as unknown as Request, res as unknown as Response, next);
 
+      expect(submissionCountMock.countSubmittedByDefinition).toHaveBeenCalledWith(tenantId, [definition.id]);
       expect(res.send).toHaveBeenCalledWith(
         expect.objectContaining({
           page: expect.objectContaining({ total: 1 }),
-          results: expect.arrayContaining([expect.objectContaining({ id: definition.id })]),
+          results: expect.arrayContaining([expect.objectContaining({ id: definition.id, submissionCount: 3 })]),
         }),
       );
     });
@@ -741,7 +747,7 @@ describe('form router', () => {
         10,
         undefined,
         expect.objectContaining({ tenantIdEquals: tenantId }),
-        null
+        null,
       );
     });
 

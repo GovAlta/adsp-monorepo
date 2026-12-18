@@ -12,7 +12,7 @@ import { createAuditRouter } from './audit/router';
 import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
 import { createAnnouncementsRouter } from './announcements/router';
-import { createFormsRouter } from './forms/router';
+import { createFormStatisticsRouter } from './formStatistics/router';
 import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
 import { createReportsRouter } from './reports/router';
@@ -66,7 +66,7 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
     requirePlatformAdminAudited(recordAccess, 'feedback', firstTenantInBody),
     createFeedbackRouter(recordAccess),
   );
-  app.use('/api/forms', requirePlatformAdmin, createFormsRouter());
+  app.use('/api/form-statistics', requirePlatformAdmin, createFormStatisticsRouter());
   app.use(
     '/api/events',
     requirePlatformAdminAudited(recordAccess, 'event-logs', firstTenantInBody),

@@ -35,6 +35,7 @@ describe('MyTenants', () => {
       tenantAdminUrl: null,
       subscriberAppUrl: null,
       formAdminUrl: null,
+      formAppUrl: null,
       groups: [],
     });
   });
