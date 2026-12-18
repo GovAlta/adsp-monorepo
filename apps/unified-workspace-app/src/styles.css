@@ -381,6 +381,19 @@ button {
   align-items: flex-end;
   gap: var(--goa-space-m);
 }
+/* Labelled fields line up by their tops, and each keeps room for an error message (GoA's 33px under a 94px field), so
+   an error never moves a field or the rows below. */
+.filter-bar--fields {
+  align-items: flex-start;
+}
+.filter-bar--fields goa-form-item {
+  min-height: 127px;
+}
+/* GoA's date picker sits its box on a text line inside its shadow DOM, 7px below where a dropdown's box starts. */
+.filter-bar--fields goa-date-picker {
+  display: block;
+  margin-top: -7px;
+}
 .filter-bar__search {
   flex: 1 1 16rem;
   min-width: 0;

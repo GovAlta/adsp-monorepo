@@ -1,10 +1,4 @@
-import {
-  isForbidden,
-  responseError,
-  responseFailure,
-  SERVICE_UNAVAILABLE_MESSAGE,
-  SESSION_EXPIRED_MESSAGE,
-} from './apiError';
+import { responseError, SERVICE_UNAVAILABLE_MESSAGE, SESSION_EXPIRED_MESSAGE } from './apiError';
 
 const failed = (status: number, body: () => Promise<unknown>) => ({ ok: false, status, json: body }) as Response;
 
@@ -40,26 +34,5 @@ describe('responseError', () => {
     expect(await responseError(failed(502, async () => ({ error: 'Failed to fetch announcements' })))).toBe(
       'Failed to fetch announcements',
     );
-  });
-});
-
-describe('responseFailure', () => {
-  it('carries the status and the message of the response', async () => {
-    const failure = await responseFailure(failed(403, async () => ({ error: 'Access denied.' })));
-
-    expect(failure.status).toBe(403);
-    expect(failure.message).toBe('Access denied.');
-    expect(isForbidden(failure)).toBe(true);
-  });
-
-  it('is not forbidden for other statuses or plain errors', async () => {
-    expect(isForbidden(await responseFailure(failed(401, async () => ({}))))).toBe(false);
-    expect(isForbidden(new Error('HTTP 403'))).toBe(false);
-  });
-
-  it('tells the user their session has expired on a 401', async () => {
-    const failure = await responseFailure(failed(401, () => Promise.reject(new Error('not JSON'))));
-
-    expect(failure.message).toBe(SESSION_EXPIRED_MESSAGE);
   });
 });

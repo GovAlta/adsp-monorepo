@@ -63,20 +63,14 @@ describe('cross-tenant reads', () => {
   it.each([
     '/api/audit/actions',
     '/api/events/pages',
-    '/api/feedback/tenants',
-    '/api/feedback?source=real&tenantRealm=r1',
+    '/api/feedback/pages',
+    '/api/feedback/sites?tenantId=urn:t1',
     '/api/forms',
   ])('refuses a platform operator on %s', async (path) => {
     const res = await get('operator', path);
 
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('Platform admin role required.');
-  });
-
-  it('gives an admin every tenant to choose from on Feedback', async () => {
-    const feedback = await get('admin', '/api/feedback/tenants');
-
-    expect(feedback.body.tenants.map((t: { realm: string }) => t.realm)).toEqual(['r1', 'r2']);
   });
 
   it('reads the forms of every tenant for an admin', async () => {

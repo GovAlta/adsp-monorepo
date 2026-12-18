@@ -4,7 +4,7 @@ import * as compression from 'compression';
 import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import { requirePlatformAdmin, requirePlatformRole, requireSignIn } from './access';
-import { firstTenantInBody, requirePlatformAdminAudited, tenantInQuery, type RecordTenantAccess } from './audit';
+import { firstTenantInBody, requirePlatformAdminAudited, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
 import { createMetricsRouter } from './metrics/router';
@@ -63,7 +63,7 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   );
   app.use(
     '/api/feedback',
-    requirePlatformAdminAudited(recordAccess, 'feedback', tenantInQuery('tenantRealm')),
+    requirePlatformAdminAudited(recordAccess, 'feedback', firstTenantInBody),
     createFeedbackRouter(recordAccess),
   );
   app.use('/api/forms', requirePlatformAdmin, createFormsRouter());

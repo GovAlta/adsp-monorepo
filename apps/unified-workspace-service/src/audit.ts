@@ -52,13 +52,6 @@ export function createRecordTenantAccess(auditService: AuditService): RecordTena
 
 type NamedTenant = (req: Request) => string | undefined;
 
-export const tenantInQuery =
-  (param: string): NamedTenant =>
-  (req) => {
-    const named = req.query[param];
-    return typeof named === 'string' && named ? named : undefined;
-  };
-
 export const firstTenantInBody: NamedTenant = (req) => {
   const tenants = (req.body as { tenants?: unknown } | undefined)?.tenants;
   const id = Array.isArray(tenants) ? tenants[0]?.id : undefined;
