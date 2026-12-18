@@ -11,7 +11,7 @@ import {
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import * as express from 'express';
 import * as request from 'supertest';
-import { KeycloakAccessError, RealmClient, RegistrationKeycloak } from './keycloak';
+import { KeycloakAccessError, KeycloakConflictError, RealmClient, RegistrationKeycloak } from './keycloak';
 import { createRegistrationRouter, REGISTRATION_API_PATH } from './router';
 import type { RegistrationStore } from './store';
 
@@ -93,7 +93,12 @@ describe('application registration router', () => {
     registration.registeringTenantId === registeringTenantId && registration.clientId === clientId;
   const stored = (registeringTenantId: string, clientId: string) => registry.find(isOf(registeringTenantId, clientId));
   const store: jest.Mocked<RegistrationStore> = { list: jest.fn(), change: jest.fn(), registry: jest.fn() };
-  const keycloak: jest.Mocked<RegistrationKeycloak> = { listClients: jest.fn(), listClientRoles: jest.fn() };
+  const keycloak: jest.Mocked<RegistrationKeycloak> = {
+    listClients: jest.fn(),
+    listClientRoles: jest.fn(),
+    createClient: jest.fn(),
+    createClientRole: jest.fn(),
+  };
   const createKeycloak = jest.fn(() => keycloak);
   const getActiveCatalogue = jest.fn();
   const tenantExists = jest.fn();
@@ -245,6 +250,169 @@ describe('application registration router', () => {
     it('returns no client whose ID is not reserved to a core adsp-admin', async () => {
       const res = await api(coreAdmin).get(`${REGISTRATION_API_PATH}/clients`).expect(200);
       expect(res.body.clients.map(({ clientId }) => clientId)).not.toContain('form-admin-app');
+    });
+  });
+
+  describe('POST /clients', () => {
+    const newClient = { clientId: 'case-portal', name: 'Case Portal', redirectUris: ['https://case.alberta.ca/*'] };
+    const createClient = (body: Record<string, unknown> = newClient, user: unknown = admin) =>
+      api(user).post(`${REGISTRATION_API_PATH}/clients`).send(body);
+
+    beforeEach(() => {
+      keycloak.createClient.mockImplementation(async (representation) => ({
+        id: 'k10',
+        clientId: representation.clientId,
+        name: representation.name,
+        bearerOnly: false,
+        protocol: 'openid-connect',
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        serviceAccountsEnabled: false,
+      }));
+    });
+
+    it('creates a public client in the realm with the admin token, and records it', async () => {
+      const res = await createClient().expect(201);
+
+      expect(res.body).toEqual({ clientId: 'case-portal', name: 'Case Portal', roles: [] });
+      expect(createKeycloak).toHaveBeenCalledWith('acme', 'admin-token');
+      expect(keycloak.createClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clientId: 'case-portal',
+          name: 'Case Portal',
+          publicClient: true,
+          standardFlowEnabled: true,
+          serviceAccountsEnabled: false,
+          redirectUris: ['https://case.alberta.ca/*'],
+        }),
+      );
+      expect(recordedActions()).toEqual(['application-registration.client-created']);
+      expect(auditService.record.mock.calls[0][1]).toMatchObject({
+        tenantId,
+        actor: { id: 'u-1', name: 'Jane Admin' },
+        resource: { id: 'case-portal' },
+        metadata: { clientId: 'case-portal' },
+      });
+      expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/case-portal.*Jane Admin/), expect.anything());
+    });
+
+    it('responds 409 when the realm has a client with the ID', async () => {
+      keycloak.createClient.mockRejectedValue(new KeycloakConflictError());
+
+      const res = await createClient({ ...newClient, clientId: 'intake-portal' }).expect(409);
+      expect(res.body.errorMessage).toBe("A client with the ID 'intake-portal' already exists.");
+      expect(auditService.record).not.toHaveBeenCalled();
+    });
+
+    it.each(['urn:ads:platform:case-app', 'adsp-cli', 'account'])(
+      'responds 400 for the reserved client ID %s, and does not call Keycloak',
+      async (clientId) => {
+        const res = await createClient({ ...newClient, clientId }).expect(400);
+
+        expect(res.body.errors).toEqual([
+          {
+            path: 'clientId',
+            message: `The client ID '${clientId}' is reserved for Keycloak or ADSP platform apps. Use a different client ID.`,
+          },
+        ]);
+        expect(keycloak.createClient).not.toHaveBeenCalled();
+      },
+    );
+
+    it('responds 400 with errors when there is no redirect URI, and does not call Keycloak', async () => {
+      const res = await createClient({ ...newClient, redirectUris: [] }).expect(400);
+
+      expect(res.body.errors).toEqual([{ path: 'redirectUris', message: 'Enter at least one redirect URI.' }]);
+      expect(keycloak.createClient).not.toHaveBeenCalled();
+    });
+
+    it('responds 400 when the redirect URIs are not a list', async () => {
+      await createClient({ ...newClient, redirectUris: 'https://case.alberta.ca/*' }).expect(400);
+      expect(keycloak.createClient).not.toHaveBeenCalled();
+    });
+
+    it('responds 403 that names the create when Keycloak refuses the admin token', async () => {
+      keycloak.createClient.mockRejectedValue(new KeycloakAccessError('create'));
+
+      const res = await createClient().expect(403);
+      expect(res.body.errorMessage).toContain('create clients and client roles in the realm');
+      expect(auditService.record).not.toHaveBeenCalled();
+    });
+
+    it('responds 403 to a core adsp-admin, and does not call Keycloak', async () => {
+      await createClient(newClient, coreAdmin).expect(403);
+      expect(keycloak.createClient).not.toHaveBeenCalled();
+    });
+
+    it('responds 403 to a tenant user without the tenant-admin role, and does not call Keycloak', async () => {
+      await createClient(newClient, { ...admin, roles: [] }).expect(403);
+      expect(keycloak.createClient).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /clients/:clientId/roles', () => {
+    const createRole = (clientId: string, body: Record<string, unknown> = { name: 'clerk' }, user: unknown = admin) =>
+      api(user)
+        .post(`${REGISTRATION_API_PATH}/clients/${encodeURIComponent(clientId)}/roles`)
+        .send(body);
+
+    it('creates the role on the client by its internal id, and records it with the role name', async () => {
+      const res = await createRole('intake-portal').expect(201);
+
+      expect(res.body).toEqual({ name: 'clerk' });
+      expect(keycloak.createClientRole).toHaveBeenCalledWith('k2', 'clerk');
+      expect(recordedActions()).toEqual(['application-registration.client-role-created']);
+      expect(auditService.record.mock.calls[0][1]).toMatchObject({
+        tenantId,
+        actor: { id: 'u-1', name: 'Jane Admin' },
+        resource: { id: 'intake-portal' },
+        metadata: { clientId: 'intake-portal', role: 'clerk' },
+      });
+    });
+
+    it('finds a client whose ID contains a slash', async () => {
+      await createRole('team/app').expect(201);
+      expect(keycloak.createClientRole).toHaveBeenCalledWith('k4', 'clerk');
+    });
+
+    it('responds 409 when the client has the role', async () => {
+      keycloak.createClientRole.mockRejectedValue(new KeycloakConflictError());
+
+      const res = await createRole('intake-portal', { name: 'applicant' }).expect(409);
+      expect(res.body.errorMessage).toBe("The client already has the role 'applicant'.");
+      expect(auditService.record).not.toHaveBeenCalled();
+    });
+
+    it.each(['account', 'urn:ads:platform:form-admin-app', 'intake-worker', 'missing-app'])(
+      'responds 400 for the client %s, which cannot be registered, and creates nothing',
+      async (clientId) => {
+        await createRole(clientId).expect(400);
+        expect(keycloak.createClientRole).not.toHaveBeenCalled();
+      },
+    );
+
+    it('responds 400 with errors for an empty role name', async () => {
+      const res = await createRole('intake-portal', { name: ' ' }).expect(400);
+
+      expect(res.body.errors).toEqual([{ path: 'name', message: 'Enter a role name.' }]);
+      expect(keycloak.createClientRole).not.toHaveBeenCalled();
+    });
+
+    it('responds 403 that names the create when Keycloak refuses the admin token', async () => {
+      keycloak.createClientRole.mockRejectedValue(new KeycloakAccessError('create'));
+
+      const res = await createRole('intake-portal').expect(403);
+      expect(res.body.errorMessage).toContain('create clients and client roles in the realm');
+    });
+
+    it('responds 403 to a core adsp-admin, and creates nothing', async () => {
+      await createRole(PLATFORM_FORM_ADMIN_APP, { name: 'clerk' }, coreAdmin).expect(403);
+      expect(keycloak.createClientRole).not.toHaveBeenCalled();
+    });
+
+    it('responds 403 to a tenant user without the tenant-admin role, and creates nothing', async () => {
+      await createRole('intake-portal', { name: 'clerk' }, { ...admin, roles: [] }).expect(403);
+      expect(keycloak.createClientRole).not.toHaveBeenCalled();
     });
   });
 

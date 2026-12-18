@@ -127,6 +127,8 @@ An application registration lets the [ADSP Proxy](adsp-proxy.md) authorize the u
 
 Tenant admins manage registrations on the **Application registrations** tab of the Access service page in the tenant admin web application. The user needs the `tenant-admin` role in the `urn:ads:platform:tenant-service` client, and the `view-clients` role of the `realm-management` client in the tenant's realm. The API lists the clients of the realm with the user's own token, so Keycloak must let the user read them. A user can see and change only the registrations that their own tenant created.
 
+A tenant admin can also create a client and its client roles on the tab. **Add registration** creates a public OpenID Connect client in the tenant's realm. The client has the standard flow on, PKCE with S256 and no service account, so it can be registered. The admin enters a client ID, a name and at least one redirect URI. The registration editor adds a client role to the client of the registration. Keycloak checks these creates with the user's own token, so the user also needs the `manage-clients` role of the `realm-management` client. To change or delete the client, or to give the roles to users, use Keycloak.
+
 Core admins manage the core registrations of ADSP platform applications, such as the tenant admin web application. In the core realm, the user needs the `adsp-admin` realm role and the `view-clients` role of the `realm-management` client. On the **Application registrations** tab, a user who is also a tenant admin chooses **Core (ADSP platform apps)** in **Registrations of**. Core admins cannot see or change the registrations of a tenant.
 
 Each registration has a tenant scope: the tenants where it applies. A tenant registration applies in its tenant only. A core admin sets the scope of a core registration: all tenants, or selected tenants. A core registration without a scope applies in no tenant. A tenant admin can name only the own tenant as the scope, and each tenant of a core scope must exist. Two registrations of the same client from different tenants cannot apply in the same tenant, because the proxy cannot choose between them. A save that would cause this fails.
@@ -135,7 +137,8 @@ Each registration has a tenant scope: the tenants where it applies. A tenant reg
 
 Rules:
 
-- Create the client and its roles in Keycloak first. Only roles that exist on the client can be mapped.
+- Only roles that exist on the client can be mapped. A tenant admin creates the client and its roles on the tab or in Keycloak. A core admin creates them in Keycloak.
+- A client that a tenant admin creates on the tab cannot have a reserved ID or the ID of a Keycloak built-in client.
 - Only clients that sign users in with the standard flow or the implicit flow can be registered. These clients cannot be registered:
   - Clients that have a service account.
   - Bearer-only clients.
@@ -153,6 +156,8 @@ All registrations are in one core configuration document (`platform:application-
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `GET /api/application-registration/v1/catalogue`                    | Retrieve the active catalogue.                                         |
 | `GET /api/application-registration/v1/clients`                      | Retrieve the clients that can be registered, with their client roles. |
+| `POST /api/application-registration/v1/clients`                     | Create a public client in the tenant's realm.                          |
+| `POST /api/application-registration/v1/clients/{clientId}/roles`    | Create a client role on a client that can be registered.               |
 | `GET /api/application-registration/v1/registrations`                | Retrieve the registrations that the tenant created.                   |
 | `GET /api/application-registration/v1/registrations/{clientId}`     | Retrieve one registration.                                             |
 | `POST /api/application-registration/v1/registrations`               | Create a registration. It is off when created.                         |
@@ -171,6 +176,8 @@ Each change is recorded in the `tenant-service` namespace of the [audit service]
 | application-registration.enabled    | info     | A registration is turned on.                                      |
 | application-registration.disabled   | warning  | A registration is turned off.                                     |
 | application-registration.deleted    | warning  | A registration is deleted.                                        |
+| application-registration.client-created | info | A tenant admin creates a client on the tab.                     |
+| application-registration.client-role-created | info | A tenant admin creates a client role on the tab. The metadata has the role name. |
 
 ## Code examples
 

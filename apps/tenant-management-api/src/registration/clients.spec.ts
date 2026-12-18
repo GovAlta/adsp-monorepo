@@ -1,5 +1,5 @@
-import { isRegistrableClient } from './clients';
-import type { RealmClient } from './keycloak';
+import { isRegistrableClient, toApplicationClientRepresentation } from './clients';
+import { RealmClient, toRealmClient } from './keycloak';
 
 jest.mock('../environments/environment', () => ({
   environment: { TENANT_WEB_APP_CLIENT_ID: 'tenant-management-webapp', SUBSCRIBER_APP_CLIENT_ID: 'subscriber-webapp' },
@@ -99,4 +99,35 @@ describe('isRegistrableClient', () => {
       false,
     );
   });
+});
+
+describe('toApplicationClientRepresentation', () => {
+  const request = { clientId: 'intake-portal', name: 'Intake Portal', redirectUris: ['https://intake.alberta.ca/*'] };
+
+  it('is a public client with the standard flow only, PKCE and the redirect URIs', () => {
+    expect(toApplicationClientRepresentation(request)).toMatchObject({
+      clientId: 'intake-portal',
+      name: 'Intake Portal',
+      publicClient: true,
+      standardFlowEnabled: true,
+      implicitFlowEnabled: false,
+      directAccessGrantsEnabled: false,
+      serviceAccountsEnabled: false,
+      redirectUris: ['https://intake.alberta.ca/*'],
+      webOrigins: ['+'],
+      attributes: { 'pkce.code.challenge.method': 'S256', 'post.logout.redirect.uris': '+' },
+    });
+  });
+
+  it('passes the registration filter of a tenant realm', () => {
+    expect(isRegistrableClient(toRealmClient(toApplicationClientRepresentation(request)), inTenant)).toBe(true);
+  });
+
+  it.each(['urn:ads:platform:form-app', 'adsp-cli', 'tenant-management-webapp', 'account'])(
+    'does not pass the filter of a tenant realm with the reserved or built-in ID %s',
+    (clientId) => {
+      const representation = toApplicationClientRepresentation({ ...request, clientId });
+      expect(isRegistrableClient(toRealmClient(representation), inTenant)).toBe(false);
+    },
+  );
 });
