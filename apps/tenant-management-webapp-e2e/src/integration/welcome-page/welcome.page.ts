@@ -16,6 +16,10 @@ class WelcomePage {
     return cy.get('h2:contains("Create tenant")');
   }
 
+  tenantCreationLimitCallout() {
+    return cy.get('goa-callout[testid="tenant-creation-limit-callout"]');
+  }
+
   tenantNameField() {
     return cy.get('#name');
   }
