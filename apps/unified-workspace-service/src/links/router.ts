@@ -62,6 +62,12 @@ function serviceLabel(service: string): string {
     .join(' ');
 }
 
+// Tenant metrics gateway (tenant Grafana), which the directory doesn't list. Empty where it isn't deployed yet.
+function tenantMetricsUrl(): string | null {
+  const configured = process.env.TENANT_METRICS_URL;
+  return configured?.startsWith('https://') ? configured.replace(/\/+$/, '') : null;
+}
+
 function infrastructureLinks(): Link[] {
   return [
     ...directoryLink('access-service', 'Keycloak Admin', '/auth/admin'),
@@ -116,6 +122,7 @@ export function createLinksRouter(): Router {
       subscriberAppUrl: findServiceUrl('subscriber-app') ?? null,
       formAdminUrl: findServiceUrl('form-admin-app') ?? null,
       formAppUrl: findServiceUrl('form-app') ?? null,
+      tenantMetricsUrl: tenantMetricsUrl(),
       groups,
     });
   });

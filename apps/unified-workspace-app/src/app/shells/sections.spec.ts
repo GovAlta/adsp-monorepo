@@ -17,6 +17,7 @@ describe('visibleSections', () => {
       'services',
       'announcements',
       'subscriptions',
+      'reports',
     ]);
   });
 
