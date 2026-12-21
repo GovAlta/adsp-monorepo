@@ -271,5 +271,17 @@ describe('proxy', () => {
       await request(createApp()).get('/gateway/open?tenant=b2').set('Accept', 'text/html').expect(403);
       await request(createApp()).get('/gateway/open?tenant=').expect(403);
     });
+
+    it('shows a browser a no-access page that says who gives access', async () => {
+      const res = await request(createApp())
+        .get('/gateway/open?tenant=b2')
+        .set('Accept', 'text/html')
+        .expect(403)
+        .expect('Content-Type', /html/);
+
+      expect(res.text).toContain('<h1>No access to tenant metrics</h1>');
+      expect(res.text).toContain('Ask a tenant admin to give you the tenant-metrics-viewer role.');
+      expect(res.text).toContain('href="/gateway/logout"');
+    });
   });
 });
