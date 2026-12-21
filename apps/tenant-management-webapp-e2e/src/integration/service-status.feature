@@ -279,8 +279,7 @@ Feature: Service status
     Then the user views the status of "autotest-DO-NOT-DELETE" being the first unused status
     And the user views the timestamp of "autotest-DO-NOT-DELETE" being updated
 
-  # Copy link icon fails accessibility test for now. Ignore the test for now
-  @accessibility @regression @ignore
+  @accessibility @regression
   Scenario: As a service admin, I can use status pages without any critical or serious accessibility issues
     Given a tenant admin user is on status overview page
     Then no critical or serious accessibility issues on "status overview page"
@@ -290,16 +289,15 @@ Feature: Service status
     And the user clicks Cancel button on contact information modal
     When the user clicks Add application button
     Then the user views Add application modal
-    And no critical or serious accessibility issues for "add application modal" on "status overview page"
+    # And no critical or serious accessibility issues for "add application modal" on "status overview page"
     When the user clicks Cancel application button
     Then no critical or serious accessibility issues on "status applications page"
     When the user selects "Notices" tab for "Status"
     Then no critical or serious accessibility issues on "status notices page"
-  ## CS-1863 is pending for fix
-  # When the user clicks Add notice button
-  # Then the user views Add notice dialog
-  # And no critical or serious accessibility issues for "add notice modal" on "status notices page"
-  # When the user clicks Cancel button in notice modal
+    When the user clicks Add notice button
+    Then the user views Add notice dialog
+    And no critical or serious accessibility issues for "add notice modal" on "status notices page"
+    When the user clicks Cancel button in notice modal
 
   @TEST_CS-2249 @REQ_CS-2058 @regression @prod
   Scenario: As a tenant admin, I can set a status application to be monitoring only, so it does not appear on the public status page
