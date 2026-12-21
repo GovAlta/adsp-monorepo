@@ -43,9 +43,9 @@ export class SelfAuditor {
   async record(
     req: Request,
     { action, endpoint, filters, resultCount, status = 'success' }: SelfAuditRecord,
+    tenantId: AdspId | undefined = req.tenant?.id,
   ): Promise<void> {
     const { serviceId, catalogs, retention, submitter, logger } = this.options;
-    const tenantId = req.tenant?.id;
     try {
       const user = req.user;
       if (!tenantId || !user) {

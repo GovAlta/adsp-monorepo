@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createAuditMerge } from './merge';
+import { createAuditMerge, createCrossTenantReader } from './merge';
 import type { AuditBatch } from './merge';
-import type { AuditQuery, AuditRow, AuditTenant, LogRow, LogSource } from './types';
+import type { AuditQuery, AuditRow, AuditTenant, CrossTenantSource, LogRow, LogSource } from './types';
 
 export interface AuditLogOptions<R extends LogRow = AuditRow, Q = AuditQuery> {
   tenants: AuditTenant[];
-  source: LogSource<R, Q>;
+  source: LogSource<R, Q> | CrossTenantSource<R, Q>;
   query: Q | null;
   pageSize: number;
 }
@@ -56,7 +56,11 @@ export function useAuditLog<R extends LogRow = AuditRow, Q = AuditQuery>({
     }
     // Cancelling a replaced load stops its requests, so switching filters quickly doesn't pile reads on audit-service.
     const controller = new AbortController();
-    const merge = createAuditMerge(selected, source, selectedQuery, { signal: controller.signal });
+    const options = { signal: controller.signal };
+    const merge =
+      'page' in source
+        ? createCrossTenantReader(selected, source, selectedQuery, options)
+        : createAuditMerge(selected, source, selectedQuery, options);
     current.current = merge;
     setLoading(true);
     merge.take(pageSize).then((batch) => {

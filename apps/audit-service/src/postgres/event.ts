@@ -7,7 +7,7 @@ import {
   AuditStoreError,
   FailedAuditEvent,
 } from '../audit/buffer';
-import { EnrichedEvent, EventCriteria, EventCursor, EventReader, StoredEvent } from '../audit/types';
+import { EnrichedEvent, EventCriteria, EventCursor, EventFilters, EventReader, StoredEvent } from '../audit/types';
 import { databaseError, HISTORY_QUERY_TIMEOUT_MS, STATEMENT_TIMEOUT_MS } from './operation';
 
 export async function insertAuditEvents(
@@ -50,8 +50,25 @@ export class PostgresEventRepository implements AuditEventStore, EventReader {
     });
   }
 
-  async find(criteria: EventCriteria, top: number, after?: EventCursor): Promise<StoredEvent[]> {
-    const query = this.knex<StoredEvent>('audit_events').where({ tenant_id: criteria.tenantId });
+  async find({ tenantId, ...filters }: EventCriteria, top: number, after?: EventCursor): Promise<StoredEvent[]> {
+    return this.list(this.knex<StoredEvent>('audit_events').where({ tenant_id: tenantId }), filters, top, after);
+  }
+
+  async findAcross(
+    tenantIds: string[],
+    filters: EventFilters,
+    top: number,
+    after?: EventCursor,
+  ): Promise<StoredEvent[]> {
+    return this.list(this.knex<StoredEvent>('audit_events').whereIn('tenant_id', tenantIds), filters, top, after);
+  }
+
+  private async list(
+    query: Knex.QueryBuilder<StoredEvent>,
+    criteria: EventFilters,
+    top: number,
+    after?: EventCursor,
+  ): Promise<StoredEvent[]> {
     const filters = {
       namespace: criteria.namespace,
       actor_id: criteria.actor,

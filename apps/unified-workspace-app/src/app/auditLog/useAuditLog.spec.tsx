@@ -39,6 +39,17 @@ describe('useAuditLog', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
   });
 
+  it('reads a cross-tenant source by one cursor', async () => {
+    const source = { page: jest.fn().mockResolvedValue({ rows: [row('e1', 9)], next: 'c2' }) };
+
+    const { result } = renderHook(() => useAuditLog({ tenants, source, query, pageSize: 25 }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.rows.map((r) => r.id)).toEqual(['e1']);
+    expect(result.current.hasMore).toBe(true);
+    expect(source.page).toHaveBeenCalledWith(tenants, query, 25, undefined, expect.any(AbortSignal));
+  });
+
   it('loads the first page, then appends the next one', async () => {
     const source = mockSource()
       .mockResolvedValueOnce(page([row('e1', 9), row('e2', 8)], 'c2'))

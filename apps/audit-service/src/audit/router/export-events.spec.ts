@@ -46,7 +46,12 @@ const makeEvent = (index: number, overrides: Partial<StoredEvent> = {}): StoredE
 });
 
 describe('export events', () => {
-  const reader: jest.Mocked<EventReader> = { find: jest.fn(), get: jest.fn(), findNamespaces: jest.fn() };
+  const reader: jest.Mocked<EventReader> = {
+    find: jest.fn(),
+    findAcross: jest.fn(),
+    get: jest.fn(),
+    findNamespaces: jest.fn(),
+  };
   const auditor = { record: jest.fn() };
   const user: User = {
     id: 'reader',

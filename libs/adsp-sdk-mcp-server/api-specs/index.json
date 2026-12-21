@@ -12,7 +12,7 @@
     "urn": "urn:ads:platform:audit-service",
     "name": "Audit service",
     "title": "Audit service",
-    "operations": 13,
+    "operations": 14,
     "file": "audit-service.json"
   },
   {

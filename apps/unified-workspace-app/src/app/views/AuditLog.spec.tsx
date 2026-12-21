@@ -141,6 +141,13 @@ describe('AuditLog', () => {
     expect(screen.getByText('No audit events in this period')).toBeTruthy();
   });
 
+  it("says audit events couldn't be loaded, without the empty state, when every tenant failed", () => {
+    const { container } = renderPage({ logState: { rows: [], hasMore: false, failedTenantIds: ['urn:t1', 'urn:t2'] } });
+
+    expect(container.querySelector('goa-callout')?.getAttribute('heading')).toBe("Audit events couldn't be loaded");
+    expect(screen.queryByText('No audit events in this period')).toBeNull();
+  });
+
   it('says some tenants could not be read and retries', () => {
     const { container } = renderPage({ logState: { failedTenantIds: ['urn:t2'] } });
 

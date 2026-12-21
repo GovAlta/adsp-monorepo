@@ -5,6 +5,7 @@ import { adspGet, getServiceToken } from '../adsp/client';
 import { loadDirectory } from '../adsp/directory';
 import { createApp } from '../app';
 import type { PlatformRole } from '../access';
+import { logger } from '../logger';
 import { testUser } from '../testing';
 
 jest.mock('axios');
@@ -20,7 +21,6 @@ const TENANTS_URL = 'https://tenant.example/api/tenant/v2/tenants';
 const query = { occurredFrom: '2026-12-15T00:00:00.000Z', occurredTo: '2026-12-15T12:00:00.000Z' };
 const body = { tenants: [{ id: T1.id }, { id: T2.id }], query, top: 25 };
 const ok = (data: unknown) => Promise.resolve({ data });
-const failed = (status: number) => Promise.reject(Object.assign(new Error(`HTTP ${status}`), { response: { status } }));
 const event = (id: string) => ({
   id,
   occurredAt: '2026-12-15T10:00:00.000Z',
@@ -52,7 +52,7 @@ beforeAll(async () => {
 });
 
 describe('POST /api/audit/pages', () => {
-  const auditGet = jest.mocked(axios.get);
+  const auditPost = jest.mocked(axios.post);
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(getServiceToken).mockResolvedValue('service-token');
@@ -68,38 +68,32 @@ describe('POST /api/audit/pages', () => {
       .post('/api/audit/pages')
       .send(payload);
 
-  it("returns each tenant's page, stripped, with its cursor", async () => {
-    auditGet.mockImplementation((url: string) =>
-      Promise.resolve(
-        url.includes(encodeURIComponent(T1.id))
-          ? ok({ results: [event('e1')], page: { next: 'c2' } })
-          : ok({ results: [] }),
-      ),
-    );
+  it('returns one page across the named tenants, stripped, with its cursor', async () => {
+    auditPost.mockReturnValue(ok({ results: [{ ...event('e1'), tenantId: T1.id }], page: { next: 'c2' } }));
 
-    const res = await post('admin');
+    const res = await post('admin', jest.fn(), { ...body, after: 'c1' });
 
     expect(res.status).toBe(200);
-    expect(res.body.pages).toEqual([
-      {
-        tenantId: T1.id,
-        status: 'ok',
-        next: 'c2',
-        events: [expect.objectContaining({ id: 'e1', actor: 'Pat' })],
-      },
-      { tenantId: T2.id, status: 'ok', events: [] },
-    ]);
+    expect(res.body).toEqual({
+      events: [expect.objectContaining({ id: 'e1', tenantId: T1.id, actor: 'Pat' })],
+      next: 'c2',
+    });
+    expect(auditPost.mock.calls[0][0]).toContain('after=c1');
+    expect(auditPost.mock.calls[0][1]).toEqual({ tenantIds: [T1.id, T2.id] });
     expect(JSON.stringify(res.body)).not.toMatch(/pat@gov\.ab\.ca|"name"|"email"|"u1"/);
   });
 
-  it("marks a tenant that can't be read as an error", async () => {
-    auditGet.mockImplementation((url: string) =>
-      Promise.resolve(url.includes(encodeURIComponent(T1.id)) ? ok({ results: [event('e1')] }) : failed(500)),
-    );
+  it('answers 502 when audit-service fails, and logs the status without the token', async () => {
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    auditPost.mockRejectedValue(Object.assign(new Error('HTTP 500'), { response: { status: 500 } }));
 
     const res = await post('admin');
 
-    expect(res.body.pages[1]).toEqual({ tenantId: T2.id, status: 'error' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe('Audit events are unavailable.');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('500'));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('service-token');
+    warn.mockRestore();
   });
 
   it.each(['operator', 'none'] as const)(
@@ -111,7 +105,7 @@ describe('POST /api/audit/pages', () => {
 
       expect(res.status).toBe(403);
       expect(res.body.error).toBe('Platform admin role required.');
-      expect(auditGet).not.toHaveBeenCalled();
+      expect(auditPost).not.toHaveBeenCalled();
       expect(recordAccess).toHaveBeenCalledTimes(1);
       expect(recordAccess).toHaveBeenCalledWith(expect.anything(), {
         tenantId: T1.id,
@@ -144,7 +138,7 @@ describe('POST /api/audit/pages', () => {
     const res = await post('admin', jest.fn(), { ...body, top: 500 });
 
     expect(res.status).toBe(400);
-    expect(auditGet).not.toHaveBeenCalled();
+    expect(auditPost).not.toHaveBeenCalled();
   });
 
   it('answers 502 when the service account token is unavailable', async () => {

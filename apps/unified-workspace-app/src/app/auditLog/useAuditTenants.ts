@@ -1,6 +1,6 @@
 import { adminCatalog, adminSource, tenantTokenCatalog, tenantTokenSource } from './sources';
 import { AUDIT_READER_ROLE } from './types';
-import type { AuditCatalogSource, AuditSource, AuditTenant } from './types';
+import type { AuditCatalogSource, AuditLogSource, AuditTenant } from './types';
 import { useLogTenants } from './useLogTenants';
 import type { AuditTenantList, LogTenantsOptions } from './useLogTenants';
 import type { SessionResponse } from '../types';
@@ -9,7 +9,7 @@ export type { AuditTenantList } from './useLogTenants';
 
 export interface AuditTenants {
   tenants: AuditTenant[];
-  source: AuditSource;
+  source: AuditLogSource;
   catalog: AuditCatalogSource;
   loading: boolean;
   error: string | null;

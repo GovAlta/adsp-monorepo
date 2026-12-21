@@ -5,7 +5,7 @@ import {
   InvalidOperationError,
   NotFoundError,
 } from '@core-services/core-common';
-import { RequestHandler, Router } from 'express';
+import { json, RequestHandler, Router } from 'express';
 import { body, param, query } from 'express-validator';
 import * as HttpStatusCodes from 'http-status-codes';
 import { CatalogService, FailedEventService, RetentionService } from '../model';
@@ -19,7 +19,15 @@ import { validateWriteRequest } from '../utils/request-validation';
 import { writeEvents } from './write-events';
 import { limitWriteRate, WriteRateLimitOptions } from './rate-limit';
 import { failedEventHandler, validateFailedEventId, validateFailedEventPage } from './failed-events';
-import { readEvent, readEvents, readNamespaces, validateEventId, validateEventQuery } from './read-events';
+import {
+  readEvent,
+  readEvents,
+  readEventsAcrossTenants,
+  readNamespaces,
+  validateAcrossTenants,
+  validateEventId,
+  validateEventQuery,
+} from './read-events';
 import { exportEvents } from './export-events';
 import type { Logger } from 'winston';
 
@@ -209,6 +217,15 @@ export function createAuditRouter(options: AuditRouterOptions): Router {
     requireAuditRole(AuditServiceRoles.Reader),
     validateEventQuery,
     readEvents(options.reader, auditor),
+  );
+  router.post(
+    '/events/tenants',
+    assertAuthenticatedHandler,
+    requireAuditRole(AuditServiceRoles.Reader),
+    json({ limit: '128kb' }),
+    validateEventQuery,
+    validateAcrossTenants,
+    readEventsAcrossTenants(options.reader, auditor),
   );
   router.get(
     '/:namespace/events',

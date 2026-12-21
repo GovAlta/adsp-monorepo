@@ -81,6 +81,8 @@ export interface NamespacedAction {
   action: string;
 }
 
+export type EventFilters = Omit<EventCriteria, 'tenantId'>;
+
 export interface EventCursor {
   occurredAt: Date;
   id: string;
@@ -90,6 +92,8 @@ export interface EventReader {
   // Newest first by (occurred_at, id). `after` is the last event of the previous page; only events
   // strictly older in that ordering are returned, so paging is stable while new events arrive.
   find(criteria: EventCriteria, top: number, after?: EventCursor): Promise<StoredEvent[]>;
+  // Newest first across these tenants, with find's filters and cursor.
+  findAcross(tenantIds: string[], filters: EventFilters, top: number, after?: EventCursor): Promise<StoredEvent[]>;
   // Must match tenant and namespace, so an id from another tenant is never returned.
   get(tenantId: string, namespace: string, id: string): Promise<StoredEvent | null>;
   // Distinct namespaces the tenant has events in, alphabetical.

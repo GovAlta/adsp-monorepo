@@ -333,6 +333,31 @@ describe('PostgresEventRepository', () => {
     });
   });
 
+  it('reads several tenants newest first with the same filters and cursor', async () => {
+    rows.mockResolvedValue([event]);
+
+    await repository.findAcross(
+      ['urn:ads:platform:tenant-service:v2:/tenants/a', 'urn:ads:platform:tenant-service:v2:/tenants/b'],
+      { severity: 'critical', excludeActions: [{ namespace: 'audit-service', action: 'events.list-all' }] },
+      25,
+      { occurredAt: event.occurred_at, id: event.id },
+    );
+
+    expect(execute.mock.calls[0][1]).toMatchObject({
+      sql: 'select * from "audit_events" where "tenant_id" in ($1, $2) and "severity" = $3 and ("namespace", "action") not in (($4, $5)) and (occurred_at, id) < ($6, $7) order by "occurred_at" desc, "id" desc limit $8',
+      bindings: [
+        'urn:ads:platform:tenant-service:v2:/tenants/a',
+        'urn:ads:platform:tenant-service:v2:/tenants/b',
+        'critical',
+        'audit-service',
+        'events.list-all',
+        event.occurred_at,
+        event.id,
+        25,
+      ],
+    });
+  });
+
   it('keeps tenant isolation when listing across all namespaces', async () => {
     await repository.find({ tenantId: event.tenant_id }, 10);
 

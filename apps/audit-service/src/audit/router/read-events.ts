@@ -1,4 +1,5 @@
 import {
+  AdspId,
   AuditCategories,
   AuditSeverities,
   hasServiceRole,
@@ -7,13 +8,13 @@ import {
 } from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError, Results } from '@core-services/core-common';
 import { RequestHandler } from 'express';
-import { query, param } from 'express-validator';
+import { body, query, param } from 'express-validator';
 import isISO8601 from 'validator/lib/isISO8601';
 import * as HttpStatusCodes from 'http-status-codes';
 import { AuditServiceRoles } from '../roles';
-import { ACTION_NAME_PATTERN, APPLICATION_PATTERN } from '../configuration';
+import { ACTION_NAME_PATTERN, APPLICATION_MAX_LENGTH, APPLICATION_PATTERN, TENANT_URN_PATTERN } from '../configuration';
 import { SelfAuditActions } from '../model';
-import { AuditEvent, EventCriteria, EventReader, NamespacedAction, StoredEvent } from '../types';
+import { AuditEvent, EventCriteria, EventFilters, EventReader, NamespacedAction, StoredEvent } from '../types';
 import type { SelfAuditor } from '../utils/self-audit';
 import { decodeEventCursor, encodeEventCursor } from '../utils/event-cursor';
 
@@ -28,12 +29,18 @@ const EVENT_SEVERITIES = Object.values(AuditSeverities);
 export interface SerializeOptions {
   // Ordinary reads do not redact; redaction exists for responses that must hide identity from non-admins.
   redactActor?: boolean;
+  // Only a read across tenants says whose each event is.
+  includeTenant?: boolean;
 }
 
-// The single point where stored rows become API responses. tenant_id never leaves here.
-export function serializeEvent(event: StoredEvent, { redactActor = false }: SerializeOptions = {}) {
+// The single point where stored rows become API responses; tenant_id leaves only with includeTenant.
+export function serializeEvent(
+  event: StoredEvent,
+  { redactActor = false, includeTenant = false }: SerializeOptions = {},
+) {
   return {
     id: event.id,
+    ...(includeTenant ? { tenantId: event.tenant_id } : {}),
     eventId: event.event_id,
     namespace: event.namespace,
     writtenBy: event.written_by,
@@ -119,10 +126,9 @@ function parseExcludedActions(value: unknown): NamespacedAction[] | null {
   return pairs.length <= MAX_EXCLUDED_ACTIONS ? pairs : null;
 }
 
-export function toCriteria(req: Parameters<RequestHandler>[0], tenantId: string): EventCriteria {
+export function toEventFilters(req: Parameters<RequestHandler>[0]): EventFilters {
   const q = req.query;
   return {
-    tenantId,
     namespace: req.params.namespace,
     actor: str(q.actor),
     resourceType: str(q.resourceType),
@@ -139,6 +145,10 @@ export function toCriteria(req: Parameters<RequestHandler>[0], tenantId: string)
     excludeActions: parseExcludedActions(q.excludeActions) ?? undefined,
     excludeActionsBy: str(q.excludeActionsBy),
   };
+}
+
+export function toCriteria(req: Parameters<RequestHandler>[0], tenantId: string): EventCriteria {
+  return { tenantId, ...toEventFilters(req) };
 }
 
 export function toFilters({ tenantId: _tenantId, ...criteria }: EventCriteria): Record<string, unknown> {
@@ -178,6 +188,55 @@ export function readEvents(reader?: EventReader, auditor?: SelfAuditor): Request
         filters: toFilters(criteria),
         resultCount: events.length,
       });
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+// One tenant must never read another's events, so only core callers read across tenants.
+function assertCanReadAcrossTenants(req: Parameters<RequestHandler>[0]) {
+  if (!req.user?.isCore || !hasServiceRole(req.user, AuditServiceRoles.Reader)) {
+    throw new UnauthorizedUserError('read audit events across tenants', req.user);
+  }
+}
+
+export function readEventsAcrossTenants(reader?: EventReader, auditor?: SelfAuditor): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      assertCanReadAcrossTenants(req);
+      const tenantIds = [...new Set(req.body.tenantIds as string[])];
+      const top = parseTop(req.query.top);
+      const after = str(req.query.after);
+      const cursor = after ? (decodeEventCursor(after) ?? undefined) : undefined;
+      const filters = { ...toEventFilters(req), namespace: str(req.query.namespace) };
+
+      const events = await assertReader(reader).findAcross(tenantIds, filters, top, cursor);
+      res.send({
+        results: events.map((event) => serializeEvent(event, { includeTenant: true })),
+        page: {
+          after,
+          size: events.length,
+          next: events.length === top ? encodeEventCursor(events[events.length - 1]) : undefined,
+        },
+      });
+
+      const returned = new Map<string, number>();
+      events.forEach(({ tenant_id }) => returned.set(tenant_id, (returned.get(tenant_id) ?? 0) + 1));
+      await Promise.all(
+        [...returned].map(([tenantId, resultCount]) =>
+          auditor?.record(
+            req,
+            {
+              action: filters.namespace ? SelfAuditActions.ListNamespaceEvents : SelfAuditActions.ListAllEvents,
+              endpoint: getEndpoint(req),
+              filters: { ...toFilters({ tenantId, ...filters }), tenantCount: tenantIds.length },
+              resultCount,
+            },
+            AdspId.parse(tenantId),
+          ),
+        ),
+      );
     } catch (err) {
       next(err);
     }
@@ -297,4 +356,26 @@ export const validateEventQuery = createValidationHandler(
       return !from || !to || from <= to;
     })
     .withMessage('occurredTo must not be before occurredFrom'),
+);
+
+const MAX_TENANTS_ACROSS = 1000;
+const MAX_ACROSS_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
+
+// A read across tenants is bounded to 31 days, so one query never spans the whole table.
+export const validateAcrossTenants = createValidationHandler(
+  body('tenantIds').isArray({ min: 1, max: MAX_TENANTS_ACROSS }),
+  body('tenantIds.*').isString().matches(new RegExp(TENANT_URN_PATTERN)),
+  query('namespace')
+    .optional()
+    .isString()
+    .isLength({ min: 1, max: APPLICATION_MAX_LENGTH })
+    .matches(new RegExp(APPLICATION_PATTERN)),
+  query(['occurredFrom', 'occurredTo']).exists().withMessage('is required'),
+  query('occurredTo')
+    .custom((value, { req }) => {
+      const from = parseIsoDate(req.query?.occurredFrom);
+      const to = parseIsoDate(value);
+      return !from || !to || to.getTime() - from.getTime() <= MAX_ACROSS_RANGE_MS;
+    })
+    .withMessage('must be at most 31 days after occurredFrom'),
 );

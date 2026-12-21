@@ -1,4 +1,4 @@
-import type { AuditRow, AuditTenant, LogRow, LogSource } from './types';
+import type { AuditRow, AuditTenant, CrossTenantSource, LogRow, LogSource } from './types';
 
 // A page of 25 across many tenants rarely needs more than a few rows from each, so each is first asked for 5; a tenant
 // that runs out before the page is full is then asked for 25.
@@ -80,6 +80,32 @@ export function createAuditMerge<R extends LogRow, Q>(
       hasMore: states.some((s) => s.buffer.length > 0 || Boolean(s.next)),
       failedTenantIds: states.filter((s) => s.failed).map((s) => s.tenant.id),
     };
+  }
+
+  return { take };
+}
+
+// One cursor across every tenant; a failed page reports every tenant as failed and ends the list.
+export function createCrossTenantReader<R extends LogRow, Q>(
+  tenants: AuditTenant[],
+  source: CrossTenantSource<R, Q>,
+  query: Q,
+  { signal }: AuditMergeOptions = {},
+) {
+  const allFailed = tenants.map((t) => t.id);
+  let next: string | undefined;
+  let ended = tenants.length === 0;
+  let failed = false;
+
+  async function take(count: number): Promise<AuditBatch<R>> {
+    if (ended) return { rows: [], hasMore: false, failedTenantIds: failed ? allFailed : [] };
+    const page = await source.page(tenants, query, count, next, signal);
+    failed = !page;
+    next = page?.next;
+    ended = !next;
+    return page
+      ? { rows: page.rows, hasMore: !ended, failedTenantIds: [] }
+      : { rows: [], hasMore: false, failedTenantIds: allFailed };
   }
 
   return { take };
