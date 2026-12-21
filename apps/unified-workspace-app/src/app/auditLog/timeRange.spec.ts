@@ -48,8 +48,14 @@ describe('time ranges', () => {
   });
 
   describe('with the 12-month limit', () => {
-    it('offers the last 12 months before custom dates', () => {
-      expect(YEAR_RANGE.presets.map((p) => p.value)).toEqual(['12h', '24h', '7d', '30d', '12m', 'custom']);
+    it('offers the last 90 days and the last 12 months before custom dates', () => {
+      expect(YEAR_RANGE.presets.map((p) => p.value)).toEqual(['12h', '24h', '7d', '30d', '90d', '12m', 'custom']);
+    });
+
+    it('ends the 90-day preset now, 90 days back', () => {
+      const now = new Date('2026-12-15T20:00:00.000Z');
+
+      expect(span(presetRange('90d', now))).toBe(90 * 24 * HOUR);
     });
 
     it('ends the 12-month preset now, a year back', () => {

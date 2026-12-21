@@ -189,6 +189,7 @@ describe('reading a tenant through the workspace service', () => {
     submissionCount: 2,
     lastUpdated: null,
     access: 'signed-in' as const,
+    applicantRoles: [],
   };
 
   it('returns the definitions of the tenant', async () => {
@@ -196,6 +197,18 @@ describe('reading a tenant through the workspace service', () => {
 
     await expect(fetchWorkspaceFormDefinitions(alpha)).resolves.toEqual({ definitions: [definition], failures: [] });
     expect(global.fetch).toHaveBeenCalledWith('/api/form-statistics?tenantRealm=alpha');
+  });
+
+  it('fills in the names a definition lacks, so the table can sort it', async () => {
+    global.fetch = jest
+      .fn()
+      .mockReturnValue(respond({ definitions: [{ id: 'intake' }] })) as unknown as typeof fetch;
+
+    const { definitions } = await fetchWorkspaceFormDefinitions(alpha);
+
+    expect(definitions).toEqual([
+      expect.objectContaining({ id: 'intake', name: 'intake', tenantName: 'Alpha', tenantRealm: 'alpha' }),
+    ]);
   });
 
   it('reports the tenant as failed when its definitions could not be read', async () => {

@@ -58,10 +58,11 @@ token for each tenant, through Token Handler's `value-service` target.
 Platform admins read every tenant's feedback through these routes. Everyone else reads it in the app, with their own
 token for each tenant, through Token Handler's `feedback-service` target.
 
-| Route                      | Purpose                                                                                                           |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `POST /api/feedback/pages` | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50 |
-| `GET /api/feedback/sites`  | The sites in one tenant's feedback configuration, with `?tenantId=`                                               |
+| Route                        | Purpose                                                                                                                                               |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/feedback/pages`   | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50                                     |
+| `GET /api/feedback/sites`    | The sites in one tenant's feedback configuration, with `?tenantId=`                                                                                   |
+| `POST /api/feedback-exports` | Records a feedback export the app made: `{ tenantId, occurredFrom, occurredTo, sites?, status, recordCount? }`. Open to any signed-in user, see below |
 
 - Both read with the service account and call with axios for the same reason as the Audit Log. Feedback needs the core
   `feedback-reader` role of `urn:ads:platform:feedback-service`; the sites come from the tenant's
@@ -71,6 +72,12 @@ token for each tenant, through Token Handler's `feedback-service` target.
   tenant it names.
 - Feedback is returned with only the time, site, view, rating, comment and technical issue, never the correlation ID.
   feedback-service removes personal information from comments before it stores them.
+- The app exports a single tenant's feedback as a CSV, built in the browser from the same reads as the list, for the
+  tenant's sites (or all of them) and a time range of at most 12 months. Cells that start with a formula character are
+  prefixed with `'`, and the feedback ID is a hash of the exported fields, since feedback-service gives submissions no ID.
+- `POST /api/feedback-exports` takes one tenant, refuses a range over 366 days, and refuses a user who isn't a platform
+  admin or a member of the tenant with `feedback-reader`. It records `tenant-data.exported` in that tenant with the user,
+  the period, the sites and the number of rows, whether the export succeeded or failed.
 
 ## Form Statistics
 
