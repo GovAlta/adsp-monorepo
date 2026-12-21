@@ -1,4 +1,5 @@
 import { TenantEntity } from '../models';
+import { TenantDeletionRecord } from '../models/deletionRecord';
 import { TenantStatus } from '../models/types';
 
 interface TenantResponse {
@@ -8,6 +9,13 @@ interface TenantResponse {
   status: TenantStatus;
   adminEmail?: string;
   deletedAt?: Date;
+}
+
+export function mapDeletionRecord(record: TenantDeletionRecord) {
+  return {
+    ...record,
+    tenantId: `urn:ads:platform:tenant-service:v2:/tenants/${record.tenantId}`,
+  };
 }
 
 export function mapTenant(tenant: TenantEntity, anonymous = false): TenantResponse {

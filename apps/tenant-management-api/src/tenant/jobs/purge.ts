@@ -2,6 +2,7 @@ import { AdspId, AuditService, EventService, instrumentJob, User } from '@abgov/
 import * as schedule from 'node-schedule';
 import { Logger } from 'winston';
 import { tenantDeleted } from '../events';
+import { TenantDeletionRegistry } from '../deletionRegistry';
 import { TenantRepository } from '../repository';
 import { RealmService } from '../services/realm';
 import { mapTenant } from '../router/mappers';
@@ -18,6 +19,7 @@ interface TenantPurgeJobProps {
   eventService: EventService;
   auditService: AuditService;
   retentionDays: number;
+  deletionRegistry?: TenantDeletionRegistry;
 }
 
 // The job has no request user, so the tenant service account is the actor of the purge.
@@ -40,6 +42,7 @@ export function createTenantPurgeJob({
   eventService,
   auditService,
   retentionDays,
+  deletionRegistry,
 }: TenantPurgeJobProps) {
   const user = toSystemUser(serviceId);
 
@@ -55,6 +58,7 @@ export function createTenantPurgeJob({
         const { deletedTenant, success } = await removeTenant(entity, user, realmService, auditService, logger);
         if (deletedTenant) {
           eventService.send(tenantDeleted(user, { ...tenant, id: AdspId.parse(tenant.id) }));
+          await deletionRegistry?.recordPurged(entity, user, 'automated');
         }
 
         if (success) {

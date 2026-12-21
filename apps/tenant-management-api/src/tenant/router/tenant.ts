@@ -6,6 +6,7 @@ import { logger } from '../../middleware/logger';
 import { adspId, AuditService, EventService, UnauthorizedUserError, User } from '@abgov/adsp-service-sdk';
 import { TenantRepository } from '../repository';
 import { TenantEntity } from '../models';
+import { TenantDeletionRegistry } from '../deletionRegistry';
 import { ProvisioningTracker } from '../provisioning';
 import { TenantCriteria, TenantMetricsProvisioner, WorkspaceClientRegistrar } from '../types';
 import { NotFoundError } from '@core-services/core-common';
@@ -86,6 +87,7 @@ interface TenantRouterProps {
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
   tenantMetrics?: TenantMetricsProvisioner;
+  deletionRegistry?: TenantDeletionRegistry;
 }
 
 const rateLimitHandler = rateLimit({
@@ -137,6 +139,7 @@ export const createTenantRouter = ({
   creationLimitPerUser,
   workspaceRegistrar,
   tenantMetrics,
+  deletionRegistry,
 }: TenantRouterProps): Router => {
   const tenantRouter = Router();
 
@@ -233,7 +236,15 @@ export const createTenantRouter = ({
       if (!entity) {
         throw new NotFoundError('tenant', `realm: ${realm}`);
       }
-      const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService, logger);
+      const archived = await archiveTenant(
+        entity,
+        req.user,
+        realmService,
+        eventService,
+        auditService,
+        logger,
+        deletionRegistry,
+      );
       res.send(mapTenant(archived));
     } catch (err) {
       next(err);

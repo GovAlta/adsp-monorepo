@@ -3,6 +3,7 @@ import { InvalidOperationError, InvalidValueError, NotFoundError, UnauthorizedEr
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
 import { Tenant, TenantEntity } from '../models';
+import { TenantDeletionRegistry } from '../deletionRegistry';
 import { TenantServiceRoles } from '../roles';
 import { RealmService } from '../services/realm';
 import { ProvisioningTracker } from '../provisioning';
@@ -11,6 +12,7 @@ import {
   createTenantV2Router,
   deleteTenant,
   getCreationLimit,
+  getDeletedTenants,
   getTenant,
   getTenants,
   restoreTenant,
@@ -729,6 +731,48 @@ describe('createTenantV2Router', () => {
       });
     });
 
+    it('can record a purged tenant in the deletion registry', async () => {
+      const deletionRegistry = { recordPurged: jest.fn() } as unknown as TenantDeletionRegistry;
+      const req = { params: { id: 'tenant-a' }, query: { purge: 'true' }, user: purgeUser };
+      const res = { send: jest.fn() };
+      const handler = deleteTenant(
+        loggerMock,
+        realmServiceMock,
+        repositoryMock,
+        eventServiceMock,
+        auditServiceMock,
+        deletionRegistry,
+      );
+
+      const entity = new TenantEntity(repositoryMock, archivedTenant);
+      repositoryMock.get.mockResolvedValueOnce(entity);
+      repositoryMock.delete.mockResolvedValueOnce(true);
+      realmServiceMock.deleteRealm.mockResolvedValueOnce(true);
+      await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+
+      expect(deletionRegistry.recordPurged).toHaveBeenCalledWith(entity, purgeUser, 'api');
+    });
+
+    it('does not record in the deletion registry when the purge is partial', async () => {
+      const deletionRegistry = { recordPurged: jest.fn() } as unknown as TenantDeletionRegistry;
+      const req = { params: { id: 'tenant-a' }, query: { purge: 'true' }, user: purgeUser };
+      const res = { send: jest.fn() };
+      const handler = deleteTenant(
+        loggerMock,
+        realmServiceMock,
+        repositoryMock,
+        eventServiceMock,
+        auditServiceMock,
+        deletionRegistry,
+      );
+
+      repositoryMock.get.mockResolvedValueOnce(new TenantEntity(repositoryMock, archivedTenant));
+      realmServiceMock.deleteRealm.mockResolvedValueOnce(false);
+      await handler(req as unknown as Request, res as unknown as Response, jest.fn());
+
+      expect(deletionRegistry.recordPurged).not.toHaveBeenCalled();
+    });
+
     it('can record deletion before the realm and tenant are removed', async () => {
       const req = {
         params: { id: 'tenant-a' },
@@ -950,6 +994,117 @@ describe('createTenantV2Router', () => {
         context: 'TenantRouter',
       });
       expect(loggerMock.error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getDeletedTenants', () => {
+    const record = {
+      tenantId: 'test',
+      tenantName: 'Test',
+      status: 'purged',
+      deletedAt: new Date('2026-01-01'),
+      deletedBy: { id: 'user-1', name: 'Tester' },
+    };
+
+    it('can get deleted tenant records', async () => {
+      const deletionRegistry = { list: jest.fn().mockResolvedValueOnce([record]) } as unknown as TenantDeletionRegistry;
+      const res = { send: jest.fn() };
+      const next = jest.fn();
+
+      await getDeletedTenants(loggerMock, deletionRegistry)({ query: {} } as Request, res as unknown as Response, next);
+
+      expect(deletionRegistry.list).toHaveBeenCalledWith(undefined);
+      expect(res.send).toHaveBeenCalledWith({
+        results: [{ ...record, tenantId: tenantUrn }],
+        page: { size: 1 },
+      });
+    });
+
+    it('can filter by status', async () => {
+      const deletionRegistry = { list: jest.fn().mockResolvedValueOnce([]) } as unknown as TenantDeletionRegistry;
+
+      await getDeletedTenants(loggerMock, deletionRegistry)(
+        { query: { status: 'soft-deleted' } } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        jest.fn(),
+      );
+
+      expect(deletionRegistry.list).toHaveBeenCalledWith('soft-deleted');
+    });
+
+    it('can call next with invalid operation for an unknown status', async () => {
+      const deletionRegistry = { list: jest.fn() } as unknown as TenantDeletionRegistry;
+      const next = jest.fn();
+
+      await getDeletedTenants(loggerMock, deletionRegistry)(
+        { query: { status: 'archived' } } as unknown as Request,
+        { send: jest.fn() } as unknown as Response,
+        next,
+      );
+
+      expect(next).toHaveBeenCalledWith(expect.any(InvalidOperationError));
+      expect(deletionRegistry.list).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deletion registry', () => {
+    it('can record an archived tenant', async () => {
+      const deletionRegistry = { recordArchived: jest.fn() } as unknown as TenantDeletionRegistry;
+      const req = { params: { id: 'tenant-a' }, query: {}, user: adminUser };
+      const handler = deleteTenant(
+        loggerMock,
+        realmServiceMock,
+        repositoryMock,
+        eventServiceMock,
+        auditServiceMock,
+        deletionRegistry,
+      );
+
+      const entity = new TenantEntity(repositoryMock, { ...tenant, status: 'active' });
+      repositoryMock.get.mockResolvedValueOnce(entity);
+      repositoryMock.save.mockImplementationOnce((saved) => Promise.resolve(saved));
+      await handler(req as unknown as Request, { send: jest.fn() } as unknown as Response, jest.fn());
+
+      expect(deletionRegistry.recordArchived).toHaveBeenCalledWith(entity, adminUser);
+    });
+
+    it('does not record again for a tenant that is already archived', async () => {
+      const deletionRegistry = { recordArchived: jest.fn() } as unknown as TenantDeletionRegistry;
+      const req = { params: { id: 'tenant-a' }, query: {}, user: adminUser };
+      const handler = deleteTenant(
+        loggerMock,
+        realmServiceMock,
+        repositoryMock,
+        eventServiceMock,
+        auditServiceMock,
+        deletionRegistry,
+      );
+
+      repositoryMock.get.mockResolvedValueOnce(new TenantEntity(repositoryMock, archivedTenant));
+      await handler(req as unknown as Request, { send: jest.fn() } as unknown as Response, jest.fn());
+
+      expect(deletionRegistry.recordArchived).not.toHaveBeenCalled();
+    });
+
+    it('can clear the record of a restored tenant', async () => {
+      const deletionRegistry = { recordRestored: jest.fn() } as unknown as TenantDeletionRegistry;
+      const req = { params: { id: 'tenant-a' }, user: adminUser };
+      const handler = restoreTenant(
+        loggerMock,
+        realmServiceMock,
+        repositoryMock,
+        eventServiceMock,
+        auditServiceMock,
+        deletionRegistry,
+      );
+
+      const entity = new TenantEntity(repositoryMock, archivedTenant);
+      repositoryMock.get.mockResolvedValueOnce(entity);
+      repositoryMock.save.mockImplementationOnce((saved) => Promise.resolve(saved));
+      realmServiceMock.enableRealm.mockResolvedValueOnce(true);
+      await handler(req as unknown as Request, { send: jest.fn() } as unknown as Response, jest.fn());
+
+      expect(deletionRegistry.recordRestored).toHaveBeenCalledWith(entity);
     });
   });
 

@@ -69,6 +69,7 @@ export const environment = envalid.cleanEnv(
     TRUSTED_PROXY: envalid.str({ default: 'uniquelocal' }),
     DIRECTORY_URL: envalid.str({ default: 'https://directory-service.adsp-dev.gov.ab.ca' }),
     TENANT_RETENTION_DAYS: envalid.num({ default: 30 }),
+    TENANT_DELETION_AUDIT_TENANT_ID: envalid.str({ default: '' }),
     // Tenants a user without tenant-service-admin may administer before self-service creation is refused; 0 turns it off.
     TENANT_CREATION_LIMIT_PER_USER: wholeNumber({ default: 3 }),
     // Link to the rotation runbook shown in notifications; set to an empty value to omit it from emails.

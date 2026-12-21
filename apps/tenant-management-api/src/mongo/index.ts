@@ -1,6 +1,7 @@
 import { connect, connection, ConnectionStates } from 'mongoose';
 import { Logger } from 'winston';
 import { Repositories as TenantRepositories } from '../tenant';
+import { MongoTenantDeletionRepository } from './deletionRecord';
 import { MongoTenantRepository } from './tenant';
 
 export const disconnect = async (logger: Logger): Promise<void> => {
@@ -42,11 +43,12 @@ export const createRepositories = ({
         } else {
           resolve({
             tenantRepository: new MongoTenantRepository(logger),
+            tenantDeletionRepository: new MongoTenantDeletionRepository(logger),
             isConnected: () => connection.readyState === ConnectionStates.connected,
           });
 
           logger.info(`Connected to MongoDB at: ${mongoConnectionString}`);
         }
-      }
+      },
     );
   });

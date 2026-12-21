@@ -221,6 +221,59 @@ components:
         composite: false
         clientRole: false
         containerId: 2f6c8f1e-3b7a-4d5c-9e8f-1a2b3c4d5e6f
+    TenantDeletionActor:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a
+        name:
+          type: string
+          example: Platform Admin
+    TenantDeletionRecord:
+      type: object
+      description: Minimal history of a deleted tenant; no tenant data, secrets or configuration is kept.
+      properties:
+        tenantId:
+          type: string
+          description: URN of the deleted tenant.
+          example: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+        tenantName:
+          type: string
+          example: Test Tenant
+        status:
+          type: string
+          enum: [soft-deleted, purged]
+          description: A soft-deleted tenant is archived and can be restored; a purged tenant is permanently removed.
+        deletedAt:
+          type: string
+          format: date-time
+          description: Time the tenant was archived.
+        deletedBy:
+          $ref: '#/components/schemas/TenantDeletionActor'
+        purgedAt:
+          type: string
+          format: date-time
+          description: Time the tenant was permanently removed. Only included for a purged tenant.
+        purgedBy:
+          $ref: '#/components/schemas/TenantDeletionActor'
+        purgeMethod:
+          type: string
+          enum: [api, automated]
+          description: Whether the purge was requested through the API or run by the scheduled purge job.
+      example:
+        tenantId: urn:ads:platform:tenant-service:v2:/tenants/61f2e3a8c9b1d2e3f4a5b6c7
+        tenantName: Test Tenant
+        status: purged
+        deletedAt: '2026-11-01T15:30:00.000Z'
+        deletedBy:
+          id: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a
+          name: Platform Admin
+        purgedAt: '2026-12-01T09:00:00.000Z'
+        purgedBy:
+          id: urn:ads:platform:tenant-service
+          name: service-account-tenant-service
+        purgeMethod: automated
 
 /api/tenant/v1:
   post:
@@ -1207,6 +1260,45 @@ components:
               errorMessage: 'User (ID: 3d1c5e7a-9b2f-4c6d-8e0a-1f3b5d7c9e2a) not permitted to purge tenant.'
       404:
         $ref: '#/components/responses/TenantNotFound'
+
+/api/tenant/v2/deleted-tenants:
+  get:
+    tags:
+      - Tenant service
+    description: >
+      Retrieves the history of deleted tenants, which stays available after a tenant is permanently purged. A record
+      is added when a tenant is archived, updated when it is purged, and removed if the tenant is restored. Requires
+      the core realm tenant-service-admin role; tenant users are rejected.
+    parameters:
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum: [soft-deleted, purged]
+        description: Only return records with this status.
+    responses:
+      200:
+        description: Deleted tenant records, most recently deleted first.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                results:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/TenantDeletionRecord'
+                page:
+                  type: object
+                  properties:
+                    size:
+                      type: number
+      400:
+        $ref: '#/components/responses/TenantBadRequest'
+      401:
+        $ref: '#/components/responses/TenantUnauthorized'
+      429:
+        $ref: '#/components/responses/TenantTooManyRequests'
 
 /api/tenant/v2/tenants/{id}/restore:
   parameters:

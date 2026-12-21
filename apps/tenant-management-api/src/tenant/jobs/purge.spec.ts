@@ -2,6 +2,7 @@ import { adspId, AuditService, EventService } from '@abgov/adsp-service-sdk';
 import * as schedule from 'node-schedule';
 import { Logger } from 'winston';
 import { TenantEntity } from '../models';
+import { TenantDeletionRegistry } from '../deletionRegistry';
 import { TenantRepository } from '../repository';
 import { RealmService } from '../services/realm';
 import { createTenantPurgeJob, scheduleTenantPurgeJob } from './purge';
@@ -29,7 +30,7 @@ describe('createTenantPurgeJob', () => {
       deletedAt: new Date('2026-01-01'),
     });
 
-  const createJob = () =>
+  const createJob = (deletionRegistry?: TenantDeletionRegistry) =>
     createTenantPurgeJob({
       serviceId,
       logger,
@@ -38,6 +39,7 @@ describe('createTenantPurgeJob', () => {
       eventService: eventService as unknown as EventService,
       auditService: auditService as unknown as AuditService,
       retentionDays: 30,
+      deletionRegistry,
     });
 
   beforeEach(() => {
@@ -101,6 +103,29 @@ describe('createTenantPurgeJob', () => {
 
     expect(eventService.send).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('records a purged tenant in the deletion registry as automated', async () => {
+    const deletionRegistry = { recordPurged: jest.fn() };
+    const entity = createEntity('a');
+    repository.find.mockResolvedValueOnce([entity]);
+    realmService.deleteRealm.mockResolvedValue(true);
+    repository.delete.mockResolvedValue(true);
+
+    await createJob(deletionRegistry as unknown as TenantDeletionRegistry)();
+
+    expect(deletionRegistry.recordPurged).toHaveBeenCalledWith(entity, expect.anything(), 'automated');
+  });
+
+  it('does not record in the deletion registry when the tenant record is not deleted', async () => {
+    const deletionRegistry = { recordPurged: jest.fn() };
+    repository.find.mockResolvedValueOnce([createEntity('a')]);
+    realmService.deleteRealm.mockResolvedValue(true);
+    repository.delete.mockResolvedValue(false);
+
+    await createJob(deletionRegistry as unknown as TenantDeletionRegistry)();
+
+    expect(deletionRegistry.recordPurged).not.toHaveBeenCalled();
   });
 
   it('does not remove any tenant when none have expired', async () => {

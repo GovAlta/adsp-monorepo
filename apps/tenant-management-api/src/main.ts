@@ -31,6 +31,7 @@ import {
   scheduleTenantPurgeJob,
   scheduleTenantProvisioningRecoveryJob,
   ProvisioningTracker,
+  TenantDeletionRegistry,
   createWorkspaceClientRegistrar,
   createTenantInfoGauge,
   createTenantMetricsProvisioner,
@@ -206,6 +207,12 @@ async function initializeApp() {
   const tenantMetrics = environment.TENANT_METRICS_GATEWAY_URL
     ? createTenantMetricsProvisioner({ gatewayUrl: environment.TENANT_METRICS_GATEWAY_URL, tokenProvider })
     : undefined;
+  const deletionRegistry = new TenantDeletionRegistry(
+    logger,
+    repositories.tenantDeletionRepository,
+    auditService,
+    environment.TENANT_DELETION_AUDIT_TENANT_ID ? AdspId.parse(environment.TENANT_DELETION_AUDIT_TENANT_ID) : undefined,
+  );
   applyTenantMiddleware(app, {
     ...repositories,
     logger,
@@ -214,6 +221,7 @@ async function initializeApp() {
     realmService,
     configurationHandler,
     provisioning,
+    deletionRegistry,
     membershipReader,
     membershipCacheSkipClients: environment.TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS.split(',')
       .map((clientId) => clientId.trim())
@@ -315,6 +323,7 @@ async function initializeApp() {
       auditService,
       retentionDays: environment.TENANT_RETENTION_DAYS,
       cron: environment.TENANT_PURGE_SCHEDULE,
+      deletionRegistry,
     });
   }
 

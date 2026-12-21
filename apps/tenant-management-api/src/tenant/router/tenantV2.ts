@@ -30,13 +30,21 @@ import {
   toTenantCreatedAuditDetails,
 } from '../audit';
 import { tenantArchived, tenantCreated, tenantDeleted, tenantNameUpdated, tenantRestored } from '../events';
+import { TenantDeletionRegistry } from '../deletionRegistry';
+import { TenantDeletionStatus } from '../models/deletionRecord';
 import { Tenant, TenantEntity, TenantStatus } from '../models';
 import { TenantRepository } from '../repository';
 import { TenantServiceRoles } from '../roles';
 import { RealmService } from '../services/realm';
 import { ProvisioningTracker } from '../provisioning';
-import { MembershipReader, ServiceClient, TenantCriteria, TenantMetricsProvisioner, WorkspaceClientRegistrar } from '../types';
-import { mapTenant } from './mappers';
+import {
+  MembershipReader,
+  ServiceClient,
+  TenantCriteria,
+  TenantMetricsProvisioner,
+  WorkspaceClientRegistrar,
+} from '../types';
+import { mapDeletionRecord, mapTenant } from './mappers';
 import { getMemberships } from './memberships';
 import { DEFAULT_CREATION_LIMIT_PER_USER, getCreationAllowance, validateCreationLimit } from './creationLimit';
 import { normalizeTenantName, validateName } from './utils';
@@ -55,6 +63,7 @@ interface TenantRouterProps {
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
   tenantMetrics?: TenantMetricsProvisioner;
+  deletionRegistry?: TenantDeletionRegistry;
 }
 
 const LOG_CONTEXT = { context: 'TenantRouter' };
@@ -77,6 +86,7 @@ const rateLimitHandler = rateLimit({
 });
 
 const TENANT_STATUSES: TenantStatus[] = ['provisioning', 'active', 'archived'];
+const DELETION_STATUSES: TenantDeletionStatus[] = ['soft-deleted', 'purged'];
 
 /**
  * Parses a comma-separated status filter, trimming values and dropping duplicates.
@@ -299,6 +309,7 @@ export async function archiveTenant(
   eventService: EventService,
   auditService: AuditService,
   logger: Logger,
+  deletionRegistry?: TenantDeletionRegistry,
 ): Promise<TenantEntity> {
   if (entity.status === 'archived') {
     return entity;
@@ -336,6 +347,7 @@ export async function archiveTenant(
   const tenant = mapTenant(archived);
   eventService.send(tenantArchived(user, { ...tenant, id: AdspId.parse(tenant.id) }));
   void auditService.record(TenantArchivedAuditAction, toTenantAuditDetails(user, tenant));
+  await deletionRegistry?.recordArchived(archived, user);
   logger.info(`Archived tenant '${entity.name}' with realm '${entity.realm}'.`, LOG_CONTEXT);
 
   return archived;
@@ -347,6 +359,7 @@ export function deleteTenant(
   repository: TenantRepository,
   eventService: EventService,
   auditService: AuditService,
+  deletionRegistry?: TenantDeletionRegistry,
 ): RequestHandler {
   return async (req, res, next) => {
     const { id } = req.params;
@@ -362,7 +375,15 @@ export function deleteTenant(
       }
 
       if (!purge) {
-        const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService, logger);
+        const archived = await archiveTenant(
+          entity,
+          req.user,
+          realmService,
+          eventService,
+          auditService,
+          logger,
+          deletionRegistry,
+        );
         res.send(mapTenant(archived));
         return;
       }
@@ -385,10 +406,31 @@ export function deleteTenant(
 
       if (deletedTenant) {
         eventService.send(tenantDeleted(req.user, { ...tenant, id: AdspId.parse(tenant.id) }));
+        await deletionRegistry?.recordPurged(entity, req.user, 'api');
       }
       res.send({ deletedRealm, deletedTenant, success });
     } catch (err) {
       logFailure(logger, `Failed to ${purge ? 'purge' : 'archive'} tenant '${id}': ${err.message}`, err);
+      next(err);
+    }
+  };
+}
+
+export function getDeletedTenants(logger: Logger, deletionRegistry: TenantDeletionRegistry): RequestHandler {
+  return async (req, res, next) => {
+    try {
+      const { status } = req.query;
+      if (status !== undefined && !DELETION_STATUSES.includes(status as TenantDeletionStatus)) {
+        throw new InvalidOperationError(`Status must be one of: ${DELETION_STATUSES.join(', ')}.`);
+      }
+
+      const records = await deletionRegistry.list(status as TenantDeletionStatus | undefined);
+      res.send({
+        results: records.map(mapDeletionRecord),
+        page: { size: records.length },
+      });
+    } catch (err) {
+      logger.error(`Failed to get deleted tenants with error: ${err.message}`, LOG_CONTEXT);
       next(err);
     }
   };
@@ -400,6 +442,7 @@ export function restoreTenant(
   repository: TenantRepository,
   eventService: EventService,
   auditService: AuditService,
+  deletionRegistry?: TenantDeletionRegistry,
 ): RequestHandler {
   return async (req, res, next) => {
     try {
@@ -417,6 +460,7 @@ export function restoreTenant(
       await realmService.enableRealm(entity);
       entity.restore();
       const restored = await entity.save();
+      await deletionRegistry?.recordRestored(restored);
 
       const tenant = mapTenant(restored);
       eventService.send(tenantRestored(req.user, { ...tenant, id: AdspId.parse(tenant.id) }));
@@ -649,6 +693,7 @@ export const createTenantV2Router = ({
   creationLimitPerUser,
   workspaceRegistrar,
   tenantMetrics,
+  deletionRegistry,
 }: TenantRouterProps): Router => {
   const router: Router = Router();
 
@@ -751,6 +796,16 @@ export const createTenantV2Router = ({
   );
 
   router.get('/tenants/:id', assertAuthenticatedHandler, getTenant(logger, tenantRepository));
+
+  if (deletionRegistry) {
+    router.get(
+      '/deleted-tenants',
+      rateLimitHandler,
+      assertAuthenticatedHandler,
+      requireTenantServiceAdmin,
+      getDeletedTenants(logger, deletionRegistry),
+    );
+  }
   router.delete(
     '/tenants/:id',
     rateLimitHandler,
@@ -767,7 +822,7 @@ export const createTenantV2Router = ({
         ['query'],
       ),
     ),
-    deleteTenant(logger, realmService, tenantRepository, eventService, auditService),
+    deleteTenant(logger, realmService, tenantRepository, eventService, auditService, deletionRegistry),
   );
 
   router.post(
@@ -775,7 +830,7 @@ export const createTenantV2Router = ({
     rateLimitHandler,
     assertAuthenticatedHandler,
     requireTenantServiceAdmin,
-    restoreTenant(logger, realmService, tenantRepository, eventService, auditService),
+    restoreTenant(logger, realmService, tenantRepository, eventService, auditService, deletionRegistry),
   );
 
   router.patch(
