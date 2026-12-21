@@ -171,11 +171,14 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
     setDialog(null);
   };
 
-  const save = async (next: PermissionCatalogue, closeOnFailure = false) => {
+  const save = async (
+    next: PermissionCatalogue,
+    { entryPath, closeOnFailure = false }: { entryPath?: string; closeOnFailure?: boolean } = {},
+  ) => {
     const { lastChange, ...content } = next;
     const errors = validateCatalogue(content);
     if (errors.length) {
-      setSaveError({ message: 'The permission catalogue is not valid.', errors });
+      setSaveError({ message: 'The permission catalogue is not valid.', errors, entryPath });
       if (closeOnFailure) {
         setDialog(null);
       }
@@ -197,7 +200,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
         await load();
       }
     } catch (err) {
-      setSaveError(toSaveError(err));
+      setSaveError({ ...toSaveError(err), entryPath });
       if (closeOnFailure) {
         setDialog(null);
       }
@@ -401,7 +404,8 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
               error={saveError}
               onSave={(permission, originalId) => {
                 setGroupOpen(groupKey(permission.service, permission.group), true);
-                save(upsertPermission(catalogue, permission, originalId));
+                const next = upsertPermission(catalogue, permission, originalId);
+                save(next, { entryPath: `permissions[${next.permissions.indexOf(permission)}]` });
               }}
               onCancel={close}
               onSignIn={onSignIn}
@@ -411,7 +415,10 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
             <GroupModal
               group={dialog.group}
               error={saveError}
-              onSave={(group, original) => save(upsertGroup(catalogue, group, original))}
+              onSave={(group, original) => {
+                const next = upsertGroup(catalogue, group, original);
+                save(next, { entryPath: `groups[${next.groups.indexOf(group)}]` });
+              }}
               onCancel={close}
               onSignIn={onSignIn}
             />
@@ -420,8 +427,13 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
             <DeleteModal
               isOpen={true}
               title="Delete permission"
-              content={`Delete ${dialog.id}? Registered applications that grant it lose its access.`}
-              onDelete={() => save(removePermission(catalogue, dialog.id), true)}
+              content={
+                <>
+                  <p>{`Delete ${dialog.id}? A permission that an application registration grants cannot be deleted.`}</p>
+                  <SaveErrorCallout error={saveError} onSignIn={onSignIn} />
+                </>
+              }
+              onDelete={() => save(removePermission(catalogue, dialog.id))}
               onCancel={close}
             />
           )}
@@ -430,7 +442,9 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
               isOpen={true}
               title="Delete group"
               content={`Delete the group ${dialog.group.name}?`}
-              onDelete={() => save(removeGroup(catalogue, dialog.group.service, dialog.group.id), true)}
+              onDelete={() =>
+                save(removeGroup(catalogue, dialog.group.service, dialog.group.id), { closeOnFailure: true })
+              }
               onCancel={close}
             />
           )}

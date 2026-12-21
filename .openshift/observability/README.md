@@ -86,7 +86,7 @@ Each deploy job runs the steps for the affected components:
    after Grafana rolls stays empty in the new pod until Grafana restarts again.
 6. Writes Secret `thanos-objstore` (keys `storage-account` and `connection-string`) from the environment
    secret with a server-side apply, so the SAS is not copied into a `last-applied-configuration` annotation.
-7. Applies everything except the ImageStreams and the RoleBinding to `adsp-<env>`, with each container's
+7. Applies everything except the ImageStreams and RoleBindings to `adsp-<env>`, with each container's
    image set to the imported digest so each Deployment rolls once, and deletes the retired
    `prometheus-long-term-ingress` NetworkPolicy if it is still there.
 8. Restarts a Deployment whose ConfigMap or Secret changed but whose pods were not replaced by the apply. The
@@ -95,9 +95,10 @@ Each deploy job runs the steps for the affected components:
 
 It does not back up Grafana's database or tenant Grafana's.
 
-The deploy account has `edit` in `adsp-<env>`, which cannot read or write RoleBindings, so the job skips
-RoleBinding `grafana-metrics-view` (see [Cluster metrics](#cluster-metrics)). It exists in dev, uat and
-prod. A namespace admin applies it when it is new or changes:
+The deploy account has `edit` in `adsp-<env>`, which cannot read or write RoleBindings. The job skips
+`grafana-metrics-view` (see [Cluster metrics](#cluster-metrics)) and, where log access is approved,
+`grafana-logs-view` (see [Platform trace links](#platform-trace-links)). A namespace admin applies
+the rendered bindings when they are new or change:
 
 ```sh
 ENV=dev
@@ -122,6 +123,7 @@ ENV=dev
 | `GRAFANA_ROOT_URL` | `https://grafana-adsp-dev.apps.aro-01.int.gov.ab.ca` | `https://grafana-adsp-uat.apps.aro-01.int.gov.ab.ca` | `https://grafana-adsp-prod.apps.aro-01.int.gov.ab.ca` |
 | `GRAFANA_OAUTH_*_URL` (core realm) | `access.adsp-dev.gov.ab.ca` | `access-uat.alberta.ca` | `access.alberta.ca` |
 | `GRAFANA_DISABLE_LOGIN_FORM` | `true` | `false` | `false` |
+| `GRAFANA_LOKI_SERVICE` | `logging-loki-gateway-http` | unset | unset |
 | `TENANT_GRAFANA_ROOT_URL` | `https://tenant-metrics-gateway-adsp-dev.apps.aro-01.int.gov.ab.ca` | `https://tenant-metrics-gateway-adsp-uat.apps.aro-01.int.gov.ab.ca` | `https://tenant-metrics-gateway-adsp-prod.apps.aro-01.int.gov.ab.ca` |
 | `TENANT_GRAFANA_REPLICAS` | `1` | `1` | `0` |
 | CPU requests and limits | reduced | reduced | template defaults |
@@ -311,13 +313,14 @@ data source.
   `X-Tenant-Metrics-Token` and the filter requires it. Both read it at startup, so restart both after
   changing it.
 - **Administration.** With no admin user, changes go through the auth proxy as well: a caller that
-  `tenant-grafana-ingress` lets in sends `X-WEBAUTH-ROLE: Admin` for an organization Admin. Teams and
-  folders per tenant (CS-6055) are made that way. Anyone who can `oc port-forward` or `oc exec` in the
-  namespace can do the same; they can already read its Secrets.
+  `tenant-grafana-ingress` lets in sends `X-WEBAUTH-ROLE: Admin` for an organization Admin. The tenant
+  metrics gateway administers each tenant's team and folder that way (CS-6055; see the gateway's
+  service page). Anyone who can `oc port-forward` or `oc exec` in the namespace can do the same; they can
+  already read its Secrets.
 - **Dashboards.** The tenant usage dashboards from `tenant-dashboards/` are the shared templates, read-only
   in the `ADSP Templates` folder (CS-6054); see [Dashboards](#dashboards). The gateway's `/gateway/open`
-  lands on the Tenant Usage Overview with the tenant selected. Tenants' own copies need a folder per
-  tenant (CS-6055).
+  lands on the Tenant Usage Overview with the tenant selected. A tenant's users save their own copies
+  in the tenant's folder, `tenant-<tenant ID>`, which only the tenant's team can see (CS-6055).
 - **Environments.** Dev and uat run it. Prod has `TENANT_GRAFANA_REPLICAS=0` until the gateway is
   deployed there.
 
@@ -332,6 +335,57 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'X-WEBAUTH-USER: check:viewer' -H 'X
   -H 'Content-Type: application/json' -d '{"name":"x","type":"prometheus","access":"proxy","url":"http://x"}' \
   http://localhost:3300/api/datasources                                                 # 403: a Viewer cannot add one
 ```
+
+## Platform trace links
+
+Use a platform Grafana account with Explore access. Open a recent Tempo trace and select the
+link icon on a service span. These links do not change the permissions of the Viewer role.
+The metric links use `prometheus` (Thanos), not `cluster-prometheus`. They map `service.name` to
+`service_name` and show service aggregates from five minutes before the span to five minutes after it.
+For a quiet service, the five-minute request rate can be zero and p95 undefined even when an initial
+request was recorded. **Cumulative HTTP requests by status** shows the current counters without
+requiring a second sample. It deduplicates collector replicas and sums across pods. Counters can reset
+when pods restart or disappear; this is not a count of requests within the selected window.
+
+**OpenShift logs for this trace** opens the console's application logs for the namespace, trace ID
+and Explore time range. The console checks the viewer's own OpenShift permissions. This is the only
+log link when `GRAFANA_LOKI_SERVICE` is unset.
+
+**Dev log access covers all signed-in platform Grafana users, including Viewers.** Grafana OSS
+does not restrict access per datasource. Explore is needed for the walkthrough, not for log access:
+Viewers can query Application Logs through `/api/ds/query` with the same namespace-scoped reader.
+Only dev is enabled. Do not enable it elsewhere without approval for that environment's full audience.
+
+1. Confirm the `logging-view-plugin` ConsolePlugin's backend service and its service CA for
+   `https://<service>.openshift-logging.svc:8080/api/logs/v1/application`.
+2. Set `GRAFANA_LOKI_SERVICE=<service>` in that environment's `observability-stack.env`. Always
+   use `render-stack.sh`: it omits the reader, binding, token and Loki datasource when unset.
+3. Have a namespace admin apply the rendered `grafana-logs-view` RoleBinding before rollout. It grants
+   `cluster-logging-application-view` to `grafana-logs` in that namespace only. The stack provisions
+   that ServiceAccount and the `grafana-logs-token` Secret, populated by the token controller.
+   Neither the Grafana pod identity nor the cluster metrics reader is granted log access.
+4. Restart Grafana after token rotation. To disable, revoke `grafana-logs-view`, remove the parameter
+   and redeploy, then remove the unused token Secret and ServiceAccount. Applying the reduced stack
+   alone does not delete those OpenShift objects.
+
+With the SDK structured logging change deployed, use **Related logs** on a request that
+calls another service. The query searches the namespace for the trace ID within one minute either
+side of the span, then displays the OpenShift collector's `message` as the original application
+JSON or plain text. Unwrapped lines are shown as received. This changes only the Grafana display,
+not the stored logs or the OpenShift console link. Check that the returned logs have the same
+`trace_id` across services. No trace ID is indexed as a Loki label.
+
+**Latency to trace:** send several requests to an SDK service with tracing and metrics enabled.
+Allow for the SDK export interval (60s by default) and a collector scrape (30s). In **ADSP Service
+Overview > Top Routes by P95 Latency** or **Configuration Service Performance > P95 Latency by Method**,
+choose a recent time range, click a diamond marker and select **Query with Tempo**. The trace ID
+in Tempo should match the marker's `trace_id`.
+The marker is an individual request, not the calculated p95. The panels use raw histogram buckets;
+recording rules do not carry exemplars. The collector exposes them via OpenMetrics and Prometheus
+stores them in a bounded buffer accessible through Thanos Query, not in historical Thanos blocks.
+For a missing marker check `/api/v1/query_exemplars` on Thanos Query with the raw bucket selector
+and the same time range. A retained exemplar cannot open a trace that was dropped or has expired.
+These links and data sources do not change tenant Grafana.
 
 ## Cluster metrics
 

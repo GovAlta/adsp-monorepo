@@ -79,7 +79,36 @@ afterEach(() => {
   activeLoggers.splice(0).forEach((logger) => logger.close());
 });
 
-describe('core-common createLogger', () => {
+describe('core-common deployed logging', () => {
+  it('emits JSON with the application severity, safe errors and bare tenant id', async () => {
+    jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'production' });
+    const { logger, output } = createCapturedLogger('info');
+    const child = logger.child({ tenant: 'urn:ads:platform:tenant-service:v2:/tenants/example' });
+
+    for (const level of ['critical', 'alert', 'error', 'warn', 'info', 'debug']) {
+      child.log(level, 'Job failed', { error: new Error(`password=${SYNTHETIC_SECRET}`) });
+    }
+    await flushLogs();
+
+    const entries = output.map((line) => JSON.parse(line));
+    expect(entries.map((entry) => entry.level)).toEqual(['critical', 'alert', 'error', 'warn', 'info']);
+    for (const entry of entries) {
+      expect(entry).toMatchObject({
+        service: SERVICE,
+        message: 'Job failed',
+        adsp_tenant_id: 'example',
+        error: { name: 'Error', message: 'password=[REDACTED]' },
+      });
+    }
+    expectNoSecret(output.join(''));
+  });
+});
+
+describe('core-common local createLogger', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', { ...process.env, NODE_ENV: 'development' });
+  });
+
   it('preserves the custom severity mappings, default level, and Console transport', () => {
     // Arrange and Act
     const logger = createLogger(SERVICE, '');

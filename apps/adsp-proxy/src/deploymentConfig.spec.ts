@@ -1,5 +1,6 @@
+import { POD_LABELS_PATH } from '@abgov/adsp-service-sdk';
 import { existsSync, readdirSync, readFileSync } from 'fs';
-import { join, resolve } from 'path';
+import { basename, dirname, join, resolve } from 'path';
 import { parse } from 'yaml';
 import { HostTable } from './hostTable';
 
@@ -64,6 +65,7 @@ interface ProbeContainer {
   readinessProbe?: { httpGet?: { path?: string } };
   envFrom?: Record<string, { name: string; optional?: boolean }>[];
   env?: { name: string; value?: string }[];
+  ports?: { containerPort: number; name?: string }[];
 }
 
 function readProxyContainer(): ProbeContainer {
@@ -71,6 +73,62 @@ function readProxyContainer(): ProbeContainer {
     spec: { template: { spec: { containers: ProbeContainer[] } } };
   };
   return deployment.spec.template.spec.containers[0];
+}
+
+// Returns why setting SERVICE_TARGET=adsp-proxy would not send the service's traffic to the proxy, or undefined.
+function findServiceSwapProblem(app: string, template: Template): string | undefined {
+  const target = template.parameters.find(({ name }) => name === 'SERVICE_TARGET')?.value;
+  if (target !== app) {
+    return `${app}: SERVICE_TARGET default is ${target}`;
+  }
+  const service = template.objects.find(({ kind, metadata }) => kind === 'Service' && metadata.name === '${APP_NAME}');
+  const { selector, ports } = (service?.spec || {}) as {
+    selector?: Record<string, string>;
+    ports?: { targetPort: number | string }[];
+  };
+  if (selector?.app !== '${SERVICE_TARGET}' || selector?.component !== 'api') {
+    return `${app}: ${app} selects app ${selector?.app}, component ${selector?.component}`;
+  }
+  // A Service that selects the proxy pods sends traffic to the proxy port, by number or by name.
+  const proxyPorts = readProxyContainer().ports.flatMap(({ containerPort, name }) => [containerPort, name]);
+  if (ports?.some(({ targetPort }) => !proxyPorts.includes(targetPort))) {
+    return `${app}: ${app} sends traffic to port ${ports.map(({ targetPort }) => targetPort).join(', ')}`;
+  }
+  return undefined;
+}
+
+interface PodTemplate {
+  metadata: { labels?: Record<string, string> };
+  spec: {
+    containers: { volumeMounts?: { name: string; mountPath: string }[] }[];
+    volumes?: { name: string; downwardAPI?: { items: { path: string; fieldRef?: { fieldPath: string } }[] } }[];
+  };
+}
+
+function readPodTemplates(template: Template): { name: string; pod: PodTemplate }[] {
+  return template.objects
+    .filter(({ kind }) => kind === 'Deployment')
+    .map((object) => ({
+      name: object.metadata.name,
+      pod: (object as unknown as { spec: { template: PodTemplate } }).spec.template,
+    }));
+}
+
+// Returns the Deployments whose pods can be locked but cannot read their lock label, so they never trust the marker.
+function findPodLabelsProblems(template: Template): string[] {
+  return readPodTemplates(template)
+    .filter(({ pod }) => pod.metadata.labels?.['adsp-proxy-lock'])
+    .filter(({ pod }) => {
+      const volume = pod.spec.volumes?.find(({ downwardAPI }) =>
+        downwardAPI?.items.some(
+          ({ path, fieldRef }) => path === basename(POD_LABELS_PATH) && fieldRef?.fieldPath === 'metadata.labels',
+        ),
+      );
+      return !pod.spec.containers[0].volumeMounts?.some(
+        ({ name, mountPath }) => name === volume?.name && mountPath === dirname(POD_LABELS_PATH),
+      );
+    })
+    .map(({ name }) => name);
 }
 
 // Returns the environment files that lock the pods while the Service still sends traffic to them directly.
@@ -99,6 +157,24 @@ describe('deployment configuration', () => {
     const problems = upstreamApps.map(({ app }) => findDirectServiceProblem(app, readTemplate(app))).filter((p) => p);
 
     expect(problems).toEqual([]);
+  });
+
+  it("lets SERVICE_TARGET send each upstream's Service to the proxy port", () => {
+    const apps = [...new Set(upstreamApps.map(({ app }) => app))];
+
+    expect(apps.map((app) => findServiceSwapProblem(app, readTemplate(app))).filter((p) => p)).toEqual([]);
+  });
+
+  it('reports a Service that sends traffic to a port the proxy does not listen on', () => {
+    const template = readTemplate('file-service');
+    const service = template.objects.find(
+      ({ kind, metadata }) => kind === 'Service' && metadata.name === '${APP_NAME}',
+    );
+    (service.spec as { ports: { targetPort: number }[] }).ports[0].targetPort = 3352;
+
+    expect(findServiceSwapProblem('file-service', template)).toBe(
+      'file-service: file-service sends traffic to port 3352',
+    );
   });
 
   it('reports a -direct Service that selects the proxy target', () => {
@@ -131,6 +207,23 @@ describe('deployment configuration', () => {
         { env: 'test', values: { SERVICE_TARGET: 'adsp-proxy' } },
       ]),
     ).toEqual(['dev']);
+  });
+
+  it('lets every lockable pod read its labels at the path the SDK reads', () => {
+    const problems = readdirSync(join(OPENSHIFT, 'managed'))
+      .filter((file) => file.endsWith('.yml'))
+      .flatMap((file) => findPodLabelsProblems(readTemplate(file.replace(/\.yml$/, ''))));
+
+    expect(problems).toEqual([]);
+  });
+
+  it('reports a lockable pod without the pod labels volume', () => {
+    const template = readTemplate('file-service');
+    for (const { pod } of readPodTemplates(template)) {
+      delete pod.spec.volumes;
+    }
+
+    expect(findPodLabelsProblems(template)).toEqual(['${APP_NAME}']);
   });
 
   it('probes liveness on /live and readiness on /health', () => {

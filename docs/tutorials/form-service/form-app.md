@@ -30,14 +30,9 @@ Developers can define the roles that are required to create, review and disposit
 
 #### Client Security
 
-The _Form App_ signs users in with the _urn:ads:platform:form-app_ keycloak client in your tenant's realm. New tenants don't have this client, so check that it exists and add it if it doesn't:
+The _Form App_ signs users in with the _urn:ads:platform:form-app_ Keycloak client in your tenant's realm. ADSP creates this client in each new realm, and adds it to the existing realms that do not have it. Do not delete it.
 
-1. In Keycloak, open _Clients_ and click _Create client_. Use client type _OpenID Connect_ and client ID _urn:ads:platform:form-app_.
-2. Turn _Client authentication_ off, so it's a public client. Turn _Standard flow_ on and _Direct access grants_ off.
-3. Set _Valid redirect URIs_ and _Valid post logout redirect URIs_ to the Form App host followed by `/*`, e.g. `https://form.adsp-uat.alberta.ca/*`. Set _Web origins_ to the host, e.g. `https://form.adsp-uat.alberta.ca`.
-4. On the _Advanced_ tab, set _Proof Key for Code Exchange Code Challenge Method_ to _S256_.
-
-The client's access tokens must include these audiences. For each one, add an audience mapper in the client's dedicated scope (_urn:ads:platform:form-app-dedicated_), with _Add to access token_ on:
+The client's access tokens must include these audiences. The client that ADSP creates has an audience mapper for each one. If you created the client yourself, check that its dedicated scope (_urn:ads:platform:form-app-dedicated_) has an audience mapper for each one, with _Add to access token_ on:
 
 - _urn:ads:platform:form-service_
 - _urn:ads:platform:comment-service_

@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { isPlatformRole } from '../access';
-import { adspGet } from '../adsp/client';
+import { adspGet, getServiceToken } from '../adsp/client';
 import { serviceUrl } from '../adsp/directory';
 import { getMemberships } from '../adsp/memberships';
+import { logger } from '../logger';
 
 interface TenantServiceResult {
   id: string;
@@ -15,6 +16,29 @@ interface TenantServiceResponse {
   results: TenantServiceResult[];
   page?: { size: number };
 }
+async function listArchivedTenants(url: string): Promise<TenantServiceResult[]> {
+  try {
+    return (await adspGet<TenantServiceResponse>(`${url}?status=archived`, await getServiceToken()))?.results ?? [];
+  } catch (err) {
+    logger.warn(`Archived tenants unavailable: ${(err as Error).message}`);
+    return [];
+  }
+}
+
+async function listAllTenants(bearer: string | undefined, includeArchived: boolean): Promise<TenantServiceResult[]> {
+  const url = `${serviceUrl('tenant-service:v2')}/tenants`;
+  const [active, archived] = await Promise.all([
+    adspGet<TenantServiceResponse>(url, bearer),
+    includeArchived ? listArchivedTenants(url) : [],
+  ]);
+  return [...active.results, ...archived];
+}
+
+function toWorkspaceStatus(status?: string): string {
+  const normalized = (status || 'active').toLowerCase().trim();
+  return normalized === 'archived' ? 'deleted' : normalized;
+}
+
 export function createTenantsRouter(): Router {
   const router = Router();
 
@@ -30,15 +54,14 @@ export function createTenantsRouter(): Router {
       // Platform users see every tenant; everyone else sees only the tenants they're a member of. Both read with the
       // user's own token, so AUW holds no credential for the full list.
       const listedTenants: TenantServiceResult[] = isPlatformRole(req.user?.platformRole)
-        ? (await adspGet<TenantServiceResponse>(`${serviceUrl('tenant-service:v2')}/tenants`, req.user?.token?.bearer))
-            .results
+        ? await listAllTenants(req.user?.token?.bearer, req.user?.platformRole === 'admin')
         : (memberships ?? []);
 
       let tenants = listedTenants.map((t) => ({
         id: t.id,
         name: t.name,
         realm: t.realm,
-        status: (t.status || 'active').toLowerCase().trim(),
+        status: toWorkspaceStatus(t.status),
         // null when the user isn't a member of the tenant.
         roles: rolesByRealm.get(t.realm) ?? null,
         openUrl: `${serviceUrl('tenant-app')}/admin?realm=${t.realm}`,

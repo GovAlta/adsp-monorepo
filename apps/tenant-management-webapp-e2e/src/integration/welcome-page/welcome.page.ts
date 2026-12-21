@@ -16,6 +16,10 @@ class WelcomePage {
     return cy.get('h2:contains("Create tenant")');
   }
 
+  tenantCreationLimitCallout() {
+    return cy.get('goa-callout[testid="tenant-creation-limit-callout"]');
+  }
+
   tenantNameField() {
     return cy.get('#name');
   }
@@ -70,6 +74,22 @@ class WelcomePage {
 
   createTenantNameFormItem() {
     return cy.xpath('//goa-form-item[@label="Tenant name"]');
+  }
+
+  selectTenantPageTitle(title: string) {
+    return cy.get(`h2:contains("${title}")`);
+  }
+
+  selectTenantNameLabels() {
+    return cy.get('b:contains("Tenant Name:")');
+  }
+
+  selectTenantRealmLabels() {
+    return cy.get('b:contains("Realm:")');
+  }
+
+  selectTenantLoginButtons() {
+    return cy.get('goa-button[testid$="-login-button"]');
   }
 
   chatAppCard() {

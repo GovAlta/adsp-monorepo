@@ -1,12 +1,19 @@
-import { AuditCategories, AuditSeverities, isAllowedUser, UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import {
+  AuditCategories,
+  AuditSeverities,
+  hasServiceRole,
+  isAllowedTenant,
+  UnauthorizedUserError,
+} from '@abgov/adsp-service-sdk';
 import { createValidationHandler, InvalidOperationError, NotFoundError, Results } from '@core-services/core-common';
 import { RequestHandler } from 'express';
 import { query, param } from 'express-validator';
 import isISO8601 from 'validator/lib/isISO8601';
 import * as HttpStatusCodes from 'http-status-codes';
 import { AuditServiceRoles } from '../roles';
+import { ACTION_NAME_PATTERN, APPLICATION_PATTERN } from '../configuration';
 import { SelfAuditActions } from '../model';
-import { AuditEvent, EventCriteria, EventReader, StoredEvent } from '../types';
+import { AuditEvent, EventCriteria, EventReader, NamespacedAction, StoredEvent } from '../types';
 import type { SelfAuditor } from '../utils/self-audit';
 import { decodeEventCursor, encodeEventCursor } from '../utils/event-cursor';
 
@@ -65,7 +72,7 @@ export function assertCanReadEvents(req: Parameters<RequestHandler>[0]) {
   if (!tenantId) {
     throw new InvalidOperationError('Tenant context is required to read audit events.');
   }
-  if (!isAllowedUser(req.user, tenantId, AuditServiceRoles.Reader, true)) {
+  if (!isAllowedTenant(req.user, tenantId, true) || !hasServiceRole(req.user, AuditServiceRoles.Reader)) {
     throw new UnauthorizedUserError('read audit events', req.user);
   }
   return tenantId.toString();
@@ -94,6 +101,24 @@ function toDate(value: unknown): Date | undefined {
   return text ? new Date(text) : undefined;
 }
 
+const MAX_EXCLUDED_ACTIONS = 20;
+const NAMESPACE = new RegExp(APPLICATION_PATTERN);
+const ACTION_NAME = new RegExp(ACTION_NAME_PATTERN);
+
+// Comma-separated namespace:action pairs. A namespace can't contain ':' and an action can, so each splits at its first.
+function parseExcludedActions(value: unknown): NamespacedAction[] | null {
+  if (typeof value !== 'string') return null;
+  const pairs: NamespacedAction[] = [];
+  for (const pair of value.split(',')) {
+    const colon = pair.indexOf(':');
+    const namespace = pair.slice(0, colon);
+    const action = pair.slice(colon + 1);
+    if (colon < 0 || !NAMESPACE.test(namespace) || !ACTION_NAME.test(action)) return null;
+    pairs.push({ namespace, action });
+  }
+  return pairs.length <= MAX_EXCLUDED_ACTIONS ? pairs : null;
+}
+
 export function toCriteria(req: Parameters<RequestHandler>[0], tenantId: string): EventCriteria {
   const q = req.query;
   return {
@@ -111,6 +136,8 @@ export function toCriteria(req: Parameters<RequestHandler>[0], tenantId: string)
     scope: str(q.scope),
     occurredFrom: toDate(q.occurredFrom),
     occurredTo: toDate(q.occurredTo),
+    excludeActions: parseExcludedActions(q.excludeActions) ?? undefined,
+    excludeActionsBy: str(q.excludeActionsBy),
   };
 }
 
@@ -225,6 +252,8 @@ const SCALAR_PARAMS = [
   'sessionId',
   'occurredFrom',
   'occurredTo',
+  'excludeActions',
+  'excludeActionsBy',
 ];
 
 export const validateEventQuery = createValidationHandler(
@@ -245,6 +274,17 @@ export const validateEventQuery = createValidationHandler(
   // sessionId matches the 128 character limit applied when events are written; correlationId has no write-side limit.
   query('correlationId').optional().isString().isLength({ min: 1 }),
   query('sessionId').optional().isString().isLength({ min: 1, max: 128 }),
+  query('excludeActions')
+    .optional()
+    .custom((value) => parseExcludedActions(value) !== null)
+    .withMessage(`must be up to ${MAX_EXCLUDED_ACTIONS} comma-separated namespace:action pairs`),
+  query('excludeActionsBy')
+    .optional()
+    .isString()
+    .isLength({ min: 1, max: 256 })
+    .bail()
+    .custom((_value, { req }) => req.query?.excludeActions !== undefined)
+    .withMessage('needs excludeActions'),
   query(['occurredFrom', 'occurredTo'])
     .optional()
     .custom((value) => parseIsoDate(value) !== undefined)

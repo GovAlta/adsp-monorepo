@@ -52,7 +52,7 @@ export function createTenantPurgeJob({
     for (const entity of expired) {
       try {
         const tenant = mapTenant(entity);
-        const { deletedTenant, success } = await removeTenant(entity, user, realmService, auditService);
+        const { deletedTenant, success } = await removeTenant(entity, user, realmService, auditService, logger);
         if (deletedTenant) {
           eventService.send(tenantDeleted(user, { ...tenant, id: AdspId.parse(tenant.id) }));
         }

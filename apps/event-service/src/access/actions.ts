@@ -111,6 +111,20 @@ export const UserLogoutAuditAction = securityAction(
   AccessResourceTypes.User,
 );
 
+export const UserLockedOutTemporarilyAuditAction = securityAction(
+  'user.locked-out-temporarily',
+  AuditSeverities.Warning,
+  'A user is temporarily disabled by brute force protection after repeated failed sign in attempts.',
+  AccessResourceTypes.User,
+);
+
+export const UserLockedOutPermanentlyAuditAction = securityAction(
+  'user.locked-out-permanently',
+  AuditSeverities.Warning,
+  'A user is permanently disabled by brute force protection after repeated failed sign in attempts.',
+  AccessResourceTypes.User,
+);
+
 export const UserImpersonatedAuditAction = securityAction(
   'user.impersonated',
   AuditSeverities.Warning,
@@ -249,6 +263,8 @@ export const AccessAuditActions: AuditAction[] = [
   UserLoginFailedAuditAction,
   UserLoginAuditAction,
   UserLogoutAuditAction,
+  UserLockedOutTemporarilyAuditAction,
+  UserLockedOutPermanentlyAuditAction,
   UserImpersonatedAuditAction,
   UserPasswordChangedAuditAction,
   UserPasswordResetAuditAction,

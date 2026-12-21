@@ -169,6 +169,15 @@ parameters:
     displayName: Grafana Secret Name
     required: true
     value: grafana
+  - name: GRAFANA_LOKI_SERVICE
+    description: Approved application log gateway service in openshift-logging. Leave empty for console access only.
+    displayName: Platform Grafana Loki Service
+    required: false
+    value: ''
+  - name: CONSOLE_URL
+    description: OpenShift console used for application log links with the viewer's own permissions.
+    required: true
+    value: https://console-openshift-console.apps.aro-01.int.gov.ab.ca
   - name: GRAFANA_OAUTH_ENABLED
     description: Enable Grafana Generic OAuth authentication.
     displayName: Grafana OAuth Enabled
@@ -748,6 +757,7 @@ objects:
                 port: '4319'
           prometheus:
             endpoint: 0.0.0.0:8889
+            enable_open_metrics: true
             # Every resource attribute becomes a label; the audit alerts group by deployment_environment.
             resource_constant_labels:
               included: ['*']
@@ -1005,6 +1015,7 @@ objects:
 
         scrape_configs:
           - job_name: otel-collector
+            scrape_protocols: [OpenMetricsText1.0.0, OpenMetricsText0.0.1, PrometheusText0.0.4]
             # Guardrail. A misbehaving service can otherwise grow the collector's exported series
             # without bound; a failed scrape is visible and recoverable, an OOMKill loses the
             # whole TSDB head.
@@ -1859,6 +1870,7 @@ objects:
               imagePullPolicy: IfNotPresent
               args:
                 - --config.file=/etc/prometheus/prometheus.yml
+                - --enable-feature=exemplar-storage
                 - --storage.tsdb.path=/prometheus
                 - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION}
                 - --storage.tsdb.min-block-duration=2h
@@ -2436,12 +2448,40 @@ objects:
             url: http://${TEMPO_NAME}:3200
             isDefault: true
             editable: false
+            correlations:
+              - type: external
+                label: OpenShift logs for this trace
+                description: Open application logs using your OpenShift permissions.
+                config:
+                  field: traceID
+                  target:
+                    url: '${CONSOLE_URL}/monitoring/logs?tenant=application&start=$$__from&end=$$__to&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%7D%20%7C%3D%20%22$$traceID%22'
             jsonData:
               httpMethod: GET
               serviceMap:
                 datasourceUid: prometheus
               tracesToLogsV2:
-                datasourceUid: ''
+                datasourceUid: application-logs
+                spanStartTimeShift: '-1m'
+                spanEndTimeShift: '1m'
+                customQuery: true
+                query: >-
+                  {kubernetes_namespace_name="${NAMESPACE}"} |= "$${__span.traceId}"
+                  | line_format `{{with fromJson (__line__)}}{{if and .kubernetes .message}}{{.message}}{{else}}{{__line__}}{{end}}{{else}}{{__line__}}{{end}}`
+              tracesToMetrics:
+                datasourceUid: prometheus
+                spanStartTimeShift: '-5m'
+                spanEndTimeShift: '5m'
+                tags:
+                  - key: service.name
+                    value: service_name
+                queries:
+                  - name: HTTP P95 latency (ms)
+                    query: 'histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_milliseconds_bucket{$$__tags}[5m])))'
+                  - name: HTTP requests per second by status
+                    query: 'sum by (http_response_status_code) (rate(http_server_request_count_total{$$__tags}[5m]))'
+                  - name: Cumulative HTTP requests by status
+                    query: 'sum by (http_response_status_code) (max without (instance) (http_server_request_count_total{$$__tags}))'
               nodeGraph:
                 enabled: true
       prometheus.yaml: |
@@ -2454,6 +2494,26 @@ objects:
             url: http://${THANOS_NAME}-query:10902
             isDefault: false
             editable: false
+            jsonData:
+              exemplarTraceIdDestinations:
+                - name: trace_id
+                  datasourceUid: tempo
+      application-logs.yaml: |
+        apiVersion: 1
+        prune: true
+        datasources:
+          - name: Application Logs
+            uid: application-logs
+            type: loki
+            access: proxy
+            url: https://$CLUSTER_LOKI_SERVICE.openshift-logging.svc:8080/api/logs/v1/application
+            editable: false
+            jsonData:
+              tlsAuthWithCACert: true
+              httpHeaderName1: Authorization
+            secureJsonData:
+              tlsCACert: $CLUSTER_METRICS_CA_CERT
+              httpHeaderValue1: Bearer $CLUSTER_LOKI_TOKEN
       # OpenShift cluster monitoring, for pod, container and deployment metrics. The SDK metrics
       # are not here; they are in the Prometheus datasource above. Port 9092 is the tenancy port:
       # it requires the namespace query parameter and injects it as a label matcher into every
@@ -2480,6 +2540,48 @@ objects:
             secureJsonData:
               tlsCACert: $CLUSTER_METRICS_CA_CERT
               httpHeaderValue1: Bearer $CLUSTER_METRICS_TOKEN
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: ${GRAFANA_NAME}-logs
+      namespace: ${NAMESPACE}
+      labels:
+        app: ${GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+        app.kubernetes.io/component: grafana-logs
+    automountServiceAccountToken: false
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: ${GRAFANA_NAME}-logs-view
+      namespace: ${NAMESPACE}
+      labels:
+        app: ${GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+        app.kubernetes.io/component: grafana-logs
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: cluster-logging-application-view
+    subjects:
+      - kind: ServiceAccount
+        name: ${GRAFANA_NAME}-logs
+        namespace: ${NAMESPACE}
+  - apiVersion: v1
+    kind: Secret
+    type: kubernetes.io/service-account-token
+    metadata:
+      name: ${GRAFANA_NAME}-logs-token
+      namespace: ${NAMESPACE}
+      annotations:
+        kubernetes.io/service-account.name: ${GRAFANA_NAME}-logs
+      labels:
+        app: ${GRAFANA_NAME}
+        component: observability
+        environment: ${ENVIRONMENT_NAME}
+        app.kubernetes.io/component: grafana-logs
   # Identity Grafana uses to query cluster monitoring. Separate from the pod's own service account
   # so the pod gains no API access. These three carry an explicit namespace so the RoleBinding and
   # the account it grants to are always in the same namespace, whatever project is current.
@@ -2654,6 +2756,13 @@ objects:
                     configMapKeyRef:
                       name: ${GRAFANA_NAME}-service-ca
                       key: service-ca.crt
+                - name: CLUSTER_LOKI_SERVICE
+                  value: ${GRAFANA_LOKI_SERVICE}
+                - name: CLUSTER_LOKI_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: ${GRAFANA_NAME}-logs-token
+                      key: token
               ports:
                 - containerPort: 3000
                   name: http

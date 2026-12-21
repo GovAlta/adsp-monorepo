@@ -7,11 +7,10 @@ import { adspId, AuditService, EventService, UnauthorizedUserError, User } from 
 import { TenantRepository } from '../repository';
 import { TenantEntity } from '../models';
 import { ProvisioningTracker } from '../provisioning';
-import { TenantCriteria, WorkspaceClientRegistrar } from '../types';
+import { TenantCriteria, TenantMetricsProvisioner, WorkspaceClientRegistrar } from '../types';
 import { NotFoundError } from '@core-services/core-common';
 import { mapTenant } from './mappers';
 import { RealmService } from '../services/realm';
-import { createkcAdminClient } from '../../keycloak';
 import { createTenant, archiveTenant } from './tenantV2';
 import { rateLimit } from 'express-rate-limit';
 
@@ -86,6 +85,7 @@ interface TenantRouterProps {
   provisioning?: ProvisioningTracker;
   creationLimitPerUser?: number;
   workspaceRegistrar?: WorkspaceClientRegistrar;
+  tenantMetrics?: TenantMetricsProvisioner;
 }
 
 const rateLimitHandler = rateLimit({
@@ -136,6 +136,7 @@ export const createTenantRouter = ({
   provisioning,
   creationLimitPerUser,
   workspaceRegistrar,
+  tenantMetrics,
 }: TenantRouterProps): Router => {
   const tenantRouter = Router();
 
@@ -214,8 +215,7 @@ export const createTenantRouter = ({
 
     try {
       logger.info(`Start to fetch ${realm} realm roles`);
-      const client = await createkcAdminClient();
-      const roles = await client.roles.find({ realm });
+      const roles = await realmService.findRealmRoles(realm);
       res.json({
         roles: roles,
       });
@@ -233,7 +233,7 @@ export const createTenantRouter = ({
       if (!entity) {
         throw new NotFoundError('tenant', `realm: ${realm}`);
       }
-      const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService);
+      const archived = await archiveTenant(entity, req.user, realmService, eventService, auditService, logger);
       res.send(mapTenant(archived));
     } catch (err) {
       next(err);
@@ -292,6 +292,7 @@ export const createTenantRouter = ({
       provisioning,
       creationLimitPerUser,
       workspaceRegistrar,
+      tenantMetrics,
     ),
   );
   tenantRouter.get('/:id', [validationMiddleware(GetTenantDto)], getTenant);

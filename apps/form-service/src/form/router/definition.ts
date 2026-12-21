@@ -3,6 +3,8 @@ import {
   AuditService,
   ConfigurationService,
   EventService,
+  hasServiceRole,
+  isAllowedTenant,
   isAllowedUser,
   TenantService,
   TokenProvider,
@@ -39,7 +41,7 @@ import { registrationReviewed, registrationSubmitted } from '../events';
 import { getFormAdminUrl } from '../formAdminUrl';
 import { FormDefinitionEntity, FormRegistrationEntity, normalizeEmail } from '../model';
 import { mapAdminFormDefinition, mapFormDefinition, mapRegistration } from '../mapper';
-import { FormRegistrationRepository } from '../repository';
+import { FormRegistrationRepository, SubmissionCountRepository } from '../repository';
 import { FormServiceRoles } from '../roles';
 import { FormDefinition, FormRegistrationCreate, Intake, RegistrationStatus } from '../types';
 import { CalendarService } from '../calendar';
@@ -116,30 +118,31 @@ async function patchConfigurationDefinition(
   }
 }
 
-export function getFormDefinitions(directory: ServiceDirectory, tokenProvider: TokenProvider): RequestHandler {
+export function getFormDefinitions(
+  directory: ServiceDirectory,
+  tokenProvider: TokenProvider,
+  submissionCountRepository: SubmissionCountRepository,
+): RequestHandler {
   return async (req, res, next) => {
     try {
       const user = req.user;
-      const tenantId = req.tenant?.id;
       const { top: topValue, after, name, createDateAfter, createDateBefore } = req.query;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin)) {
+      if (!isAllowedTenant(user, req.tenant?.id, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('access definitions', user);
       }
 
+      const tenantId = getRequiredTenantId(req);
       const configurationApiUrl = await directory.getServiceUrl(configurationApiId);
       const token = await tokenProvider.getAccessToken();
 
       const params: Record<string, string> = {
         includeActive: 'true',
+        tenantId: tenantId.toString(),
       };
 
       if (topValue) {
         params.top = topValue as string;
-      }
-
-      if (tenantId) {
-        params.tenantId = tenantId.toString();
       }
 
       if (after) {
@@ -171,23 +174,22 @@ export function getFormDefinitions(directory: ServiceDirectory, tokenProvider: T
           throw mapConfigurationError(err);
         });
 
+      const definitions = data.results.map(({ latest, active }) =>
+        active
+          ? mapAdminFormDefinition(active.configuration, active.revision, undefined, latest.created as unknown as Date)
+          : mapAdminFormDefinition(latest.configuration, latest.revision, undefined, latest.created as unknown as Date),
+      );
+      const counts = await submissionCountRepository.countSubmittedByDefinition(
+        tenantId,
+        definitions.map(({ id }) => id),
+      );
+
       res.send({
         ...data,
-        results: data.results.map(({ latest, active }) =>
-          active
-            ? mapAdminFormDefinition(
-                active.configuration,
-                active.revision,
-                undefined,
-                latest.created as unknown as Date,
-              )
-            : mapAdminFormDefinition(
-                latest.configuration,
-                latest.revision,
-                undefined,
-                latest.created as unknown as Date,
-              ),
-        ),
+        results: definitions.map((definition) => ({
+          ...definition,
+          submissionCount: counts[definition.id] ?? 0,
+        })),
       });
     } catch (err) {
       next(err);
@@ -214,10 +216,9 @@ async function getLatestFormDefinition(
   const configurationApiUrl = await directory.getServiceUrl(configurationApiId);
   const token = await tokenProvider.getAccessToken();
   const { data } = await axios
-    .get<{ latest?: { revision: number; configuration: FormDefinition } }>(
-      new URL(`v2/configuration/form-service/${encodeURIComponent(definitionId)}`, configurationApiUrl).href,
-      { headers: { Authorization: `Bearer ${token}` }, params: { tenantId: tenantId.toString() } },
-    )
+    .get<{
+      latest?: { revision: number; configuration: FormDefinition };
+    }>(new URL(`v2/configuration/form-service/${encodeURIComponent(definitionId)}`, configurationApiUrl).href, { headers: { Authorization: `Bearer ${token}` }, params: { tenantId: tenantId.toString() } })
     .catch((err) => {
       throw mapConfigurationError(err, { type: 'form definition', id: definitionId });
     });
@@ -303,7 +304,7 @@ export function createFormDefinition(
       const user = req.user;
       const tenantId = req.tenant?.id;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('create form definition', user);
       }
 
@@ -367,7 +368,7 @@ export function updateFormDefinition(directory: ServiceDirectory, tokenProvider:
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update form definition', user);
       }
 
@@ -397,7 +398,7 @@ export function patchFormDefinition(directory: ServiceDirectory, tokenProvider: 
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('patch form definition', user);
       }
 
@@ -449,7 +450,7 @@ export function deleteFormDefinition(directory: ServiceDirectory, tokenProvider:
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('delete form definition', user);
       }
 
@@ -487,7 +488,7 @@ export function updateFormDefinitionSchemas(directory: ServiceDirectory, tokenPr
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update form definition schemas', user);
       }
 
@@ -535,7 +536,7 @@ export function updateFormDefinitionRoles(directory: ServiceDirectory, tokenProv
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update form definition roles', user);
       }
 
@@ -585,7 +586,7 @@ export function patchFormDefinitionLifecycle(
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('patch form definition lifecycle', user);
       }
 
@@ -684,7 +685,7 @@ export function updateIntakeSchedule(calendarService: CalendarService): RequestH
       const { start, end, name, calendarEventId } = req.body;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('update schedule intake', user);
       }
 
@@ -721,7 +722,7 @@ export function patchFormDefinitionSubmissionActions(
       const tenantId = req.tenant?.id;
       const { definitionId } = req.params;
 
-      if (!isAllowedUser(user, tenantId, FormServiceRoles.Admin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, FormServiceRoles.Admin)) {
         throw new UnauthorizedUserError('patch form definition submission actions', user);
       }
 
@@ -791,7 +792,7 @@ const hasOnlyProperties = (allowed: string[]) => (value: unknown) => {
 };
 
 const assertAllowed = (user: User, tenantId: AdspId, roles: string | string[], operation: string): void => {
-  if (!isAllowedUser(user, tenantId, roles, true)) {
+  if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, roles)) {
     throw new UnauthorizedUserError(operation, user);
   }
 };
@@ -1119,6 +1120,7 @@ interface FormDefinitionRouterProps {
   calendarService: CalendarService;
   logger: Logger;
   registrationRepository: FormRegistrationRepository;
+  submissionCountRepository: SubmissionCountRepository;
   eventService: EventService;
   auditService: AuditService;
   notificationService: NotificationService;
@@ -1133,6 +1135,7 @@ export function createFormDefinitionRouter({
   calendarService,
   logger,
   registrationRepository,
+  submissionCountRepository,
   eventService,
   auditService,
   notificationService,
@@ -1147,7 +1150,7 @@ export function createFormDefinitionRouter({
       query('createDateAfter').optional().isISO8601(),
       query('createDateBefore').optional().isISO8601(),
     ),
-    getFormDefinitions(directory, tokenProvider),
+    getFormDefinitions(directory, tokenProvider, submissionCountRepository),
   );
   router.post(
     '/definitions',

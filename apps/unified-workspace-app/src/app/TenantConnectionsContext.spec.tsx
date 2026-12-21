@@ -25,9 +25,12 @@ const renderWith = (picked?: 'frames' | 'redirects', cookieCheckUrl?: string) =>
 beforeEach(() => {
   sessionStorage.clear();
   jest.restoreAllMocks();
-  jest
-    .spyOn(tokenHandler, 'getTokenHandlerSession')
-    .mockResolvedValue({ tenants: [{ tenantId: 'core' }, { tenantId: 't1' }] });
+  jest.spyOn(tokenHandler, 'getTokenHandlerSession').mockResolvedValue({
+    tenants: [
+      { tenantId: 'core', roles: [] },
+      { tenantId: 't1', roles: [] },
+    ],
+  });
   jest.spyOn(console, 'info').mockImplementation(() => undefined);
 });
 

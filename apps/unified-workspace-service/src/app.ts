@@ -4,7 +4,7 @@ import * as compression from 'compression';
 import { rateLimit, type Options as RateLimitOptions } from 'express-rate-limit';
 import * as helmet from 'helmet';
 import { requirePlatformAdmin, requirePlatformRole, requireSignIn } from './access';
-import { requirePlatformAdminAudited, type RecordTenantAccess } from './audit';
+import { firstTenantInBody, requirePlatformAdminAudited, type RecordTenantAccess } from './audit';
 import { createSessionRouter } from './session/router';
 import { createTenantsRouter } from './tenants/router';
 import { createMetricsRouter } from './metrics/router';
@@ -12,7 +12,7 @@ import { createAuditRouter } from './audit/router';
 import { createFeedbackRouter } from './feedback/router';
 import { createDiscoveryRouter } from './discovery/router';
 import { createAnnouncementsRouter } from './announcements/router';
-import { createFormsRouter } from './forms/router';
+import { createFormStatisticsRouter } from './formStatistics/router';
 import { createEventsRouter } from './events/router';
 import { createServicesRouter } from './services/router';
 import { createReportsRouter } from './reports/router';
@@ -56,20 +56,16 @@ export function createApp(authenticate: RequestHandler, recordAccess: RecordTena
   app.use('/api/catalogue', createCatalogueRouter());
 
   app.use('/api/metrics', requirePlatformRole, createMetricsRouter());
-  app.use(
-    '/api/audit',
-    requirePlatformAdminAudited(recordAccess, 'audit-log', 'tenant'),
-    createAuditRouter(recordAccess),
-  );
+  app.use('/api/audit', requirePlatformAdminAudited(recordAccess, 'audit-log', firstTenantInBody), createAuditRouter());
   app.use(
     '/api/feedback',
-    requirePlatformAdminAudited(recordAccess, 'feedback', 'tenantRealm'),
+    requirePlatformAdminAudited(recordAccess, 'feedback', firstTenantInBody),
     createFeedbackRouter(recordAccess),
   );
-  app.use('/api/forms', requirePlatformAdmin, createFormsRouter());
+  app.use('/api/form-statistics', requirePlatformAdmin, createFormStatisticsRouter());
   app.use(
     '/api/events',
-    requirePlatformAdminAudited(recordAccess, 'event-logs', 'tenant'),
+    requirePlatformAdminAudited(recordAccess, 'event-logs', firstTenantInBody),
     createEventsRouter(recordAccess),
   );
   app.use('/api/services/adoption', adoptionScanRateLimit);

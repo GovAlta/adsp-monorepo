@@ -34,9 +34,7 @@ export interface TenantReaderRole {
   role: string;
 }
 
-export const AUDIT_READER: TenantReaderRole = { service: 'audit-service', role: 'audit-reader' };
 export const VALUE_READER: TenantReaderRole = { service: 'value-service', role: 'value-reader' };
-export const FEEDBACK_READER: TenantReaderRole = { service: 'feedback-service', role: 'feedback-reader' };
 export const FORM_ADMIN: TenantReaderRole = { service: 'form-service', role: 'form-admin' };
 
 export interface TenantScope {

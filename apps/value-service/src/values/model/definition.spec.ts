@@ -94,6 +94,24 @@ describe('ValueDefinitionEntity', () => {
         UnauthorizedUserError
       );
     });
+
+    it('can read values for proxy-authorized user without roles', async () => {
+      const entity = new ValueDefinitionEntity(namespace, {
+        name: 'test-value',
+        description: null,
+        type: null,
+        jsonSchema: {},
+      });
+
+      const page = {};
+      repositoryMock.readValues.mockResolvedValueOnce({ results: [], page });
+      const results = await entity.readValues(
+        { tenantId, id: 'tester', roles: [], isProxyAuthorized: true } as User,
+        tenantId,
+        10
+      );
+      expect(results).toMatchObject({ page });
+    });
   });
 
   describe('prepareValue', () => {

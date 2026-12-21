@@ -13,6 +13,8 @@ const workspaceLinks: WorkspaceLinks = {
   environment: 'adsp-dev',
   tenantAdminUrl: 'https://adsp-dev.gov.ab.ca',
   subscriberAppUrl: 'https://subscriber.example.ca',
+  formAdminUrl: 'https://form-admin.example.ca',
+  formAppUrl: 'https://form.example.ca',
   groups: [
     { id: 'apps', label: 'Apps', icon: '', links: [{ label: 'Task', href: 'https://task.example.ca' }] },
     {

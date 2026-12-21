@@ -43,6 +43,11 @@ describe('visibleSections', () => {
     expect(hashes(visibleSections(session))).not.toContain('adoption');
   });
 
+  test('hides form statistics from users without a platform role, and shows it to operators', () => {
+    expect(hashes(visibleSections(session))).not.toContain('forms');
+    expect(hashes(visibleSections({ ...session, platformRole: 'operator' }))).toContain('forms');
+  });
+
   test('lists service adoption under operations', () => {
     expect(WORKSPACE_SECTIONS.find((section) => section.hash === 'adoption')).toMatchObject({
       group: 'operations',
@@ -56,6 +61,14 @@ describe('visibleSections', () => {
       access: 'user',
       label: 'Services',
     });
+  });
+
+  test('labels the tenants section Tenants for platform users and My Tenants for everyone else', () => {
+    const labelOf = (sections: { hash: string; label: string }[]) => sections.find((s) => s.hash === 'tenants')?.label;
+
+    expect(labelOf(visibleSections(session))).toBe('My Tenants');
+    expect(labelOf(visibleSections({ ...session, platformRole: 'operator' }))).toBe('Tenants');
+    expect(labelOf(visibleSections({ ...session, platformRole: 'admin' }))).toBe('Tenants');
   });
 
   test('gives every section an access rule and a group', () => {

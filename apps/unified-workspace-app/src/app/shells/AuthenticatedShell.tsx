@@ -9,7 +9,7 @@ import { AuditLog } from '../views/AuditLog';
 import { Catalogue } from '../views/Catalogue';
 import { EventLogs } from '../views/EventLogs';
 import { Feedback } from '../views/Feedback';
-import { FormAdmin } from '../views/FormAdmin';
+import { FormStatistics } from '../views/FormStatistics';
 import { MyTenants } from '../views/MyTenants';
 import { NotFound } from '../views/NotFound';
 import { Overview } from '../views/Overview';
@@ -32,7 +32,7 @@ const VIEWS: Record<string, (session: SessionResponse) => ReactNode> = {
   adoption: (session) => <Services session={session} />,
   announcements: (session) => <Announcements session={session} />,
   subscriptions: (session) => <Subscriptions session={session} />,
-  forms: (session) => <FormAdmin session={session} />,
+  forms: (session) => <FormStatistics session={session} />,
   events: (session) => <EventLogs session={session} />,
   audit: (session) => <AuditLog session={session} />,
   reports: (session) => <Reports session={session} />,

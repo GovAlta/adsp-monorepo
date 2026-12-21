@@ -19,3 +19,7 @@ export interface OutstandingDraftRepository {
    */
   countOutstandingDrafts(inactiveBefore: Date): Promise<OutstandingDraftCount[]>;
 }
+
+export interface SubmissionCountRepository {
+  countSubmittedByDefinition(tenantId: AdspId, definitionIds: string[]): Promise<Record<string, number>>;
+}

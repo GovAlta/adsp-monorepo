@@ -62,6 +62,10 @@ button {
 .workspace__nav goa-side-menu-heading {
   text-transform: uppercase;
 }
+.workspace__nav goa-side-menu > a[data-section],
+.workspace__nav goa-side-menu > a.workspace__nav-signout {
+  align-items: center;
+}
 .workspace__content {
   flex: 1;
   min-width: 0;
@@ -377,9 +381,25 @@ button {
   align-items: flex-end;
   gap: var(--goa-space-m);
 }
+/* Labelled fields line up by their tops, so an error under one field grows its row without moving the others. */
+.filter-bar--fields {
+  align-items: flex-start;
+}
+/* GoA's date picker sits its box on a text line inside its shadow DOM, 7px below where a dropdown's box starts. */
+.filter-bar--fields goa-date-picker {
+  display: block;
+  margin-top: -7px;
+}
 .filter-bar__search {
   flex: 1 1 16rem;
   min-width: 0;
+}
+/* The Filter button lines up with the field boxes: below GoA's 38px label, centred on its 56px box. */
+.filter-bar__action {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  margin-top: 38px;
 }
 .tab-filter-bar {
   margin-bottom: var(--goa-space-l);
@@ -392,6 +412,55 @@ button {
 }
 .table-scroll {
   overflow-x: auto;
+}
+.form-statistics__menu {
+  text-align: right;
+  white-space: nowrap;
+}
+.form-statistics__menu-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--goa-space-2xs);
+  min-width: 0;
+}
+.form-statistics__table td {
+  vertical-align: middle;
+}
+.form-statistics__description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: var(--goa-space-3xs);
+  font-size: var(--goa-font-size-2);
+  color: var(--goa-color-text-secondary);
+}
+.form-statistics__table th:first-child {
+  width: 22%;
+}
+.form-statistics__table th:nth-child(2) {
+  width: 28%;
+}
+.page-header__actions:has(.form-statistics__filters) {
+  flex: 0 1 46rem;
+}
+.form-statistics__filters {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.form-statistics__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--goa-space-m);
+}
+.form-statistics__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--goa-space-xs);
 }
 .load-state__retry {
   margin-top: var(--goa-space-s);
@@ -584,36 +653,12 @@ button {
   margin-top: auto;
   padding-top: var(--goa-space-xs);
 }
-.tenants-other {
-  margin-top: var(--goa-space-l);
+.tenants-ownership {
+  margin-bottom: var(--goa-space-m);
 }
-.tenants-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--goa-space-s);
-}
-.tenants-list__item {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--goa-space-m);
-}
-.tenants-list__header {
-  display: flex;
-  align-items: center;
-  gap: var(--goa-space-s);
-  flex: 1 1 12rem;
-}
-.tenants-list__fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--goa-space-l);
-}
-.tenants-list__field {
-  min-width: 10rem;
-}
-.tenants-list__actions {
-  margin-left: auto;
+.type-id {
+  font-family: monospace;
+  font-size: var(--goa-font-size-2);
 }
 .tenant-roles {
   display: flex;

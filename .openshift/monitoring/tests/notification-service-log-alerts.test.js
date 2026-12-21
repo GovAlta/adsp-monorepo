@@ -2,12 +2,13 @@ const assert = require('node:assert/strict');
 const { existsSync, readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { join } = require('node:path');
+const { assertApplicationPipeline, evaluateFixture, testStructuredLogs } = require('./log-alert-fixtures');
 
 // These tests exercise the expressions in the deployable rule; they are local JavaScript fixture
 // checks and do not prove Loki RE2 parsing, LogQL execution, Ruler evaluation or notification.
 const rulePath = join(__dirname, '..', 'rules', 'notification-service.yaml');
 const proposalPath = join(__dirname, '..', 'proposals', 'notification-service.yaml');
-const template = readFileSync(rulePath, 'utf8');
+const template = readFileSync(rulePath, 'utf8').replaceAll('\r\n', '\n');
 
 function getRuleBlock(alertName) {
   const startMarker = `            - alert: ${alertName}\n`;
@@ -35,22 +36,10 @@ function getPrefixRegex(alertName) {
   return new RegExp(match[1].replaceAll('[[:space:]]', '\\s'));
 }
 
-function evaluateFixture(serialized, regex) {
-  let parsed;
-  try {
-    parsed = JSON.parse(serialized);
-  } catch (_err) {
-    return { jsonError: true, matches: false };
-  }
-
-  return {
-    jsonError: false,
-    matches: typeof parsed.message === 'string' && regex.test(parsed.message),
-  };
-}
-
 const errorRegex = getPrefixRegex('ADSPLogError');
 const criticalRegex = getPrefixRegex('ADSPLogCritical');
+
+testStructuredLogs(errorRegex, criticalRegex);
 
 const fixtures = [
   ['plain Error', { message: 'error: Email configuration is not ready.' }, true, false],
@@ -93,9 +82,7 @@ test('Notification Service: expressions preserve the reviewed pipeline, aggregat
     assert.match(expression, /sum by \(kubernetes_pod_name, kubernetes_container_name\)/);
     assert.match(expression, /kubernetes_namespace_name="\$\{NAMESPACE\}"/);
     assert.match(expression, /kubernetes_container_name="notification-service"/);
-    assert.match(expression, /\| json app_message="message"/);
-    assert.match(expression, /\| __error__=""/);
-    assert.match(expression, /\| line_format "\{\{\.app_message\}\}"/);
+    assertApplicationPipeline(expression);
     assert.match(expression, /\) > 0/);
   }
 
@@ -145,7 +132,7 @@ test('Notification Service: deployable rule preserves routing labels and actiona
 });
 
 test('Notification Service: rule is deployable and no proposal copy exists', () => {
-  assert.match(rulePath, /\/rules\/notification-service\.yaml$/);
+  assert.match(rulePath, /[\\/]rules[\\/]notification-service\.yaml$/);
   assert.equal(existsSync(proposalPath), false);
 
   const runbookUrls = [...template.matchAll(/^\s+runbook_url:\s+(\S+)$/gm)].map((match) => match[1]);

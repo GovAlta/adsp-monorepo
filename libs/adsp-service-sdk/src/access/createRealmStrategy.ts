@@ -5,6 +5,8 @@ import { ExtractJwt, JwtFromRequestFunction, Strategy as JwtStrategy, VerifyCall
 import type { Logger } from 'winston';
 import { Tenant, TenantService } from '../tenant';
 import { AdspId, assertAdspId } from '../utils';
+import { hasAudience } from './audience';
+import { createProxyAuthorizationReader } from './proxyAuthorization';
 import { resolveRoles } from './resolveRoles';
 
 export interface AccessStrategyOptions {
@@ -37,7 +39,21 @@ export const createRealmStrategy = async ({
   ]);
 
   const tenant: Tenant = realm !== 'core' ? await tenantService.getTenantByRealm(realm) : null;
-  const verifyCallback: VerifyCallbackWithRequest = (req, payload, done) => {
+  const isProxyAuthorized = createProxyAuthorizationReader();
+  const verifyCallback: VerifyCallbackWithRequest = async (req, payload, done) => {
+    let proxyAuthorized: boolean;
+    try {
+      proxyAuthorized = await isProxyAuthorized(req);
+    } catch (err) {
+      done(err);
+      return;
+    }
+    // The users of a registered application hold no roles of this service, so their tokens have no audience for it.
+    if (!ignoreServiceAud && !proxyAuthorized && !hasAudience(payload, serviceAud)) {
+      done(null, false);
+      return;
+    }
+
     const bearer = extractToken(req);
     const user: Express.User = {
       id: payload.sub,
@@ -46,6 +62,7 @@ export const createRealmStrategy = async ({
       roles: resolveRoles(serviceAud, payload),
       tenantId: tenant?.id,
       isCore: realm === 'core',
+      isProxyAuthorized: proxyAuthorized,
       token: {
         ...payload,
         bearer,
@@ -76,7 +93,6 @@ export const createRealmStrategy = async ({
         }
       },
       passReqToCallback: true,
-      audience: !ignoreServiceAud ? serviceAud : null,
       issuer: realmIss,
     },
     verifyCallback

@@ -43,6 +43,7 @@ describe('form routers documented behaviour', () => {
   const configurationServiceMock = { clearCached: jest.fn() };
   const formRepositoryMock = { find: jest.fn(), get: jest.fn(), save: jest.fn(), delete: jest.fn() };
   const submissionRepositoryMock = { find: jest.fn(), get: jest.fn(), save: jest.fn(), delete: jest.fn() };
+  const submissionCountRepositoryMock = { countSubmittedByDefinition: jest.fn().mockResolvedValue({}) };
   const registrationRepositoryMock = {
     get: jest.fn(),
     getLatestByEmail: jest.fn(),
@@ -184,6 +185,7 @@ describe('form routers documented behaviour', () => {
         calendarService: calendarService as never,
         logger: loggerMock,
         registrationRepository: registrationRepositoryMock,
+        submissionCountRepository: submissionCountRepositoryMock,
         eventService: eventServiceMock,
         auditService: {
           record: jest.fn().mockResolvedValue({ status: 'recorded', eventId: 'event' }),

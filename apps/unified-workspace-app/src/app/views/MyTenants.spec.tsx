@@ -34,6 +34,8 @@ describe('MyTenants', () => {
       environment: 'adsp-dev',
       tenantAdminUrl: null,
       subscriberAppUrl: null,
+      formAdminUrl: null,
+      formAppUrl: null,
       groups: [],
     });
   });
@@ -58,7 +60,7 @@ describe('MyTenants', () => {
   });
 
   test('shows platform users the tenants they are not a member of under Other Tenants', async () => {
-    await renderMyTenants(
+    const { container } = await renderMyTenants(
       { platformRole: 'operator' },
       {
         tenants: [
@@ -69,9 +71,53 @@ describe('MyTenants', () => {
       },
     );
 
-    expect(screen.getByText('Other Tenants')).toBeTruthy();
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.queryByText('Gamma')).toBeNull();
+
+    const other = Array.from(container.querySelectorAll('goa-button')).find(
+      (b) => b.textContent === 'Other Tenants (1)',
+    );
+    fireEvent(other as Element, new CustomEvent('_click'));
+
     expect(screen.getByText('Gamma')).toBeTruthy();
-    expect(screen.queryByText(/Only visible to Platform Admins and Operators/)).toBeNull();
+    expect(screen.queryByText('Alpha')).toBeNull();
+  });
+
+  test('counts the tabs for the selected group when switching to Other Tenants', async () => {
+    const { container } = await renderMyTenants(
+      { platformRole: 'admin' },
+      {
+        tenants: [
+          { id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin },
+          { id: 't3', name: 'Gamma', realm: 'gamma', status: 'active', roles: null },
+          { id: 't4', name: 'Delta', realm: 'delta', status: 'deleted', roles: null },
+        ],
+        membershipsAvailable: true,
+      },
+    );
+    const headings = () => Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'));
+
+    expect(headings()).toEqual(['Active (1)', 'Inactive (0)', 'Deleted (0)']);
+
+    const other = Array.from(container.querySelectorAll('goa-button')).find(
+      (b) => b.textContent === 'Other Tenants (2)',
+    );
+    fireEvent(other as Element, new CustomEvent('_click'));
+
+    expect(headings()).toEqual(['Active (1)', 'Inactive (0)', 'Deleted (1)']);
+    expect(screen.getByText('Gamma')).toBeTruthy();
+  });
+
+  test('only offers the My Tenants / Other Tenants switch to platform users', async () => {
+    const { container } = await renderMyTenants(
+      {},
+      {
+        tenants: [{ id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin }],
+        membershipsAvailable: true,
+      },
+    );
+
+    expect(container.querySelector('goa-button-group')).toBeNull();
   });
 
   test('says when memberships could not be loaded instead of showing no tenants', async () => {
@@ -87,13 +133,14 @@ describe('MyTenants', () => {
     expect(screen.getByText(/You aren't a member of any tenant yet/)).toBeTruthy();
   });
 
-  test('lists inactive tenants under the Inactive tab', async () => {
+  test('separates inactive and deleted tenants into their own tabs', async () => {
     const { container } = await renderMyTenants(
       {},
       {
         tenants: [
           { id: 't1', name: 'Alpha', realm: 'alpha', status: 'active', roles: tenantAdmin },
           { id: 't2', name: 'Deleted Co', realm: 'deleted-co', status: 'deleted', roles: tenantAdmin },
+          { id: 't3', name: 'Paused Co', realm: 'paused-co', status: 'inactive', roles: tenantAdmin },
         ],
         membershipsAvailable: true,
       },
@@ -102,8 +149,15 @@ describe('MyTenants', () => {
     expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
       'Active (1)',
       'Inactive (1)',
+      'Deleted (1)',
     ]);
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.queryByText('Deleted Co')).toBeNull();
+
+    fireEvent(container.querySelector('goa-tabs') as Element, new CustomEvent('_change', { detail: { tab: 3 } }));
+
     expect(screen.getByText('Deleted Co')).toBeTruthy();
+    expect(screen.queryByText('Paused Co')).toBeNull();
   });
 
   test('filters tenants by name or realm', async () => {
@@ -163,10 +217,11 @@ describe('MyTenants', () => {
       new CustomEvent('_change', { detail: { name: 'search', value: 'alpha' } }),
     );
 
-    expect(screen.getByText('3 tenants · 2 active · 1 inactive')).toBeTruthy();
+    expect(screen.getByText('3 tenants · 2 active · 0 inactive · 1 deleted')).toBeTruthy();
     expect(Array.from(container.querySelectorAll('goa-tab')).map((tab) => tab.getAttribute('heading'))).toEqual([
       'Active (2)',
-      'Inactive (1)',
+      'Inactive (0)',
+      'Deleted (1)',
     ]);
   });
 

@@ -13,8 +13,8 @@ const nonAdminSession = { platformRole: 'none' } as SessionResponse;
 const adminSession = { platformRole: 'admin' } as SessionResponse;
 
 const tenants = [
-  { id: 'urn:t1', name: 'Health Link Alberta', roles: ['tenant-admin'] },
-  { id: 'urn:t2', name: 'Land Titles', roles: ['tenant-admin'] },
+  { id: 'urn:t1', name: 'Health Link Alberta', realm: 'realm-health', roles: ['tenant-admin'] },
+  { id: 'urn:t2', name: 'Land Titles', realm: 'realm-land', roles: ['tenant-admin'] },
 ];
 
 const subscriberResponses: Record<string, { id: string; subscriptions: unknown[] }> = {
@@ -121,6 +121,8 @@ describe('Subscriptions', () => {
       environment: 'adsp-dev',
       tenantAdminUrl: null,
       subscriberAppUrl: 'https://subscriber.example.ca',
+      formAdminUrl: null,
+      formAppUrl: null,
       groups: [],
     });
   });
@@ -139,6 +141,13 @@ describe('Subscriptions', () => {
     expect(tab.getByText('form-status')).toBeTruthy();
     expect(tab.getByText('Payment received')).toBeTruthy();
     expect(tab.getByText('payment')).toBeTruthy();
+  });
+
+  test('shows the realm ID under the tenant name', async () => {
+    const { container } = await renderSubscriptions();
+
+    expect(allSubscriptionsTab(container).getAllByText('realm-health').length).toBe(2);
+    expect(allSubscriptionsTab(container).getByText('realm-land')).toBeTruthy();
   });
 
   test('shows Total Subscriptions, Tenants and Channels stats for the My Subscriptions tab', async () => {
@@ -177,23 +186,28 @@ describe('Subscriptions', () => {
     expect(tenantFetch).not.toHaveBeenCalledWith('urn:t2', expect.anything(), expect.anything());
   });
 
-  test('opens the subscriber app for that subscriber when Manage is clicked', async () => {
+  test('opens the tenant subscriptions page in the subscriber app when Manage is clicked', async () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
     const { container } = await renderSubscriptions();
 
     fireEvent(allSubscriptionsTab(container).getAllByText('Manage')[0], new CustomEvent('_click'));
 
     expect(open).toHaveBeenCalledWith(
-      'https://subscriber.example.ca/2ef492af-0a16-470b-9ea5-c8bfa7b08a7c',
+      'https://subscriber.example.ca/subscriptions/realm-health',
       '_blank',
       'noopener,noreferrer',
     );
   });
 
   test('hides the Manage button when the subscriber app URL is unknown', async () => {
-    jest
-      .mocked(useLinks)
-      .mockReturnValue({ environment: null, tenantAdminUrl: null, subscriberAppUrl: null, groups: [] });
+    jest.mocked(useLinks).mockReturnValue({
+      environment: null,
+      tenantAdminUrl: null,
+      subscriberAppUrl: null,
+      formAdminUrl: null,
+      formAppUrl: null,
+      groups: [],
+    });
     const { container } = await renderSubscriptions();
 
     expect(container.querySelector('goa-button')).toBeNull();
@@ -278,6 +292,23 @@ describe('Subscriptions', () => {
     expect(allSubscriptionsTab(container).getByText('You have no active subscriptions')).toBeTruthy();
   });
 
+  test('says the user has no access, not that there are no subscriptions, when they belong to no tenant', async () => {
+    const { container } = await renderSubscriptions({ memberTenants: [], states: {} });
+
+    const tab = allSubscriptionsTab(container);
+    expect(tab.getByText("You don't have access to Subscriptions")).toBeTruthy();
+    expect(tab.queryByText('You have no active subscriptions')).toBeNull();
+  });
+
+  test('says the user has no access in the All Subscriptions tab when they belong to no tenant', async () => {
+    const { container } = await renderSubscriptions({ memberTenants: [], states: {} });
+    await goToTab(container, 2, 1);
+
+    const tab = byTenantTab(container);
+    expect(tab.getByText("You don't have access to Subscriptions")).toBeTruthy();
+    expect(tab.queryByText('No subscription types available')).toBeNull();
+  });
+
   test('warns when tenant memberships are unavailable, instead of saying there are no subscriptions', async () => {
     await renderSubscriptions({ membershipsAvailable: false, memberTenants: [], states: {} });
 
@@ -303,7 +334,7 @@ describe('Subscriptions', () => {
 
   test('shows a failure callout for every failed tenant in a mix of success, 404 and failure', async () => {
     const { container } = await renderSubscriptions({
-      memberTenants: [...tenants, { id: 'urn:t3', name: 'Third', roles: ['tenant-admin'] }],
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Third', realm: 'realm-third', roles: ['tenant-admin'] }],
       states: { 'urn:t1': 'connected', 'urn:t2': 'connected', 'urn:t3': 'connected' },
       statuses: { 'urn:t2': 404, 'urn:t3': 500 },
       types: { ...typeResponses, 'urn:t3': [] },
@@ -369,7 +400,10 @@ describe('Subscriptions', () => {
 
   test('lists every tenant the caller belongs to in the All Subscriptions dropdown, including ones not connected', async () => {
     const { container } = await renderSubscriptions({
-      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: ['tenant-admin'] }],
+      memberTenants: [
+        ...tenants,
+        { id: 'urn:t3', name: 'Access Service', realm: 'realm-access', roles: ['tenant-admin'] },
+      ],
       states: { 'urn:t1': 'connected', 'urn:t2': 'connected' },
     });
     await goToTab(container, 2, 1);
@@ -478,7 +512,7 @@ describe('Subscriptions', () => {
   test('lists notification types for every tenant, including ones the admin is not a member of', async () => {
     const { container } = await renderSubscriptions({
       session: adminSession,
-      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: null }],
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', realm: 'realm-access', roles: null }],
       allTypes: {
         'urn:t1': [{ id: 'health-check', name: 'Application health check', channels: ['email'] }],
         'urn:t3': [{ id: 'custom-type', name: 'Custom Access Notice', channels: ['sms'] }],
@@ -495,7 +529,7 @@ describe('Subscriptions', () => {
   test('marks a type shared by most tenants as Core and one held by a single tenant as Custom', async () => {
     const { container } = await renderSubscriptions({
       session: adminSession,
-      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', roles: null }],
+      memberTenants: [...tenants, { id: 'urn:t3', name: 'Access Service', realm: 'realm-access', roles: null }],
       allTypes: {
         'urn:t1': [
           { id: 'health-check', name: 'Application health check', channels: ['email'] },

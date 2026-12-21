@@ -59,7 +59,10 @@ async function fetchAdoptionData(): Promise<AdoptionCache> {
     tenants.map(async (t) => {
       const urn = encodeURIComponent(t.id);
       const [form, file, notification, configuration, event, status, feedback] = await Promise.all([
-        checkService(`${serviceUrl('form-service:v1')}/forms?tenantId=${urn}&top=1`, token),
+        checkService(
+          `${serviceUrl('configuration-service')}/configuration/v2/configuration/form-service?tenantId=${urn}&top=1`,
+          token,
+        ),
         checkService(`${serviceUrl('file-service')}/file/v1/types?tenantId=${urn}&top=1`, token),
         checkService(`${serviceUrl('notification-service:v1')}/types?tenantId=${urn}&top=1`, token),
         checkService(`${serviceUrl('configuration-service')}/configuration/v2/configuration?tenantId=${urn}&top=1`, token),

@@ -33,6 +33,7 @@ import {
   ProvisioningTracker,
   createWorkspaceClientRegistrar,
   createTenantInfoGauge,
+  createTenantMetricsProvisioner,
 } from './tenant';
 import {
   createKeycloakInitialAccessTokens,
@@ -44,6 +45,7 @@ import {
   applyRotationMiddleware,
   ClientSecretRotationRoles,
   scheduleCoreClientSecretRotationJob,
+  getCoreClientSecretRotationRealmAllowlist,
   createCoreClientSecretRotationFactory,
   createRotationKeycloakFactory,
   createRealmSettingsStore,
@@ -176,6 +178,7 @@ async function initializeApp() {
       clientId: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID,
       scopePrefix: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX,
     },
+    realmAdminScoped: environment.KEYCLOAK_TENANT_REALM_ADMIN_SCOPED_ENABLED,
   });
   const membershipReader = environment.TENANT_MEMBERSHIP_READER_CLIENT_SECRET
     ? createKeycloakMembershipReader({
@@ -200,6 +203,9 @@ async function initializeApp() {
           }),
         })
       : undefined;
+  const tenantMetrics = environment.TENANT_METRICS_GATEWAY_URL
+    ? createTenantMetricsProvisioner({ gatewayUrl: environment.TENANT_METRICS_GATEWAY_URL, tokenProvider })
+    : undefined;
   applyTenantMiddleware(app, {
     ...repositories,
     logger,
@@ -214,6 +220,7 @@ async function initializeApp() {
       .filter(Boolean),
     creationLimitPerUser: environment.TENANT_CREATION_LIMIT_PER_USER,
     workspaceRegistrar,
+    tenantMetrics,
   });
 
   const rotationLinks = {
@@ -243,7 +250,7 @@ async function initializeApp() {
       context: 'tenant-management-api',
     });
   }
-  applyCatalogueMiddleware(app, { logger, directory, tokenProvider });
+  applyCatalogueMiddleware(app, { logger, directory, tokenProvider, tenantRepository: repositories.tenantRepository });
   applyRegistrationMiddleware(app, {
     logger,
     directory,
@@ -288,6 +295,7 @@ async function initializeApp() {
       ),
       cron: environment.BROKER_SECRET_ROTATION_JOB_SCHEDULE,
       maxAgeDays: environment.BROKER_SECRET_ROTATION_MAX_AGE_DAYS,
+      realmAllowlist: getCoreClientSecretRotationRealmAllowlist(environment.KEYCLOAK_ROOT_URL),
     });
   }
 

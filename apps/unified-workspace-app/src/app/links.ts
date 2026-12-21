@@ -16,10 +16,19 @@ export interface WorkspaceLinks {
   environment: string | null;
   tenantAdminUrl: string | null;
   subscriberAppUrl: string | null;
+  formAdminUrl: string | null;
+  formAppUrl: string | null;
   groups: LinkGroup[];
 }
 
-const NO_LINKS: WorkspaceLinks = { environment: null, tenantAdminUrl: null, subscriberAppUrl: null, groups: [] };
+const NO_LINKS: WorkspaceLinks = {
+  environment: null,
+  tenantAdminUrl: null,
+  subscriberAppUrl: null,
+  formAdminUrl: null,
+  formAppUrl: null,
+  groups: [],
+};
 
 let request: Promise<WorkspaceLinks> | null = null;
 

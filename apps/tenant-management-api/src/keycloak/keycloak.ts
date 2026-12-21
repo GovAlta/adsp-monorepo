@@ -19,6 +19,7 @@ import {
   createAdspCliCiClientConfig,
   createAdspCliPublicClientConfig,
   createAdspMcpPublicClientConfig,
+  createFormAppClientConfigs,
   createApiAppPublicClientConfig,
   createPlatformServiceConfig,
   createSubscriberAppPublicClientConfig,
@@ -31,9 +32,12 @@ import {
   TENANT_METRICS_GATEWAY_SERVICE_CLIENT,
 } from './configuration';
 import { IdentityProviderResponse } from './type';
+import { ScopeDefinition, ScopedClientFactory, ScopeManager } from './realm-scope';
 
 const LOG_CONTEXT = { context: 'RealmService' };
 export const DEFAULT_IDP_NAME = 'goa-ad';
+// Predefined scope in tenant-realm-admin-scopes.ts with every role of the tenant realm.
+const REALM_SCOPE = 'realm-{realm}-all';
 
 // Services whose client and roles every new realm gets, even though the service doesn't register them.
 const BUILT_IN_SERVICE_CLIENTS: ServiceClient[] = [TENANT_METRICS_GATEWAY_SERVICE_CLIENT];
@@ -47,11 +51,24 @@ function withBuiltInServiceClients(registeredClients: ServiceClient[]): ServiceC
   ];
 }
 
+// Keycloak admin client errors carry the response body, which usually says why a call failed.
+function describeError(err: { message?: string; responseData?: unknown }): string {
+  return `${err?.message}${err?.responseData ? ` — KC: ${JSON.stringify(err.responseData)}` : ''}`;
+}
+
 // A master realm service account that gets a `<scopePrefix><realm>` scope for each new realm.
 interface RealmScopeClient {
   clientId: string;
   scopePrefix: string;
   createAdminClient?: () => Promise<KeycloakAdminClient>;
+}
+
+// Per-realm scopes of the tenant realm admin; with them, realm operations use a token for that realm only.
+export interface TenantAdminScope {
+  clients: ScopedClientFactory;
+  scopes: ScopeManager;
+  definitionsFor: (scopeNames: string[], realm: string) => ScopeDefinition[];
+  allDefinitionsFor: (realm: string) => ScopeDefinition[];
 }
 
 export class KeycloakRealmServiceImpl implements RealmService {
@@ -67,10 +84,43 @@ export class KeycloakRealmServiceImpl implements RealmService {
     private membershipReader?: RealmScopeClient,
     // The service account that creates initial access tokens for registering the workspace client; scopes as above.
     private workspaceRegistrar?: RealmScopeClient,
+    private tenantAdminScope?: TenantAdminScope,
   ) {}
+
+  // The management realm is covered by the tenant realm admin's default scope.
+  private async realmAdminClient(realm: string, ...scopeNames: string[]): Promise<KeycloakAdminClient> {
+    if (!this.tenantAdminScope || realm === this.managementRealm) {
+      return this.createAdminClient();
+    }
+    return this.tenantAdminScope.clients.withScopes(...this.tenantAdminScope.definitionsFor(scopeNames, realm));
+  }
+
+  private async removeTenantAdminScopes(realm: string): Promise<void> {
+    if (!this.tenantAdminScope) {
+      return;
+    }
+    try {
+      await this.tenantAdminScope.scopes.remove(...this.tenantAdminScope.allDefinitionsFor(realm));
+    } catch (err) {
+      this.logger.warn(`Failed to delete the scopes of realm '${realm}': ${err}`, LOG_CONTEXT);
+    }
+  }
 
   private brokerClientName(realm: string): string {
     return `broker-${realm}`;
+  }
+
+  // Realm operations take many Keycloak calls; the log names the one that failed, then the error is passed on as is.
+  private async runStep<T>(operation: string, realm: string, step: string, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (err) {
+      this.logger.error(
+        `Failed to ${operation} realm '${realm}' at step '${step}': ${describeError(err)}`,
+        LOG_CONTEXT,
+      );
+      throw err;
+    }
   }
 
   private async createTenantAdminComposite(
@@ -572,6 +622,8 @@ export class KeycloakRealmServiceImpl implements RealmService {
     { name, realm, adminEmail }: Omit<Tenant, 'id'>,
   ): Promise<void> {
     this.logger.info(`Creating realm '${realm}' for tenant '${name}'...`, LOG_CONTEXT);
+    const step = <T>(description: string, action: () => Promise<T>) =>
+      this.runStep('create', realm, description, action);
     const serviceClients = withBuiltInServiceClients(registeredClients);
     const brokerClientSecret = uuidv4();
     const tenantPublicClientId = uuidv4();
@@ -582,8 +634,10 @@ export class KeycloakRealmServiceImpl implements RealmService {
     const adspMcpPublicClientId = uuidv4();
     const brokerClient = this.brokerClientName(realm);
 
-    let client = await this.createAdminClient();
-    await this.createBrokerClient(client, realm, brokerClientSecret, brokerClient);
+    let client = await step('get admin client', () => this.createAdminClient());
+    await step('create IdP broker client', () =>
+      this.createBrokerClient(client, realm, brokerClientSecret, brokerClient),
+    );
 
     this.logger.debug(`Creating realm '${realm}' with base configuration...`, LOG_CONTEXT);
     const publicClientConfig = createWebappClientConfig(tenantPublicClientId);
@@ -592,6 +646,14 @@ export class KeycloakRealmServiceImpl implements RealmService {
     const adspCliPublicClientConfig = createAdspCliPublicClientConfig(adspCliPublicClientId);
     const adspCliCiClientConfig = createAdspCliCiClientConfig(adspCliCiClientId);
     const adspMcpPublicClientConfig = createAdspMcpPublicClientConfig(adspMcpPublicClientId);
+    const formAppClients = createFormAppClientConfigs();
+    if (formAppClients.missingHosts.length) {
+      this.logger.warn(
+        `Realm '${realm}' gets no client for ${formAppClients.missingHosts.join(', ')}, because the setting is empty. ` +
+          'Set it, then run tools/keycloak/backfill-form-app-clients.mjs.',
+        LOG_CONTEXT,
+      );
+    }
 
     const clients = serviceClients.map((registeredClient) =>
       createPlatformServiceConfig(registeredClient.serviceId, ...registeredClient.roles),
@@ -611,6 +673,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
         adspCliPublicClientConfig,
         adspCliCiClientConfig,
         adspMcpPublicClientConfig,
+        ...formAppClients.clients,
         ...clients.map((c) => c.client),
       ],
       roles: {
@@ -625,70 +688,87 @@ export class KeycloakRealmServiceImpl implements RealmService {
 
     this.logger.debug(`New realm configuration: ${util.inspect(realmConfig)}`, LOG_CONTEXT);
 
-    await client.realms.create(realmConfig);
+    await step('create realm with base configuration', () => client.realms.create(realmConfig));
     this.logger.info(`Created realm '${realm}' with base configuration.`, LOG_CONTEXT);
 
     // Re-authenticate the admin client. This is necessary because the original access token does not include access
     // to the new realm that was just created.
-    client = await this.createAdminClient();
+    if (this.tenantAdminScope) {
+      await step('create realm admin scope', async () => {
+        for (const definition of this.tenantAdminScope.definitionsFor([REALM_SCOPE], realm)) {
+          await this.tenantAdminScope.scopes.ensure(definition);
+        }
+      });
+    }
+    client = await step('get realm admin client', () => this.realmAdminClient(realm, REALM_SCOPE));
 
     // Find the tenant admin role
-    const tenantServiceClient = (
-      await client.clients.find({
-        realm,
-        clientId: 'urn:ads:platform:tenant-service',
-      })
-    )[0];
+    const tenantServiceClient = await step('find tenant service client', async () => {
+      const [found] = await client.clients.find({ realm, clientId: 'urn:ads:platform:tenant-service' });
+      return found;
+    });
     this.logger.debug(`Found tenant service client: ${tenantServiceClient?.id}`, LOG_CONTEXT);
 
-    const tenantAdminRole = await client.clients.findRole({
-      realm,
-      id: tenantServiceClient.id,
-      roleName: TenantServiceRoles.TenantAdmin,
-    });
+    const tenantAdminRole = await step('find tenant admin role', () =>
+      client.clients.findRole({
+        realm,
+        id: tenantServiceClient.id,
+        roleName: TenantServiceRoles.TenantAdmin,
+      }),
+    );
     this.logger.debug(`Found tenant service client admin role: ${tenantAdminRole?.id}`, LOG_CONTEXT);
 
-    await this.createAdspCliAdminScope(client, realm);
-    await this.createTenantAdminComposite(client, serviceClients, realm, tenantAdminRole);
-    await this.grantAdspCliAdminScopeMapping(client, realm);
-    await this.grantClientScopeMappings(client, realm, 'adsp-cli', ADSP_CLI_CLIENT_SCOPE_MAPPINGS);
-    await this.grantClientScopeMappings(client, realm, ADSP_MCP_CLIENT_ID, []);
+    await step('create adsp-cli admin scope', () => this.createAdspCliAdminScope(client, realm));
+    await step('create tenant admin composite role', () =>
+      this.createTenantAdminComposite(client, serviceClients, realm, tenantAdminRole),
+    );
+    await step('grant adsp-cli admin scope mapping', () => this.grantAdspCliAdminScopeMapping(client, realm));
+    await step('grant adsp-cli client scope mappings', () =>
+      this.grantClientScopeMappings(client, realm, 'adsp-cli', ADSP_CLI_CLIENT_SCOPE_MAPPINGS),
+    );
+    await step(`grant ${ADSP_MCP_CLIENT_ID} client scope mappings`, () =>
+      this.grantClientScopeMappings(client, realm, ADSP_MCP_CLIENT_ID, []),
+    );
 
-    const flowAlias = await this.createAuthenticationFlow(client, realm);
-    await this.createCoreIdentityProvider(client, brokerClientSecret, brokerClient, flowAlias, realm);
-    await this.createAdminUser(client, realm, adminEmail, tenantServiceClient.id, tenantAdminRole);
-    await this.grantCiClientServiceAccountRoles(client, realm);
-    await this.createRotationNoticeScope(realm);
-    await this.createMembershipScope(realm);
-    await this.createWorkspaceRegistrarScope(realm);
+    const flowAlias = await step('create authentication flow', () => this.createAuthenticationFlow(client, realm));
+    await step('create core identity provider', () =>
+      this.createCoreIdentityProvider(client, brokerClientSecret, brokerClient, flowAlias, realm),
+    );
+    await step('create admin user', () =>
+      this.createAdminUser(client, realm, adminEmail, tenantServiceClient.id, tenantAdminRole),
+    );
+    await step('grant CI client service account roles', () => this.grantCiClientServiceAccountRoles(client, realm));
+    await step('create rotation notice scope', () => this.createRotationNoticeScope(realm));
+    await step('create membership scope', () => this.createMembershipScope(realm));
+    await step('create workspace registrar scope', () => this.createWorkspaceRegistrarScope(realm));
 
-    await this.validateRealmCreation(client, realm);
+    await step('validate realm', () => this.validateRealmCreation(client, realm));
   }
 
   private async deleteKeycloakRealm(kcClient: KeycloakAdminClient, realm: string): Promise<boolean> {
     try {
-      this.logger.info(`Start to delete keycloak realm ${realm}`);
+      this.logger.info(`Deleting realm '${realm}'...`, LOG_CONTEXT);
 
       await kcClient.realms.del({
         realm: realm,
       });
 
+      this.logger.info(`Deleted realm '${realm}'.`, LOG_CONTEXT);
       return true;
     } catch (err) {
       // A tenant whose provisioning stopped before the realm was created has no realm to delete.
       if (err?.response?.status === 404) {
-        this.logger.info(`Keycloak realm ${realm} doesn't exist; nothing to delete.`);
+        this.logger.info(`Realm '${realm}' doesn't exist; nothing to delete.`, LOG_CONTEXT);
         return true;
       }
-      const errMessage = `Failed deleting the keycloak realm with error: ${err.message}`;
-      this.logger.error(errMessage);
+      this.logger.error(`Failed to delete realm '${realm}': ${describeError(err)}`, LOG_CONTEXT);
       return false;
     }
   }
 
   private async deleteKeycloakBrokerClient(kcClient: KeycloakAdminClient, realm: string): Promise<boolean> {
     try {
-      this.logger.info(`Start to delete IdP client in core`);
+      this.logger.info(`Deleting IdP broker client of realm '${realm}' in core realm...`, LOG_CONTEXT);
 
       const clientsOnCore = await kcClient.clients.find({
         realm: 'core',
@@ -699,17 +779,18 @@ export class KeycloakRealmServiceImpl implements RealmService {
 
       // If broker client isn't found, that's ok... since end result is the same.
       if (brokerClient) {
-        this.logger.info(brokerClient.id);
         await kcClient.clients.del({
           id: brokerClient.id,
           realm: 'core',
         });
+        this.logger.info(`Deleted IdP broker client (ID: ${brokerClient.id}) of realm '${realm}'.`, LOG_CONTEXT);
+      } else {
+        this.logger.info(`IdP broker client of realm '${realm}' doesn't exist; nothing to delete.`, LOG_CONTEXT);
       }
 
       return true;
     } catch (err) {
-      const errMessage = `Failed deleting the IdP client with error: ${err.message}`;
-      this.logger.error(errMessage);
+      this.logger.error(`Failed to delete IdP broker client of realm '${realm}': ${describeError(err)}`, LOG_CONTEXT);
 
       return false;
     }
@@ -728,17 +809,22 @@ export class KeycloakRealmServiceImpl implements RealmService {
       return;
     }
 
+    const step = <T>(description: string, action: () => Promise<T>) =>
+      this.runStep(enabled ? 'enable' : 'disable', realm, description, action);
+
     this.logger.info(`${enabled ? 'Enabling' : 'Disabling'} realm '${realm}'...`, LOG_CONTEXT);
-    const client = await this.createAdminClient();
-    await client.realms.update({ realm }, { enabled });
+    const client = await step('get realm admin client', () => this.realmAdminClient(realm, REALM_SCOPE));
+    await step('update realm', () => client.realms.update({ realm }, { enabled }));
 
     // The broker client in the management realm is what allows sign in to the tenant realm through core.
-    const brokerClientId = this.brokerClientName(realm);
-    const clientsOnCore = await client.clients.find({ realm: this.managementRealm, clientId: brokerClientId });
-    const brokerClient = clientsOnCore.find((c) => c.clientId === brokerClientId);
-    if (brokerClient) {
-      await client.clients.update({ realm: this.managementRealm, id: brokerClient.id }, { enabled });
-    }
+    await step('update IdP broker client', async () => {
+      const brokerClientId = this.brokerClientName(realm);
+      const clientsOnCore = await client.clients.find({ realm: this.managementRealm, clientId: brokerClientId });
+      const brokerClient = clientsOnCore.find((c) => c.clientId === brokerClientId);
+      if (brokerClient) {
+        await client.clients.update({ realm: this.managementRealm, id: brokerClient.id }, { enabled });
+      }
+    });
     this.logger.info(`${enabled ? 'Enabled' : 'Disabled'} realm '${realm}'.`, LOG_CONTEXT);
   }
 
@@ -747,15 +833,34 @@ export class KeycloakRealmServiceImpl implements RealmService {
       return true;
     }
 
-    const client = await this.createAdminClient();
+    let client: KeycloakAdminClient;
+    try {
+      client = await this.createAdminClient();
+    } catch (err) {
+      this.logger.error(`Failed to get an admin client to delete realm '${realm}': ${describeError(err)}`, LOG_CONTEXT);
+      return false;
+    }
     const brokerDeleted = await this.deleteKeycloakBrokerClient(client, realm);
-    const realmDeleted = await this.deleteKeycloakRealm(client, realm);
+    // Without a realm token, a realm that is already gone still gets its 404.
+    const realmClient = await this.realmAdminClient(realm, REALM_SCOPE).catch((err) => {
+      this.logger.warn(`Failed to get a token for realm '${realm}': ${err}`, LOG_CONTEXT);
+      return client;
+    });
+    const realmDeleted = await this.deleteKeycloakRealm(realmClient, realm);
+    if (realmDeleted) {
+      await this.removeTenantAdminScopes(realm);
+    }
 
     return brokerDeleted && realmDeleted;
   }
 
+  async findRealmRoles(realm: string): Promise<RoleRepresentation[]> {
+    const client = await this.realmAdminClient(realm, REALM_SCOPE);
+    return client.roles.find({ realm });
+  }
+
   async findUserId(realm: string, email: string): Promise<string> {
-    const client = await this.createAdminClient();
+    const client = await this.realmAdminClient(realm, REALM_SCOPE);
     const url = `${this.keycloakRootUrl}/auth/admin/realms/${realm}/users`;
     const headers = {
       Authorization: `Bearer ${client.accessToken}`,
@@ -800,7 +905,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
   }
 
   async deleteUserIdp(userId: string, realm, idpName = 'goa-ad') {
-    const client = await this.createAdminClient();
+    const client = await this.realmAdminClient(realm, REALM_SCOPE);
     const deleteGoAIdPUrl = `${this.keycloakRootUrl}/auth/admin/realms/${encodeURIComponent(realm)}/users/${encodeURIComponent(
       userId,
     )}/federated-identity/${encodeURIComponent(idpName)}`;

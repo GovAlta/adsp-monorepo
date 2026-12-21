@@ -141,6 +141,13 @@ components:
           format: date-time
           readOnly: true
           description: Date the form definition (latest revision) was created. Only returned when listing definitions.
+        submissionCount:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: >
+            Number of submitted forms of the form definition in the tenant, not counting dry runs. Only returned when
+            listing definitions.
         name:
           type: string
         description:
@@ -460,6 +467,7 @@ components:
             assessorRoles: [business-licence-assessor]
             clerkRoles: []
             created: '2026-09-14T16:20:00.000Z'
+            submissionCount: 12
         page:
           next: MTA=
           size: 1
@@ -1031,10 +1039,11 @@ components:
     tags:
       - Form
     description: >
-      Retrieves the form definitions of the tenant, with optional name search. Requires the form-service admin role
-      (`urn:ads:platform:form-service:form-admin`) in the tenant; core users are not accepted, and anonymous requests
-      respond 403.
+      Retrieves the form definitions of the tenant, with optional name search, and the number of submissions of each.
+      Requires the form-service admin role (`urn:ads:platform:form-service:form-admin`); core users with the role must
+      set `tenantId`, and without it respond 400. Anonymous requests respond 403.
     parameters:
+      - $ref: '#/components/parameters/FormTenantId'
       - name: top
         description: Number of definitions to return in a page, between 1 and 1000. A value outside that range responds 400.
         in: query

@@ -7,6 +7,8 @@ import {
   DomainEvent,
   ConfigurationService,
   EventService,
+  hasServiceRole,
+  isAllowedTenant,
   isAllowedUser,
   ServiceDirectory,
   TenantService,
@@ -134,7 +136,8 @@ export function getTypeSubscriptions(apiId: AdspId, repository: SubscriptionRepo
       // subscriptions. Reading back which of them exist for a type is less than that, and services
       // like form service need it to know whether anyone is subscribed before sending an event.
       if (
-        !isAllowedUser(user, tenantId, [ServiceUserRoles.SubscriptionAdmin, ServiceUserRoles.SubscriptionApp], true)
+        !isAllowedTenant(user, tenantId, true) ||
+        !hasServiceRole(user, [ServiceUserRoles.SubscriptionAdmin, ServiceUserRoles.SubscriptionApp])
       ) {
         throw new UnauthorizedUserError('get subscribers', user);
       }
@@ -318,7 +321,7 @@ export function getTypeSubscription(apiId: AdspId, repository: SubscriptionRepos
         type.tenantId = user.tenantId;
       }
 
-      if (!isAllowedUser(user, tenantId, ServiceUserRoles.SubscriptionAdmin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceUserRoles.SubscriptionAdmin)) {
         throw new UnauthorizedUserError('get subscribers', user);
       }
 
@@ -407,7 +410,7 @@ export function getSubscribers(apiId: AdspId, repository: SubscriptionRepository
       const { top: topValue, after, email, sms, name, search, sortBy, sortDirection } = req.query;
       const top = topValue ? parseInt(topValue as string, 10) : 10;
 
-      if (!isAllowedUser(user, tenantId, ServiceUserRoles.SubscriptionAdmin, true)) {
+      if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceUserRoles.SubscriptionAdmin)) {
         throw new UnauthorizedUserError('get subscribers', user);
       }
       const criteria = {

@@ -292,6 +292,47 @@ describe('PostgresEventRepository', () => {
     });
   });
 
+  it('leaves out each excluded namespace and action pair', async () => {
+    await repository.find(
+      {
+        tenantId: event.tenant_id,
+        excludeActions: [
+          { namespace: 'audit-service', action: 'events.list-all' },
+          { namespace: 'unified-workspace-service', action: 'tenant-data.viewed' },
+        ],
+      },
+      10,
+    );
+
+    expect(execute.mock.calls[0][1]).toMatchObject({
+      sql: 'select * from "audit_events" where "tenant_id" = $1 and ("namespace", "action") not in (($2, $3), ($4, $5)) order by "occurred_at" desc, "id" desc limit $6',
+      bindings: [
+        event.tenant_id,
+        'audit-service',
+        'events.list-all',
+        'unified-workspace-service',
+        'tenant-data.viewed',
+        10,
+      ],
+    });
+  });
+
+  it('leaves out the excluded pairs only for the named actor', async () => {
+    await repository.find(
+      {
+        tenantId: event.tenant_id,
+        excludeActions: [{ namespace: 'audit-service', action: 'events.list-all' }],
+        excludeActionsBy: 'workspace-account',
+      },
+      10,
+    );
+
+    expect(execute.mock.calls[0][1]).toMatchObject({
+      sql: 'select * from "audit_events" where "tenant_id" = $1 and (not "actor_id" = $2 or ("namespace", "action") not in (($3, $4))) order by "occurred_at" desc, "id" desc limit $5',
+      bindings: [event.tenant_id, 'workspace-account', 'audit-service', 'events.list-all', 10],
+    });
+  });
+
   it('keeps tenant isolation when listing across all namespaces', async () => {
     await repository.find({ tenantId: event.tenant_id }, 10);
 

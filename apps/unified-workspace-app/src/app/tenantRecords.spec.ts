@@ -1,11 +1,10 @@
 import { renderHook } from '@testing-library/react';
 import {
-  AUDIT_READER_ROLE,
+  FEEDBACK_READER_ROLE,
   FORM_ADMIN_ROLE,
-  fetchAuditRows,
-  fetchTenantEvents,
-  fetchTenantFeedback,
-  fetchTenantForms,
+  fetchTenantFormDefinitions,
+  fetchWorkspaceFormDefinitions,
+  readFormDefinitions,
   useReaderTenants,
 } from './tenantRecords';
 import { useTenantConnections } from './TenantConnectionsContext';
@@ -16,7 +15,7 @@ jest.mock('./tokenHandler', () => ({ tenantFetch: jest.fn() }));
 jest.mock('./useApi', () => ({ useApi: jest.fn() }));
 jest.mock('./TenantConnectionsContext', () => ({ useTenantConnections: jest.fn() }));
 
-const alpha = { id: 'urn:t1', name: 'Alpha', realm: 'alpha', roles: [AUDIT_READER_ROLE, FORM_ADMIN_ROLE] };
+const alpha = { id: 'urn:t1', name: 'Alpha', realm: 'alpha', roles: [FEEDBACK_READER_ROLE, FORM_ADMIN_ROLE] };
 const beta = { id: 'urn:t2', name: 'Beta', realm: 'beta', roles: [FORM_ADMIN_ROLE] };
 const gamma = { id: 'urn:t3', name: 'Gamma', realm: 'gamma', roles: null };
 
@@ -39,7 +38,7 @@ describe('useReaderTenants', () => {
   it('lists only the tenants where the user holds the role', () => {
     connections({ [alpha.id]: 'connected', [beta.id]: 'connected' });
 
-    const { result } = renderHook(() => useReaderTenants(AUDIT_READER_ROLE, true));
+    const { result } = renderHook(() => useReaderTenants(FEEDBACK_READER_ROLE, true));
 
     expect(result.current.tenants.map((t) => t.realm)).toEqual(['alpha']);
   });
@@ -65,7 +64,7 @@ describe('useReaderTenants', () => {
   it('does nothing for an admin', () => {
     connections({});
 
-    renderHook(() => useReaderTenants(AUDIT_READER_ROLE, false));
+    renderHook(() => useReaderTenants(FEEDBACK_READER_ROLE, false));
 
     expect(useApi).toHaveBeenCalledWith(null);
   });
@@ -74,106 +73,241 @@ describe('useReaderTenants', () => {
 describe('reading a tenant with its own token', () => {
   beforeEach(() => jest.mocked(tenantFetch).mockReset());
 
-  it('maps audit events to rows and sorts them newest first', async () => {
-    jest.mocked(tenantFetch).mockImplementation((tenantId) =>
-      respond({
-        results: [
-          {
-            id: tenantId === alpha.id ? 'old' : 'new',
-            namespace: 'form-service',
-            occurredAt: tenantId === alpha.id ? '2026-12-01T00:00:00Z' : '2026-12-02T00:00:00Z',
-            action: 'form.created',
-            category: 'x',
-            status: tenantId === alpha.id ? 'success' : 'failure',
-            severity: 'info',
-            actor: { id: 'pat' },
-          },
-        ],
-      }),
-    );
-
-    const { rows } = await fetchAuditRows([alpha, beta], { top: 100, namespace: 'form-service' });
-
-    expect(rows.map((r) => [r.id, r.level, r.tenantName])).toEqual([
-      ['new', 'error', 'Beta'],
-      ['old', 'info', 'Alpha'],
-    ]);
-    expect(tenantFetch).toHaveBeenCalledWith(alpha.id, 'audit-service', '/audit/v1/events?top=100&namespace=form-service');
-  });
-
-  it('skips a tenant that refuses the read and reports one that fails', async () => {
-    jest.mocked(tenantFetch).mockImplementation((tenantId) =>
-      tenantId === alpha.id ? respond({}, 403) : respond({}, 500),
-    );
-
-    const { rows, failures } = await fetchAuditRows([alpha, beta], { top: 10 });
-
-    expect(rows).toEqual([]);
-    expect(failures.map((f) => f.tenantName)).toEqual(['Beta']);
-  });
-
-  it('reads events from value-service with the time range and maps them', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(
-      respond({
-        'event-service': {
-          event: [
-            { timestamp: 't', correlationId: 'c1', context: { name: 'n', namespace: 'ns' }, value: { payload: { a: 1 } } },
+  it('maps form definitions to rows with the tenant they belong to', async () => {
+    jest
+      .mocked(tenantFetch)
+      .mockReturnValue(
+        respond({
+          results: [
+            {
+              id: 'intake',
+              name: 'Intake',
+              description: 'Collects intake.',
+              created: '2026-11-18T16:20:00.000Z',
+              submissionCount: 3,
+              applicantRoles: ['urn:ads:platform:form-service:form-applicant'],
+            },
           ],
-        },
-      }),
-    );
+        }),
+      );
 
-    const { events, page } = await fetchTenantEvents(alpha, {
-      from: '2026-12-01T00:00:00.000Z',
-      to: '2026-12-02T00:00:00.000Z',
-      top: 5000,
+    const { definitions } = await fetchTenantFormDefinitions([beta]);
+
+    expect(definitions).toEqual([
+      {
+        id: 'intake',
+        name: 'Intake',
+        description: 'Collects intake.',
+        tenantName: 'Beta',
+        tenantRealm: 'beta',
+        submissionCount: 3,
+        lastUpdated: '2026-11-18T16:20:00.000Z',
+        access: 'signed-in',
+        applicantRoles: ['urn:ads:platform:form-service:form-applicant'],
+      },
+    ]);
+    expect(tenantFetch).toHaveBeenCalledWith(beta.id, 'form-service', '/form/v1/definitions?top=100');
+  });
+
+  it.each([
+    ['anonymous', { anonymousApply: true }],
+    ['restricted', { registration: { enabled: true } }],
+    ['signed-in', { registration: { enabled: false } }],
+    ['signed-in', {}],
+  ])('reports a %s form for %j', async (access, settings) => {
+    jest.mocked(tenantFetch).mockReturnValue(respond({ results: [{ id: 'intake', name: 'Intake', ...settings }] }));
+
+    const { definitions } = await fetchTenantFormDefinitions([beta]);
+
+    expect(definitions[0].access).toBe(access);
+    expect(definitions[0].lastUpdated).toBeNull();
+  });
+
+  it('reads every page of a tenant with many definitions', async () => {
+    jest
+      .mocked(tenantFetch)
+      .mockReturnValueOnce(respond({ results: [{ id: 'a', name: 'A' }], page: { next: 'MTAw' } }))
+      .mockReturnValueOnce(respond({ results: [{ id: 'b', name: 'B' }], page: { next: 'MjAw' } }))
+      .mockReturnValueOnce(respond({ results: [{ id: 'c', name: 'C' }], page: {} }));
+
+    const { definitions, failures } = await fetchTenantFormDefinitions([beta]);
+
+    expect(definitions.map((d) => d.id)).toEqual(['a', 'b', 'c']);
+    expect(failures).toEqual([]);
+    expect(tenantFetch).toHaveBeenNthCalledWith(2, beta.id, 'form-service', '/form/v1/definitions?top=100&after=MTAw');
+    expect(tenantFetch).toHaveBeenNthCalledWith(3, beta.id, 'form-service', '/form/v1/definitions?top=100&after=MjAw');
+  });
+
+  it('reports the tenant as failed when a later page cannot be read', async () => {
+    jest
+      .mocked(tenantFetch)
+      .mockReturnValueOnce(respond({ results: [{ id: 'a', name: 'A' }], page: { next: 'MTAw' } }))
+      .mockReturnValueOnce(respond({}, 502));
+
+    const { definitions, failures } = await fetchTenantFormDefinitions([beta]);
+
+    expect(definitions).toEqual([]);
+    expect(failures).toEqual([{ tenantId: beta.id, tenantName: 'Beta', status: 'error' }]);
+  });
+
+  it('leaves the submission count unknown when form-service does not return one', async () => {
+    jest.mocked(tenantFetch).mockReturnValue(respond({ results: [{ id: 'intake', name: 'Intake' }] }));
+
+    const { definitions } = await fetchTenantFormDefinitions([beta]);
+
+    expect(definitions[0].submissionCount).toBeNull();
+  });
+
+  it('falls back to the definition ID when it has no name', async () => {
+    jest.mocked(tenantFetch).mockReturnValue(respond({ results: [{ id: 'intake', submissionCount: 0 }] }));
+
+    const { definitions } = await fetchTenantFormDefinitions([beta]);
+
+    expect(definitions[0].name).toBe('intake');
+  });
+
+  it('reports the tenants whose definitions could not be read, and keeps the rest', async () => {
+    jest
+      .mocked(tenantFetch)
+      .mockReturnValueOnce(respond({}, 500))
+      .mockReturnValueOnce(respond({ results: [{ id: 'intake', name: 'Intake', submissionCount: 1 }] }));
+
+    const { definitions, failures } = await fetchTenantFormDefinitions([alpha, beta]);
+
+    expect(definitions.map((d) => d.tenantName)).toEqual(['Beta']);
+    expect(failures).toEqual([{ tenantId: alpha.id, tenantName: 'Alpha', status: 500 }]);
+  });
+});
+
+describe('reading a tenant through the workspace service', () => {
+  const definition = {
+    id: 'intake',
+    name: 'Intake',
+    description: '',
+    tenantName: 'Alpha',
+    tenantRealm: 'alpha',
+    submissionCount: 2,
+    lastUpdated: null,
+    access: 'signed-in' as const,
+  };
+
+  it('returns the definitions of the tenant', async () => {
+    global.fetch = jest.fn().mockReturnValue(respond({ definitions: [definition] })) as unknown as typeof fetch;
+
+    await expect(fetchWorkspaceFormDefinitions(alpha)).resolves.toEqual({ definitions: [definition], failures: [] });
+    expect(global.fetch).toHaveBeenCalledWith('/api/form-statistics?tenantRealm=alpha');
+  });
+
+  it('reports the tenant as failed when its definitions could not be read', async () => {
+    global.fetch = jest.fn().mockReturnValue(respond({}, 502)) as unknown as typeof fetch;
+
+    await expect(fetchWorkspaceFormDefinitions(alpha)).resolves.toEqual({
+      definitions: [],
+      failures: [{ tenantId: alpha.id, tenantName: 'Alpha', status: 502 }],
     });
-
-    expect(events).toEqual([
-      expect.objectContaining({ id: 'c1-0', namespace: 'ns', name: 'n', payload: { a: 1 }, correlationId: 'c1' }),
-    ]);
-    expect(page).toEqual({ after: null, next: null, size: 1 });
-    const [, target, path] = jest.mocked(tenantFetch).mock.calls[0];
-    expect(target).toBe('value-service');
-    expect(path).toContain('timestampMin=2026-12-01T00%3A00%3A00.000Z');
-    expect(path).toContain('top=1000');
   });
 
-  it('throws the reason when a tenant refuses the events read', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(respond({ error: 'No access' }, 403));
+  it('reports the tenant as failed when the request cannot be made', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as unknown as typeof fetch;
 
-    await expect(fetchTenantEvents(alpha, { top: 50 })).rejects.toThrow('No access');
+    await expect(fetchWorkspaceFormDefinitions(alpha)).resolves.toEqual({
+      definitions: [],
+      failures: [{ tenantId: alpha.id, tenantName: 'Alpha', status: 'error' }],
+    });
   });
 
-  it('maps feedback to items', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(
-      respond({
-        feedback: [
-          {
-            timestamp: 't',
-            context: { site: 'site-a', view: 'home', includesComment: true, includesTechnicalIssue: false },
-            value: { rating: 'Good', ratingValue: 4, comment: 'Nice', technicalIssue: '' },
-          },
-        ],
-      }),
+  it.each([
+    [401, 'Your session has expired. Sign out and sign in again to continue.'],
+    [403, 'Platform admin role required.'],
+  ])('fails for the whole page on a %s, with the message of the refusal', async (status, message) => {
+    global.fetch = jest
+      .fn()
+      .mockReturnValue(
+        Promise.resolve({ ok: false, status, json: async () => ({ error: 'Platform admin role required.' }) }),
+      ) as unknown as typeof fetch;
+
+    await expect(fetchWorkspaceFormDefinitions(alpha)).rejects.toThrow(message);
+  });
+});
+
+describe('readFormDefinitions', () => {
+  const tenants = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'].map((id) => ({
+    id,
+    name: id,
+    realm: id,
+    roles: [],
+  }));
+  const batchOf = (tenantName: string) => ({ definitions: [], failures: [{ tenantId: tenantName, tenantName, status: 500 as const }] });
+
+  it('hands over each tenant as soon as it has been read', async () => {
+    const received: string[] = [];
+
+    await readFormDefinitions(
+      tenants.slice(0, 2),
+      async (tenant) => batchOf(tenant.name),
+      (batch) => received.push(batch.failures[0].tenantName),
     );
 
-    const items = await fetchTenantFeedback(alpha, 200);
-
-    expect(items).toEqual([expect.objectContaining({ site: 'site-a', rating: 4, comment: 'Nice', status: 'new' })]);
-    expect(tenantFetch).toHaveBeenCalledWith(alpha.id, 'feedback-service', '/feedback/v1/feedback?top=200');
+    expect(received.sort()).toEqual(['t1', 't2']);
   });
 
-  it('maps forms to definitions with the tenant they belong to', async () => {
-    jest.mocked(tenantFetch).mockReturnValue(
-      respond({ results: [{ id: 'f1', name: 'Intake', status: 'draft', submissionCount: 3, created: 'c' }] }),
+  it('reads at most six tenants at a time', async () => {
+    let running = 0;
+    let peak = 0;
+
+    await readFormDefinitions(
+      tenants,
+      async (tenant) => {
+        running += 1;
+        peak = Math.max(peak, running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running -= 1;
+        return batchOf(tenant.name);
+      },
+      jest.fn(),
     );
 
-    const { forms } = await fetchTenantForms([beta]);
+    expect(peak).toBe(6);
+  });
 
-    expect(forms).toEqual([
-      expect.objectContaining({ id: 'f1', name: 'Intake', tenantName: 'Beta', tenantId: 'beta', status: 'draft' }),
-    ]);
-    expect(tenantFetch).toHaveBeenCalledWith(beta.id, 'form-service', '/form/v1/forms?top=100');
+  it('shows a fast tenant before a slow one has finished', async () => {
+    const received: string[] = [];
+    let finishSlow: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => (finishSlow = resolve));
+
+    const reading = readFormDefinitions(
+      tenants.slice(0, 2),
+      async (tenant) => {
+        if (tenant.name === 't1') await slow;
+        return batchOf(tenant.name);
+      },
+      (batch) => received.push(batch.failures[0].tenantName),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    expect(received).toEqual(['t2']);
+    finishSlow();
+    await reading;
+    expect(received).toEqual(['t2', 't1']);
+  });
+
+  it('reads nothing for no tenants', async () => {
+    const onBatch = jest.fn();
+
+    await readFormDefinitions([], jest.fn(), onBatch);
+
+    expect(onBatch).not.toHaveBeenCalled();
+  });
+
+  it('fails when a tenant read fails outright', async () => {
+    await expect(
+      readFormDefinitions(
+        tenants.slice(0, 1),
+        async () => {
+          throw new Error('Platform admin role required.');
+        },
+        jest.fn(),
+      ),
+    ).rejects.toThrow('Platform admin role required.');
   });
 });

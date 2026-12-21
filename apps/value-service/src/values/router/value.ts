@@ -5,6 +5,8 @@ import {
   DomainEvent,
   EventService,
   hasRequiredRole,
+  hasServiceRole,
+  isAllowedTenant,
   isAllowedUser,
   UnauthorizedUserError,
   User,
@@ -136,7 +138,10 @@ export function readValue(repository: ValuesRepository): RequestHandler {
         throw new InvalidOperationError('Tenant context is required for operation.');
       }
 
-      if (!isAllowedUser(user, tenant?.id, [ServiceUserRoles.Reader, ExportServiceRoles.ExportJob], true)) {
+      if (
+        !isAllowedTenant(user, tenant?.id, true) ||
+        !hasServiceRole(user, [ServiceUserRoles.Reader, ExportServiceRoles.ExportJob])
+      ) {
         throw new UnauthorizedUserError('read values', user);
       }
 
@@ -184,7 +189,7 @@ export function countValue(repository: ValuesRepository): RequestHandler {
         throw new InvalidOperationError('Tenant context is required for operation.');
       }
 
-      if (!isAllowedUser(user, tenant.id, ServiceUserRoles.Reader, true)) {
+      if (!isAllowedTenant(user, tenant.id, true) || !hasServiceRole(user, ServiceUserRoles.Reader)) {
         throw new UnauthorizedUserError('read values', user);
       }
 
@@ -232,7 +237,7 @@ export function readMetrics(repository: ValuesRepository): RequestHandler {
         throw new InvalidOperationError('Tenant context is required for operation.');
       }
 
-      if (!isAllowedUser(user, tenant.id, ServiceUserRoles.Reader, true)) {
+      if (!isAllowedTenant(user, tenant.id, true) || !hasServiceRole(user, ServiceUserRoles.Reader)) {
         throw new UnauthorizedUserError('read values', user);
       }
 
@@ -265,7 +270,7 @@ export function readMetric(repository: ValuesRepository): RequestHandler {
         throw new InvalidOperationError('Tenant context is required for operation.');
       }
 
-      if (!isAllowedUser(user, tenant.id, ServiceUserRoles.Reader, true)) {
+      if (!isAllowedTenant(user, tenant.id, true) || !hasServiceRole(user, ServiceUserRoles.Reader)) {
         throw new UnauthorizedUserError('read values', user);
       }
 
@@ -334,7 +339,7 @@ export function countDistinctEventResources(
         throw new InvalidOperationError('Tenant context is required for operation.');
       }
 
-      if (!isAllowedUser(user, tenant.id, ServiceUserRoles.Reader, true)) {
+      if (!isAllowedTenant(user, tenant.id, true) || !hasServiceRole(user, ServiceUserRoles.Reader)) {
         throw new UnauthorizedUserError('read values', user);
       }
 
@@ -398,7 +403,7 @@ export const assertUserCanWrite: RequestHandler = async (req, _res, next) => {
       throw new InvalidOperationError('Cannot write value without tenant context');
     }
 
-    if (!isAllowedUser(user, tenantId, ServiceUserRoles.Writer, true)) {
+    if (!isAllowedTenant(user, tenantId, true) || !hasServiceRole(user, ServiceUserRoles.Writer)) {
       throw new UnauthorizedUserError('write value', user);
     }
 
@@ -524,7 +529,7 @@ export function runServiceMetricRollup(
       const user = req.user as User;
       const { start: startValue, end: endValue, tenantId: tenantIdValue } = req.body || {};
 
-      if (!isAllowedUser(user, null, ServiceUserRoles.Writer, true)) {
+      if (!isAllowedTenant(user, null, true) || !hasServiceRole(user, ServiceUserRoles.Writer)) {
         throw new UnauthorizedUserError('run service metric rollup', user);
       }
 

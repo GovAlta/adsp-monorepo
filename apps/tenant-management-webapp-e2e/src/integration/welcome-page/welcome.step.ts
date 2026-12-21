@@ -23,7 +23,7 @@ Given('the user is on the tenant management welcome page', function () {
   welcomPageObj.welcomePageTitle().should('contain.text', 'The Alberta Digital Service Platform (ADSP)');
 });
 
-When('the user clicks the sign in button', function () {
+When('the user clicks Sign in button on welcome page', function () {
   welcomPageObj.signinButton().shadow().find('button').click({ force: true });
   cy.wait(4000);
 });
@@ -70,6 +70,14 @@ Then('the user views a login page for an existing tenant', function () {
 
 Then('the user views create tenant page', function () {
   welcomPageObj.createTenantTitle().contains('Create tenant');
+});
+
+Then('the user views an error message indicating that no more tenants can be created', function () {
+  welcomPageObj
+    .tenantCreationLimitCallout()
+    .should('be.visible')
+    .and('contain.text', 'You can create up to 3 tenants and you already administer 3.')
+    .and('have.attr', 'heading', 'Tenant creation limit reached');
 });
 
 When(
@@ -133,6 +141,36 @@ Then('the user views the tenant login page', function () {
 
 Then('the user views the error message of {string} for tenant creation', function (errorMsg) {
   welcomPageObj.createTenantNameFormItem().shadow().find('.error-msg').invoke('text').should('contain', errorMsg);
+});
+
+Then('the user views a page with title of {string}', function (title: string) {
+  welcomPageObj.selectTenantPageTitle(title).should('be.visible');
+});
+
+Then('the user views a list of tenants with Tenant Name, Realm and a login button for each tenant', function () {
+  welcomPageObj.selectTenantNameLabels().should('have.length.greaterThan', 0);
+  welcomPageObj.selectTenantNameLabels().then(($names) => {
+    welcomPageObj.selectTenantRealmLabels().should('have.length', $names.length);
+    welcomPageObj.selectTenantLoginButtons().should('have.length', $names.length);
+  });
+  welcomPageObj.selectTenantLoginButtons().each(($button) => {
+    cy.wrap($button).should('be.visible').and('contain.text', 'Login');
+    cy.wrap($button)
+      .parent()
+      .within(() => {
+        welcomPageObj
+          .selectTenantNameLabels()
+          .should('be.visible')
+          .parent()
+          .invoke('text')
+          .then((details) => {
+            expect(details).to.match(/Tenant Name:\s*\S.*Realm:\s*\S/);
+            const realm = details.split('Realm:').pop()?.trim();
+            expect($button.attr('testid')).to.equal(`${realm}-login-button`);
+          });
+        welcomPageObj.selectTenantRealmLabels().should('be.visible');
+      });
+  });
 });
 
 Then('the user views Chat app card under Example apps section', function () {

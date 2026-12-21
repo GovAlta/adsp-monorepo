@@ -10,20 +10,3 @@ export function errorMessage(status: number, body?: { error?: string } | null): 
 export async function responseError(res: Response): Promise<string> {
   return errorMessage(res.status, await res.json().catch(() => null));
 }
-
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-export async function responseFailure(res: Response): Promise<ApiError> {
-  return new ApiError(res.status, await responseError(res));
-}
-
-export function isForbidden(err: Error): boolean {
-  return err instanceof ApiError && err.status === 403;
-}

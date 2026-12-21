@@ -6,14 +6,11 @@ import { Express, RequestHandler } from 'express';
 import { join } from 'path';
 import * as request from 'supertest';
 import { Logger } from 'winston';
-import { createkcAdminClient } from '../../keycloak';
 import { TenantEntity } from '../models';
 import { TenantServiceRoles } from '../roles';
+import { TenantCriteria } from '../types';
 import { createTenantRouter } from './tenant';
 import { createTenantV2Router } from './tenantV2';
-
-jest.mock('../../keycloak', () => ({ createkcAdminClient: jest.fn() }));
-const createkcAdminClientMock = createkcAdminClient as jest.MockedFunction<typeof createkcAdminClient>;
 
 // Requests allowed per 5 minutes by the rate limited routes.
 const RATE_LIMIT = 200;
@@ -38,6 +35,7 @@ describe('tenant routers documented behaviour', () => {
     enableRealm: jest.fn(),
     deleteRealm: jest.fn(),
     findUserId: jest.fn(),
+    findRealmRoles: jest.fn(),
     deleteUserIdp: jest.fn(),
     checkUserDefaultIdpInCore: jest.fn(),
   };
@@ -138,11 +136,13 @@ describe('tenant routers documented behaviour', () => {
     }
   }
 
-  const matches = (tenant: TenantEntity, criteria: Record<string, string>) =>
+  const matches = (tenant: TenantEntity, criteria: TenantCriteria) =>
     (!criteria.idEquals || tenant.id === criteria.idEquals) &&
     (!criteria.nameEquals || tenant.name === criteria.nameEquals) &&
     (!criteria.realmEquals || tenant.realm === criteria.realmEquals) &&
     (!criteria.statusEquals || tenant.status === criteria.statusEquals) &&
+    (!criteria.statusIn || criteria.statusIn.includes(tenant.status || 'active')) &&
+    (!criteria.activeOnly || (tenant.status || 'active') === 'active') &&
     (!criteria.adminEmailEquals || tenant.adminEmail === criteria.adminEmailEquals);
 
   afterEach(async () => {
@@ -313,11 +313,10 @@ describe('tenant routers documented behaviour', () => {
 
     describe('GET /api/tenant/v1/realm/roles', () => {
       it('returns the realm roles of the tenant of a tenant-admin', async () => {
-        const find = jest.fn().mockResolvedValue([{ name: 'tenant-admin' }]);
-        createkcAdminClientMock.mockResolvedValue({ roles: { find } } as never);
+        realmServiceMock.findRealmRoles.mockResolvedValue([{ name: 'tenant-admin' }]);
         const res = await request(createApp(tenantAdmin)).get('/api/tenant/v1/realm/roles');
         expect(res.status).toBe(200);
-        expect(find).toHaveBeenCalledWith({ realm: 'test-realm' });
+        expect(realmServiceMock.findRealmRoles).toHaveBeenCalledWith('test-realm');
       });
 
       it('rejects a user without the tenant-admin role', async () => {
@@ -732,6 +731,16 @@ describe('tenant routers documented behaviour', () => {
         expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ activeOnly: true }));
       });
 
+      it('lets a core tenant-service-admin find tenants of every status without a status filter', async () => {
+        tenants[1].archive();
+        const res = await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants');
+        expect(res.status).toBe(200);
+        expect(res.body.results).toEqual([
+          expect.objectContaining({ name: 'Test', status: 'active' }),
+          expect.objectContaining({ name: 'Other', status: 'archived' }),
+        ]);
+      });
+
       it('lets a core tenant-service-admin find archived tenants', async () => {
         tenants[1].archive();
         const res = await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants?status=archived');
@@ -744,10 +753,48 @@ describe('tenant routers documented behaviour', () => {
         expect(res.status).toBe(401);
       });
 
-      it('responds 400 for an unsupported status', async () => {
-        const res = await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants?status=provisioning');
-        expect(res.status).toBe(400);
+      it('excludes archived tenants for a core user without the tenant-service-admin role', async () => {
+        tenants[1].archive();
+        const res = await request(createApp(core('core', []))).get('/api/tenant/v2/tenants');
+        expect(res.body.results).toEqual([expect.objectContaining({ name: 'Test' })]);
       });
+
+      it('lets a core tenant-service-admin find provisioning tenants', async () => {
+        tenants[1].status = 'provisioning';
+        const res = await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants?status=provisioning');
+        expect(res.status).toBe(200);
+        expect(res.body.results).toEqual([expect.objectContaining({ name: 'Other', status: 'provisioning' })]);
+      });
+
+      it('lets a core tenant-service-admin find tenants of several statuses', async () => {
+        tenants[1].status = 'provisioning';
+        const res = await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants?status=active,provisioning');
+        expect(res.status).toBe(200);
+        expect(res.body.results).toHaveLength(2);
+      });
+
+      it('treats a status list with spaces and duplicates as one status', async () => {
+        await request(createApp(serviceAdmin)).get('/api/tenant/v2/tenants?status=%20active%20,%20active');
+        expect(repositoryMock.find).toHaveBeenCalledWith(expect.objectContaining({ statusIn: ['active'] }));
+      });
+
+      it.each([
+        ['a tenant user', plain],
+        ['an anonymous caller', null],
+      ])('responds 401 for a status filter from %s', async (_, currentUser) => {
+        const res = await request(createApp(currentUser)).get('/api/tenant/v2/tenants?name=Other&status=active');
+        expect(res.status).toBe(401);
+        expect(repositoryMock.find).not.toHaveBeenCalled();
+      });
+
+      it.each(['status=pending', 'status=active,', 'status=', 'status=active&status=archived'])(
+        'responds 400 for %s',
+        async (query) => {
+          const res = await request(createApp(serviceAdmin)).get(`/api/tenant/v2/tenants?${query}`);
+          expect(res.status).toBe(400);
+          expect(repositoryMock.find).not.toHaveBeenCalled();
+        },
+      );
 
       it.each([`name=${'a'.repeat(51)}`, `realm=${'a'.repeat(51)}`, 'adminEmail=not-an-email'])(
         'responds 400 for %s',

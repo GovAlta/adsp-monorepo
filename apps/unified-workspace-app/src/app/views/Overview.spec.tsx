@@ -1,9 +1,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { tenantTokenSource } from '../auditLog/sources';
+import { useAuditLog } from '../auditLog/useAuditLog';
+import { useAuditTenants } from '../auditLog/useAuditTenants';
 import { useLinks } from '../links';
 import type { SessionResponse } from '../types';
 import { Overview } from './Overview';
 
 jest.mock('../links');
+jest.mock('../auditLog/useAuditTenants');
+jest.mock('../auditLog/useAuditLog');
+jest.mock('../auditLog/sources');
 
 const baseSession: SessionResponse = {
   authenticated: true,
@@ -29,12 +35,11 @@ const tenants = [
 const events = [
   {
     id: 'e1',
-    tenantName: 'autotest',
-    actor: 'dio-qa',
-    service: 'form-service',
+    tenantId: 't1',
+    occurredAt: new Date().toISOString(),
+    namespace: 'form-service',
     action: 'form-submitted',
-    level: 'info',
-    timestamp: new Date().toISOString(),
+    severity: 'info',
   },
 ];
 
@@ -65,11 +70,27 @@ const renderOverview = async (session: SessionResponse, data: Data = {}) => {
   const fetchMock = jest.fn((url: string) => {
     if (failing.some((prefix) => url.startsWith(prefix))) return Promise.resolve(errorResponse('Request failed'));
     if (url.startsWith('/api/tenants')) return Promise.resolve(jsonResponse({ tenants: t }));
-    if (url.startsWith('/api/audit')) return Promise.resolve(jsonResponse({ events: e }));
     if (url.startsWith('/api/discovery')) return Promise.resolve(jsonResponse({ services: s }));
     return Promise.resolve(jsonResponse({ announcements: a }));
   });
   global.fetch = fetchMock as unknown as typeof fetch;
+  jest.mocked(useAuditTenants).mockReturnValue({
+    tenants: [{ id: 't1', name: 'Platform' }],
+    source: tenantTokenSource,
+    catalog: jest.fn(),
+    loading: false,
+    error: null,
+    reload: jest.fn(),
+  });
+  jest.mocked(useAuditLog).mockReturnValue({
+    rows: e as never,
+    loading: false,
+    loadingMore: false,
+    hasMore: false,
+    failedTenantIds: [],
+    loadMore: jest.fn(),
+    reload: jest.fn(),
+  });
   const view = render(<Overview session={session} />);
   await waitFor(() => expect(view.container.querySelector('goa-skeleton')).toBeNull());
   await act(async () => undefined);
@@ -82,6 +103,8 @@ describe('Overview', () => {
       environment: 'adsp-dev',
       tenantAdminUrl: 'https://adsp-dev.gov.ab.ca',
       subscriberAppUrl: null,
+      formAdminUrl: null,
+      formAppUrl: null,
       groups: [],
     });
   });
@@ -168,9 +191,14 @@ describe('Overview', () => {
   });
 
   test('hides the Manage button when the tenant admin URL is unknown', async () => {
-    jest
-      .mocked(useLinks)
-      .mockReturnValue({ environment: null, tenantAdminUrl: null, subscriberAppUrl: null, groups: [] });
+    jest.mocked(useLinks).mockReturnValue({
+      environment: null,
+      tenantAdminUrl: null,
+      subscriberAppUrl: null,
+      formAdminUrl: null,
+      formAppUrl: null,
+      groups: [],
+    });
     const { container } = await renderOverview(baseSession);
 
     expect(container.querySelector('.tenant-card goa-button')).toBeNull();
@@ -246,7 +274,39 @@ describe('Overview', () => {
   test('shows recent activity events', async () => {
     await renderOverview(adminSession);
 
-    expect(screen.getByText('dio-qa · form-service')).toBeTruthy();
+    expect(screen.getByText('form-service')).toBeTruthy();
+  });
+
+  test('shows the tenant name and action, never an actor', async () => {
+    const { container } = await renderOverview(baseSession);
+
+    expect(container.querySelector('.activity-list__text goa-text')?.textContent).toBe('Platform · form-submitted');
+  });
+
+  test('reads the tenant list once, sharing it with Recent Activity', async () => {
+    const { fetchMock } = await renderOverview(baseSession);
+
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/tenants'))).toHaveLength(1);
+    expect(useAuditTenants).toHaveBeenLastCalledWith(
+      baseSession,
+      expect.objectContaining({ data: { tenants: tenants } }),
+      expect.anything(),
+    );
+  });
+
+  test("reads Recent Activity from the user's own tenants only, even for a platform admin", async () => {
+    await renderOverview(adminSession);
+
+    expect(useAuditTenants).toHaveBeenLastCalledWith(adminSession, expect.anything(), { ownTenantsOnly: true });
+  });
+
+  test('reads the newest 10 from the last 24 hours', async () => {
+    await renderOverview(baseSession);
+
+    const calls = jest.mocked(useAuditLog).mock.calls;
+    const { query, pageSize } = calls[calls.length - 1][0];
+    expect(pageSize).toBe(10);
+    expect(query && Date.parse(query.occurredTo) - Date.parse(query.occurredFrom)).toBe(24 * 3_600_000);
   });
 
   test('shows the recent activity empty state when there are no events', async () => {
@@ -255,14 +315,8 @@ describe('Overview', () => {
     expect(screen.getByText('No recent activity across your tenants')).toBeTruthy();
   });
 
-  test('does not request the audit log for non-platform users', async () => {
-    const { fetchMock } = await renderOverview(baseSession);
-
-    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/audit'))).toBe(false);
-  });
-
   test('shows the recent activity empty state to non-platform users', async () => {
-    await renderOverview(baseSession);
+    await renderOverview(baseSession, { events: [] });
 
     expect(screen.getByText('No recent activity across your tenants')).toBeTruthy();
   });

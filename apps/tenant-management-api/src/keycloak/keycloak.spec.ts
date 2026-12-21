@@ -1,6 +1,7 @@
 import { adspId } from '@abgov/adsp-service-sdk';
 import { InvalidOperationError } from '@core-services/core-common';
 import type KeycloakAdminClient from '@keycloak/keycloak-admin-client';
+import type ClientRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientRepresentation';
 import axios from 'axios';
 import { Logger } from 'winston';
 import { Tenant, TenantServiceRoles } from '../tenant';
@@ -97,6 +98,7 @@ describe('KeycloakRealmService', () => {
     keycloakClientMock.clients.update.mockReset();
     keycloakClientMock.clients.find.mockReset();
     keycloakClientMock.clients.del.mockReset();
+    Object.values(loggerMock).forEach((log: jest.Mock) => log.mockClear());
   });
 
   it('can be created', () => {
@@ -130,7 +132,9 @@ describe('KeycloakRealmService', () => {
 
     it('can return false for delete realm error', async () => {
       keycloakClientMock.clients.find.mockResolvedValueOnce([{ id: 'broker-123', clientId: brokerClientId }]);
-      keycloakClientMock.realms.del.mockRejectedValueOnce(new Error('oh noes!'));
+      keycloakClientMock.realms.del.mockRejectedValueOnce(
+        Object.assign(new Error('oh noes!'), { responseData: { error: 'unknown_error' } }),
+      );
 
       const deleted = await service.deleteRealm(tenant);
       expect(deleted).toBeFalsy();
@@ -139,6 +143,25 @@ describe('KeycloakRealmService', () => {
       expect(keycloakClientMock.clients.find).toHaveBeenCalledWith(expect.objectContaining({ realm: 'core' }));
       expect(keycloakClientMock.clients.del).toHaveBeenCalledWith(
         expect.objectContaining({ realm: 'core', id: 'broker-123' }),
+      );
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to delete realm '${tenant.realm}': oh noes! — KC: {"error":"unknown_error"}`,
+        { context: 'RealmService' },
+      );
+    });
+
+    it('can return false and log when the admin client cannot be created', async () => {
+      const failingService = new KeycloakRealmServiceImpl(loggerMock, 'https://access-service', 'core', () =>
+        Promise.reject(new Error('invalid_client')),
+      );
+
+      await expect(failingService.deleteRealm(tenant)).resolves.toBe(false);
+
+      expect(keycloakClientMock.clients.del).not.toHaveBeenCalled();
+      expect(keycloakClientMock.realms.del).not.toHaveBeenCalled();
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to get an admin client to delete realm '${tenant.realm}': invalid_client`,
+        { context: 'RealmService' },
       );
     });
 
@@ -173,6 +196,10 @@ describe('KeycloakRealmService', () => {
       expect(keycloakClientMock.clients.find).toHaveBeenCalledWith(expect.objectContaining({ realm: 'core' }));
       expect(keycloakClientMock.clients.del).toHaveBeenCalledWith(
         expect.objectContaining({ realm: 'core', id: 'broker-123' }),
+      );
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to delete IdP broker client of realm '${tenant.realm}': oh noes!`,
+        { context: 'RealmService' },
       );
     });
 
@@ -227,6 +254,26 @@ describe('KeycloakRealmService', () => {
 
       await expect(service.disableRealm(tenant)).rejects.toThrow('oh noes!');
       expect(keycloakClientMock.clients.update).not.toHaveBeenCalled();
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to disable realm '${tenant.realm}' at step 'update realm': oh noes!`,
+        { context: 'RealmService' },
+      );
+    });
+
+    it('can log the Keycloak response and throw for broker client update error', async () => {
+      const error = Object.assign(new Error('Request failed with status code 403'), {
+        responseData: { error: 'unknown_error' },
+      });
+      keycloakClientMock.clients.find.mockResolvedValueOnce([{ id: 'broker-123', clientId: brokerClientId }]);
+      keycloakClientMock.clients.update.mockRejectedValueOnce(error);
+
+      await expect(service.disableRealm(tenant)).rejects.toBe(error);
+      expect(keycloakClientMock.realms.update).toHaveBeenCalledWith({ realm: tenant.realm }, { enabled: false });
+      expect(loggerMock.error).toHaveBeenCalledWith(
+        `Failed to disable realm '${tenant.realm}' at step 'update IdP broker client': ` +
+          'Request failed with status code 403 — KC: {"error":"unknown_error"}',
+        { context: 'RealmService' },
+      );
     });
   });
 
@@ -394,6 +441,81 @@ describe('KeycloakRealmService', () => {
         (c: { clientId: string }) => c.clientId === 'urn:ads:platform:adsp-mcp',
       );
       expect(adspMcpClient.description.length).toBeLessThanOrEqual(255);
+
+      const newRealmClients: ClientRepresentation[] = keycloakClientMock.realms.create.mock.calls[0][0].clients;
+      const audiencesOf = ({ protocolMappers }: ClientRepresentation) =>
+        protocolMappers
+          .filter(({ protocolMapper }) => protocolMapper === 'oidc-audience-mapper')
+          .map(({ protocolMapper, config }) => [
+            protocolMapper,
+            config['included.client.audience'],
+            config['access.token.claim'],
+            config['id.token.claim'],
+          ]);
+      const formApp = newRealmClients.find(({ clientId }) => clientId === 'urn:ads:platform:form-app');
+      expect(formApp).toMatchObject({
+        name: 'ADSP Form App',
+        publicClient: true,
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        directAccessGrantsEnabled: false,
+        serviceAccountsEnabled: false,
+        redirectUris: ['https://form.example.test/*'],
+        webOrigins: ['https://form.example.test'],
+        attributes: {
+          'pkce.code.challenge.method': 'S256',
+          'post.logout.redirect.uris': 'https://form.example.test/*',
+        },
+      });
+      expect(audiencesOf(formApp)).toEqual(
+        [
+          'urn:ads:platform:form-service',
+          'urn:ads:platform:comment-service',
+          'urn:ads:platform:push-service',
+          'urn:ads:platform:form-gateway',
+          'urn:ads:platform:file-service',
+        ].map((audience) => ['oidc-audience-mapper', audience, 'true', 'false']),
+      );
+      expect(formApp.protocolMappers).toContainEqual({
+        name: 'form-applicant-role',
+        protocol: 'openid-connect',
+        protocolMapper: 'oidc-hardcoded-role-mapper',
+        config: { role: 'urn:ads:platform:form-service.form-applicant' },
+      });
+      expect(formApp.description.length).toBeLessThanOrEqual(255);
+
+      const formAdminApp = newRealmClients.find(({ clientId }) => clientId === 'urn:ads:platform:form-admin-app');
+      expect(formAdminApp).toMatchObject({
+        name: 'ADSP Form Admin App',
+        publicClient: true,
+        standardFlowEnabled: true,
+        implicitFlowEnabled: false,
+        directAccessGrantsEnabled: false,
+        serviceAccountsEnabled: false,
+        redirectUris: [
+          'https://form-admin.example.test/auth/callback*',
+          'https://form-admin.example.test/silent-check-sso.html',
+        ],
+        webOrigins: ['https://form-admin.example.test'],
+        attributes: {
+          'pkce.code.challenge.method': 'S256',
+          'post.logout.redirect.uris': 'https://form-admin.example.test/auth/callback*',
+        },
+      });
+      expect(audiencesOf(formAdminApp)).toEqual(
+        [
+          'urn:ads:platform:form-service',
+          'urn:ads:platform:cache-service',
+          'urn:ads:platform:directory-service',
+          'urn:ads:platform:comment-service',
+          'urn:ads:platform:file-service',
+          'urn:ads:platform:push-service',
+          'urn:ads:platform:export-service',
+          'urn:ads:platform:calendar-service',
+          'urn:ads:platform:notification-service',
+        ].map((audience) => ['oidc-audience-mapper', audience, 'true', 'false']),
+      );
+      expect(formAdminApp.description.length).toBeLessThanOrEqual(255);
       expect(
         keycloakClientMock.clients.addClientScopeMappings.mock.calls.filter(
           ([target]) => target.id === 'adsp-mcp-client-123',
@@ -778,6 +900,162 @@ describe('KeycloakRealmService', () => {
         ],
       });
       expect(await service.checkUserDefaultIdpInCore('mock-user-id')).toBe(true);
+    });
+  });
+
+  describe('with a tenant admin scope', () => {
+    const baseClient = {
+      accessToken: 'base-token',
+      clients: { find: jest.fn(), del: jest.fn(), update: jest.fn() },
+      realms: { del: jest.fn(), update: jest.fn() },
+    };
+    const realmClient = {
+      accessToken: 'realm-token',
+      clients: { find: jest.fn(), update: jest.fn() },
+      realms: { del: jest.fn(), update: jest.fn() },
+      roles: { find: jest.fn() },
+    };
+    const createAdminClient = jest.fn();
+    const scopeFor = (realm: string) => ({
+      name: `realm-${realm}-all`,
+      attachTo: 'tenant-realm-admin',
+      clientRoles: [{ client: `${realm}-realm`, roles: '*' as const }],
+    });
+    const tenantAdminScope = {
+      clients: { base: jest.fn(), withScopes: jest.fn() },
+      scopes: { ensure: jest.fn(), remove: jest.fn() },
+      definitionsFor: jest.fn((_scopeNames: string[], realm: string) => [scopeFor(realm)]),
+      allDefinitionsFor: (realm: string) => [scopeFor(realm)],
+    };
+    const service = new KeycloakRealmServiceImpl(
+      loggerMock,
+      'https://access-service',
+      'core',
+      createAdminClient,
+      undefined,
+      undefined,
+      undefined,
+      tenantAdminScope,
+    );
+    const scope = scopeFor(tenant.realm);
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      createAdminClient.mockResolvedValue(baseClient);
+      tenantAdminScope.clients.withScopes.mockResolvedValue(realmClient);
+      baseClient.clients.find.mockResolvedValue([{ id: 'broker-123', clientId: brokerClientId }]);
+      realmClient.clients.find.mockResolvedValue([{ id: 'broker-123', clientId: brokerClientId }]);
+    });
+
+    describe('deleteRealm', () => {
+      it('deletes the broker with the base token and the realm with the realm token, then deletes the scopes', async () => {
+        await expect(service.deleteRealm(tenant)).resolves.toBe(true);
+
+        expect(baseClient.clients.del).toHaveBeenCalledWith({ realm: 'core', id: 'broker-123' });
+        expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scope);
+        expect(realmClient.realms.del).toHaveBeenCalledWith({ realm: tenant.realm });
+        expect(baseClient.realms.del).not.toHaveBeenCalled();
+        expect(tenantAdminScope.scopes.remove).toHaveBeenCalledWith(scope);
+      });
+
+      it('keeps the scopes when the realm delete fails', async () => {
+        realmClient.realms.del.mockRejectedValueOnce(
+          Object.assign(new Error('Server error.'), { response: { status: 500 } }),
+        );
+
+        await expect(service.deleteRealm(tenant)).resolves.toBe(false);
+        expect(tenantAdminScope.scopes.remove).not.toHaveBeenCalled();
+      });
+
+      it('falls back to the base token when there is no realm token, so a removed realm still counts as deleted', async () => {
+        tenantAdminScope.clients.withScopes.mockRejectedValueOnce(new Error('Client abc-realm not found.'));
+        baseClient.realms.del.mockRejectedValueOnce(
+          Object.assign(new Error('Realm not found.'), { response: { status: 404 } }),
+        );
+
+        await expect(service.deleteRealm(tenant)).resolves.toBe(true);
+        expect(baseClient.realms.del).toHaveBeenCalledWith({ realm: tenant.realm });
+        expect(tenantAdminScope.scopes.remove).toHaveBeenCalledWith(scope);
+      });
+
+      it('still succeeds when deleting the scopes fails', async () => {
+        tenantAdminScope.scopes.remove.mockRejectedValueOnce(new Error('forbidden'));
+
+        await expect(service.deleteRealm(tenant)).resolves.toBe(true);
+        expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('forbidden'), expect.anything());
+      });
+    });
+
+    describe('createRealm', () => {
+      const newRealm = { realm: 'my-tenant-realm', adminEmail: 'test-admin@gov.ab.ca', name: 'My tenant' };
+      const baseCreateClient = {
+        ...baseClient,
+        clients: { ...baseClient.clients, create: jest.fn() },
+        realms: { create: jest.fn() },
+      };
+
+      it('creates the realm scope after the realm and continues with the realm token', async () => {
+        createAdminClient.mockResolvedValue(baseCreateClient);
+        tenantAdminScope.clients.withScopes.mockRejectedValueOnce(new Error('stop'));
+
+        await expect(service.createRealm([], newRealm)).rejects.toThrow('stop');
+
+        expect(baseCreateClient.realms.create).toHaveBeenCalled();
+        expect(tenantAdminScope.definitionsFor).toHaveBeenCalledWith(['realm-{realm}-all'], newRealm.realm);
+        expect(tenantAdminScope.scopes.ensure).toHaveBeenCalledWith(scopeFor(newRealm.realm));
+        expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scopeFor(newRealm.realm));
+        expect(createAdminClient).toHaveBeenCalledTimes(1);
+        expect(tenantAdminScope.scopes.ensure.mock.invocationCallOrder[0]).toBeLessThan(
+          tenantAdminScope.clients.withScopes.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('fails when the realm scope cannot be created', async () => {
+        createAdminClient.mockResolvedValue(baseCreateClient);
+        tenantAdminScope.scopes.ensure.mockRejectedValueOnce(new Error('forbidden'));
+
+        await expect(service.createRealm([], newRealm)).rejects.toThrow('forbidden');
+        expect(tenantAdminScope.clients.withScopes).not.toHaveBeenCalled();
+        expect(loggerMock.error).toHaveBeenCalledWith(
+          `Failed to create realm '${newRealm.realm}' at step 'create realm admin scope': forbidden`,
+          { context: 'RealmService' },
+        );
+      });
+    });
+
+    it('enables a realm with the realm token', async () => {
+      await service.enableRealm(tenant);
+
+      expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scope);
+      expect(realmClient.realms.update).toHaveBeenCalledWith({ realm: tenant.realm }, { enabled: true });
+      expect(realmClient.clients.update).toHaveBeenCalledWith({ realm: 'core', id: 'broker-123' }, { enabled: true });
+      expect(createAdminClient).not.toHaveBeenCalled();
+    });
+
+    it('finds realm roles with the realm token', async () => {
+      realmClient.roles.find.mockResolvedValueOnce([{ name: 'tenant-admin' }]);
+
+      await expect(service.findRealmRoles(tenant.realm)).resolves.toEqual([{ name: 'tenant-admin' }]);
+      expect(tenantAdminScope.clients.withScopes).toHaveBeenCalledWith(scope);
+    });
+
+    it('uses the base token for the management realm', async () => {
+      axiosMock.get.mockResolvedValueOnce({ data: [] });
+
+      await service.findUserId('core', 'mock-test@gov.ab.ca');
+
+      expect(createAdminClient).toHaveBeenCalledTimes(1);
+      expect(tenantAdminScope.clients.withScopes).not.toHaveBeenCalled();
+    });
+
+    it('looks up a tenant realm user with the realm token', async () => {
+      axiosMock.get.mockResolvedValueOnce({ data: [{ id: 'user-123' }] });
+
+      await expect(service.findUserId(tenant.realm, 'mock-test@gov.ab.ca')).resolves.toBe('user-123');
+      expect(axiosMock.get).toHaveBeenCalledWith(
+        expect.stringContaining(`/realms/${tenant.realm}/users`),
+        expect.objectContaining({ headers: { Authorization: 'Bearer realm-token' } }),
+      );
     });
   });
 });

@@ -17,6 +17,9 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {
+      "@opentelemetry/otlp-exporter-base/node-http": [
+        "node_modules/@opentelemetry/otlp-exporter-base/build/src/index-node-http"
+      ],
       "@abgov/adsp-cli": ["libs/adsp-cli/src/index.ts"],
       "@abgov/adsp-components-core": ["libs/adsp-components-core/src/index.ts"],
       "@abgov/adsp-components-core/adsp-components.css": ["libs/adsp-components-core/src/adsp-components.css"],

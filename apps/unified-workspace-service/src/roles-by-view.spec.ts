@@ -61,12 +61,11 @@ const get = (role: PlatformRole, path: string) => request(createApp(signedInAs(r
 
 describe('cross-tenant reads', () => {
   it.each([
-    '/api/audit?source=real&tenant=all',
-    '/api/events/tenants',
-    '/api/events?tenant=r1',
-    '/api/feedback/tenants',
-    '/api/feedback?source=real&tenantRealm=r1',
-    '/api/forms',
+    '/api/audit/actions',
+    '/api/events/pages',
+    '/api/feedback/pages',
+    '/api/feedback/sites?tenantId=urn:t1',
+    '/api/form-statistics',
   ])('refuses a platform operator on %s', async (path) => {
     const res = await get('operator', path);
 
@@ -74,24 +73,10 @@ describe('cross-tenant reads', () => {
     expect(res.body.error).toBe('Platform admin role required.');
   });
 
-  it('gives an admin every tenant on the Audit Log', async () => {
-    const res = await get('admin', '/api/audit?source=real&tenant=all');
+  it('reads the definitions of a tenant for an admin', async () => {
+    const res = await get('admin', '/api/form-statistics?tenantRealm=r1');
 
-    expect(res.body.tenants.map((t: { realm: string }) => t.realm)).toEqual(['r1', 'r2']);
-  });
-
-  it('gives an admin every tenant to choose from on Event Logs and Feedback', async () => {
-    const events = await get('admin', '/api/events/tenants');
-    const feedback = await get('admin', '/api/feedback/tenants');
-
-    expect(events.body.tenants.map((t: { realm: string }) => t.realm)).toEqual(['r1', 'r2']);
-    expect(feedback.body.tenants.map((t: { realm: string }) => t.realm)).toEqual(['r1', 'r2']);
-  });
-
-  it('reads the forms of every tenant for an admin', async () => {
-    await get('admin', '/api/forms');
-
-    const formCalls = jest.mocked(adspGet).mock.calls.filter(([url]) => String(url).includes('/forms?'));
-    expect(formCalls).toHaveLength(2);
+    expect(res.status).toBe(200);
+    expect(res.body.definitions).toEqual([]);
   });
 });

@@ -42,6 +42,11 @@ export interface CapabilityCatalog {
   sources: string[];
   services: CatalogService[];
   patterns: CatalogPattern[];
+  observability?: {
+    doc: string;
+    agentInstructions: string[];
+    reviewChecklist: string[];
+  };
 }
 
 export function loadCapabilityCatalog(path: string): CapabilityCatalog {
