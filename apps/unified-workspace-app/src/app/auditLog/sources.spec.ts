@@ -158,77 +158,39 @@ describe('tenantTokenSource', () => {
 describe('adminSource', () => {
   beforeEach(() => jest.resetAllMocks());
 
-  it('asks the workspace service for every tenant in one request', async () => {
-    jest.mocked(apiFetch).mockResolvedValue(
-      ok({
-        pages: [
-          { tenantId: 'urn:t1', status: 'ok', events: [{ id: 'e1', occurredAt: query.occurredTo }], next: 'c2' },
-          { tenantId: 'urn:t2', status: 'error' },
-        ],
-      }),
-    );
+  it('asks the workspace service for one page across the tenants', async () => {
+    jest
+      .mocked(apiFetch)
+      .mockResolvedValue(ok({ events: [{ id: 'e1', tenantId: 'urn:t2', occurredAt: query.occurredTo }], next: 'c2' }));
 
-    const pages = await adminSource([{ tenant: tenant(1), after: 'c1' }, { tenant: tenant(2) }], query, 25);
+    const page = await adminSource.page([tenant(1), tenant(2)], query, 25, 'c1');
 
     const [url, init] = jest.mocked(apiFetch).mock.calls[0];
     expect(url).toBe('/api/audit/pages');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({
-      tenants: [{ id: 'urn:t1', after: 'c1' }, { id: 'urn:t2' }],
+      tenants: [{ id: 'urn:t1' }, { id: 'urn:t2' }],
       query,
       top: 25,
+      after: 'c1',
     });
-    expect(pages).toEqual([
-      {
-        tenantId: 'urn:t1',
-        status: 'ok',
-        next: 'c2',
-        rows: [{ id: 'e1', occurredAt: query.occurredTo, tenantId: 'urn:t1' }],
-      },
-      { tenantId: 'urn:t2', status: 'error' },
-    ]);
+    expect(page).toEqual({ rows: [{ id: 'e1', tenantId: 'urn:t2', occurredAt: query.occurredTo }], next: 'c2' });
   });
 
   it('passes the cancel signal on to the workspace service request', async () => {
-    jest.mocked(apiFetch).mockResolvedValue(ok({ pages: [] }));
+    jest.mocked(apiFetch).mockResolvedValue(ok({ events: [] }));
     const controller = new AbortController();
 
-    await adminSource([{ tenant: tenant(1) }], query, 25, controller.signal);
+    await adminSource.page([tenant(1)], query, 25, undefined, controller.signal);
 
     expect(jest.mocked(apiFetch).mock.calls[0][1]?.signal).toBe(controller.signal);
   });
 
-  it('splits more than 100 tenants across requests', async () => {
-    jest.mocked(apiFetch).mockImplementation(async (_url, init) =>
-      ok({
-        pages: JSON.parse(String(init?.body)).tenants.map(({ id }: { id: string }) => ({
-          tenantId: id,
-          status: 'ok',
-          events: [],
-        })),
-      }),
-    );
+  it('gives no page when the workspace service fails or is unreachable', async () => {
+    jest.mocked(apiFetch).mockResolvedValueOnce(failed(502)).mockRejectedValueOnce(new Error('offline'));
 
-    const pages = await adminSource(
-      Array.from({ length: 150 }, (_, i) => ({ tenant: tenant(i) })),
-      query,
-      25,
-    );
-
-    expect(jest.mocked(apiFetch)).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(jest.mocked(apiFetch).mock.calls[0][1]?.body)).tenants).toHaveLength(100);
-    expect(pages).toHaveLength(150);
-  });
-
-  it('marks every tenant in a refused request as an error', async () => {
-    jest.mocked(apiFetch).mockResolvedValue(failed(403));
-
-    const pages = await adminSource([{ tenant: tenant(1) }, { tenant: tenant(2) }], query, 25);
-
-    expect(pages).toEqual([
-      { tenantId: 'urn:t1', status: 'error' },
-      { tenantId: 'urn:t2', status: 'error' },
-    ]);
+    await expect(adminSource.page([tenant(1)], query, 25)).resolves.toBeNull();
+    await expect(adminSource.page([tenant(1)], query, 25)).resolves.toBeNull();
   });
 });
 

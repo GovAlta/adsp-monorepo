@@ -48,7 +48,12 @@ describe('audit-service read actions', () => {
 });
 
 describe('self-auditing reads', () => {
-  const reader: jest.Mocked<EventReader> = { find: jest.fn(), get: jest.fn(), findNamespaces: jest.fn() };
+  const reader: jest.Mocked<EventReader> = {
+    find: jest.fn(),
+    findAcross: jest.fn(),
+    get: jest.fn(),
+    findNamespaces: jest.fn(),
+  };
   const submitter: jest.Mocked<EventSubmitter> = { submit: jest.fn() };
   const failedEvents = { list: jest.fn() };
   const retention = { getClasses: jest.fn() } as unknown as jest.Mocked<RetentionService>;
@@ -99,6 +104,64 @@ describe('self-auditing reads', () => {
     submitter.submit.mockImplementation(async (events) => {
       return new Map<string, EventOutcome>(events.map((event) => [event.id, { status: 'accepted' }]));
     });
+  });
+
+  it('records in the tenant it is given rather than the request tenant', async () => {
+    const other = adspId`urn:ads:platform:tenant-service:v2:/tenants/payment-team`;
+    const auditor = new SelfAuditor({ serviceId, catalogs, retention, submitter, logger });
+    const req = { user, tenant: undefined, get: () => undefined } as unknown as express.Request;
+
+    await auditor.record(
+      req,
+      { action: SelfAuditActions.ListAllEvents, endpoint: 'POST /audit/v1/events/tenants', resultCount: 3 },
+      other,
+    );
+
+    expect(submitted()).toMatchObject({ tenant_id: other.toString(), metadata: { resultCount: 3 } });
+  });
+
+  it('records a read across tenants once in each tenant it returned events from', async () => {
+    const other = adspId`urn:ads:platform:tenant-service:v2:/tenants/payment-team`;
+    reader.findAcross.mockResolvedValue([
+      stored,
+      stored,
+      { ...stored, id: 'e3', tenant_id: other.toString() },
+    ] as StoredEvent[]);
+    const core: User = { ...user, isCore: true, tenantId: undefined };
+
+    const res = await request(createApp(true, core))
+      .post('/audit/v1/events/tenants?occurredFrom=2026-10-01T00:00:00Z&occurredTo=2026-10-02T00:00:00Z')
+      .send({
+        tenantIds: [tenant.toString(), other.toString(), 'urn:ads:platform:tenant-service:v2:/tenants/quiet'],
+      });
+
+    expect(res.status).toBe(200);
+    const recorded = submitter.submit.mock.calls.map(([events]) => events[0]);
+    expect(recorded).toHaveLength(2);
+    expect(recorded).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tenant_id: tenant.toString(),
+          action: SelfAuditActions.ListAllEvents,
+          metadata: expect.objectContaining({ resultCount: 2, filters: expect.objectContaining({ tenantCount: 3 }) }),
+        }),
+        expect.objectContaining({
+          tenant_id: other.toString(),
+          metadata: expect.objectContaining({ resultCount: 1 }),
+        }),
+      ]),
+    );
+  });
+
+  it('records nothing for a read across tenants that returned no events', async () => {
+    reader.findAcross.mockResolvedValue([]);
+    const core: User = { ...user, isCore: true, tenantId: undefined };
+
+    await request(createApp(true, core))
+      .post('/audit/v1/events/tenants?occurredFrom=2026-10-01T00:00:00Z&occurredTo=2026-10-02T00:00:00Z')
+      .send({ tenantIds: [tenant.toString()] });
+
+    expect(submitter.submit).not.toHaveBeenCalled();
   });
 
   it('records a namespace listing attributed to the reader and written by the service', async () => {

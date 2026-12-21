@@ -1,22 +1,30 @@
 import { parsePagesRequest } from './pagesRequest';
 
 const range = { occurredFrom: '2026-12-15T00:00:00.000Z', occurredTo: '2026-12-15T12:00:00.000Z' };
-const valid = { tenants: [{ id: 'urn:t1' }, { id: 'urn:t2', after: 'cursor-2' }], query: range, top: 25 };
+const valid = { tenants: [{ id: 'urn:t1' }, { id: 'urn:t2' }], query: range, top: 25 };
 
 describe('parsePagesRequest', () => {
-  it('accepts a valid request and keeps only the known query fields', () => {
+  it('accepts a valid request with a cursor and keeps only the known query fields', () => {
     const result = parsePagesRequest({
       ...valid,
+      after: 'cursor-2',
       query: { ...range, namespace: 'form-service', status: 'failure', severity: 'warning', extra: 'dropped' },
     });
 
     expect(result).toEqual({
       request: {
-        tenants: [{ id: 'urn:t1' }, { id: 'urn:t2', after: 'cursor-2' }],
+        tenantIds: ['urn:t1', 'urn:t2'],
         query: { ...range, namespace: 'form-service', status: 'failure', severity: 'warning' },
         top: 25,
+        after: 'cursor-2',
       },
     });
+  });
+
+  it('accepts 1000 tenants', () => {
+    const tenants = Array.from({ length: 1000 }, (_, i) => ({ id: `urn:t${i}` }));
+
+    expect(parsePagesRequest({ ...valid, tenants })).toHaveProperty('request');
   });
 
   it('accepts a range of exactly 31 days', () => {
@@ -38,9 +46,9 @@ describe('parsePagesRequest', () => {
   it.each([
     ['no body', undefined],
     ['no tenants', { ...valid, tenants: [] }],
-    ['101 tenants', { ...valid, tenants: Array.from({ length: 101 }, (_, i) => ({ id: `urn:t${i}` })) }],
+    ['1001 tenants', { ...valid, tenants: Array.from({ length: 1001 }, (_, i) => ({ id: `urn:t${i}` })) }],
     ['a tenant without an id', { ...valid, tenants: [{}] }],
-    ['a cursor that is not text', { ...valid, tenants: [{ id: 'urn:t1', after: 5 }] }],
+    ['a cursor that is not text', { ...valid, after: 5 }],
     ['top over 50', { ...valid, top: 51 }],
     ['top of 0', { ...valid, top: 0 }],
     ['no time range', { ...valid, query: {} }],

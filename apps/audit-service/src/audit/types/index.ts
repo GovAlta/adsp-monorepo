@@ -6,6 +6,7 @@ export type {
   EventCriteria,
   EventOutcome,
   EventCursor,
+  EventFilters,
   EventReader,
   EventSubmitter,
   NamespacedAction,

@@ -17,15 +17,16 @@ which keeps their session and forwards their core realm token with each `/api` r
 Platform admins read every tenant's audit events through these routes. Everyone else reads them in the app, with their
 own token for each tenant, through Token Handler's `audit-service` target.
 
-| Route                    | Purpose                                                                                                           |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `POST /api/audit/pages`  | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50 |
-| `GET /api/audit/actions` | Services and their action names: the core services, or one tenant's too with `?tenantId=`                         |
+| Route                    | Purpose                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/audit/pages`  | One page across the named tenants: `{ tenants: [{ id }], query, top, after? }`, 1 to 1000 tenants, `top` up to 50; returns `{ events, next }` |
+| `GET /api/audit/actions` | Services and their action names: the core services, or one tenant's too with `?tenantId=`                                                     |
 
 - Both read with the service account, which needs the core `audit-reader` role of `urn:ads:platform:audit-service`.
-- audit-service records each read itself (`events.list-all` or `events.list`, with the service account as actor), so
-  the workspace adds no entry for it. A refused request is recorded as `tenant-data.viewed`, once, in the first tenant
-  it names.
+- The pages route makes one call to audit-service's `POST /audit/v1/events/tenants`, which merges the tenants and
+  records the read (`events.list-all` or `events.list`, the service account as actor) in each tenant whose events it
+  returns. The workspace adds no entry for it. A refused request is recorded as `tenant-data.viewed`, once, in the
+  first tenant it names.
 - The query's `excludeActions` (comma-separated `namespace:action` pairs) and `excludeActionsBy` (an actor ID) are
   passed to audit-service, which leaves those actions out, only when that actor made them if one is named. The app uses
   them to hide the workspace's own reads unless asked to show them; `/api/session` gives a signed-in user the
