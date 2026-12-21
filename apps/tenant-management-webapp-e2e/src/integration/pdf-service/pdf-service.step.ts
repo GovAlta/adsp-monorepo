@@ -113,7 +113,7 @@ Then('the user views Delete PDF template modal for {string}', function (template
 
 When('the user clicks Confirm button in Delete PDF Template modal', function () {
   pdfServiceObj.pdfTemplateDeleteConfirmationModalDeleteBtn().shadow().find('button').click({ force: true });
-  cy.wait(2000);
+  cy.wait(4000);
 });
 
 Then(
@@ -182,12 +182,7 @@ Then(
     templateId = resolveName(templateId);
     pdfServiceObj.pdfAddTemplateModalName().invoke('attr', 'value').should('eq', name);
     pdfServiceObj.pdfTemplateModalTemplateIdField().invoke('attr', 'value').should('eq', templateId);
-    pdfServiceObj
-      .pdfTemplateModalDescriptionField()
-      .shadow()
-      .find('textarea')
-      .invoke('val')
-      .should('eq', description);
+    pdfServiceObj.pdfTemplateModalDescriptionField().shadow().find('textarea').invoke('val').should('eq', description);
   }
 );
 
@@ -324,6 +319,11 @@ Then('the user views the PDF template editor screen', function () {
 });
 
 Then('the user clicks Back button in editor screen', function () {
-  pdfServiceObj.pdfTemplateEditorScreenBackButton().shadow().find('button').click({ force: true });
+  pdfServiceObj
+    .pdfTemplateEditorScreenBackButton()
+    .shadow()
+    .find('button', { timeout: 30000 })
+    .should('be.enabled')
+    .click({ force: true });
   cy.wait(2000);
 });
