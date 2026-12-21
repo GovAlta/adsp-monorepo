@@ -782,23 +782,6 @@ Then(
   }
 );
 
-Then(
-  'the user views the event details for the configuration-updated event to have {string} as the securityClassification value',
-  function (securityClassification: string) {
-    tenantAdminObj.eventDetails().then((elements) => {
-      expect(elements.length).to.equal(1);
-    });
-    tenantAdminObj
-      .eventDetails()
-      .invoke('text')
-      .then((eventDetails) => {
-        expect(eventDetails).to.contain(
-          '"securityClassification": ' + '"' + securityClassification.toLowerCase() + '"'
-        );
-      });
-  }
-);
-
 // Only one event details is open before calling this step
 Then(
   'the user views the event details with status changing from {string} to {string}',

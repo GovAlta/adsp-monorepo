@@ -66,16 +66,17 @@ Feature: Configuration-service
     When the user clicks info icon of "platform", "pdf-service" on configuration export page
     Then the user views the description of "Templates for PDF generation." for "platform", "pdf-service" on configuration export page
 
-  # Due to the new filter UI on event log page from CS-5496, this test is temporarily ignored
   # TEST DATA: a configuration of autotest:test with revision 1 and 2 is created
-  @TEST_CS-997 @REQ_CS-1122 @regression @ignore
+  @TEST_CS-997 @REQ_CS-1122 @regression
   Scenario: As a developer, I can set an 'active' alias for a configuration key to a specific revision, so I can activate a specific revision
     When the user sends a request to set active revision to "2" for "test" under "autotest"
     And the user sends a request to set active revision to "1" for "test" under "autotest"
     Then the user gets a response of active revision for "test" under "autotest" being "1"
     When the user waits "5" seconds
     Given an admin user is on event log page
-    When the user searches with "configuration-service:active-revision-set", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    When the user clicks Filters button on event log page
+    And the user searches with "configuration-service" as Namespace, "active-revision-set" as Event name, "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    And the user clicks Close button on event log filters pane
     And the user clicks Show details button for the latest event of "active-revision-set" for "configuration-service"
     Then the user views event details of "autotest", "test", "2", "1" of active-revision-set for configuration-service
 

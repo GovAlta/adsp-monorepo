@@ -99,8 +99,7 @@ Feature: Tenant admin
     When the user selects "Service roles" tab for "Access"
     When the user waits "4" seconds
     Then no critical or serious accessibility issues on "tenant admin access service roles page"
-    ## Due to the new filter UI on event log page from CS-5496, the scan of accessibility issues is temporarily ignored
-    # When the user selects the "Event log" menu item
+    When the user selects the "Event log" menu item
     # Then no critical or serious accessibility issues on "tenant admin event log page"
     When the user selects the "Service metrics" menu item
     Then no critical or serious accessibility issues on "tenant admin service metrics page"
@@ -171,8 +170,7 @@ Feature: Tenant admin
     Then the user views a message stating the user needs administrator role for the tenant to access the app and that they can contact the tenant creator of "env{realmOwner}"
     Then the user should not have regular admin view
 
-  # The test failed in nightly run due to searching timestamps are 6 hours off (Likely due to build node on UTC timezone). Need an investigation.
-  @TEST_CS-715 @REQ_CS-254 @regression @prod @ignore
+  @TEST_CS-715 @REQ_CS-254 @regression @prod
   Scenario: As a tenant admin, I can search the event log, so I can find events of interest
     Given a tenant admin user is on tenant admin page
     # First create an event definition under events it will be used to verify the event log

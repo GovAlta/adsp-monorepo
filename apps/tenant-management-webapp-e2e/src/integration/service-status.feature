@@ -36,18 +36,19 @@ Feature: Service status
       | Description        | Application | Start Date | Start Time | End Date | End Time | Description2            | Application2 | Start Date 2 | Start Time 2 | End Date 2 | End Time 2 |
       | Autotest-NewNotice | Autotest    | Today      | 02:00 pm   | Today    | 11:00 pm | Autotest-ModifiedNotice | File Service | Today        | 10:00 am     | Today      | 02:00 pm   |
 
-  # Due to the new filter UI on event log page from CS-5496, this test is temporarily ignored
   # TEST DATA: "Drafted notice - AUTOMATED TEST ONLY", "Autotest", "1/1/2020", "12:00 am", "1/1/2020", "12:00 pm"
-  @TEST_CS-782 @REQ_CS-667 @REQ_CS-977 @regression @ignore
+  @TEST_CS-782 @REQ_CS-667 @REQ_CS-977 @regression
   Scenario: As a tenant admin, I can publish and un-publish a notice, and see the notice published event
     Given a tenant admin user is on status notices page
     When the user clicks "Publish" menu for the "Draft" notice of "Drafted notice - AUTOMATED TEST ONLY", "Autotest", "1/1/2020", "12:00 am", "1/1/2020", "12:00 pm"
     And the user selects "Published" filter by status radio button
     Then the user "views" the "Published" notice of "Drafted notice - AUTOMATED TEST ONLY", "Autotest", "1/1/2020", "12:00 am", "1/1/2020", "12:00 pm"
-    When the user waits "20" seconds
+    When the user waits "10" seconds
     And the user selects the "Event log" menu item
     Then the "Event log" landing page is displayed
-    When the user searches with "status-service:application-notice-published", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    When the user clicks Filters button on event log page
+    And the user searches with "status-service" as Namespace, "application-notice-published" as Event name, "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    And the user clicks Close button on event log filters pane
     And the user clicks Show details button for the latest event of "application-notice-published" for "status-service"
     Then the user views event details of "Drafted notice - AUTOMATED TEST ONLY", "Autotest" of application-notice-published for status-service
     When the user selects the "Status" menu item
@@ -228,9 +229,8 @@ Feature: Service status
     When the user clicks Delete button in delete confirmation modal
     Then the user "should not view" "autotest-app-status-change-event" in the application list
 
-  # Due to the new filter UI on event log page from CS-5496, this test is temporarily ignored
   # TEST DATA: existing subscription of "autotest-DO-NOT-DELETE", "adsp5.t@gov.ab.ca" under "Application status update"
-  @TEST_CS-1282 @REQ_CS-905 @regression @ignore
+  @TEST_CS-1282 @REQ_CS-905 @regression
   Scenario: As an interested stakeholder, I can verify status notifications for a tenant, so that I know about service availability.
     Given a tenant admin user is on notification subscriptions page
     When the user types "adsp5.t@gov.ab.ca" in Search subscriber email field
@@ -244,10 +244,12 @@ Feature: Service status
     And the user changes status to the first unused status
     When the user clicks Save button in Manual status change modal
     Then the user views the status of "autotest-DO-NOT-DELETE" changed to the first unused status
-    When the user waits "20" seconds
+    When the user waits "10" seconds
     And the user selects the "Event log" menu item
     Then the "Event log" landing page is displayed
-    When the user searches with "notification-service:notification-sent", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    When the user clicks Filters button on event log page
+    And the user searches with "notification-service" as Namespace, "notification-sent" as Event name, "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    And the user clicks Close button on event log filters pane
     Then the user views the events matching the search filter of "notification-service" as Namespace, "notification-sent" as Event name
     And the user views the event details of "autotest-DO-NOT-DELETE" application status changed from "{original status}" to "{new status}" for subscriber of "adsp5.t@gov.ab.ca"
 

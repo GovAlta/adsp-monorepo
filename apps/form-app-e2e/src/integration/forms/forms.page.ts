@@ -304,7 +304,7 @@ class FormsPage {
 
   formCanadianPostalAddressProvinceDropdown(label) {
     return cy.xpath(
-      `//h3[text()="${label}"]//following-sibling::goa-container//goa-form-item[@label="Province"]/goa-dropdown`
+      `//h3[text()="${label}"]//following-sibling::goa-container//goa-form-item[@label="Province"]//goa-dropdown`
     );
   }
 
