@@ -108,8 +108,24 @@ export async function fetchWorkspaceFormDefinitions(tenant: ReaderTenant): Promi
   if (res.status === 401 || res.status === 403) throw new Error(await responseError(res));
   if (!res.ok) return failed(res.status);
   try {
-    const { definitions } = (await res.json()) as { definitions: FormDefinitionRecord[] };
-    return { definitions, failures: [] };
+    const { definitions } = (await res.json()) as { definitions?: Partial<FormDefinitionRecord>[] };
+    return {
+      definitions: (definitions ?? []).map(
+        (definition): FormDefinitionRecord => ({
+          description: '',
+          submissionCount: null,
+          lastUpdated: null,
+          access: 'signed-in',
+          applicantRoles: [],
+          ...definition,
+          id: definition.id ?? '',
+          name: definition.name ?? definition.id ?? '',
+          tenantName: definition.tenantName ?? tenant.name,
+          tenantRealm: definition.tenantRealm ?? tenant.realm,
+        }),
+      ),
+      failures: [],
+    };
   } catch {
     return failed('error');
   }
