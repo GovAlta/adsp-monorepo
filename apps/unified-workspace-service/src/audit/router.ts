@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { getServiceToken } from '../adsp/client';
+import { failureOf } from '../adsp/tenantReads';
 import { logger } from '../logger';
 import { readCatalog } from './catalog';
 import { parsePagesRequest } from './pagesRequest';
-import { readPages } from './tenantPage';
+import { readAcrossTenants } from './tenantPage';
 
-// Returns each tenant's next page; the app merges them, so the order is decided in one place. audit-service records
-// each read itself, so the workspace adds no entry of its own.
+// One page across the named tenants, merged by audit-service. audit-service records the read in each tenant whose
+// events it returns, so the workspace adds no entry of its own.
 export function createAuditRouter(): Router {
   const router = Router();
 
@@ -15,23 +16,15 @@ export function createAuditRouter(): Router {
     if ('error' in parsed) {
       return res.status(400).json({ error: parsed.error });
     }
-    const { tenants, query, top } = parsed.request;
-
-    let token: string;
+    const { tenantIds, query, top, after } = parsed.request;
     try {
-      token = await getServiceToken();
+      const page = await readAcrossTenants(await getServiceToken(), tenantIds, query, top, after);
+      res.set('Cache-Control', 'no-store');
+      return res.json(page);
     } catch (err) {
-      logger.warn(`Audit pages unavailable: ${(err as Error).message}`);
+      logger.warn(`Audit events unavailable: ${failureOf(err)}`);
       return res.status(502).json({ error: 'Audit events are unavailable.' });
     }
-
-    let callerGone = false;
-    res.on('close', () => {
-      callerGone = !res.writableFinished;
-    });
-    const pages = await readPages(token, tenants, query, top, () => callerGone);
-    res.set('Cache-Control', 'no-store');
-    return res.json({ pages });
   });
 
   router.get('/actions', async (req, res) => {

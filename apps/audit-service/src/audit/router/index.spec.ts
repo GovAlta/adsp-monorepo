@@ -172,6 +172,7 @@ describe('GET /audit/v1/:namespace/actions', () => {
       { path: '/events/export', roles: [AuditServiceRoles.Reader] },
       { path: '/:namespace/events/export', roles: [AuditServiceRoles.Reader] },
       { path: '/events', roles: [AuditServiceRoles.Reader] },
+      { path: '/events/tenants', roles: [AuditServiceRoles.Reader] },
       { path: '/:namespace/events', roles: [AuditServiceRoles.Reader] },
       { path: '/:namespace/events/:id', roles: [AuditServiceRoles.Reader] },
       { path: '/:namespace/events', roles: [AuditServiceRoles.Writer] },

@@ -58,6 +58,24 @@ export type TenantPage = LogPage<AuditRow>;
 
 export type AuditSource = LogSource<AuditRow, AuditQuery>;
 
+export interface CrossTenantPage<R extends LogRow> {
+  rows: R[];
+  next?: string;
+}
+
+// Reads every tenant in one request, newest first, so one cursor pages through them all.
+export interface CrossTenantSource<R extends LogRow, Q> {
+  page(
+    tenants: AuditTenant[],
+    query: Q,
+    top: number,
+    after?: string,
+    signal?: AbortSignal,
+  ): Promise<CrossTenantPage<R> | null>;
+}
+
+export type AuditLogSource = AuditSource | CrossTenantSource<AuditRow, AuditQuery>;
+
 // The services and action names audit-service knows of, to tell a typed service from a typed action.
 export type AuditCatalog = Array<{ namespace: string; actions: string[] }>;
 

@@ -1,10 +1,10 @@
 import { serviceUrl } from '../adsp/directory';
-import { failureOf, getTenantData, readEachTenant } from '../adsp/tenantReads';
-import { logger } from '../logger';
-import type { AuditQuery, TenantPageRequest } from './pagesRequest';
+import { postTenantData } from '../adsp/tenantReads';
+import type { AuditQuery } from './pagesRequest';
 
 interface StoredAuditEvent {
   id: string;
+  tenantId: string;
   occurredAt: string;
   namespace: string;
   action: string;
@@ -14,11 +14,17 @@ interface StoredAuditEvent {
 
 export interface AuditRow {
   id: string;
+  tenantId: string;
   occurredAt: string;
   namespace: string;
   action: string;
   severity: string;
   actor?: string;
+}
+
+export interface AuditPage {
+  events: AuditRow[];
+  next?: string;
 }
 
 // A failed sign-in's name is whatever was typed, and its ID is 'unknown' when no account matched, so neither shows.
@@ -39,14 +45,11 @@ function actorOf(action: string, actor?: { id?: string; name?: string; email?: s
   return name || actor?.email || id || undefined;
 }
 
-export type TenantPage =
-  | { tenantId: string; status: 'ok'; events: AuditRow[]; next?: string }
-  | { tenantId: string; status: 'error' };
-
 // The only place audit events are shaped for AUW, so personal information never leaves the service.
 function toAuditRow(event: StoredAuditEvent): AuditRow {
   return {
     id: event.id,
+    tenantId: event.tenantId,
     occurredAt: event.occurredAt,
     namespace: event.namespace,
     action: event.action,
@@ -55,45 +58,23 @@ function toAuditRow(event: StoredAuditEvent): AuditRow {
   };
 }
 
-function eventsUrl({ id, after }: TenantPageRequest, { namespace, ...filters }: AuditQuery, top: number): string {
-  const params = new URLSearchParams({ tenantId: id, top: String(top) });
-  for (const [key, value] of Object.entries(filters)) {
+// One request to audit-service for every tenant, newest first, paged by one cursor.
+export async function readAcrossTenants(
+  token: string,
+  tenantIds: string[],
+  query: AuditQuery,
+  top: number,
+  after?: string,
+): Promise<AuditPage> {
+  const params = new URLSearchParams({ top: String(top) });
+  for (const [key, value] of Object.entries(query)) {
     if (value) params.set(key, value);
   }
   if (after) params.set('after', after);
-  const path = namespace ? `/${encodeURIComponent(namespace)}/events` : '/events';
-  return `${serviceUrl('audit-service:v1')}${path}?${params}`;
-}
-
-export async function readTenantPage(
-  token: string,
-  tenant: TenantPageRequest,
-  query: AuditQuery,
-  top: number,
-): Promise<TenantPage> {
-  try {
-    const data = await getTenantData<{ results?: StoredAuditEvent[]; page?: { next?: string } }>(
-      eventsUrl(tenant, query, top),
-      token,
-    );
-    return { tenantId: tenant.id, status: 'ok', events: (data.results ?? []).map(toAuditRow), next: data.page?.next };
-  } catch (err) {
-    logger.warn(`Audit events for ${tenant.id} unavailable: ${failureOf(err)}`);
-    return { tenantId: tenant.id, status: 'error' };
-  }
-}
-
-export function readPages(
-  token: string,
-  tenants: TenantPageRequest[],
-  query: AuditQuery,
-  top: number,
-  callerGone: () => boolean,
-): Promise<TenantPage[]> {
-  return readEachTenant(
-    tenants,
-    (tenant) => readTenantPage(token, tenant, query, top),
-    (tenant): TenantPage => ({ tenantId: tenant.id, status: 'error' }),
-    callerGone,
+  const data = await postTenantData<{ results?: StoredAuditEvent[]; page?: { next?: string } }>(
+    `${serviceUrl('audit-service:v1')}/events/tenants?${params}`,
+    { tenantIds },
+    token,
   );
+  return { events: (data.results ?? []).map(toAuditRow), next: data.page?.next };
 }

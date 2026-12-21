@@ -10,22 +10,27 @@ export const failureOf = (err: unknown) => {
   return response?.status ?? code ?? message;
 };
 
-const get = <T>(url: string, token: string) =>
-  axios.get<T>(url, {
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-    timeout: READ_TIMEOUT_MS,
-  });
+const options = (token: string) => ({
+  headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  timeout: READ_TIMEOUT_MS,
+});
 
 // axios, not fetch: Node's undici before 7.30.4 can crash on a paused response a server closes. A 503 means the service
 // is briefly not ready, so it gets one more try.
-export async function getTenantData<T>(url: string, token: string): Promise<T> {
-  const { data } = await get<T>(url, token).catch(async (err) => {
+async function withRetryOn503<T>(call: () => Promise<{ data: T }>): Promise<T> {
+  const { data } = await call().catch(async (err) => {
     if (failureOf(err) !== 503) throw err;
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-    return get<T>(url, token);
+    return call();
   });
   return data;
 }
+
+export const getTenantData = <T>(url: string, token: string): Promise<T> =>
+  withRetryOn503(() => axios.get<T>(url, options(token)));
+
+export const postTenantData = <T>(url: string, body: unknown, token: string): Promise<T> =>
+  withRetryOn503(() => axios.post<T>(url, body, options(token)));
 
 // Four at a time keeps a full load from overwhelming the service; reads not yet started are skipped once the caller has
 // gone, so a replaced load doesn't keep reading every tenant.

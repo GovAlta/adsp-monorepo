@@ -93,7 +93,12 @@ describe('assertCanReadEvents', () => {
 });
 
 describe('read events', () => {
-  const reader: jest.Mocked<EventReader> = { find: jest.fn(), get: jest.fn(), findNamespaces: jest.fn() };
+  const reader: jest.Mocked<EventReader> = {
+    find: jest.fn(),
+    findAcross: jest.fn(),
+    get: jest.fn(),
+    findNamespaces: jest.fn(),
+  };
   const user: User = {
     id: 'reader',
     name: 'Reader',
@@ -368,5 +373,67 @@ describe('read events', () => {
   it('rejects a non-uuid id', async () => {
     const res = await request(createApp()).get('/audit/v1/case-service/events/not-a-uuid');
     expect(res.status).toBe(400);
+  });
+
+  describe('reading across tenants', () => {
+    const core: User = { ...user, isCore: true, tenantId: undefined, roles: [AuditServiceRoles.Reader] };
+    const range = 'occurredFrom=2026-10-01T00:00:00Z&occurredTo=2026-10-02T00:00:00Z';
+    const post = (caller: User, body: object, qs = range) =>
+      request(createApp(caller)).post(`/audit/v1/events/tenants?${qs}`).send(body);
+    const both = { tenantIds: [tenantA.toString(), tenantB.toString(), tenantA.toString()] };
+
+    beforeEach(() =>
+      reader.findAcross.mockResolvedValue([stored, { ...stored, id: 'e2', tenant_id: tenantB.toString() }]),
+    );
+
+    it('reads each named tenant once, with the list filters and a service filter, newest first', async () => {
+      const res = await post(core, both, `${range}&severity=critical&namespace=case-service&top=25`);
+
+      expect(res.status).toBe(200);
+      expect(reader.findAcross).toHaveBeenCalledWith(
+        [tenantA.toString(), tenantB.toString()],
+        expect.objectContaining({
+          severity: 'critical',
+          namespace: 'case-service',
+          occurredFrom: new Date('2026-10-01T00:00:00Z'),
+        }),
+        25,
+        undefined,
+      );
+    });
+
+    it('says which tenant each event belongs to', async () => {
+      const res = await post(core, both);
+
+      expect(res.body.results.map((e: { tenantId: string }) => e.tenantId)).toEqual([
+        tenantA.toString(),
+        tenantB.toString(),
+      ]);
+    });
+
+    it('refuses a tenant caller, even with audit-reader', async () => {
+      const res = await post(user, both);
+
+      expect(res.status).toBe(403);
+      expect(reader.findAcross).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no tenants', { tenantIds: [] }, range],
+      ['a tenant that is not a tenant URN', { tenantIds: ['case-team'] }, range],
+      [
+        '1001 tenants',
+        { tenantIds: Array.from({ length: 1001 }, (_, i) => `urn:ads:platform:tenant-service:v2:/tenants/t${i}`) },
+        range,
+      ],
+      ['no time range', both, 'top=5'],
+      ['more than 31 days', both, 'occurredFrom=2026-09-01T00:00:00Z&occurredTo=2026-10-02T00:00:01Z'],
+      ['a service that is not a namespace', both, `${range}&namespace=Case_Service`],
+    ])('rejects %s', async (_case, body, qs) => {
+      const res = await post(core, body, qs);
+
+      expect(res.status).toBe(400);
+      expect(reader.findAcross).not.toHaveBeenCalled();
+    });
   });
 });

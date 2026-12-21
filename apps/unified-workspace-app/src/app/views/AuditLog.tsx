@@ -135,6 +135,8 @@ export function AuditLog({ session }: AuditLogProps) {
     query: audit.loading ? null : query,
     pageSize: PAGE_SIZE,
   });
+  const allFailed =
+    log.rows.length === 0 && log.failedTenantIds.length > 0 && log.failedTenantIds.length === selected.length;
   const tenantNames = new Map(audit.tenants.map((t) => [t.id, t.name]));
   const tenantOptions: FilterOption[] = [
     { value: ALL, label: admin ? 'All tenants' : 'All my tenants' },
@@ -253,8 +255,11 @@ export function AuditLog({ session }: AuditLogProps) {
         </div>
 
         {log.failedTenantIds.length > 0 && (
-          <GoabCallout type="important" heading="Some audit events couldn't be loaded">
-            Some tenants couldn't be read, so the list may be incomplete.
+          <GoabCallout
+            type="important"
+            heading={allFailed ? "Audit events couldn't be loaded" : "Some audit events couldn't be loaded"}
+          >
+            {allFailed ? 'Try again in a moment.' : "Some tenants couldn't be read, so the list may be incomplete."}
             <div className="load-state__retry">
               <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={retry}>
                 Try again
@@ -264,7 +269,9 @@ export function AuditLog({ session }: AuditLogProps) {
         )}
 
         <LoadState loading={log.loading}>
-          {query && log.rows.length === 0 && <EmptyState icon="clipboard" heading="No audit events in this period" />}
+          {query && !allFailed && log.rows.length === 0 && (
+            <EmptyState icon="clipboard" heading="No audit events in this period" />
+          )}
           {log.rows.length > 0 && (
             <>
               <GoabText tag="div" size="body-s" color="secondary" mt="none" mb="xs">

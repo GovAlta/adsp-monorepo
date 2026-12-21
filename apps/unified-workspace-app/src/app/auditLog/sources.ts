@@ -5,8 +5,8 @@ import type {
   AuditQuery,
   AuditRow,
   AuditSource,
+  CrossTenantSource,
   TenantPage,
-  TenantPageRequest,
 } from './types';
 
 const ADMIN_TENANTS_PER_REQUEST = 100;
@@ -38,10 +38,6 @@ function actorOf(action: string, actor?: { id?: string; name?: string; email?: s
   const id = actor?.id === UNKNOWN_ACTOR_ID ? undefined : actor?.id;
   return name || actor?.email || id || undefined;
 }
-
-type AdminPage =
-  | { tenantId: string; status: 'ok'; events?: Array<Omit<AuditRow, 'tenantId'>>; next?: string }
-  | { tenantId: string; status: 'error' };
 
 export async function mapWithLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
@@ -96,39 +92,7 @@ export const tenantTokenSource: AuditSource = (requests, query, top, signal) =>
     }
   });
 
-async function readAdminBatch(
-  batch: TenantPageRequest[],
-  query: AuditQuery,
-  top: number,
-  signal?: AbortSignal,
-): Promise<TenantPage[]> {
-  const failed = (): TenantPage[] => batch.map(({ tenant }) => ({ tenantId: tenant.id, status: 'error' }));
-  try {
-    const res = await apiFetch('/api/audit/pages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
-      body: JSON.stringify({ tenants: batch.map(({ tenant, after }) => ({ id: tenant.id, after })), query, top }),
-    });
-    if (!res.ok) return failed();
-    const { pages } = (await res.json()) as { pages: AdminPage[] };
-    return pages.map(
-      (page): TenantPage =>
-        page.status === 'ok'
-          ? {
-              tenantId: page.tenantId,
-              status: 'ok',
-              rows: (page.events ?? []).map((event) => ({ ...event, tenantId: page.tenantId })),
-              next: page.next,
-            }
-          : { tenantId: page.tenantId, status: 'error' },
-    );
-  } catch {
-    return failed();
-  }
-}
-
-// The workspace service reads at most 100 tenants per request.
+// Event Logs and Feedback read at most 100 tenants per workspace service request.
 export function inAdminBatches<T>(items: T[]): T[][] {
   const batches: T[][] = [];
   for (let i = 0; i < items.length; i += ADMIN_TENANTS_PER_REQUEST) {
@@ -137,8 +101,24 @@ export function inAdminBatches<T>(items: T[]): T[][] {
   return batches;
 }
 
-export const adminSource: AuditSource = async (requests, query, top, signal) =>
-  (await Promise.all(inAdminBatches(requests).map((batch) => readAdminBatch(batch, query, top, signal)))).flat();
+// The workspace service reads all the tenants in one request to audit-service.
+export const adminSource: CrossTenantSource<AuditRow, AuditQuery> = {
+  async page(tenants, query, top, after, signal) {
+    try {
+      const res = await apiFetch('/api/audit/pages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({ tenants: tenants.map(({ id }) => ({ id })), query, top, after }),
+      });
+      if (!res.ok) return null;
+      const { events, next } = (await res.json()) as { events: AuditRow[]; next?: string };
+      return { rows: events, next };
+    } catch {
+      return null;
+    }
+  },
+};
 
 function mergeCatalogs(catalogs: AuditCatalog[]): AuditCatalog {
   const actionsByNamespace = new Map<string, Set<string>>();
