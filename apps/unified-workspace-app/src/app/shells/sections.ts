@@ -29,7 +29,7 @@ export const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   { hash: 'adoption', label: 'Service Adoption', icon: 'analytics', group: 'operations', access: 'platform' },
   { hash: 'events', label: 'Event Logs', icon: 'pulse', group: 'operations', access: 'platform' },
   { hash: 'audit', label: 'Audit Log', icon: 'clipboard', group: 'operations', access: 'platform' },
-  { hash: 'reports', label: 'Reports', icon: 'bar-chart', group: 'operations', access: 'platform' },
+  { hash: 'reports', label: 'Reports', icon: 'bar-chart', group: 'operations', access: 'user' },
   { hash: 'feedback', label: 'Feedback', icon: 'chatbubbles', group: 'operations', access: 'platform' },
   { hash: 'platform', label: 'Platform Admin', icon: 'shield-checkmark', group: 'admin', access: 'admin' },
 ];
