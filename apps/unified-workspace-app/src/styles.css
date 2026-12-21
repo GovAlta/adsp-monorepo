@@ -401,6 +401,9 @@ button {
   height: 56px;
   margin-top: 38px;
 }
+.filter-bar__action--end {
+  margin-left: auto;
+}
 .tab-filter-bar {
   margin-bottom: var(--goa-space-l);
 }

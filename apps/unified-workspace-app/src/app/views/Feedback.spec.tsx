@@ -161,6 +161,106 @@ describe('Feedback', () => {
     await waitFor(() => expect(container.querySelector('goa-dropdown-item[value="https://b.example"]')).toBeTruthy());
   });
 
+  it('disables the export until a single tenant is chosen, and does not open it meanwhile', () => {
+    const { container } = renderPage();
+    const exportButton = () => screen.getByText('Export feedback').closest('goa-button') as Element;
+
+    expect(exportButton().getAttribute('disabled')).toBe('true');
+    act(() => void fireEvent(exportButton(), new CustomEvent('_click')));
+    expect(container.querySelector('[name="feedback-export-all-sites"]')).toBeNull();
+
+    change(container, 'feedback-tenant', { value: 'urn:t1' });
+
+    expect(exportButton().getAttribute('disabled')).not.toBe('true');
+  });
+
+  it('opens and closes the export panel from the button beside the filters', () => {
+    const { container } = renderPage();
+    change(container, 'feedback-tenant', { value: 'urn:t1' });
+    expect(container.querySelector('[name="feedback-export-all-sites"]')).toBeNull();
+
+    act(() => void fireEvent(screen.getByText('Export feedback'), new CustomEvent('_click')));
+
+    expect(container.querySelector('[name="feedback-export-all-sites"]')).toBeTruthy();
+    expect(screen.getByText('Close export')).toBeTruthy();
+
+    act(() => void fireEvent(screen.getByText('Close export'), new CustomEvent('_click')));
+
+    expect(container.querySelector('[name="feedback-export-all-sites"]')).toBeNull();
+  });
+
+  it('offers no export when there is no feedback', () => {
+    const { container } = renderPage({ logState: { rows: [] } });
+    change(container, 'feedback-tenant', { value: 'urn:t1' });
+
+    expect(screen.queryByText('Export feedback')).toBeNull();
+  });
+
+  it('keeps the export offered while feedback is loading', () => {
+    const { container } = renderPage({ logState: { rows: [], loading: true } });
+    change(container, 'feedback-tenant', { value: 'urn:t1' });
+
+    expect(screen.getByText('Export feedback')).toBeTruthy();
+  });
+
+  const tickSite = (container: HTMLElement, site: string, checked: boolean) =>
+    act(() => {
+      const name = `feedback-export-site-${site}`;
+      fireEvent(
+        container.querySelector(`goa-checkbox[name="${name}"]`) as Element,
+        new CustomEvent('_change', { detail: { name, checked } }),
+      );
+    });
+  const openExport = () => act(() => void fireEvent(screen.getByText('Export feedback'), new CustomEvent('_click')));
+  const isSiteRead = (tenantList: Array<{ id: string }>) => tenantList.some((t) => t.id.includes('\u0000'));
+
+  it('lists only the sites ticked for export while the export is open, and restores the list when it closes', async () => {
+    const { container } = renderPage();
+    change(container, 'feedback-tenant', { value: 'urn:t1' });
+    await waitFor(() => expect(container.querySelector('[name="feedback-site"]')).toBeTruthy());
+    change(container, 'feedback-site', { value: 'https://b.example' });
+
+    openExport();
+
+    expect(container.querySelector('[name="feedback-site"]')).toBeNull();
+    expect(lastQuery()?.site).toBeUndefined();
+    expect(lastOptions().tenants).toEqual([{ id: 'urn:t1', name: 'Alpha' }]);
+
+    tickSite(container, 'https://a.example', true);
+
+    expect(lastOptions().tenants.map((t) => t.id)).toEqual(['urn:t1\u0000https://a.example']);
+    expect(lastOptions().source).not.toBe(tenantTokenFeedbackSource);
+
+    act(() => void fireEvent(screen.getByText('Close export'), new CustomEvent('_click')));
+
+    expect(lastOptions().tenants).toEqual([{ id: 'urn:t1', name: 'Alpha' }]);
+    expect(lastOptions().source).toBe(tenantTokenFeedbackSource);
+    expect(lastQuery()?.site).toBe('https://b.example');
+  });
+
+  it('says the ticked sites have no feedback, and keeps the export open to change them', async () => {
+    const { container } = renderPage();
+    jest
+      .mocked(useAuditLog)
+      .mockImplementation((options) => ({ ...log, rows: isSiteRead(options.tenants) ? [] : [row] }) as never);
+    change(container, 'feedback-tenant', { value: 'urn:t1' });
+    openExport();
+    expect(container.querySelector('goa-callout[heading="No matching feedback found"]')).toBeNull();
+    await waitFor(() =>
+      expect(container.querySelector('goa-checkbox[name="feedback-export-site-https://b.example"]')).toBeTruthy(),
+    );
+
+    tickSite(container, 'https://b.example', true);
+
+    expect(container.querySelector('goa-callout[heading="No matching feedback found"]')).toBeTruthy();
+    expect(screen.getByText('Close export')).toBeTruthy();
+
+    tickSite(container, 'https://b.example', false);
+    tickSite(container, 'https://a.example', true);
+    tickSite(container, 'https://a.example', false);
+
+    expect(container.querySelector('goa-callout[heading="No matching feedback found"]')).toBeNull();
+  });
   it('filters by site, and clears the site when the tenant changes', async () => {
     const { container } = renderPage();
     change(container, 'feedback-tenant', { value: 'urn:t1' });

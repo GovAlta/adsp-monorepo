@@ -1,6 +1,6 @@
 import type { AuditTimeRange } from './types';
 
-export type RangePreset = '12h' | '24h' | '7d' | '30d' | '12m' | 'custom';
+export type RangePreset = '12h' | '24h' | '7d' | '30d' | '90d' | '12m' | 'custom';
 
 export const RANGE_PRESETS: Array<{ value: RangePreset; label: string }> = [
   { value: '12h', label: 'Last 12 hours' },
@@ -22,7 +22,12 @@ export const MONTH_RANGE: RangeLimit = { presets: RANGE_PRESETS, maxDays: 31, ma
 
 // The end day counts in full, so 12 months of custom dates can span 366 days.
 export const YEAR_RANGE: RangeLimit = {
-  presets: [...RANGE_PRESETS.slice(0, -1), { value: '12m', label: 'Last 12 months' }, ...RANGE_PRESETS.slice(-1)],
+  presets: [
+    ...RANGE_PRESETS.slice(0, -1),
+    { value: '90d', label: 'Last 90 days' },
+    { value: '12m', label: 'Last 12 months' },
+    ...RANGE_PRESETS.slice(-1),
+  ],
   maxDays: 366,
   maxLabel: '12 months',
 };
@@ -33,6 +38,7 @@ const PRESET_HOURS: Record<Exclude<RangePreset, 'custom'>, number> = {
   '24h': 24,
   '7d': 168,
   '30d': 720,
+  '90d': 2160,
   '12m': 365 * 24,
 };
 
