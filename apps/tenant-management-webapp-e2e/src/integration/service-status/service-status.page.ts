@@ -54,7 +54,7 @@ class StatusServicePage {
   }
 
   noticeModalCancelButton() {
-    return cy.xpath('//*[@testid="notice-modal" and @open="true"]//*[@testid=notice-form-cancel]');
+    return cy.xpath('//*[@testid="notice-modal" and @open="true"]//*[@testid="notice-form-cancel"]');
   }
 
   noticeList() {

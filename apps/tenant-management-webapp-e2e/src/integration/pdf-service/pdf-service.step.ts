@@ -1,9 +1,16 @@
 import { Given, Then, When } from '@badeball/cypress-cucumber-preprocessor';
+import { DateTime } from 'luxon';
 import PDFServicePage from './pdf-service.page';
 import commonlib from '../common/common-library';
 import common from '../common/common.page';
 const pdfServiceObj = new PDFServicePage();
 const commonObj = new common();
+
+let placeholderReplacement = '';
+
+function resolveName(name: string) {
+  return commonlib.stringReplacement(name, placeholderReplacement);
+}
 
 Given('a tenant admin user is on PDF service overview page', function () {
   commonlib.tenantAdminDirectURLLogin(
@@ -43,6 +50,8 @@ Then('the user views Add template modal', function () {
 When(
   'the user enters {string} as name, {string} as description in pdf template modal',
   function (name: string, description: string) {
+    placeholderReplacement = '-' + DateTime.now().toFormat('MMddHHmmss');
+    name = resolveName(name);
     pdfServiceObj
       .pdfAddTemplateModalName()
       .shadow()
@@ -72,7 +81,9 @@ Then('the user clicks Cancel button in Add template modal', function () {
 
 Then(
   'the user {string} the PDF template of {string}, {string} and {string}',
-  function (viewOrNot, name, templateId, description) {
+  function (viewOrNot: string, name: string, templateId: string, description: string) {
+    name = resolveName(name);
+    templateId = resolveName(templateId);
     switch (viewOrNot) {
       case 'views':
         cy.viewport(1441, 901);
@@ -91,7 +102,8 @@ Then('the user navigates to Templates page', function () {
   pdfServiceObj.tabTemplate().click();
 });
 
-Then('the user views Delete PDF template modal for {string}', function (templateName) {
+Then('the user views Delete PDF template modal for {string}', function (templateName: string) {
+  templateName = resolveName(templateName);
   pdfServiceObj.pdfTemplateDeleteConfirmationModalHeading().invoke('text').should('eq', 'Delete PDF template');
   pdfServiceObj
     .pdfTemplateDeleteConfirmationModalContent()
@@ -122,7 +134,9 @@ Then(
 
 When(
   'the user clicks {string} icon of {string}, {string} and {string} on PDF templates page',
-  function (iconType: string, name, templateId, description) {
+  function (iconType: string, name: string, templateId: string, description: string) {
+    name = resolveName(name);
+    templateId = resolveName(templateId);
     switch (iconType.toLowerCase()) {
       case 'edit':
         cy.viewport(1441, 901);
@@ -141,26 +155,41 @@ When(
   }
 );
 
-Then('the user views {string}, {string} and {string} in PDF template editor', function (name, templateId, description) {
-  pdfServiceObj.pdfTemplateEditorNameField().invoke('text').should('contain', name);
-  pdfServiceObj.pdfTemplateEditorTemplateIDField().invoke('text').should('contain', templateId);
-  pdfServiceObj
-    .pdfTemplateEditorDescriptionField()
-    .invoke('text')
-    .then((text) => text.toString().trim())
-    .should('contain', description);
-});
+Then(
+  'the user views {string}, {string} and {string} in PDF template editor',
+  function (name: string, templateId: string, description: string) {
+    name = resolveName(name);
+    templateId = resolveName(templateId);
+    pdfServiceObj.pdfTemplateEditorNameField().invoke('text').should('contain', name);
+    pdfServiceObj.pdfTemplateEditorTemplateIDField().invoke('text').should('contain', templateId);
+    pdfServiceObj
+      .pdfTemplateEditorDescriptionField()
+      .invoke('text')
+      .then((text) => text.toString().trim())
+      .should('contain', description);
+  }
+);
 
 When('the user clicks "Edit" icon in editor screen', function () {
   pdfServiceObj.pdfTemplateEditorScreenEditIcon().shadow().find('button').click();
   cy.wait(2000);
 });
 
-Then('the user views {string}, {string} and {string} in PDF template modal', function (name, templateId, description) {
-  pdfServiceObj.pdfAddTemplateModalName().invoke('attr', 'value').should('eq', name);
-  pdfServiceObj.pdfTemplateModalTemplateIdField().invoke('attr', 'value').should('eq', templateId);
-  pdfServiceObj.pdfTemplateModalDescriptionField().shadow().find('textarea').invoke('val').should('eq', description);
-});
+Then(
+  'the user views {string}, {string} and {string} in PDF template modal',
+  function (name: string, templateId: string, description: string) {
+    name = resolveName(name);
+    templateId = resolveName(templateId);
+    pdfServiceObj.pdfAddTemplateModalName().invoke('attr', 'value').should('eq', name);
+    pdfServiceObj.pdfTemplateModalTemplateIdField().invoke('attr', 'value').should('eq', templateId);
+    pdfServiceObj
+      .pdfTemplateModalDescriptionField()
+      .shadow()
+      .find('textarea')
+      .invoke('val')
+      .should('eq', description);
+  }
+);
 
 When('the user clicks Save button in PDF template modal', function () {
   pdfServiceObj.pdfTemplateModalSaveBtn().shadow().find('button').click();
@@ -250,6 +279,7 @@ When('the user clicks the {string} tab in PDF template editor and view content',
 When(
   'the user enters {string} as name and {string} as description in PDF template modal',
   function (name: string, description: string) {
+    name = resolveName(name);
     pdfServiceObj
       .pdfAddTemplateModalName()
       .shadow()

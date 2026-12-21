@@ -61,9 +61,8 @@ Feature: Comment
     When the user clicks Delete button in delete confirmation modal
     Then the user "should not view" the topic type of "autotest-aedType<$ph>-new", "Protected B"
 
-  # goa-app-header has 2 accessibility serious issues that UI component doesn't plan to fix
   #TEST DATA: precreated topic type of "autotest-topicTypesAccessibility", "auto-test-role1", "auto-test-role1", "auto-test-role1", "Protected A"
-  @accessibility @regression @ignore
+  @accessibility @regression
   Scenario: As a tenant admin, I can use comment pages without any critical or serious accessibility issues
     Given a tenant admin user is on comment service overview page
     Then no critical or serious accessibility issues on "comment overview page"
@@ -73,10 +72,9 @@ Feature: Comment
     When the user clicks Cancel button in Add topic type modal
     Then the user views topic types page
     And no critical or serious accessibility issues on "comment topic types page"
-  # CS-4519 - 2 serious accessibility issues found for the dropdown on the topic type editor page
-  # When the user clicks "Edit" button for the topic type of "autotest-topicTypesAccessibility", "Protected A"
-  # Then the user views topic type editor for "autotest-topicTypesAccessibility"
-  # And no critical or serious accessibility issues on "comment topic type editor page"
+    When the user clicks "Edit" button for the topic type of "autotest-topicTypesAccessibility", "Protected A"
+    Then the user views topic type editor for "autotest-topicTypesAccessibility"
+    And no critical or serious accessibility issues on "comment topic type editor page"
 
   # TEST DATA: a topic type called "autotest-topic-type" is created with more than 10 but less than 20 pre-created topics to test Load more button
   # TEST DATA: a topic called "autotest-submission001" with resource id of "auto-001" under topic type of "autotest-topic-type" has more than 10 comments to test Load more button

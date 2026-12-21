@@ -79,24 +79,21 @@ Feature: Configuration-service
     And the user clicks Show details button for the latest event of "active-revision-set" for "configuration-service"
     Then the user views event details of "autotest", "test", "2", "1" of active-revision-set for configuration-service
 
-  # goa-app-header has 2 accessibility serious issues that UI component doesn't plan to fix
-  @accessibility @regression @ignore
+  @accessibility @regression
   Scenario: As a tenant admin, I can use configuration pages without any critical or serious accessibility issues
     Given a tenant admin user is on configuration overview page
     Then no critical or serious accessibility issues on "configuration overview page"
     When the user clicks Add definition button on configuration overview page
     Then the user views Add configuration definition modal
-    #And no critical or serious accessibility issues for "configuration definition modal" on "configuration definitions page"
+    And no critical or serious accessibility issues for "configuration definition modal" on "configuration definitions page"
     When the user clicks Cancel button in configuration definition modal
-    #Then no critical or serious accessibility issues on "configuration definitions page"
-    # A pending critical issue related to GoA dropdown component
+    Then no critical or serious accessibility issues on "configuration definitions page"
     # When the user selects "Revisions" tab for "Configuration"
     # Then no critical or serious accessibility issues on "configuration revisions page"
     When the user selects "Import" tab for "Configuration"
     Then no critical or serious accessibility issues on "configuration import page"
-  # CS-1833 pending for fix
-  # When the user selects "Export" tab for "Configuration"
-  # Then no critical or serious accessibility issues on "configuration export page"
+    When the user selects "Export" tab for "Configuration"
+    Then no critical or serious accessibility issues on "configuration export page"
 
   # CS-4381: revisions tab has been moved to configuration editor. This test needs to be modified or a new test to be created for this.
   # TEST DATA: autotest:test configuration with some existing revisions

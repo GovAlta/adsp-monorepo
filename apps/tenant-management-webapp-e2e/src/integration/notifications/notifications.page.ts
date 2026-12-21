@@ -117,7 +117,7 @@ class NotificationsPage {
   }
 
   selectAnEventModalTitle() {
-    return cy.xpath('//*[@testid="event-form"]').shadow().find('[data-testid="modal-title"]');
+    return cy.xpath('//*[@testid="event-form"]').shadow().contains('Select an event');
   }
 
   selectAnEventModalEventDropdown() {

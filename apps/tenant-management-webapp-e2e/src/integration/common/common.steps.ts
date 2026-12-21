@@ -94,7 +94,7 @@ Then('no critical or serious accessibility issues for {string} on {string}', fun
       elementIdentifier = '[data-testid="script-edit-form"]';
       break;
     case 'event template modal':
-      elementIdentifier = '[testid="template-form"]';
+      elementIdentifier = '[data-testid="template-form"]';
       break;
     case 'configuration definition modal':
       elementIdentifier = '[testid="definition-form"]';

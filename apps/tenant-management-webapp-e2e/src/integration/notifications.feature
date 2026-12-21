@@ -390,35 +390,35 @@ Feature: Notifications
     Then Event template modal is closed
 
   # TEST DATA: a precreated event of "Autotest:autotest-eventDefinition" in "autotest-notification-type"
-  # Copy link icon fails accessibility test for now. Ignore the test for now
-  @accessibility @regression @ignore
+  @accessibility @regression
   Scenario: As a tenant admin, I can use notification pages without any critical or serious accessibility issues
     Given a tenant admin user is on notification overview page
     Then no critical or serious accessibility issues on "notification overview page"
     When the user clicks edit button for contact information
     Then the user views Edit contact information modal on notification overview page
-    #And no critical or serious accessibility issues for "edit notification contact information modal" on "notification overview page"
+    # And no critical or serious accessibility issues for "edit notification contact information modal" on "notification overview page"
     And the user clicks Cancel button in Edit contact information modal
     When the user clicks Add notification type button
     Then the user views Add notification type modal
-    ## CS-1833 is pending for fix
-    # And no critical or serious accessibility issues for "notification type modal" on "notification overview page"
+    And no critical or serious accessibility issues for "notification type modal" on "notification overview page"
     When the user clicks Cancel button in notification type modal
-    Then no critical or serious accessibility issues on "notification notification types page"
+    When the user selects "Notification types" tab for "Notification"
+    Then no critical or serious accessibility issues on "notification types page"
+    When the user clicks the notification type of "autotest-notification-type", "autotest-notification-type", "no", "no"
     When the user clicks Add event button in "autotest-notification-type" notification type details pane
     Then the user views Select an event modal
-    ## CS-1826 is pending for fix
-    # And no critical or serious accessibility issues for "select an event modal" on "notification notification types page"
+    # CS-1826 is pending for fix
+    # And no critical or serious accessibility issues for "select an event modal" on "notification types page"
     When the user clicks Cancel button in Select an event modal
-    When the user clicks "edit" button for "Autotest:autotest-eventDefinition" in "autotest-notification-type"
-    Then the user views an email template modal title for "Autotest:autotest-eventDefinition"
-    #And no critical or serious accessibility issues for "event template modal" on "notification types page"
-    When the user clicks Close button in event template modal
-    Then Preview event template modal is closed
+    # When the user clicks "edit" button for "Autotest:autotest-eventDefinition" in "autotest-notification-type" notification type details pane
+    # Then the user views an email template modal title for "Autotest:autotest-eventDefinition"
+    # And no critical or serious accessibility issues for "event template modal" on "notification types page"
+    # When the user clicks Close button in event template modal
+    # Then Preview event template modal is closed
     When the user selects "Subscriptions" tab for "Notification"
     Then no critical or serious accessibility issues on "notification subscriptions page"
-    When the user selects "Subscribers" tab for "Notification"
-    Then no critical or serious accessibility issues on "notification subscribers page"
+    When the user selects "Recipient registry" tab for "Notification"
+    Then no critical or serious accessibility issues on "notification recipient registry page"
 
   @TEST_CS-3364 @REQ_CS-3331 @regression
   Scenario: As a tenant admin, I can configure the from email of notifications, so subscribers receive notifications from a known email
