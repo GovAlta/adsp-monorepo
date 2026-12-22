@@ -25,20 +25,24 @@ describe('event log date ranges', () => {
     jest.useRealTimers();
   });
 
-  it.each(['America/Chicago', 'America/Regina', 'America/Phoenix'])(
-    'does not label %s as Alberta Time in winter',
-    (zone) => {
-      jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
-      Settings.defaultZone = zone;
-
-      expect(getEventLogTimeZoneLabel()).toBe(zone);
-    },
-  );
-
-  it.each(['America/Regina', 'America/Mexico_City'])('does not label %s as Alberta Time in summer', (zone) => {
+  it.each(['America/Chicago', 'America/Regina', 'UTC-6'])('labels %s (UTC-06:00) as Alberta Time in winter', (zone) => {
+    jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
     Settings.defaultZone = zone;
 
-    expect(getEventLogTimeZoneLabel()).toBe(zone);
+    expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
+  });
+
+  it.each(['America/Regina', 'America/Mexico_City'])('labels %s (UTC-06:00) as Alberta Time in summer', (zone) => {
+    Settings.defaultZone = zone;
+
+    expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
+  });
+
+  it('does not label America/Phoenix (UTC-07:00) as Alberta Time', () => {
+    jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
+    Settings.defaultZone = 'America/Phoenix';
+
+    expect(getEventLogTimeZoneLabel()).toBe('America/Phoenix');
   });
 
   it('labels America/Edmonton as Alberta Time in winter too', () => {
