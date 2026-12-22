@@ -59,7 +59,6 @@ export function validateEventKey(
   return { ok: true, namespace: ns, name: nm, key: `${ns}:${nm}` };
 }
 
-const EVENT_LOG_TIME_ZONE = 'America/Edmonton';
 const HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
 const PRESET_HOURS = {
   'last-hour': 1,
@@ -79,12 +78,24 @@ export const DATE_RANGE_OPTIONS = [
 
 export type DateRangePreset = (typeof DATE_RANGE_OPTIONS)[number]['value'] | '';
 
+// Luxon's default zone is the browser's detected time zone.
+export function getEventLogTimeZone(): string {
+  return DateTime.local().zoneName;
+}
+
+const ALBERTA_UTC_OFFSET_MINUTES = -6 * 60;
+
+export function getEventLogTimeZoneLabel(): string {
+  const zone = getEventLogTimeZone();
+  return zone === 'America/Edmonton' || DateTime.local().offset === ALBERTA_UTC_OFFSET_MINUTES ? 'Alberta Time' : zone;
+}
+
 export function toDateTimeLocalValue(date: Date): string {
-  return DateTime.fromJSDate(date, { zone: EVENT_LOG_TIME_ZONE }).toFormat("yyyy-MM-dd'T'HH:mm");
+  return DateTime.fromJSDate(date).toFormat("yyyy-MM-dd'T'HH:mm");
 }
 
 export function fromDateTimeLocalValue(value: string): string {
-  const date = DateTime.fromISO(value, { zone: EVENT_LOG_TIME_ZONE });
+  const date = DateTime.fromISO(value);
   // Reject nonexistent local times during the spring daylight saving transition.
   return date.isValid && date.toFormat("yyyy-MM-dd'T'HH:mm") === value ? date.toUTC().toISO() : '';
 }
@@ -95,7 +106,7 @@ export function dateRangeCriteria(
 ): EventSearchCriteria {
   const start =
     preset === 'today'
-      ? DateTime.fromJSDate(now, { zone: EVENT_LOG_TIME_ZONE }).startOf('day').toJSDate()
+      ? DateTime.fromJSDate(now).startOf('day').toJSDate()
       : new Date(now.getTime() - PRESET_HOURS[preset] * HOUR_IN_MILLISECONDS);
   return { namespace: '', name: '', timestampMin: start.toISOString(), timestampMax: now.toISOString() };
 }
@@ -110,10 +121,10 @@ export function getDateRangeLabel(criteria: EventSearchCriteria, preset = getDat
   if (!preset) return '';
   if (preset !== 'custom') return DATE_RANGE_OPTIONS.find((option) => option.value === preset).label;
   const from = criteria.timestampMin
-    ? new Date(criteria.timestampMin).toLocaleString('en-CA', { timeZone: EVENT_LOG_TIME_ZONE })
+    ? new Date(criteria.timestampMin).toLocaleString('en-CA', { timeZone: getEventLogTimeZone() })
     : 'Any start date';
   const to = criteria.timestampMax
-    ? new Date(criteria.timestampMax).toLocaleString('en-CA', { timeZone: EVENT_LOG_TIME_ZONE })
+    ? new Date(criteria.timestampMax).toLocaleString('en-CA', { timeZone: getEventLogTimeZone() })
     : 'Any end date';
   return `${from} – ${to}`;
 }

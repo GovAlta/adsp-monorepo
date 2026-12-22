@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { GoabButton, GoabCallout, GoabDatePicker, GoabFormItem, GoabText } from '@abgov/react-components';
+import { GoabButton, GoabCallout, GoabDatePicker, GoabFormItem, GoabText, GoabTooltip } from '@abgov/react-components';
 import { selectRange, YEAR_RANGE } from '../auditLog/timeRange';
 import type { RangePreset } from '../auditLog/timeRange';
 import { useAuditLog } from '../auditLog/useAuditLog';
@@ -7,12 +7,14 @@ import { useLogTenants } from '../auditLog/useLogTenants';
 import { ChooseRangeState } from '../components/ChooseRangeState';
 import { DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
+import { FeedbackExportPanel } from '../components/FeedbackExportPanel';
 import { FilterDropdown } from '../components/FilterDropdown';
 import type { FilterOption } from '../components/FilterDropdown';
 import { LoadState } from '../components/LoadState';
 import { MissingRoleState } from '../components/MissingRoleState';
 import { PageHeader } from '../components/PageHeader';
 import { adminFeedbackSource, readFeedbackSites, tenantTokenFeedbackSource } from '../feedback/sources';
+import { bySite, siteTenant } from '../feedback/sitesSource';
 import type { FeedbackQuery, FeedbackRow } from '../feedback/types';
 import { formatDateTime } from '../format';
 import { FEEDBACK_READER_ROLE } from '../tenantRecords';
@@ -40,6 +42,9 @@ export function Feedback({ session }: FeedbackProps) {
   const [tenantId, setTenantId] = useState(ALL);
   const [sites, setSites] = useState<string[]>([]);
   const [site, setSite] = useState(ALL);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportAll, setExportAll] = useState(true);
+  const [exportSites, setExportSites] = useState<string[]>([]);
   const restartRange = useCallback(() => setRangeEnd(Date.now()), []);
 
   useEffect(() => {
@@ -52,34 +57,64 @@ export function Feedback({ session }: FeedbackProps) {
     };
   }, [tenantId, readable.admin]);
 
-  const selected = useMemo(
-    () => (tenantId === ALL ? readable.tenants : readable.tenants.filter((t) => t.id === tenantId)),
-    [readable.tenants, tenantId],
+  const exportTenant = readable.tenants.find((t) => t.id === tenantId);
+  const previewSites = exportOpen && !exportAll && exportSites.length > 0 ? exportSites : null;
+  const previewKey = previewSites?.join('\u0000');
+  const baseSource = readable.admin ? adminFeedbackSource : tenantTokenFeedbackSource;
+  const selected = useMemo(() => {
+    if (tenantId === ALL) return readable.tenants;
+    const tenant = readable.tenants.find((t) => t.id === tenantId);
+    if (!tenant) return [];
+    return previewKey === undefined ? [tenant] : previewKey.split('\u0000').map((s) => siteTenant(tenant, s));
+  }, [readable.tenants, tenantId, previewKey]);
+  const listSource = useMemo(
+    () => (previewKey === undefined ? baseSource : bySite(baseSource)),
+    [baseSource, previewKey],
   );
   const { range, error: customError } = selectRange(preset, rangeEnd, customFrom, customTo, YEAR_RANGE);
   const from = range?.occurredFrom;
   const to = range?.occurredTo;
+  const siteFilter = exportOpen ? undefined : site || undefined;
   const query = useMemo(
-    (): FeedbackQuery | null => (from && to ? { occurredFrom: from, occurredTo: to, site: site || undefined } : null),
-    [from, to, site],
+    (): FeedbackQuery | null => (from && to ? { occurredFrom: from, occurredTo: to, site: siteFilter } : null),
+    [from, to, siteFilter],
   );
 
   const feedback = useAuditLog<FeedbackRow, FeedbackQuery>({
     tenants: selected,
-    source: readable.admin ? adminFeedbackSource : tenantTokenFeedbackSource,
+    source: listSource,
     query: readable.loading ? null : query,
     pageSize: PAGE_SIZE,
   });
   const tenantNames = new Map(readable.tenants.map((t) => [t.id, t.name]));
+  const hasFeedback = feedback.rows.length > 0;
+  const showExport = hasFeedback || feedback.loading || exportOpen;
+  const exportMatches = feedback.loading ? 'loading' : hasFeedback ? 'found' : 'none';
+  const exportRange = from && to ? { occurredFrom: from, occurredTo: to } : null;
   const tenantOptions: FilterOption[] = [
     { value: ALL, label: readable.admin ? 'All tenants' : 'All my tenants' },
     ...readable.tenants.map((t) => ({ value: t.id, label: t.name })),
   ];
 
+  const resetExport = () => {
+    setExportOpen(false);
+    setExportAll(true);
+    setExportSites([]);
+  };
+  const chooseExportAll = (checked: boolean) => {
+    setExportAll(checked);
+    if (checked) setExportSites([]);
+  };
+  const toggleExportSite = (value: string, checked: boolean) => {
+    setExportAll(false);
+    setExportSites((current) => (checked ? [...current, value] : current.filter((s) => s !== value)));
+  };
+
   // A site belongs to one tenant, so it's cleared in the same render that changes the tenant.
   const chooseTenant = (value: string) => {
     setTenantId(value);
     setSite(ALL);
+    resetExport();
     restartRange();
   };
   const chooseSite = (value: string) => {
@@ -94,6 +129,16 @@ export function Feedback({ session }: FeedbackProps) {
     restartRange();
     feedback.reload();
   };
+  const toggleExport = () => {
+    if (!exportTenant) return;
+    if (exportOpen) resetExport();
+    else setExportOpen(true);
+  };
+  const exportButton = (
+    <GoabButton type="secondary" size="compact" leadingIcon="download" disabled={!exportTenant} onClick={toggleExport}>
+      {exportOpen ? 'Close export' : 'Export feedback'}
+    </GoabButton>
+  );
 
   if (!readable.loading && !readable.error && !readable.admin && readable.tenants.length === 0) {
     return <MissingRoleState page="Feedback" roleName="feedback-reader" />;
@@ -117,7 +162,7 @@ export function Feedback({ session }: FeedbackProps) {
             options={tenantOptions}
             onChange={chooseTenant}
           />
-          {tenantId !== ALL && (
+          {tenantId !== ALL && !exportOpen && (
             <FilterDropdown
               name="feedback-site"
               label="Site"
@@ -151,7 +196,31 @@ export function Feedback({ session }: FeedbackProps) {
               </GoabFormItem>
             </>
           )}
+          {showExport && (
+            <div className="filter-bar__action filter-bar__action--end">
+              {exportTenant ? (
+                exportButton
+              ) : (
+                <GoabTooltip content="Select a tenant to export its feedback">{exportButton}</GoabTooltip>
+              )}
+            </div>
+          )}
         </div>
+
+        {exportTenant && showExport && exportOpen && (
+          <FeedbackExportPanel
+            key={exportTenant.id}
+            tenant={exportTenant}
+            sites={sites}
+            allSites={exportAll}
+            selected={exportSites}
+            matches={exportMatches}
+            range={exportRange}
+            source={baseSource}
+            onAllSites={chooseExportAll}
+            onToggleSite={toggleExportSite}
+          />
+        )}
 
         {feedback.failedTenantIds.length > 0 && (
           <GoabCallout type="important" heading="Some feedback couldn't be loaded">

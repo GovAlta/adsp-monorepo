@@ -3,6 +3,7 @@ import { Provider } from 'react-redux';
 import configureStore from 'redux-mock-store';
 import { fireEvent, render } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { Settings } from 'luxon';
 import { EventSearchForm } from './eventSearchForm';
 import { GoabButton } from '@abgov/react-components';
 import {
@@ -14,12 +15,16 @@ import {
 } from './util';
 
 describe('EventSearchForm', () => {
+  const systemZone = Settings.defaultZone;
+
   beforeEach(() => {
+    Settings.defaultZone = 'America/Edmonton';
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-10-19T18:30:45.123Z'));
   });
 
   afterEach(() => {
+    Settings.defaultZone = systemZone;
     jest.useRealTimers();
   });
 

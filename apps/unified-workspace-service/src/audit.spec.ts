@@ -1,5 +1,5 @@
 import type { AuditService } from '@abgov/adsp-service-sdk';
-import { createRecordTenantAccess, TenantDataViewed } from './audit';
+import { createRecordTenantAccess, TenantDataExported, TenantDataViewed, WorkspaceAuditActions } from './audit';
 import { testUser } from './testing';
 
 const tenantId = 'urn:ads:platform:tenant-service:v2:/tenants/t1';
@@ -52,6 +52,34 @@ describe('createRecordTenantAccess', () => {
   it('defines one data-access action for the catalog', () => {
     expect(TenantDataViewed).toMatchObject({
       name: 'tenant-data.viewed',
+      version: 1,
+      category: 'data-access',
+      severity: 'info',
+    });
+  });
+
+  it('records an export as its own action, with the period, sites and count', () => {
+    const { record, recordAccess } = recorder();
+    const exported = {
+      occurredFrom: '2026-12-09T00:00:00.000Z',
+      occurredTo: '2026-12-16T00:00:00.000Z',
+      sites: ['https://a.example'],
+    };
+
+    recordAccess(testUser(), { tenantId, page: 'feedback', status: 'success', recordCount: 3, export: exported });
+
+    expect(record).toHaveBeenCalledWith(TenantDataExported, {
+      tenantId: expect.anything(),
+      status: 'success',
+      actor: { id: 'user-1', type: 'user', name: 'Pat', email: 'pat@gov.ab.ca' },
+      metadata: { page: 'feedback', format: 'csv', ...exported, recordCount: 3 },
+    });
+  });
+
+  it('defines the export action for the catalog', () => {
+    expect(WorkspaceAuditActions).toEqual([TenantDataViewed, TenantDataExported]);
+    expect(TenantDataExported).toMatchObject({
+      name: 'tenant-data.exported',
       version: 1,
       category: 'data-access',
       severity: 'info',

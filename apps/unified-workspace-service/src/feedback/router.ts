@@ -1,8 +1,11 @@
 import { Router } from 'express';
+import { FEEDBACK_READER, refuseMissingRole, resolveTenantScope } from '../access';
 import { getServiceToken } from '../adsp/client';
+import { findTenant } from '../adsp/tenants';
 import { failureOf } from '../adsp/tenantReads';
 import type { RecordTenantAccess } from '../audit';
 import { logger } from '../logger';
+import { parseExportRequest } from './exportRequest';
 import { parsePagesRequest } from './pagesRequest';
 import { readPages, readTenantSites } from './tenantPage';
 
@@ -54,6 +57,42 @@ export function createFeedbackRouter(recordAccess: RecordTenantAccess): Router {
     } catch (err) {
       logger.warn(`Feedback sites for ${tenantId} unavailable: ${failureOf(err)}`);
       return res.status(502).json({ error: 'Feedback sites are unavailable.' });
+    }
+  });
+
+  return router;
+}
+
+export function createFeedbackExportsRouter(recordAccess: RecordTenantAccess): Router {
+  const router = Router();
+
+  router.post('/', async (req, res) => {
+    const parsed = parseExportRequest(req.body);
+    if ('error' in parsed) {
+      return res.status(400).json({ error: parsed.error });
+    }
+    const { tenantId, occurredFrom, occurredTo, sites, status, recordCount } = parsed.request;
+
+    try {
+      const tenant = await findTenant(tenantId);
+      if (!tenant) {
+        return res.status(404).json({ error: 'Tenant not found.' });
+      }
+      const scope = await resolveTenantScope(req.user, FEEDBACK_READER);
+      if (!scope.allows(tenant)) {
+        return refuseMissingRole(res, FEEDBACK_READER);
+      }
+      recordAccess(req.user, {
+        tenantId: tenant.id,
+        page: 'feedback',
+        status,
+        recordCount,
+        export: { occurredFrom, occurredTo, sites },
+      });
+      return res.status(204).end();
+    } catch (err) {
+      logger.warn(`Feedback export for ${tenantId} not recorded: ${failureOf(err)}`);
+      return res.status(502).json({ error: 'The export could not be recorded.' });
     }
   });
 
