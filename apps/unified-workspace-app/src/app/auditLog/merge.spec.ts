@@ -1,5 +1,5 @@
-import { createAuditMerge } from './merge';
-import type { AuditRow, AuditSource, TenantPage } from './types';
+import { createAuditMerge, createCrossTenantReader } from './merge';
+import type { AuditRow, AuditSource, CrossTenantSource, TenantPage } from './types';
 
 const row = (tenantId: string, hour: number, id = `${tenantId}-${hour}`): AuditRow => ({
   id,
@@ -126,5 +126,58 @@ describe('createAuditMerge', () => {
       failedTenantIds: [],
     });
     expect(source).not.toHaveBeenCalled();
+  });
+});
+
+describe('createCrossTenantReader', () => {
+  type Page = CrossTenantSource<AuditRow, typeof query>['page'];
+  const crossSource = (pages: Array<Awaited<ReturnType<Page>>>) => ({
+    page: jest.fn<ReturnType<Page>, Parameters<Page>>(async () => (pages.length ? (pages.shift() ?? null) : null)),
+  });
+
+  it('follows one cursor, count rows at a time', async () => {
+    const source = crossSource([{ rows: [row('A', 9), row('B', 8)], next: 'c2' }, { rows: [row('A', 7)] }]);
+    const reader = createCrossTenantReader(tenants('A', 'B'), source, query);
+
+    const first = await reader.take(2);
+    const second = await reader.take(2);
+
+    expect(labels(first)).toEqual(['A9', 'B8']);
+    expect(first.hasMore).toBe(true);
+    expect(labels(second)).toEqual(['A7']);
+    expect(second.hasMore).toBe(false);
+    expect(source.page.mock.calls.map(([, , top, after]) => [top, after])).toEqual([
+      [2, undefined],
+      [2, 'c2'],
+    ]);
+  });
+
+  it('reports every tenant as failed when the page fails, and asks no more', async () => {
+    const source = crossSource([null]);
+    const reader = createCrossTenantReader(tenants('A', 'B'), source, query);
+
+    expect(await reader.take(25)).toEqual({ rows: [], hasMore: false, failedTenantIds: ['A', 'B'] });
+    await reader.take(25);
+    expect(source.page).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing for no tenants', async () => {
+    const source = crossSource([]);
+
+    await expect(createCrossTenantReader([], source, query).take(25)).resolves.toEqual({
+      rows: [],
+      hasMore: false,
+      failedTenantIds: [],
+    });
+    expect(source.page).not.toHaveBeenCalled();
+  });
+
+  it('passes the cancel signal on', async () => {
+    const source = crossSource([{ rows: [] }]);
+    const controller = new AbortController();
+
+    await createCrossTenantReader(tenants('A'), source, query, { signal: controller.signal }).take(25);
+
+    expect(source.page.mock.calls[0][4]).toBe(controller.signal);
   });
 });

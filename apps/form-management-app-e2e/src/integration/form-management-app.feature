@@ -23,8 +23,7 @@ Feature: Form management application
     When the user navigates to the form filters page
     Then the user views the form filters content
 
-  # Ignore pending resolution of GoA web component accessibility issues
-  @accessibility @regression @ignore
+  @accessibility @regression
   Scenario: Form management overview page has no critical or serious accessibility issues
     Given an authenticated user is logged into the form management app for tenant "autotest"
     Then no critical or serious accessibility issues on "form management overview page"

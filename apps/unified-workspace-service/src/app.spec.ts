@@ -47,7 +47,7 @@ beforeAll(async () => {
 
 const signedInRoutes = ['/api/tenants', '/api/discovery', '/api/announcements', '/api/links', '/api/catalogue'];
 
-const platformRoutes = ['/api/metrics/platform', '/api/services/adoption', '/api/reports/tenants'];
+const platformRoutes = ['/api/services/adoption', '/api/reports/tenants'];
 
 const adminRoutes = ['/api/audit/actions', '/api/feedback', '/api/form-statistics', '/api/events'];
 
@@ -219,6 +219,30 @@ describe('GET /api/links', () => {
       { label: 'Tenant Service', href: 'https://tenant.example' },
       { label: 'Access Service', href: 'https://access.example' },
     ]);
+  });
+
+  describe('tenant metrics', () => {
+    afterEach(() => {
+      delete process.env.TENANT_METRICS_URL;
+    });
+
+    it('links to the tenant metrics gateway where it is set', async () => {
+      process.env.TENANT_METRICS_URL = 'https://metrics.example/';
+
+      const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
+
+      expect(res.body.tenantMetricsUrl).toBe('https://metrics.example');
+    });
+
+    it.each([undefined, '', 'http://metrics.example'])('has no tenant metrics link for %p', async (url) => {
+      if (url !== undefined) {
+        process.env.TENANT_METRICS_URL = url;
+      }
+
+      const res = await request(createApp(signedInAs('none'), jest.fn())).get('/api/links');
+
+      expect(res.body.tenantMetricsUrl).toBeNull();
+    });
   });
 
   it('shows infrastructure links to platform users only', async () => {

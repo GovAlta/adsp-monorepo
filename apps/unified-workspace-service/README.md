@@ -17,15 +17,16 @@ which keeps their session and forwards their core realm token with each `/api` r
 Platform admins read every tenant's audit events through these routes. Everyone else reads them in the app, with their
 own token for each tenant, through Token Handler's `audit-service` target.
 
-| Route                    | Purpose                                                                                                           |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `POST /api/audit/pages`  | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50 |
-| `GET /api/audit/actions` | Services and their action names: the core services, or one tenant's too with `?tenantId=`                         |
+| Route                    | Purpose                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/audit/pages`  | One page across the named tenants: `{ tenants: [{ id }], query, top, after? }`, 1 to 1000 tenants, `top` up to 50; returns `{ events, next }` |
+| `GET /api/audit/actions` | Services and their action names: the core services, or one tenant's too with `?tenantId=`                                                     |
 
 - Both read with the service account, which needs the core `audit-reader` role of `urn:ads:platform:audit-service`.
-- audit-service records each read itself (`events.list-all` or `events.list`, with the service account as actor), so
-  the workspace adds no entry for it. A refused request is recorded as `tenant-data.viewed`, once, in the first tenant
-  it names.
+- The pages route makes one call to audit-service's `POST /audit/v1/events/tenants`, which merges the tenants and
+  records the read (`events.list-all` or `events.list`, the service account as actor) in each tenant whose events it
+  returns. The workspace adds no entry for it. A refused request is recorded as `tenant-data.viewed`, once, in the
+  first tenant it names.
 - The query's `excludeActions` (comma-separated `namespace:action` pairs) and `excludeActionsBy` (an actor ID) are
   passed to audit-service, which leaves those actions out, only when that actor made them if one is named. The app uses
   them to hide the workspace's own reads unless asked to show them; `/api/session` gives a signed-in user the
@@ -57,10 +58,11 @@ token for each tenant, through Token Handler's `value-service` target.
 Platform admins read every tenant's feedback through these routes. Everyone else reads it in the app, with their own
 token for each tenant, through Token Handler's `feedback-service` target.
 
-| Route                      | Purpose                                                                                                           |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `POST /api/feedback/pages` | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50 |
-| `GET /api/feedback/sites`  | The sites in one tenant's feedback configuration, with `?tenantId=`                                               |
+| Route                        | Purpose                                                                                                                                               |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/feedback/pages`   | The next page of each named tenant: `{ tenants: [{ id, after? }], query, top }`, 1 to 100 tenants, `top` up to 50                                     |
+| `GET /api/feedback/sites`    | The sites in one tenant's feedback configuration, with `?tenantId=`                                                                                   |
+| `POST /api/feedback-exports` | Records a feedback export the app made: `{ tenantId, occurredFrom, occurredTo, sites?, status, recordCount? }`. Open to any signed-in user, see below |
 
 - Both read with the service account and call with axios for the same reason as the Audit Log. Feedback needs the core
   `feedback-reader` role of `urn:ads:platform:feedback-service`; the sites come from the tenant's
@@ -70,6 +72,12 @@ token for each tenant, through Token Handler's `feedback-service` target.
   tenant it names.
 - Feedback is returned with only the time, site, view, rating, comment and technical issue, never the correlation ID.
   feedback-service removes personal information from comments before it stores them.
+- The app exports a single tenant's feedback as a CSV, built in the browser from the same reads as the list, for the
+  tenant's sites (or all of them) and a time range of at most 12 months. Cells that start with a formula character are
+  prefixed with `'`, and the feedback ID is a hash of the exported fields, since feedback-service gives submissions no ID.
+- `POST /api/feedback-exports` takes one tenant, refuses a range over 366 days, and refuses a user who isn't a platform
+  admin or a member of the tenant with `feedback-reader`. It records `tenant-data.exported` in that tenant with the user,
+  the period, the sites and the number of rows, whether the export succeeded or failed.
 
 ## Form Statistics
 
@@ -134,6 +142,7 @@ separately in each environment.
 | `KEYCLOAK_ISSUER`                                              | Issuer URL of the core realm                                                              |
 | `KEYCLOAK_SERVICE_CLIENT_ID`, `KEYCLOAK_SERVICE_CLIENT_SECRET` | The service account used for platform-only views                                          |
 | `PLATFORM_ROLE_CLIENT_ID`                                      | Keycloak client whose `platform-admin` and `platform-operator` roles give a platform role |
+| `TENANT_METRICS_URL`                                           | Tenant metrics gateway URL for the Reports page's usage dashboard links; empty hides them |
 
 The service doesn't start unless `DIRECTORY_URL` and `KEYCLOAK_ISSUER` are URLs and `KEYCLOAK_SERVICE_CLIENT_SECRET` is
 at least 16 characters.

@@ -1,4 +1,6 @@
 export const MAX_TENANTS_PER_REQUEST = 100;
+// The Audit Log reads all its tenants in one request to audit-service.
+const MAX_AUDIT_TENANTS = 1000;
 const MAX_TOP = 50;
 const MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
 const MAX_TEXT_LENGTH = 256;
@@ -18,15 +20,11 @@ export interface AuditQuery {
   excludeActionsBy?: string;
 }
 
-export interface TenantPageRequest {
-  id: string;
-  after?: string;
-}
-
 export interface PagesRequest {
-  tenants: TenantPageRequest[];
+  tenantIds: string[];
   query: AuditQuery;
   top: number;
+  after?: string;
 }
 
 const isText = (value: unknown): value is string =>
@@ -37,13 +35,18 @@ const isOptionalOneOf = (value: unknown, allowed: string[]) =>
 const toTime = (value: unknown) => (typeof value === 'string' ? Date.parse(value) : NaN);
 
 export function parsePagesRequest(body: unknown): { request: PagesRequest } | { error: string } {
-  const { tenants, query, top } = (body ?? {}) as { tenants?: unknown; query?: unknown; top?: unknown };
+  const { tenants, query, top, after } = (body ?? {}) as {
+    tenants?: unknown;
+    query?: unknown;
+    top?: unknown;
+    after?: unknown;
+  };
 
-  if (!Array.isArray(tenants) || tenants.length < 1 || tenants.length > MAX_TENANTS_PER_REQUEST) {
-    return { error: `tenants must list 1 to ${MAX_TENANTS_PER_REQUEST} tenants.` };
+  if (!Array.isArray(tenants) || tenants.length < 1 || tenants.length > MAX_AUDIT_TENANTS) {
+    return { error: `tenants must list 1 to ${MAX_AUDIT_TENANTS} tenants.` };
   }
-  const requested = tenants as Array<{ id?: unknown; after?: unknown } | null>;
-  if (!requested.every((tenant) => tenant && isText(tenant.id) && isOptionalText(tenant.after))) {
+  const requested = tenants as Array<{ id?: unknown } | null>;
+  if (!requested.every((tenant) => tenant && isText(tenant.id)) || !isOptionalText(after)) {
     return { error: 'Each tenant needs an id, and after must be a cursor.' };
   }
   if (typeof top !== 'number' || !Number.isInteger(top) || top < 1 || top > MAX_TOP) {
@@ -81,16 +84,14 @@ export function parsePagesRequest(body: unknown): { request: PagesRequest } | { 
   >;
   return {
     request: {
-      tenants: requested.map((tenant) => ({
-        id: tenant?.id as string,
-        ...(tenant?.after ? { after: tenant.after as string } : {}),
-      })),
+      tenantIds: requested.map((tenant) => tenant?.id as string),
       query: {
         occurredFrom: new Date(from).toISOString(),
         occurredTo: new Date(to).toISOString(),
         ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined)),
       },
       top,
+      after: after as string | undefined,
     },
   };
 }

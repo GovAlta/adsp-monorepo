@@ -63,9 +63,27 @@ function applyCheck(req: Request, { tokens, grants, checkedAt }: CheckResult) {
   req.session.grantsCheckedAt = checkedAt;
 }
 
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+// What a browser shows instead: the reason, and a way out for someone signed in with another account.
+function noAccessPage(status: number, message: string): string {
+  const heading = status === 503 ? 'Tenant metrics is unavailable' : 'No access to tenant metrics';
+  return [
+    '<!DOCTYPE html>',
+    '<html lang="en">',
+    `<head><meta charset="utf-8"><title>${heading}</title></head>`,
+    '<body>',
+    `<h1>${heading}</h1>`,
+    `<p>${escapeHtml(message)}</p>`,
+    '<p><a href="/gateway/logout">Sign out of tenant metrics</a></p>',
+    '</body>',
+    '</html>',
+  ].join('\n');
+}
+
 export function noAccess(req: Request, res: Response, status: number, message: string): void {
   if (wantsPage(req)) {
-    res.status(status).type('text').send(message);
+    res.status(status).type('html').send(noAccessPage(status, message));
   } else {
     res.status(status).json({ errorMessage: message });
   }
@@ -204,7 +222,7 @@ export function createAccessHandler({
         req,
         res,
         403,
-        "You don't have access to metrics of any tenant. A tenant administrator has it through the tenant-admin role.",
+        "You don't have access to the usage metrics of any tenant. Ask a tenant admin to give you the tenant-metrics-viewer role.",
       );
       return;
     }

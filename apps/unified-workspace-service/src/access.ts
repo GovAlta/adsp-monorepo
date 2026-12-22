@@ -36,6 +36,7 @@ export interface TenantReaderRole {
 
 export const VALUE_READER: TenantReaderRole = { service: 'value-service', role: 'value-reader' };
 export const FORM_ADMIN: TenantReaderRole = { service: 'form-service', role: 'form-admin' };
+export const FEEDBACK_READER: TenantReaderRole = { service: 'feedback-service', role: 'feedback-reader' };
 
 export interface TenantScope {
   allows(tenant: { id: string; realm: string }): boolean;

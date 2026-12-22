@@ -33,6 +33,7 @@ import {
   fromDateTimeLocalValue,
   getDateRangeLabel,
   getDateRangePreset,
+  getEventLogTimeZoneLabel,
   isValidDateRange,
   toDateTimeLocalValue,
 } from './util';
@@ -156,6 +157,7 @@ export const EventSearchForm: FunctionComponent<EventSearchFormProps> = ({
     return 'End date/time must be later than start date/time.';
   };
   const dateRangeError = getDateRangeError();
+  const timeZone = getEventLogTimeZoneLabel();
   const hasSearchCriteria = Boolean(
     dateRange || searchCriteria.namespace || searchCriteria.name || searchCriteria.correlationId,
   );
@@ -224,10 +226,10 @@ export const EventSearchForm: FunctionComponent<EventSearchFormProps> = ({
                 </GoabDropdown>
                 {dateRange && (
                   <>
-                    <GoabFormItem label="From (Mountain Time)" maxWidth="100%">
+                    <GoabFormItem label={`From (${timeZone})`} maxWidth="100%">
                       <GoabInput
                         name="event-log-from-filter"
-                        ariaLabel="From (Mountain Time)"
+                        ariaLabel={`From (${timeZone})`}
                         type="datetime-local"
                         value={customStart}
                         size="compact"
@@ -242,10 +244,10 @@ export const EventSearchForm: FunctionComponent<EventSearchFormProps> = ({
                         }}
                       />
                     </GoabFormItem>
-                    <GoabFormItem label="To (Mountain Time)" error={dateRangeError} maxWidth="100%">
+                    <GoabFormItem label={`To (${timeZone})`} error={dateRangeError} maxWidth="100%">
                       <GoabInput
                         name="event-log-to-filter"
-                        ariaLabel="To (Mountain Time)"
+                        ariaLabel={`To (${timeZone})`}
                         type="datetime-local"
                         value={customEnd}
                         size="compact"

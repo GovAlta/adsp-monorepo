@@ -5,6 +5,7 @@ import type { Logger } from 'winston';
 export const APPLICATION_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 export const APPLICATION_MAX_LENGTH = 40;
 export const ACTION_NAME_PATTERN = '^[a-zA-Z0-9]+(?:[._:-][a-zA-Z0-9]+)*$';
+export const TENANT_URN_PATTERN = '^urn:ads:platform:tenant-service:v2:/tenants/[^/]+$';
 
 export interface ActionCatalog {
   kind: 'actionCatalog';
@@ -158,7 +159,7 @@ const rateLimitSettingsSchema = {
     default: rateLimitSchema,
     tenants: {
       type: 'object',
-      propertyNames: { type: 'string', pattern: '^urn:ads:platform:tenant-service:v2:/tenants/[^/]+$' },
+      propertyNames: { type: 'string', pattern: TENANT_URN_PATTERN },
       additionalProperties: rateLimitSchema,
     },
   },

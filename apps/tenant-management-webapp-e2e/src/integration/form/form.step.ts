@@ -2,11 +2,32 @@ import { Given, When, Then } from '@badeball/cypress-cucumber-preprocessor';
 import commonlib from '../common/common-library';
 import FormPage from './form.page';
 import common from '../common/common.page';
+import tenantAdminPage from '../tenant-admin/tenant-admin.page';
 
 const commonObj = new common();
 const formObj = new FormPage();
+const tenantAdminObj = new tenantAdminPage();
 let responseObj: Cypress.Response<any>;
 let replacementString = '';
+
+Then(
+  'the user views an event with {string} as the securityClassification value',
+  function (securityClassification: string) {
+    tenantAdminObj.eventToggleDetailsIcons().each(($element) => {
+      cy.wrap($element).scrollIntoView();
+      cy.wrap($element).shadow().find('button').click({ force: true });
+    });
+
+    tenantAdminObj.eventDetails().then(($details) => {
+      const isFound = [...$details].some((details) =>
+        details.innerText.includes(
+          '"securityClassification": "' + securityClassification.toLowerCase() + '"'
+        )
+      );
+      expect(isFound, `No event found with securityClassification "${securityClassification}"`).to.equal(true);
+    });
+  }
+);
 
 Given('a tenant admin user is on form service overview page', function () {
   commonlib.tenantAdminDirectURLLogin(

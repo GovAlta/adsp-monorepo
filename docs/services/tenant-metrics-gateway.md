@@ -6,7 +6,7 @@ parent: Services
 
 # Tenant metrics gateway
 
-The tenant metrics gateway is the only way into tenant Grafana, where tenant users view usage charts of their tenants. It signs users in through the core realm, checks which tenants each user may view, and passes their requests on to Grafana as that user. Tenant applications don't call it; users reach it from a link.
+The tenant metrics gateway is the only way into tenant Grafana, where tenant users view usage charts of their tenants. It signs users in through the core realm, checks which tenants each user may view, and passes their requests on to Grafana as that user. Tenant applications don't call it; users reach it from a link, such as **Open usage dashboard** on the Reports page of the ADSP Unified Workspace, which opens `/gateway/open?tenant=<tenant>`.
 
 ## Client roles
 
@@ -25,7 +25,7 @@ The role is in each tenant realm. Realms created before it existed get it with `
 3. **Grafana.** Requests from a user with at least one grant go to tenant Grafana with the auth proxy headers `X-WEBAUTH-USER`, `X-WEBAUTH-NAME` and `X-WEBAUTH-ROLE` (`Viewer`). Any `X-WEBAUTH-*`, `X-Grafana-*`, `X-Adsp-*`, `Authorization`, `X-Forwarded-User` or `X-Remote-User` header sent by the browser is removed first, for requests and WebSockets alike. Grafana's own sign-out link signs out of the gateway.
 4. **Requests from elsewhere.** Requests that change something (`POST`, `PUT`, `PATCH`, `DELETE`) and WebSockets are accepted only from the gateway's own origin, by their `Origin` header (or `Referer` without one). The session cookie is `SameSite=Lax`, which still lets pages on sibling subdomains send requests with it. Sign-in, its callback and sign-out are limited to 100 requests per 5 minutes from one address.
 
-Opening the dashboard for a tenant doesn't grant it. Grafana only shows a tenant's data through the tenant metrics filter, which allows the tenants in the user's grants.
+Opening the dashboard for a tenant doesn't grant it. Grafana only shows a tenant's data through the tenant metrics filter, which allows the tenants in the user's grants. A browser refused access gets a no-access page that says to ask a tenant admin for `tenant-metrics-viewer`, with a link to sign out for someone signed in with another account.
 
 ### How long access lasts
 

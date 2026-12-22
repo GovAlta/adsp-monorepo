@@ -60,7 +60,12 @@ describe('audit service API documentation', () => {
     removeAction: jest.fn(),
   };
   const submitter: jest.Mocked<EventSubmitter> = { submit: jest.fn() };
-  const reader: jest.Mocked<EventReader> = { find: jest.fn(), get: jest.fn(), findNamespaces: jest.fn() };
+  const reader: jest.Mocked<EventReader> = {
+    find: jest.fn(),
+    findAcross: jest.fn(),
+    get: jest.fn(),
+    findNamespaces: jest.fn(),
+  };
   const failedRepository: jest.Mocked<FailedEventRepository> = {
     list: jest.fn(),
     countOpen: jest.fn(),
@@ -117,7 +122,7 @@ describe('audit service API documentation', () => {
         .flatMap(([path, operations]) => Object.keys(operations as object).map((method) => `${method} ${path}`))
         .sort();
 
-      expect(served).toHaveLength(13);
+      expect(served).toHaveLength(14);
       expect(documented).toEqual(served);
     });
 
@@ -477,6 +482,41 @@ describe('audit service API documentation', () => {
       it('responds 503 when storage is unavailable', async () => {
         reader.find.mockRejectedValue(new AuditStorageUnavailableError('Audit event storage is unavailable.'));
         await request(createApp(reading)).get(path).expect(503);
+      });
+    });
+
+    describe('POST /audit/v1/events/tenants', () => {
+      const path = '/audit/v1/events/tenants';
+      const range = { occurredFrom: '2026-11-01T00:00:00Z', occurredTo: '2026-11-02T00:00:00Z' };
+      const coreReading: User = { ...reading, isCore: true, tenantId: undefined };
+      const body = { tenantIds: [tenant.toString(), otherTenant] };
+
+      it('responds 200 with a page of events, each with its tenant', async () => {
+        reader.findAcross.mockResolvedValue([storedEvent]);
+        const result = await request(createApp(coreReading))
+          .post(path)
+          .query({ ...range, top: 1 })
+          .send(body)
+          .expect(200);
+        expect(result.body.results[0]).toMatchObject({ id: storedEvent.id, tenantId: tenant.toString() });
+        expect(result.body.page.next).toBeDefined();
+      });
+
+      it('responds 400 without a time range', async () => {
+        await request(createApp(coreReading)).post(path).send(body).expect(400);
+      });
+
+      it('responds 401 without a user', async () => {
+        await request(createApp(null)).post(path).query(range).send(body).expect(401);
+      });
+
+      it('responds 403 to a tenant caller', async () => {
+        await request(createApp(reading)).post(path).query(range).send(body).expect(403);
+      });
+
+      it('responds 503 when storage is unavailable', async () => {
+        reader.findAcross.mockRejectedValue(new AuditStorageUnavailableError('Audit event storage is unavailable.'));
+        await request(createApp(coreReading)).post(path).query(range).send(body).expect(503);
       });
     });
 
