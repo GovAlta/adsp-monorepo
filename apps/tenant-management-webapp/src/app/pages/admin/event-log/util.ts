@@ -83,15 +83,11 @@ export function getEventLogTimeZone(): string {
   return DateTime.local().zoneName;
 }
 
-const ALBERTA_UTC_OFFSET_MINUTES = -6 * 60;
-
 export function getEventLogTimeZoneLabel(): string {
   const zone = getEventLogTimeZone();
   const offset = DateTime.local().offset;
   const albertaOffset = DateTime.now().setZone('America/Edmonton').offset;
-  return zone === 'America/Edmonton' || offset === albertaOffset || offset === ALBERTA_UTC_OFFSET_MINUTES
-    ? 'Alberta Time'
-    : zone;
+  return zone === 'America/Edmonton' || offset === albertaOffset ? 'Alberta Time' : zone;
 }
 
 export function toDateTimeLocalValue(date: Date): string {

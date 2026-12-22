@@ -25,10 +25,17 @@ describe('event log date ranges', () => {
     jest.useRealTimers();
   });
 
-  it.each(['America/Regina', 'UTC-6'])('labels %s (UTC-06:00) as Alberta Time', (zone) => {
+  it.each(['America/Regina', 'UTC-6'])('labels %s as Alberta Time while Alberta is on UTC-06:00', (zone) => {
     Settings.defaultZone = zone;
 
     expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
+  });
+
+  it.each(['America/Regina', 'UTC-6'])('does not label %s as Alberta Time when Alberta is on UTC-07:00', (zone) => {
+    jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
+    Settings.defaultZone = zone;
+
+    expect(getEventLogTimeZoneLabel()).toBe(zone);
   });
 
   it('labels America/Edmonton as Alberta Time in winter too', () => {
