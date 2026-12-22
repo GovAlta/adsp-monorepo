@@ -1,21 +1,65 @@
+import { DateTime, Settings } from 'luxon';
 import {
   dateRangeCriteria,
   defaultEventLogCriteria,
   fromDateTimeLocalValue,
   getDateRangeLabel,
   getDateRangePreset,
+  getEventLogTimeZone,
+  getEventLogTimeZoneLabel,
   isValidDateRange,
   toDateTimeLocalValue,
 } from './util';
 
 describe('event log date ranges', () => {
+  const systemZone = Settings.defaultZone;
+
   beforeEach(() => {
+    Settings.defaultZone = 'America/Edmonton';
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-10-19T18:30:45.123Z'));
   });
 
   afterEach(() => {
+    Settings.defaultZone = systemZone;
     jest.useRealTimers();
+  });
+
+  it.each(['America/Regina', 'UTC-6'])('labels %s (UTC-06:00) as Alberta Time', (zone) => {
+    Settings.defaultZone = zone;
+
+    expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
+  });
+
+  it('labels America/Edmonton as Alberta Time in winter too', () => {
+    jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
+    Settings.defaultZone = 'America/Edmonton';
+
+    expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
+  });
+
+  it('labels a zone with the same current offset as Alberta as Alberta Time', () => {
+    jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
+    const albertaHours = DateTime.now().setZone('America/Edmonton').offset / 60;
+    Settings.defaultZone = `UTC${albertaHours}`;
+
+    expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
+  });
+
+  it('labels other offsets with the zone name', () => {
+    Settings.defaultZone = 'America/Toronto';
+
+    expect(getEventLogTimeZoneLabel()).toBe('America/Toronto');
+  });
+
+  it('uses the browser time zone for custom inputs', () => {
+    Settings.defaultZone = 'UTC';
+
+    expect(getEventLogTimeZone()).toBe('UTC');
+    expect(getEventLogTimeZoneLabel()).toBe('UTC');
+    expect(fromDateTimeLocalValue('2026-01-02T12:30')).toBe('2026-01-02T12:30:00.000Z');
+    expect(toDateTimeLocalValue(new Date('2026-01-02T12:30:00Z'))).toBe('2026-01-02T12:30');
+    expect(dateRangeCriteria('today').timestampMin).toBe('2026-10-19T00:00:00.000Z');
   });
 
   it('defaults to an exact seven-day UTC interval ending now', () => {
