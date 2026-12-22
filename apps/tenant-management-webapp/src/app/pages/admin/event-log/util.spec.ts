@@ -1,4 +1,4 @@
-import { DateTime, Settings } from 'luxon';
+import { Settings } from 'luxon';
 import {
   dateRangeCriteria,
   defaultEventLogCriteria,
@@ -25,14 +25,17 @@ describe('event log date ranges', () => {
     jest.useRealTimers();
   });
 
-  it.each(['America/Regina', 'UTC-6'])('labels %s as Alberta Time while Alberta is on UTC-06:00', (zone) => {
-    Settings.defaultZone = zone;
+  it.each(['America/Chicago', 'America/Regina', 'America/Phoenix'])(
+    'does not label %s as Alberta Time in winter',
+    (zone) => {
+      jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
+      Settings.defaultZone = zone;
 
-    expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
-  });
+      expect(getEventLogTimeZoneLabel()).toBe(zone);
+    },
+  );
 
-  it.each(['America/Regina', 'UTC-6'])('does not label %s as Alberta Time when Alberta is on UTC-07:00', (zone) => {
-    jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
+  it.each(['America/Regina', 'America/Mexico_City'])('does not label %s as Alberta Time in summer', (zone) => {
     Settings.defaultZone = zone;
 
     expect(getEventLogTimeZoneLabel()).toBe(zone);
@@ -41,14 +44,6 @@ describe('event log date ranges', () => {
   it('labels America/Edmonton as Alberta Time in winter too', () => {
     jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
     Settings.defaultZone = 'America/Edmonton';
-
-    expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
-  });
-
-  it('labels a zone with the same current offset as Alberta as Alberta Time', () => {
-    jest.setSystemTime(new Date('2026-01-15T18:00:00Z'));
-    const albertaHours = DateTime.now().setZone('America/Edmonton').offset / 60;
-    Settings.defaultZone = `UTC${albertaHours}`;
 
     expect(getEventLogTimeZoneLabel()).toBe('Alberta Time');
   });
