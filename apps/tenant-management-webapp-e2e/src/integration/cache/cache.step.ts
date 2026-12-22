@@ -41,7 +41,7 @@ Then('the user views Add target modal', function () {
 
 When('the user clicks Save button in Add target modal', function () {
   cacheObj.targetModalSaveButton().shadow().find('button').click({ force: true });
-  cy.wait(1000);
+  cy.wait(4000);
 });
 
 When('the user clicks Cancel button in Add target modal', function () {
@@ -64,7 +64,13 @@ When('the user enters {string}, {string} in Add target modal', function (targetN
   cacheObj.targetModalTargetDropdown().shadow().find('input').click({ force: true });
   cacheObj.targetModalTargetDropdown().shadow().find('li').contains(targetName).click({ force: true });
   cy.wait(2000);
-  cacheObj.targetModalTtlField().shadow().find('input').clear().type('{del}').type(ttlSeconds, { force: true });
+  cacheObj
+    .targetModalTtlField()
+    .shadow()
+    .find('input')
+    .clear()
+    .type('{del}')
+    .type(ttlSeconds, { force: true, delay: 200 });
 });
 
 Then('the user views the error message of {string} in Add target modal', function (errorMessage) {
@@ -145,7 +151,7 @@ When(
   function (button: string, targetName, ttlSeconds) {
     findTarget(targetName, ttlSeconds).then((rowNumber) => {
       expect(rowNumber).to.be.greaterThan(0, 'target of ' + targetName + ', ' + ttlSeconds + ' has row #' + rowNumber);
-      cy.wait(1000); // Wait for buttons to show up
+      cy.wait(2000); // Wait for buttons to show up
       switch (button.toLowerCase()) {
         case 'edit':
           cacheObj.targetEditButton(rowNumber).shadow().find('button').click({ force: true });
@@ -180,5 +186,5 @@ When('the user enters {string} as TTL in Edit target modal', function (ttlSecond
 
 When('the user clicks Save button in Edit target modal', function () {
   cacheObj.targetModalSaveButton().shadow().find('button').click({ force: true });
-  cy.wait(1000);
+  cy.wait(4000);
 });
