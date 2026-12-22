@@ -154,6 +154,36 @@ describe('ApplicationRegistrationsTab', () => {
     await waitFor(() => expect(screen.queryByTestId('registration-row-form-gateway')).toBeNull());
   });
 
+  it('disables Delete while the delete request is in flight, then closes the dialog', async () => {
+    const api = createApi();
+    let finishDelete: () => void;
+    api.delete.mockReturnValueOnce(new Promise<void>((resolve) => (finishDelete = resolve)));
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
+    await waitFor(() => expect(row('form-gateway')).toBeTruthy());
+
+    click('registration-delete-form-gateway');
+    expect(goaElement('registration-delete-confirm').hasAttribute('disabled')).toBe(false);
+    click('registration-delete-confirm');
+
+    await waitFor(() => expect(goaElement('registration-delete-confirm').getAttribute('disabled')).toBe('true'));
+    finishDelete();
+    await waitFor(() => expect(goaElement('registration-delete-modal')).toBeNull());
+    expect(screen.queryByTestId('registration-row-form-gateway')).toBeNull();
+  });
+
+  it('closes the delete dialog and shows the error when the delete fails', async () => {
+    const api = createApi();
+    api.delete.mockRejectedValueOnce(new Error('The registration was not deleted.'));
+    render(<ApplicationRegistrationsTab tenantApi={api} />);
+    await waitFor(() => expect(row('form-gateway')).toBeTruthy());
+
+    click('registration-delete-form-gateway');
+    click('registration-delete-confirm');
+
+    expect(await screen.findByText('The registration was not deleted.')).toBeTruthy();
+    expect(goaElement('registration-delete-modal')).toBeNull();
+  });
+
   it('reloads the list when the registration to delete no longer exists', async () => {
     const api = createApi();
     api.delete.mockRejectedValueOnce(new RegistrationNotFoundError('Not found.'));

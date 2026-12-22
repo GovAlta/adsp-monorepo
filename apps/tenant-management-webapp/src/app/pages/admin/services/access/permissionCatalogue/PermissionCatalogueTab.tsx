@@ -109,6 +109,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
   const [service, setService] = useState(ALL_SERVICES);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
+  const [saving, setSaving] = useState(false);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
@@ -184,6 +185,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
       }
       return;
     }
+    setSaving(true);
     try {
       const result = await api.save({
         expectedRevision: stored.revision,
@@ -204,6 +206,8 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
       if (closeOnFailure) {
         setDialog(null);
       }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -402,6 +406,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
               catalogue={catalogue}
               permission={dialog.permission}
               error={saveError}
+              saving={saving}
               onSave={(permission, originalId) => {
                 setGroupOpen(groupKey(permission.service, permission.group), true);
                 const next = upsertPermission(catalogue, permission, originalId);
@@ -415,6 +420,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
             <GroupModal
               group={dialog.group}
               error={saveError}
+              saving={saving}
               onSave={(group, original) => {
                 const next = upsertGroup(catalogue, group, original);
                 save(next, { entryPath: `groups[${next.groups.indexOf(group)}]` });
@@ -427,6 +433,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
             <DeleteModal
               isOpen={true}
               title="Delete permission"
+              isDeleting={saving}
               content={
                 <>
                   <p>{`Delete ${dialog.id}? A permission that an application registration grants cannot be deleted.`}</p>
@@ -441,6 +448,7 @@ const PermissionCatalogueView: FunctionComponent<{ api: PermissionCatalogueApi; 
             <DeleteModal
               isOpen={true}
               title="Delete group"
+              isDeleting={saving}
               content={`Delete the group ${dialog.group.name}?`}
               onDelete={() =>
                 save(removeGroup(catalogue, dialog.group.service, dialog.group.id), { closeOnFailure: true })
