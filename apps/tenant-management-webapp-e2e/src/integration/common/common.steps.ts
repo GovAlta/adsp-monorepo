@@ -488,12 +488,12 @@ When(
 When(
   'the user searches with {string} as Namespace, {string} as Event name, {string} as minimum timestamp, {string} as maximum timestamp',
   function (namespace: string, eventName: string, minTimestamp: string, maxTimestamp: string) {
-    const now = DateTime.now().setZone('America/Edmonton');
+    const now = DateTime.local();
     const parseTimestamp = (value: string) => {
       const relative = /^now([+-])(\d+)mins$/.exec(value);
       const date = relative
         ? now.plus({ minutes: Number(relative[2]) * (relative[1] === '-' ? -1 : 1) }).startOf('minute')
-        : DateTime.fromISO(value, { zone: 'America/Edmonton' });
+        : DateTime.fromISO(value);
       expect(date.isValid, `Invalid event log timestamp: ${value}`).to.equal(true);
       if (!relative) {
         expect(date.toFormat("yyyy-MM-dd'T'HH:mm"), `Invalid local timestamp: ${value}`).to.equal(value);
