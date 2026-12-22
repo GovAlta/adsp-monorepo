@@ -333,8 +333,7 @@ Feature: Form
     And the user "should not view" the disposition state of "Documents needed", "Need to supply required documents"
     And the user "should not view" the disposition state of "Rejected", "The application is rejected"
 
-  # Due to the new filter UI on event log page from CS-5496, this test is temporarily ignored
-  @TEST_CS-3356 @REQ_CS-3381 @regression @prod @ignore
+  @TEST_CS-3356 @REQ_CS-3381 @regression @prod
   Scenario: As a tenant admin, I can set the classification on a form definition and view the updated classification in event log
     Given a tenant admin user is on form definitions page
     # Add a form definition
@@ -357,9 +356,10 @@ Feature: Form
     # Configuration updated event log validation for security classification
     And the user waits "10" seconds
     And the user selects the "Event log" menu item
-    And the user searches with "configuration-service:configuration-updated", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
-    And the user clicks Show details button for the latest event of "configuration-updated" for "configuration-service"
-    Then the user views the event details for the configuration-updated event to have "Protected C" as the securityClassification value
+    And the user clicks Filters button on event log page
+    And the user searches with "configuration-service" as Namespace, "configuration-updated" as Event name, "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
+    And the user clicks Close button on event log filters pane
+    Then the user views an event with "Protected C" as the securityClassification value
     # Delete the created form definition
     When the user selects the "Form" menu item
     And the user selects "Definitions" tab for "Form"
