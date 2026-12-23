@@ -74,20 +74,34 @@ export const createDocsRouter = async ({
 
       if (req.url === '/swagger-ui-init.js') {
         try {
-          const tenant = tenantName ? await tenantService.getTenantByName(tenantName.replace(/-/g, ' ') as string) : null;
+          const tenant = tenantName
+            ? await tenantService.getTenantByName(tenantName.replace(/-/g, ' ') as string)
+            : null;
           const namespace = tenant ? toKebabName(tenant.name) : null;
           const docs = {
             ...(await serviceDocs.getDocs(adspId`urn:ads:platform`)),
             ...(namespace ? await serviceDocs.getDocs(adspId`urn:ads:${namespace}`) : null),
           };
 
-          const swaggerUrls = Object.entries(docs).map(([id, serviceDoc]) => {
-            const serviceId = AdspId.parse(id);
-            return {
-              name: serviceDoc.service.name,
-              url: `/docs/${serviceId.namespace}/${serviceId.service}${tenant ? `?tenant=${tenant.id}` : ''}`,
-            };
-          });
+          const seenDocUrls = new Set<string>();
+          const swaggerUrls = Object.entries(docs)
+            .filter(([_id, serviceDoc]) => {
+              if (!serviceDoc.docUrl) {
+                return true;
+              }
+              if (seenDocUrls.has(serviceDoc.docUrl)) {
+                return false;
+              }
+              seenDocUrls.add(serviceDoc.docUrl);
+              return true;
+            })
+            .map(([id, serviceDoc]) => {
+              const serviceId = AdspId.parse(id);
+              return {
+                name: serviceDoc.service.name,
+                url: `/docs/${serviceId.namespace}/${serviceId.service}${tenant ? `?tenant=${tenant.id}` : ''}`,
+              };
+            });
           swaggerUrls.sort((a, b) => (a.name ?? '').toLowerCase().localeCompare((b.name ?? '').toLowerCase()));
           req['options'] = { swaggerUrls };
         } catch (err) {
@@ -113,7 +127,7 @@ export const createDocsRouter = async ({
     },
     (req, res, next) => {
       assetsHandler(req, res, next);
-    }
+    },
   );
 
   // Request that falls through use the html handler from setup.
@@ -124,7 +138,7 @@ export const createDocsRouter = async ({
       customfavIcon: '/assets/favicon.ico',
       customCssUrl: '/assets/theme.css',
       explorer: true,
-    })
+    }),
   );
 
   return router;
