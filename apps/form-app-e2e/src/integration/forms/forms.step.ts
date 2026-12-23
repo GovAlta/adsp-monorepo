@@ -886,10 +886,9 @@ function eventLogDateTime(value: string): DateTime {
   const relative = /^now([+-])(\d+)mins$/.exec(value);
   const date = relative
     ? DateTime.now()
-        .setZone('America/Edmonton')
         .plus({ minutes: Number(relative[2]) * (relative[1] === '-' ? -1 : 1) })
         .startOf('minute')
-    : DateTime.fromISO(value, { zone: 'America/Edmonton' });
+    : DateTime.fromISO(value);
   expect(date.isValid, `Invalid event log timestamp: ${value}`).to.equal(true);
   return date;
 }
