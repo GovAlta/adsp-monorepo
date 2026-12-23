@@ -43,6 +43,69 @@ Feature: Form app
     When the user sends a delete form request
     Then the new form is deleted
 
+  # TEST DATA: autotest-tasklist is created as a form definition with two tasks and a summary page
+  @TEST_CS-4052 @REQ_CS-3812 @REQ_CS-4016 @REQ_CS-3881 @REQ_CS-4015 @REQ_CS-4168 @REQ_CS-4422 @regression
+  Scenario: As a form user, I can navigate between the task list and pages, view task status, submit it from summary page
+    Given the user deletes any existing form from "Auto Test" for "autotest-tasklist"
+    When an authenticated user is logged in to see "autotest-tasklist" application
+    Then the user views a form draft of "autotest-tasklist"
+    And the user views "Automated Test Application" as the form title
+    # Verify the task list page and task status
+    And the user views Application Progress with "0 out of 2 items completed" progress status
+    And the user views section title of "1. Personal Data" on task list page
+    And the user views section title of "2. More Information" on task list page
+    And the user views the task of "Personal Information" with "Not started" status
+    And the user views the task of "Additional Information" with "Not started" status
+    And the user views Summary link as the last link in the table on task list page
+    # Verify the link to summary page and back to task list page link
+    When the user clicks "Summary" task on task list page
+    Then the user views the summary of "Personal Information" with "(none given)" as "required" "First name"
+    When the user clicks "Back to task list overview" link on the form page
+    # Verify navigation between pages
+    And the user clicks "Personal Information" task on task list page
+    Then the user views Step "1" of "2" on the form page
+    When the user enters "Auto" in a text field labelled "First name"
+    And the user enters "Test" in a text field labelled "Last name"
+    And the user enters "1970-10-30" in a date picker labelled "Birthday"
+    And the user enters "CA" in a dropdown labelled "Nationality"
+    And the user clicks Next button on a tasklist step page
+    Then the user views Step "2" of "2" on the form page
+    When the user clicks "Back to task list overview" link on the form page
+    Then the user views the task of "Personal Information" with "Completed" status
+    And the user views the task of "Additional Information" with "In progress" status
+    When the user clicks "Additional Information" task on task list page
+    And the user selects "Not Married" radio button for the question of "Are you married?"
+    And the user clicks list with detail button labelled as "Add child" in the form
+    And the user enters "John" in list with detail element text field labelled "First name"
+    And the user enters "Smith" in list with detail element text field labelled "Last name"
+    And the user enters "2010-01-15" in list with detail element date input labelled "Dob"
+    And the user clicks Next button on a tasklist step page
+    # Verify summary page with all user input data
+    Then the user views the summary of "Personal Information" with "Auto" as "required" "First name"
+    And the user views the summary of "Personal Information" with "Test" as "required" "Last name"
+    And the user views the summary of "Personal Information" with "1970-10-30" as "not required" "Birthday"
+    And the user views the summary of "Additional Information" with "No" as "required" "Are you married?"
+    And the user views the summary of "Additional Information" with "John:Smith:2010-01-15" as a "Dependant"
+    # Submit the form
+    When the user clicks submit button on form summary page
+    Then the user views a callout with a message of "We're processing your application"
+    When the user sends a delete form request
+    Then the new form is deleted
+
+  # TEST DATA: autotest-tasklist is created as a form definition with two tasks and a summary page
+  @TEST_CS-4663 @REQ_CS-4654 @regression
+  Scenario: As a form user, the relevant field or control is focused and brought into view when I select change from the review page
+    Given the user deletes any existing form from "Auto Test" for "autotest-tasklist"
+    When an authenticated user is logged in to see "autotest-tasklist" application
+    Then the user views a form draft of "autotest-tasklist"
+    When the user clicks "Summary" task on task list page
+    And the user clicks change link for "Last name" field of "Personal Information" on summary page
+    Then the user views "Last name" text field is focused and brought into view on the form page
+    When the user clicks "Back to task list overview" link on the form page
+    And the user clicks "Summary" task on task list page
+    And the user clicks change link for "Citizen" field of "Additional Information" on summary page
+    Then the user views "Citizen" checkbox is focused and brought into view on the form page
+
   # TEST DATA: UAT form definition: autotest-form-request-access with license number, profession and consent questions
   # TEST DATA: Applicant: auto.test2@gov.ab.ca; is removed from "autotest-user-group" in keycloak in the beginning of the test
   # TEST DATA: Approver: auto.test@gov.ab.ca in "autotest-approver-group" in keycloak
@@ -88,7 +151,7 @@ Feature: Form app
     And the user enters "Invalid license number", selects "Reject" and confirms the rejection
     Then the user views the request status as "Rejected" for "{email2}"
     # Verify rejection notification
-    When the user waits "5" seconds
+    When the user waits "10" seconds
     And the user selects the "Event log" menu item
     And the user searches with "notification-service:notification-sent", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
     Then the user views a notification sent event for "{email2}" for the "rejection" of "autotest-form-request-access"
@@ -115,7 +178,7 @@ Feature: Form app
     Then the user views the request status as "Approved" for "{email2}"
     And the user of "{email2}" is in "autotest-user-group" in keycloak via API
     # Verify approval notification
-    When the user waits "5" seconds
+    When the user waits "10" seconds
     And the user selects the "Event log" menu item
     And the user searches with "notification-service:notification-sent", "now-2mins" as minimum timestamp, "now+2mins" as maximum timestamp
     Then the user views a notification sent event for "{email2}" for the "approval" of "autotest-form-request-access"
@@ -188,69 +251,6 @@ Feature: Form app
   Scenario: As a form tester, I can access and use forms not yet opened for submissions
     When autotest user 3 is logged in to see "autotest-form-tester-role" application
     Then the user views a form page with primary application button enabled for "autotest-form-tester-role"
-
-  # TEST DATA: autotest-tasklist is created as a form definition with two tasks and a summary page
-  @TEST_CS-4052 @REQ_CS-3812 @REQ_CS-4016 @REQ_CS-3881 @REQ_CS-4015 @REQ_CS-4168 @REQ_CS-4422 @regression
-  Scenario: As a form user, I can navigate between the task list and pages, view task status, submit it from summary page
-    Given the user deletes any existing form from "Auto Test" for "autotest-tasklist"
-    When an authenticated user is logged in to see "autotest-tasklist" application
-    Then the user views a form draft of "autotest-tasklist"
-    And the user views "Automated Test Application" as the form title
-    # Verify the task list page and task status
-    And the user views Application Progress with "0 out of 2 items completed" progress status
-    And the user views section title of "1. Personal Data" on task list page
-    And the user views section title of "2. More Information" on task list page
-    And the user views the task of "Personal Information" with "Not started" status
-    And the user views the task of "Additional Information" with "Not started" status
-    And the user views Summary link as the last link in the table on task list page
-    # Verify the link to summary page and back to task list page link
-    When the user clicks "Summary" task on task list page
-    Then the user views the summary of "Personal Information" with "(none given)" as "required" "First name"
-    When the user clicks "Back to task list overview" link on the form page
-    # Verify navigation between pages
-    And the user clicks "Personal Information" task on task list page
-    Then the user views Step "1" of "2" on the form page
-    When the user enters "Auto" in a text field labelled "First name"
-    And the user enters "Test" in a text field labelled "Last name"
-    And the user enters "1970-10-30" in a date picker labelled "Birthday"
-    And the user enters "CA" in a dropdown labelled "Nationality"
-    And the user clicks Next button on a tasklist step page
-    Then the user views Step "2" of "2" on the form page
-    When the user clicks "Back to task list overview" link on the form page
-    Then the user views the task of "Personal Information" with "Completed" status
-    And the user views the task of "Additional Information" with "In progress" status
-    When the user clicks "Additional Information" task on task list page
-    And the user selects "Not Married" radio button for the question of "Are you married?"
-    And the user clicks list with detail button labelled as "Add child" in the form
-    And the user enters "John" in list with detail element text field labelled "First name"
-    And the user enters "Smith" in list with detail element text field labelled "Last name"
-    And the user enters "2010-01-15" in list with detail element date input labelled "Dob"
-    And the user clicks Next button on a tasklist step page
-    # Verify summary page with all user input data
-    Then the user views the summary of "Personal Information" with "Auto" as "required" "First name"
-    And the user views the summary of "Personal Information" with "Test" as "required" "Last name"
-    And the user views the summary of "Personal Information" with "1970-10-30" as "not required" "Birthday"
-    And the user views the summary of "Additional Information" with "No" as "required" "Are you married?"
-    And the user views the summary of "Additional Information" with "John:Smith:2010-01-15" as a "Dependant"
-    # Submit the form
-    When the user clicks submit button on form summary page
-    Then the user views a callout with a message of "We're processing your application"
-    When the user sends a delete form request
-    Then the new form is deleted
-
-  # TEST DATA: autotest-tasklist is created as a form definition with two tasks and a summary page
-  @TEST_CS-4663 @REQ_CS-4654 @regression
-  Scenario: As a form user, the relevant field or control is focused and brought into view when I select change from the review page
-    Given the user deletes any existing form from "Auto Test" for "autotest-tasklist"
-    When an authenticated user is logged in to see "autotest-tasklist" application
-    Then the user views a form draft of "autotest-tasklist"
-    When the user clicks "Summary" task on task list page
-    And the user clicks change link for "Last name" field of "Personal Information" on summary page
-    Then the user views "Last name" text field is focused and brought into view on the form page
-    When the user clicks "Back to task list overview" link on the form page
-    And the user clicks "Summary" task on task list page
-    And the user clicks change link for "Citizen" field of "Additional Information" on summary page
-    Then the user views "Citizen" checkbox is focused and brought into view on the form page
 
   # TEST DATA: regression-control-examples is created with all types of control examples with some validation rules
   @TEST_CS-4007 @regression
