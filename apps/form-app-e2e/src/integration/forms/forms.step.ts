@@ -886,10 +886,9 @@ function eventLogDateTime(value: string): DateTime {
   const relative = /^now([+-])(\d+)mins$/.exec(value);
   const date = relative
     ? DateTime.now()
-        .setZone('America/Edmonton')
         .plus({ minutes: Number(relative[2]) * (relative[1] === '-' ? -1 : 1) })
         .startOf('minute')
-    : DateTime.fromISO(value, { zone: 'America/Edmonton' });
+    : DateTime.fromISO(value);
   expect(date.isValid, `Invalid event log timestamp: ${value}`).to.equal(true);
   return date;
 }
@@ -987,7 +986,6 @@ function accessRequestStatusValue(status: string): string {
 Given('Any existing access requests for {string} are deleted via API', function (definitionId: string) {
   const formServiceUrl = Cypress.env('formServiceApiUrl');
   const configurationServiceUrl = Cypress.env('configurationServiceApiUrl');
-  const token = Cypress.env('autotest-admin-token');
   const accessRequestsUrl = new URL(
     `/form/v1/definitions/${encodeURIComponent(definitionId)}/access-requests`,
     formServiceUrl
@@ -997,51 +995,56 @@ Given('Any existing access requests for {string} are deleted via API', function 
     configurationServiceUrl
   ).href;
 
-  // Preserve the shared definition's registration settings because deleting requests can reset them.
-  return cy
-    .request({
-      method: 'GET',
-      url: `${configurationUrl}/latest`,
-      auth: { bearer: token },
-    })
-    .then((configurationResponse) => {
-      const originalRegistration = configurationResponse.body.registration;
-      expect(originalRegistration, 'registration settings').to.be.an('object');
+  cy.postToken();
 
-      return cy
-        .request({
-          method: 'DELETE',
-          url: accessRequestsUrl,
-          auth: { bearer: token },
-          failOnStatusCode: false,
-        })
-        .then((deleteResponse) => {
-          return cy
-            .request({
-              method: 'PATCH',
-              url: configurationUrl,
-              auth: { bearer: token },
-              body: {
-                operation: 'UPDATE',
-                update: { registration: originalRegistration },
-              },
-            })
-            .then(() => {
-              expect(deleteResponse.status, 'access request deletion').to.eq(204);
-            });
-        })
-        .then(() =>
-          cy
-            .request({
-              method: 'GET',
-              url: `${configurationUrl}/latest`,
-              auth: { bearer: token },
-            })
-            .then((restoredConfiguration) => {
-              expect(restoredConfiguration.body.registration).to.deep.equal(originalRegistration);
-            })
-        );
-    });
+  // Preserve the shared definition's registration settings because deleting requests can reset them.
+  return cy.then(() => {
+    const token = Cypress.env('autotest-admin-token');
+    return cy
+      .request({
+        method: 'GET',
+        url: `${configurationUrl}/latest`,
+        auth: { bearer: token },
+      })
+      .then((configurationResponse) => {
+        const originalRegistration = configurationResponse.body.registration;
+        expect(originalRegistration, 'registration settings').to.be.an('object');
+
+        return cy
+          .request({
+            method: 'DELETE',
+            url: accessRequestsUrl,
+            auth: { bearer: token },
+            failOnStatusCode: false,
+          })
+          .then((deleteResponse) => {
+            return cy
+              .request({
+                method: 'PATCH',
+                url: configurationUrl,
+                auth: { bearer: token },
+                body: {
+                  operation: 'UPDATE',
+                  update: { registration: originalRegistration },
+                },
+              })
+              .then(() => {
+                expect(deleteResponse.status, 'access request deletion').to.eq(204);
+              });
+          })
+          .then(() =>
+            cy
+              .request({
+                method: 'GET',
+                url: `${configurationUrl}/latest`,
+                auth: { bearer: token },
+              })
+              .then((restoredConfiguration) => {
+                expect(restoredConfiguration.body.registration).to.deep.equal(originalRegistration);
+              })
+          );
+      });
+  });
 });
 
 When(

@@ -897,9 +897,7 @@ Given('the user deletes any existing form from {string} for {string}', function 
     }
   });
   cy.then(() => {
-    if (!Cypress.env('autotest-admin-token')) {
-      cy.postToken();
-    }
+    cy.postToken();
   });
   cy.then(() =>
     cy.request({
