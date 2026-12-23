@@ -7,7 +7,6 @@ import {
   CoreClientSecretRotationClient,
   IdentityProviderRepresentation,
 } from '../keycloak';
-import { getKeycloakEnvironment, KeycloakEnvironment } from './utils';
 
 const LOG_CONTEXT = { context: 'BrokerSecretRotationJob' };
 // Every message starts with this, so the job's lines can be found by text as well as by context.
@@ -15,24 +14,8 @@ const LOG_PREFIX = 'BROKER-SECRET-ROTATION';
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Alberta time, so a daily run stays at the same local hour across daylight saving changes.
 const SCHEDULE_TIME_ZONE = 'America/Edmonton';
-
-// Until the feature is signed off, prod only rotates its autotest realm. Replace with real selection logic before
-// enabling the job for every realm. An unknown Keycloak host rotates nothing.
-const REALM_SELECTION: Record<KeycloakEnvironment, 'all' | string[]> = {
-  local: 'all',
-  dev: 'all',
-  uat: 'all',
-  prod: ['6b1dd8dc-fb74-4251-a5b8-7f0920dd4166'], // Prod autotest
-};
 // Rotated realms per run; realms skipped as too young don't count.
 export const CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN = 5;
-
-/** The realms to rotate in the Keycloak environment at the given URL; undefined means every active realm. */
-export function getCoreClientSecretRotationRealmAllowlist(keycloakRootUrl: string): string[] | undefined {
-  const environment = getKeycloakEnvironment(keycloakRootUrl);
-  const selection = environment ? REALM_SELECTION[environment] : [];
-  return selection === 'all' ? undefined : selection;
-}
 
 // Handles both the axios error shape and the keycloak admin client's; never includes request bodies.
 function describeError(err: unknown): string {
@@ -106,8 +89,6 @@ export interface CoreClientSecretRotationJobProps {
   createKeycloak: (realm: string) => Promise<CoreClientSecretRotationClient>;
   // A secret this many days old or older is rotated; 0 rotates on every run.
   maxAgeDays: number;
-  // Realm ids to rotate; every active realm when not set.
-  realmAllowlist?: string[];
   now?: () => Date;
 }
 
@@ -209,7 +190,6 @@ export function createCoreClientSecretRotationJob({
   tenantRepository,
   createKeycloak,
   maxAgeDays,
-  realmAllowlist,
   now = () => new Date(),
 }: CoreClientSecretRotationJobProps): () => Promise<void> {
   let active = false;
@@ -223,20 +203,12 @@ export function createCoreClientSecretRotationJob({
     active = true;
     try {
       const tenants = await tenantRepository.find({ statusEquals: 'active' });
-      // The allowlist holds realm ids; a tenant's realm is a generated uuid, not its record id.
-      const eligible = realmAllowlist ? tenants.filter((tenant) => realmAllowlist.includes(tenant.realm)) : tenants;
-      const filtered = tenants.length - eligible.length;
       const counts: ProcessOutcome = { rotated: 0, skipped: 0, failed: 0 };
       const at = now();
-      logger.info(
-        `${LOG_PREFIX}: starting run; ${eligible.length} of ${tenants.length} active tenant(s) are eligible (${
-          realmAllowlist ? 'allowlist' : 'all realms'
-        }).`,
-        LOG_CONTEXT,
-      );
+      logger.info(`${LOG_PREFIX}: starting run for ${tenants.length} active tenant(s).`, LOG_CONTEXT);
 
       let processed = 0;
-      for (const tenant of eligible) {
+      for (const tenant of tenants) {
         if (counts.rotated >= CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN) {
           break;
         }
@@ -258,7 +230,7 @@ export function createCoreClientSecretRotationJob({
       }
 
       logger.info(
-        `${LOG_PREFIX}: run completed; rotated=${counts.rotated}, skipped=${counts.skipped}, failed=${counts.failed}, filtered=${filtered}, processed=${processed}, deferred=${eligible.length - processed}.`,
+        `${LOG_PREFIX}: run completed; rotated=${counts.rotated}, skipped=${counts.skipped}, failed=${counts.failed}, processed=${processed}, deferred=${tenants.length - processed}.`,
         LOG_CONTEXT,
       );
     } catch (err) {
@@ -282,9 +254,7 @@ export function scheduleCoreClientSecretRotationJob(
   }
 
   props.logger.info(
-    `${LOG_PREFIX}: scheduled job ${props.cron} (${SCHEDULE_TIME_ZONE}) for ${
-      props.realmAllowlist ? `${props.realmAllowlist.length} allowlisted realm(s)` : 'all active realms'
-    }.`,
+    `${LOG_PREFIX}: scheduled job ${props.cron} (${SCHEDULE_TIME_ZONE}) for all active realms.`,
     LOG_CONTEXT,
   );
   return job;
