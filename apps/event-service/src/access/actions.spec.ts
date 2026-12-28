@@ -41,12 +41,54 @@ describe('access service audit actions', () => {
     ['user.password-changed', 'warning'],
     ['user.password-reset', 'warning'],
     ['service-account.login-failed', 'warning'],
+    ['user.registered', 'info'],
+    ['user.identity-linked', 'warning'],
+    ['user.identity-unlinked', 'warning'],
+    ['user.identity-link-added', 'warning'],
+    ['user.identity-link-removed', 'warning'],
+    ['user.credential-removed', 'warning'],
+    ['user.credential-deleted', 'warning'],
+    ['user.email-changed', 'warning'],
+    ['user.account-deleted', 'critical'],
+    ['user.password-change-failed', 'warning'],
+    ['user.password-reset-failed', 'warning'],
+    ['user.lockout-cleared', 'warning'],
+    ['realm.lockouts-cleared', 'warning'],
+    ['component.created', 'critical'],
+    ['component.updated', 'critical'],
+    ['component.deleted', 'critical'],
+    ['client-initial-access.created', 'warning'],
+    ['client-initial-access.deleted', 'warning'],
+    ['user.credential-updated', 'warning'],
+    ['user.identity-link-overridden', 'critical'],
+    ['user.identity-first-login', 'info'],
+    ['user.identity-account-linked', 'warning'],
+    ['user.impersonation-failed', 'warning'],
+    ['user.logout-failed', 'warning'],
+    ['user.token-exchanged', 'warning'],
+    ['user.token-exchange-failed', 'warning'],
+    ['service-account.registered', 'warning'],
+    ['service-account.registration-updated', 'warning'],
+    ['service-account.registration-deleted', 'critical'],
+    ['user.profile-updated', 'info'],
+    ['user.email-verified', 'info'],
+    ['user.profile-verified', 'info'],
+    ['user.password-reset-requested', 'info'],
+    ['user.required-actions-executed', 'info'],
+    ['user.consent-granted', 'info'],
+    ['user.consent-updated', 'info'],
+    ['user.consent-revoked', 'warning'],
+    ['user.session-deleted', 'info'],
+    ['user.organization-invitation-accepted', 'info'],
+    ['session.deleted', 'warning'],
+    ['user.sessions-terminated', 'warning'],
+    ['realm.sessions-terminated', 'critical'],
   ])('registers %s with %s severity', (action, severity) => {
     expect(catalog[action]?.severity).toBe(severity);
   });
 
   it('registers only the cataloged actions', () => {
-    expect(Object.keys(catalog)).toHaveLength(32);
+    expect(Object.keys(catalog)).toHaveLength(74);
   });
 
   it.each(AccessAuditActions.map(({ name }) => name))('registers %s as a version 1 security action', (action) => {

@@ -36,6 +36,48 @@ import {
   UserRoleAssignedAuditAction,
   UserRoleRemovedAuditAction,
   UserUpdatedAuditAction,
+  UserRegisteredAuditAction,
+  UserIdentityLinkedAuditAction,
+  UserIdentityUnlinkedAuditAction,
+  UserIdentityLinkAddedAuditAction,
+  UserIdentityLinkRemovedAuditAction,
+  UserCredentialRemovedAuditAction,
+  UserCredentialDeletedAuditAction,
+  UserEmailChangedAuditAction,
+  UserAccountDeletedAuditAction,
+  UserPasswordChangeFailedAuditAction,
+  UserPasswordResetFailedAuditAction,
+  UserLockoutClearedAuditAction,
+  RealmLockoutsClearedAuditAction,
+  ComponentCreatedAuditAction,
+  ComponentUpdatedAuditAction,
+  ComponentDeletedAuditAction,
+  ClientInitialAccessCreatedAuditAction,
+  ClientInitialAccessDeletedAuditAction,
+  UserCredentialUpdatedAuditAction,
+  UserIdentityLinkOverriddenAuditAction,
+  UserIdentityFirstLoginAuditAction,
+  UserIdentityAccountLinkedAuditAction,
+  UserImpersonationFailedAuditAction,
+  UserLogoutFailedAuditAction,
+  UserTokenExchangedAuditAction,
+  UserTokenExchangeFailedAuditAction,
+  ServiceAccountRegisteredAuditAction,
+  ServiceAccountRegistrationUpdatedAuditAction,
+  ServiceAccountRegistrationDeletedAuditAction,
+  UserProfileUpdatedAuditAction,
+  UserEmailVerifiedAuditAction,
+  UserProfileVerifiedAuditAction,
+  UserPasswordResetRequestedAuditAction,
+  UserRequiredActionsExecutedAuditAction,
+  UserConsentGrantedAuditAction,
+  UserConsentUpdatedAuditAction,
+  UserConsentRevokedAuditAction,
+  UserSessionDeletedAuditAction,
+  UserOrganizationInvitationAcceptedAuditAction,
+  SessionDeletedAuditAction,
+  UserSessionsTerminatedAuditAction,
+  RealmSessionsTerminatedAuditAction,
 } from './actions';
 
 /** Keycloak admin event as forwarded by the adsp-event-listener; the event name is `${operationType}-${resourceType}`. */
@@ -99,6 +141,15 @@ const ROLE_PATH = /^(?:roles|roles-by-id|clients\/([^/]+)\/roles)\/([^/]+)$/;
 const IDENTITY_PROVIDER_PATH = /^identity-provider\/instances\/([^/]+)$/;
 const AUTHENTICATION_PATH = /^authentication\/.+$/;
 const CLIENT_SCOPE_PATH = /^client-scopes\/([^/]+)(?:\/.*)?$/;
+const FEDERATED_IDENTITY_PATH = /^users\/([^/]+)\/federated-identity\/([^/]+)$/;
+const USER_CREDENTIAL_PATH = /^users\/([^/]+)\/credentials\/([^/]+)$/;
+const USER_BRUTE_FORCE_PATH = /^attack-detection\/brute-force\/users\/([^/]+)$/;
+const REALM_BRUTE_FORCE_PATH = /^attack-detection\/brute-force\/users$/;
+const SESSION_PATH = /^sessions\/([^/]+)$/;
+const USER_LOGOUT_PATH = /^users\/([^/]+)\/logout$/;
+const REALM_LOGOUT_ALL_PATH = /^logout-all$/;
+const COMPONENT_PATH = /^components\/([^/]+)$/;
+const CLIENT_INITIAL_ACCESS_PATH = /^clients-initial-access(?:\/([^/]+))?$/;
 const ANY_PATH = /^.*$/;
 
 // Keycloak copies representations from the admin request, including PII; only named fields are read from them.
@@ -196,6 +247,34 @@ const describeClientScope: AdminRule['describe'] = ([, scopeId]) => ({
   resource: { type: AccessResourceTypes.ClientScope, id: scopeId },
 });
 
+const describeFederatedIdentity: AdminRule['describe'] = ([, userId, identityProvider]) => ({
+  resource: { type: AccessResourceTypes.User, id: userId },
+  metadata: { identityProvider },
+});
+
+const describeUserCredential: AdminRule['describe'] = ([, userId, credentialId]) => ({
+  resource: { type: AccessResourceTypes.User, id: userId },
+  metadata: { credentialId },
+});
+
+// Component configuration can hold private keys and credentials, so only the name is read.
+const describeComponent: AdminRule['describe'] = ([, componentId], payload) => ({
+  resource: {
+    type: AccessResourceTypes.Component,
+    id: componentId,
+    name: stringField(parseRepresentation(payload), 'name'),
+  },
+});
+
+// The representation of a client registration token is the token itself, so it is never read.
+const describeClientInitialAccess: AdminRule['describe'] = ([, id], { realmId }) => ({
+  resource: { type: AccessResourceTypes.ClientInitialAccess, id: id || realmId },
+});
+
+const describeSession: AdminRule['describe'] = ([, sessionId]) => ({
+  resource: { type: AccessResourceTypes.Session, id: sessionId },
+});
+
 const adminRules = (
   resourceType: string,
   path: RegExp,
@@ -206,10 +285,45 @@ const adminRules = (
 
 const AUTHENTICATION_RESOURCE_TYPES = ['AUTH_FLOW', 'AUTH_EXECUTION_FLOW', 'AUTH_EXECUTION', 'AUTHENTICATOR_CONFIG'];
 
-const ADMIN_RULES = new Map<string, AdminRule>([
+const ADMIN_RULE_ENTRIES: [string, AdminRule][] = [
   ['CREATE-USER', { action: UserCreatedAuditAction, path: USER_PATH, describe: describeUser }],
   ['UPDATE-USER', { action: UserUpdatedAuditAction, path: USER_PATH, describe: describeUser }],
   ['DELETE-USER', { action: UserDeletedAuditAction, path: USER_PATH, describe: describeUser }],
+  [
+    'CREATE-USER',
+    { action: UserIdentityLinkAddedAuditAction, path: FEDERATED_IDENTITY_PATH, describe: describeFederatedIdentity },
+  ],
+  [
+    'DELETE-USER',
+    { action: UserIdentityLinkRemovedAuditAction, path: FEDERATED_IDENTITY_PATH, describe: describeFederatedIdentity },
+  ],
+  [
+    'DELETE-USER',
+    { action: UserCredentialDeletedAuditAction, path: USER_CREDENTIAL_PATH, describe: describeUserCredential },
+  ],
+  [
+    'DELETE-USER_LOGIN_FAILURE',
+    { action: UserLockoutClearedAuditAction, path: USER_BRUTE_FORCE_PATH, describe: describeUserOnly },
+  ],
+  [
+    'DELETE-USER_LOGIN_FAILURE',
+    { action: RealmLockoutsClearedAuditAction, path: REALM_BRUTE_FORCE_PATH, describe: describeRealm },
+  ],
+  ...adminRules('COMPONENT', COMPONENT_PATH, describeComponent, {
+    CREATE: ComponentCreatedAuditAction,
+    UPDATE: ComponentUpdatedAuditAction,
+    DELETE: ComponentDeletedAuditAction,
+  }),
+  ...adminRules('CLIENT_INITIAL_ACCESS_MODEL', CLIENT_INITIAL_ACCESS_PATH, describeClientInitialAccess, {
+    CREATE: ClientInitialAccessCreatedAuditAction,
+    DELETE: ClientInitialAccessDeletedAuditAction,
+  }),
+  ['DELETE-USER_SESSION', { action: SessionDeletedAuditAction, path: SESSION_PATH, describe: describeSession }],
+  ['ACTION-USER', { action: UserSessionsTerminatedAuditAction, path: USER_LOGOUT_PATH, describe: describeUserOnly }],
+  [
+    'ACTION-REALM',
+    { action: RealmSessionsTerminatedAuditAction, path: REALM_LOGOUT_ALL_PATH, describe: describeRealm },
+  ],
   [
     'CREATE-CLIENT_ROLE_MAPPING',
     { action: UserRoleAssignedAuditAction, path: CLIENT_ROLE_MAPPING_PATH, describe: describeClientRoleMapping },
@@ -270,7 +384,12 @@ const ADMIN_RULES = new Map<string, AdminRule>([
       DELETE: AuthenticationConfigurationChangedAuditAction,
     }),
   ),
-]);
+];
+
+const ADMIN_RULES = ADMIN_RULE_ENTRIES.reduce((rules, [name, rule]) => {
+  rules.set(name, [...(rules.get(name) || []), rule]);
+  return rules;
+}, new Map<string, AdminRule[]>());
 
 // Keycloak limits usernames and client IDs to 255 characters, but failed logins carry whatever the caller typed.
 const MAX_SUBMITTED_LENGTH = 255;
@@ -297,10 +416,27 @@ const toLoginFailedRecord: UserEventRule = ({ id, realmId, userId, clientId, ses
   },
 });
 
-// Successful user events carry the user ID; only the client and session are read, never the details.
-const toUserEventRule =
+// A failed password update or reset is by the user itself, so the user is the actor when Keycloak knows it; no details
+// are read.
+const toPasswordFailedRecord =
   (action: AuditAction): UserEventRule =>
-  ({ id, realmId, userId, clientId, sessionId }) =>
+  ({ id, realmId, userId, clientId, sessionId, error }) => ({
+    action,
+    details: {
+      eventId: id,
+      status: 'failure',
+      actor: { id: userId || UNKNOWN_ACTOR_ID, type: 'user' },
+      resource: userId ? { type: AccessResourceTypes.User, id: userId } : undefined,
+      sessionId: sessionId || undefined,
+      metadata: { realm: realmId, clientId: bounded(clientId), reason: error },
+    },
+  });
+
+// Successful user events carry the user ID; only the client and session are read, never the details, except the
+// identity provider alias of identity link events.
+const toUserEventRule =
+  (action: AuditAction, { identityProvider = false } = {}): UserEventRule =>
+  ({ id, realmId, userId, clientId, sessionId, details }) =>
     userId
       ? {
           action,
@@ -310,7 +446,53 @@ const toUserEventRule =
             actor: { id: userId, type: 'user' },
             resource: { type: AccessResourceTypes.User, id: userId },
             sessionId: sessionId || undefined,
-            metadata: { realm: realmId, clientId: bounded(clientId) },
+            metadata: {
+              realm: realmId,
+              clientId: bounded(clientId),
+              ...(identityProvider && { identityProvider: bounded(stringField(details, 'identity_provider')) }),
+            },
+          },
+        }
+      : undefined;
+
+// Failures of events that need an authenticated caller are recorded only when Keycloak knows the user, since otherwise
+// anyone could flood the audit log with unattributable records. No details are read.
+const toUserFailureRecord =
+  (action: AuditAction): UserEventRule =>
+  ({ id, realmId, userId, clientId, sessionId, error }) =>
+    userId
+      ? {
+          action,
+          details: {
+            eventId: id,
+            status: 'failure',
+            actor: { id: userId, type: 'user' },
+            resource: { type: AccessResourceTypes.User, id: userId },
+            sessionId: sessionId || undefined,
+            metadata: { realm: realmId, clientId: bounded(clientId), reason: error },
+          },
+        }
+      : undefined;
+
+// Dynamic client registration events identify the client by its client ID, a bounded name that is also the resource ID;
+// the registering user is unknown when a registration token is used.
+const toClientRegistrationRecord =
+  (action: AuditAction): UserEventRule =>
+  ({ id, realmId, userId, clientId, sessionId }) =>
+    clientId
+      ? {
+          action,
+          details: {
+            eventId: id,
+            status: 'success',
+            actor: { id: userId || UNKNOWN_ACTOR_ID, type: userId ? 'user' : 'service' },
+            resource: {
+              type: AccessResourceTypes.ServiceAccount,
+              id: bounded(clientId),
+              name: bounded(clientId),
+            },
+            sessionId: sessionId || undefined,
+            metadata: { realm: realmId },
           },
         }
       : undefined;
@@ -358,6 +540,38 @@ const USER_EVENT_RULES = new Map<string, UserEventRule>([
   ['IMPERSONATE', toImpersonatedRecord],
   ['UPDATE_PASSWORD', toUserEventRule(UserPasswordChangedAuditAction)],
   ['RESET_PASSWORD', toUserEventRule(UserPasswordChangedAuditAction)],
+  ['UPDATE_PASSWORD_ERROR', toPasswordFailedRecord(UserPasswordChangeFailedAuditAction)],
+  ['RESET_PASSWORD_ERROR', toPasswordFailedRecord(UserPasswordResetFailedAuditAction)],
+  ['REGISTER', toUserEventRule(UserRegisteredAuditAction)],
+  ['FEDERATED_IDENTITY_LINK', toUserEventRule(UserIdentityLinkedAuditAction, { identityProvider: true })],
+  ['REMOVE_FEDERATED_IDENTITY', toUserEventRule(UserIdentityUnlinkedAuditAction, { identityProvider: true })],
+  ['REMOVE_CREDENTIAL', toUserEventRule(UserCredentialRemovedAuditAction)],
+  ['UPDATE_EMAIL', toUserEventRule(UserEmailChangedAuditAction)],
+  ['DELETE_ACCOUNT', toUserEventRule(UserAccountDeletedAuditAction)],
+  ['UPDATE_CREDENTIAL', toUserEventRule(UserCredentialUpdatedAuditAction)],
+  [
+    'FEDERATED_IDENTITY_OVERRIDE_LINK',
+    toUserEventRule(UserIdentityLinkOverriddenAuditAction, { identityProvider: true }),
+  ],
+  ['IDENTITY_PROVIDER_FIRST_LOGIN', toUserEventRule(UserIdentityFirstLoginAuditAction, { identityProvider: true })],
+  ['IDENTITY_PROVIDER_LINK_ACCOUNT', toUserEventRule(UserIdentityAccountLinkedAuditAction, { identityProvider: true })],
+  ['IMPERSONATE_ERROR', toUserFailureRecord(UserImpersonationFailedAuditAction)],
+  ['LOGOUT_ERROR', toUserFailureRecord(UserLogoutFailedAuditAction)],
+  ['TOKEN_EXCHANGE', toUserEventRule(UserTokenExchangedAuditAction)],
+  ['TOKEN_EXCHANGE_ERROR', toUserFailureRecord(UserTokenExchangeFailedAuditAction)],
+  ['CLIENT_REGISTER', toClientRegistrationRecord(ServiceAccountRegisteredAuditAction)],
+  ['CLIENT_UPDATE', toClientRegistrationRecord(ServiceAccountRegistrationUpdatedAuditAction)],
+  ['CLIENT_DELETE', toClientRegistrationRecord(ServiceAccountRegistrationDeletedAuditAction)],
+  ['UPDATE_PROFILE', toUserEventRule(UserProfileUpdatedAuditAction)],
+  ['VERIFY_EMAIL', toUserEventRule(UserEmailVerifiedAuditAction)],
+  ['VERIFY_PROFILE', toUserEventRule(UserProfileVerifiedAuditAction)],
+  ['SEND_RESET_PASSWORD', toUserEventRule(UserPasswordResetRequestedAuditAction)],
+  ['EXECUTE_ACTIONS', toUserEventRule(UserRequiredActionsExecutedAuditAction)],
+  ['GRANT_CONSENT', toUserEventRule(UserConsentGrantedAuditAction)],
+  ['UPDATE_CONSENT', toUserEventRule(UserConsentUpdatedAuditAction)],
+  ['REVOKE_GRANT', toUserEventRule(UserConsentRevokedAuditAction)],
+  ['USER_SESSION_DELETED', toUserEventRule(UserSessionDeletedAuditAction)],
+  ['INVITE_ORG', toUserEventRule(UserOrganizationInvitationAcceptedAuditAction)],
   ['CLIENT_LOGIN_ERROR', toServiceAccountLoginFailedRecord],
 ]);
 
@@ -405,19 +619,30 @@ function toAdminEventId(
   ].join('-');
 }
 
-function toAdminRecord(event: DomainEvent, rule: AdminRule): AccessAuditRecord | undefined {
+function toAdminRecord(event: DomainEvent, rules: AdminRule[]): AccessAuditRecord | undefined {
   const payload = event.payload;
   if (!isAdminEventPayload(payload)) {
     return undefined;
   }
 
   const resourcePath = (payload.resourcePath || '').replace(/^\//, '');
-  const path = resourcePath.match(rule.path);
-  const content = path && rule.describe(path, payload);
-  if (!content) {
-    return undefined;
+  for (const rule of rules) {
+    const path = resourcePath.match(rule.path);
+    const content = path && rule.describe(path, payload);
+    if (content) {
+      return toAdminAuditRecord(event, payload, rule, resourcePath, content);
+    }
   }
+  return undefined;
+}
 
+function toAdminAuditRecord(
+  event: DomainEvent,
+  payload: AccessAdminEventPayload,
+  rule: AdminRule,
+  resourcePath: string,
+  content: AdminRecordContent,
+): AccessAuditRecord {
   const { userId, realmName, realmId: actorRealmId } = payload.authDetails;
   return {
     action: rule.action,

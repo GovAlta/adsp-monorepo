@@ -54,7 +54,48 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | user.password-changed | warning | user | A user updates or resets their own password (`UPDATE_PASSWORD`, `RESET_PASSWORD`). |
 | user.password-reset | warning | user | An administrator resets the password of a user. |
 | service-account.login-failed | warning | none | A client fails to authenticate (`CLIENT_LOGIN_ERROR`). Recorded with `failure` status. |
-
+| user.registered | info | user | A user self-registers (REGISTER). |
+| user.identity-linked | warning | user | A user links an identity provider account (FEDERATED_IDENTITY_LINK). The identityProvider alias is in the metadata. |
+| user.identity-unlinked | warning | user | A user unlinks an identity provider account (REMOVE_FEDERATED_IDENTITY). The identityProvider alias is in the metadata. |
+| user.identity-link-added | warning | user | An administrator links an identity provider account to a user. The identityProvider alias is in the metadata. |
+| user.identity-link-removed | warning | user | An administrator unlinks an identity provider account from a user. The identityProvider alias is in the metadata. |
+| user.credential-removed | warning | user | A user removes one of their credentials (REMOVE_CREDENTIAL). |
+| user.credential-deleted | warning | user | An administrator deletes a credential of a user; the credentialId is in the metadata. |
+| user.email-changed | warning | user | A user changes their email address (UPDATE_EMAIL). |
+| user.account-deleted | critical | user | A user deletes their own account (DELETE_ACCOUNT). |
+| user.password-change-failed | warning | user, when known | A user fails to update their password (UPDATE_PASSWORD_ERROR). Recorded with `failure` status. |
+| user.password-reset-failed | warning | user, when known | A user fails to reset their password (RESET_PASSWORD_ERROR). Recorded with `failure` status. |
+| user.lockout-cleared | warning | user | An administrator clears the brute force lockout of one user. |
+| realm.lockouts-cleared | warning | realm | An administrator clears the brute force lockouts of all users. |
+| component.created | critical | component | A realm component, such as a key provider, user federation or client registration policy, is created. Only the component name is read. |
+| component.updated | critical | component | A realm component is updated. Only the component name is read. |
+| component.deleted | critical | component | A realm component is deleted. |
+| client-initial-access.created | warning | client-initial-access | A client registration token is created. The token is never read. |
+| client-initial-access.deleted | warning | client-initial-access | A client registration token is deleted. |
+| user.credential-updated | warning | user | A user adds or updates one of their credentials (UPDATE_CREDENTIAL). |
+| user.identity-link-overridden | critical | user | An existing identity provider link of a user is overridden (FEDERATED_IDENTITY_OVERRIDE_LINK). The identityProvider alias is in the metadata. |
+| user.identity-first-login | info | user | A user signs in through an identity provider for the first time (IDENTITY_PROVIDER_FIRST_LOGIN). |
+| user.identity-account-linked | warning | user | An identity provider account is linked to an existing user while signing in (IDENTITY_PROVIDER_LINK_ACCOUNT). |
+| user.impersonation-failed | warning | user | An impersonation attempt fails (IMPERSONATE_ERROR). Recorded with `failure` status, and only when the user is known. |
+| user.logout-failed | warning | user | A sign out attempt fails (LOGOUT_ERROR). Recorded with `failure` status, and only when the user is known. |
+| user.token-exchanged | warning | user | A token is exchanged on behalf of a user (TOKEN_EXCHANGE). |
+| user.token-exchange-failed | warning | user | A token exchange fails (TOKEN_EXCHANGE_ERROR). Recorded with `failure` status, and only when the user is known. |
+| service-account.registered | warning | service-account | A client is registered through dynamic client registration (CLIENT_REGISTER). The resource ID is the client ID. |
+| service-account.registration-updated | warning | service-account | A client is updated through dynamic client registration (CLIENT_UPDATE). |
+| service-account.registration-deleted | critical | service-account | A client is deleted through dynamic client registration (CLIENT_DELETE). |
+| user.profile-updated | info | user | A user updates their profile (UPDATE_PROFILE). |
+| user.email-verified | info | user | A user verifies their email address (VERIFY_EMAIL). |
+| user.profile-verified | info | user | A user verifies their profile (VERIFY_PROFILE). |
+| user.password-reset-requested | info | user | A password reset email is sent to a user (SEND_RESET_PASSWORD). |
+| user.required-actions-executed | info | user | A user completes the required actions of an action email (EXECUTE_ACTIONS). |
+| user.consent-granted | info | user | A user grants consent to a client (GRANT_CONSENT). |
+| user.consent-updated | info | user | A user updates their consent to a client (UPDATE_CONSENT). |
+| user.consent-revoked | warning | user | A user revokes their consent to a client (REVOKE_GRANT). |
+| user.session-deleted | info | user | A session of a user is removed (USER_SESSION_DELETED). |
+| user.organization-invitation-accepted | info | user | A user accepts an invitation to an organization (INVITE_ORG). |
+| session.deleted | warning | session | An administrator deletes a user session (admin USER_SESSION delete). |
+| user.sessions-terminated | warning | user | An administrator signs a user out of all their sessions (admin logout action on a user). |
+| realm.sessions-terminated | critical | realm | An administrator signs all users out of the realm (admin logout-all action). |
 Every client is recorded as a `service-account` resource, since a deleted client cannot be told apart from other clients. Resources are identified by their Keycloak ID: users are named by username and created clients by client ID when available. Realm resources use the realm ID of the event.
 
 The actor of an admin action is the administrator's Keycloak user ID. Its metadata includes `realm`, `operationType`, `resourcePath` and `actorRealm` (the administrator's realm); role changes add the `roles` names and the `clientId` (Keycloak client ID) of the roles. The actor of a failed login is the user. When Keycloak does not know the user, the actor ID is `unknown` and the attempted username, truncated to 255 characters, is the actor name. Its metadata includes `realm`, `clientId` (also truncated to 255 characters) and the Keycloak error as `reason`.
@@ -70,7 +111,16 @@ Records never include the Keycloak representation itself, regenerated client sec
 
 Login failures (user and client) are limited to 60 records per tenant per minute (event service `ACCESS_AUDIT_LOGIN_FAILURES_PER_MINUTE`). Further failures in that minute are dropped, and event service logs a warning with the number dropped. Other actions are not limited.
 
-Successful client (service-account) logins, token issuance, group and identity provider mappers, assignment of scopes to clients and federated identity links are not recorded. Audit records of user events are written only when the matching Keycloak event types (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `IMPERSONATE`, `UPDATE_PASSWORD`, `RESET_PASSWORD`, `CLIENT_LOGIN_ERROR`, `IDENTITY_PROVIDER_LOGIN_ERROR`, `IDENTITY_PROVIDER_RESPONSE_ERROR`) are enabled in the realm. Keycloak does not store the `IDENTITY_PROVIDER_*` error types by default, so the `adsp-event-listener` must also forward them.
+Successful client (service-account) logins, token issuance, group and identity provider mappers, assignment of scopes to clients are not recorded. Audit records of user events are written only when the matching Keycloak event types (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `LOGOUT_ERROR`, `REGISTER`, `IMPERSONATE`, `UPDATE_PASSWORD`, `UPDATE_PASSWORD_ERROR`, `RESET_PASSWORD`, `RESET_PASSWORD_ERROR`, `UPDATE_EMAIL`, `DELETE_ACCOUNT`, `REMOVE_CREDENTIAL`, `FEDERATED_IDENTITY_LINK`, `REMOVE_FEDERATED_IDENTITY`, `UPDATE_CREDENTIAL`, `FEDERATED_IDENTITY_OVERRIDE_LINK`, `IDENTITY_PROVIDER_FIRST_LOGIN`, `IDENTITY_PROVIDER_LINK_ACCOUNT`, `IMPERSONATE_ERROR`, `TOKEN_EXCHANGE`, `TOKEN_EXCHANGE_ERROR`, `CLIENT_REGISTER`, `CLIENT_UPDATE`, `CLIENT_DELETE`, `UPDATE_PROFILE`, `VERIFY_EMAIL`, `VERIFY_PROFILE`, `SEND_RESET_PASSWORD`, `EXECUTE_ACTIONS`, `GRANT_CONSENT`, `UPDATE_CONSENT`, `REVOKE_GRANT`, `USER_SESSION_DELETED`, `INVITE_ORG`, `CLIENT_LOGIN_ERROR`, `IDENTITY_PROVIDER_LOGIN_ERROR`, `IDENTITY_PROVIDER_RESPONSE_ERROR`) reach the event service. The `adsp-event-listener` forwards every admin event and the user event types that Keycloak saves by default. Keycloak does not save `USER_SESSION_DELETED`, `IDENTITY_PROVIDER_RESPONSE_ERROR`, `IDENTITY_PROVIDER_RETRIEVE_TOKEN_ERROR` and the lockout `_ERROR` types by default, so the listener forwards them explicitly. A new event type that is not saved by default must be added to the listener before it can be audited.
+
+Open items, not audited yet:
+
+* EXECUTE_ACTION_TOKEN itself is never emitted by Keycloak (only its _ERROR), so the action-token success is audited through the specific events, such as VERIFY_EMAIL and EXECUTE_ACTIONS.
+* REGISTER_ERROR needs a rate limit, since the registration endpoint is unauthenticated and anyone can trigger it.
+* The _ERROR variants of the failure events above are recorded only when the user is known. Unauthenticated failures, such as CLIENT_UPDATE_ERROR, CLIENT_REGISTER_ERROR, FEDERATED_IDENTITY_LINK_ERROR, UPDATE_CREDENTIAL_ERROR and EXECUTE_ACTION_TOKEN_ERROR, need a rate limit first.
+* High volume events: CODE_TO_TOKEN, CLIENT_LOGIN and PERMISSION_TOKEN are saved by default, so the listener already forwards them and the event service ignores them. REFRESH_TOKEN, INTROSPECT_TOKEN and USER_INFO_REQUEST are not saved by default and are not forwarded. Auditing any of them needs sampling or rate limiting.
+* Flows that ADSP does not use: OAuth2 device (OAUTH2_DEVICE_*), CIBA (AUTHREQID_TO_TOKEN), pushed authorization requests, OAUTH2_EXTENSION_GRANT, JWT_AUTHORIZATION_GRANT, verifiable credentials (VERIFIABLE_CREDENTIAL_*), node registration, and RESTART_AUTHENTICATION, CUSTOM_REQUIRED_ACTION, INVALID_SIGNATURE, CLIENT_INFO, SEND_VERIFY_EMAIL, SEND_IDENTITY_PROVIDER_LINK and IDENTITY_PROVIDER_POST_LOGIN/RETRIEVE_TOKEN/RESPONSE.
+* Audit gaps in tenant-management-api: saving the permission catalogue, workspace bulk registration and removing an identity provider link.
 
 Recording is controlled by the event service `ACCESS_AUDIT_ENABLED` environment variable. When it is unset, recording follows `AUDIT_ENABLED` and is on by default. Set `ACCESS_AUDIT_ENABLED=false` (or `0`) to turn recording off, or `true` to force it on even when `AUDIT_ENABLED=false`. When recording is off, access events are still consumed and acknowledged, so the queue does not back up, but no audit records are written. The action catalog is still registered, so turning recording back on needs only a restart. See [turn audit recording off](audit-service.md#turn-audit-recording-off).
 
