@@ -1,4 +1,5 @@
 import { UnauthorizedUserError } from '@abgov/adsp-service-sdk';
+import { trace, TraceFlags } from '@opentelemetry/api';
 import * as express from 'express';
 import * as HttpStatusCodes from 'http-status-codes';
 import * as request from 'supertest';
@@ -10,8 +11,8 @@ import { ConflictError } from './conflict';
 describe('createErrorHandler', () => {
   const loggerMock = { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() } as unknown as Logger;
 
-  // Every method here is exercised: status/json on the recognized and body-parse paths, sendStatus
-  // on the unrecognized path, and end when the headers have already gone out.
+  // Every method here is exercised: status/json on every path that responds, and end when the headers have already
+  // gone out.
   const createRes = () => {
     const res = {
       headersSent: false,
@@ -20,7 +21,6 @@ describe('createErrorHandler', () => {
       statusCode: 200,
       status: jest.fn(() => res),
       json: jest.fn(() => res),
-      sendStatus: jest.fn(() => res),
       end: jest.fn(() => res),
     };
     return res;
@@ -48,7 +48,7 @@ describe('createErrorHandler', () => {
 
     expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.BAD_REQUEST);
     expect(res.json).toHaveBeenCalledWith({ errorMessage: expect.stringContaining('Malformed request body') });
-    expect(res.sendStatus).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalledWith(HttpStatusCodes.INTERNAL_SERVER_ERROR);
   });
 
   // A body over the limit is an http-errors PayloadTooLargeError: a plain Error carrying
@@ -74,7 +74,7 @@ describe('createErrorHandler', () => {
 
     expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.REQUEST_TOO_LONG);
     expect(res.json).toHaveBeenCalledWith({ errorMessage: expect.stringContaining('size limit') });
-    expect(res.sendStatus).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalledWith(HttpStatusCodes.INTERNAL_SERVER_ERROR);
   });
 
   it('does not treat an arbitrary error carrying a 4xx status as a body parse failure', () => {
@@ -84,7 +84,7 @@ describe('createErrorHandler', () => {
 
     createErrorHandler(loggerMock)(err, req as never, res as never, jest.fn());
 
-    expect(res.sendStatus).toHaveBeenCalledWith(HttpStatusCodes.INTERNAL_SERVER_ERROR);
+    expect(res.status).toHaveBeenCalledWith(HttpStatusCodes.INTERNAL_SERVER_ERROR);
   });
 
   it('falls back to a bad request when body-parser assigned no status', () => {
@@ -112,7 +112,7 @@ describe('createErrorHandler', () => {
 
   it('keeps a status the handler set before failing', () => {
     // res.status(409) sets the code without sending headers. The client still receives 500 because
-    // sendStatus overrides it, but the 409 says where the handler got to.
+    // the error handler overrides it, but the 409 says where the handler got to.
     const res = createRes();
     res.statusCode = 409;
 
@@ -165,7 +165,7 @@ describe('createErrorHandler', () => {
 
     createErrorHandler(loggerMock)(new SyntaxError('boom'), req as never, res as never, jest.fn());
 
-    expect(res.sendStatus).toHaveBeenCalledWith(500);
+    expect(res.status).toHaveBeenCalledWith(500);
   });
 
   it('reports a user without the required role as forbidden', () => {
@@ -204,12 +204,13 @@ describe('createErrorHandler', () => {
     expect(res.json).toHaveBeenCalledWith({ errorMessage: 'Revision 3 is not the latest revision.' });
   });
 
-  it('reports an unrecognized error as a server error', () => {
+  it('reports an unrecognized error as a server error without its message', () => {
     const res = createRes();
 
     createErrorHandler(loggerMock)(new Error('boom'), req as never, res as never, jest.fn());
 
-    expect(res.sendStatus).toHaveBeenCalledWith(500);
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ errorMessage: 'Internal Server Error' });
   });
 
   it('ends the response instead of setting a status when the headers are already sent', () => {
@@ -218,8 +219,44 @@ describe('createErrorHandler', () => {
 
     createErrorHandler(loggerMock)(new Error('boom'), req as never, res as never, jest.fn());
 
-    expect(res.sendStatus).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
     expect(res.end).toHaveBeenCalled();
+  });
+
+  describe('trace ID', () => {
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+
+    beforeEach(() => {
+      jest.spyOn(trace, 'getSpan').mockReturnValue({
+        spanContext: () => ({ traceId, spanId: '00f067aa0ba902b7', traceFlags: TraceFlags.SAMPLED }),
+      } as never);
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('includes the trace ID in a server error, so the caller can quote it to support', () => {
+      const res = createRes();
+
+      createErrorHandler(loggerMock)(new Error('boom'), req as never, res as never, jest.fn());
+
+      expect(res.json).toHaveBeenCalledWith({ errorMessage: 'Internal Server Error', traceId });
+    });
+
+    it('includes the trace ID in a recognized error and a body parse failure', () => {
+      const notFound = createRes();
+      const malformed = createRes();
+
+      createErrorHandler(loggerMock)(
+        new NotFoundError('form definition', 'x'),
+        req as never,
+        notFound as never,
+        jest.fn(),
+      );
+      createErrorHandler(loggerMock)(bodyParseError(), req as never, malformed as never, jest.fn());
+
+      expect(notFound.json).toHaveBeenCalledWith(expect.objectContaining({ traceId }));
+      expect(malformed.json).toHaveBeenCalledWith(expect.objectContaining({ traceId }));
+    });
   });
 
   // The fixtures above stand in for body-parser's errors. This suite takes them out of the loop:

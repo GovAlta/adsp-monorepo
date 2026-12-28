@@ -1,4 +1,4 @@
-export { getContextTrace } from './context';
+export { getContextTrace, getTraceId } from './context';
 export { configureAutoInstrumentation, disableAutoInstrumentation } from './autoInstrumentation';
 export type { AutoInstrumentationName, AutoInstrumentationOptions } from './autoInstrumentation';
 export { createTraceHandler } from './handler';

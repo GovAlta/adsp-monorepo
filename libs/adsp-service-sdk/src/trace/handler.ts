@@ -1,14 +1,27 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
 import type { Request, RequestHandler, Response } from 'express';
 import type { Logger } from 'winston';
-import { context as otelContext, trace as otelTrace, propagation, SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import {
+  context as otelContext,
+  isSpanContextValid,
+  trace as otelTrace,
+  propagation,
+  SpanKind,
+  SpanStatusCode,
+} from '@opentelemetry/api';
 import type { Span, Tracer } from '@opentelemetry/api';
 import type { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
-import { parseTraceParent } from '@opentelemetry/core';
+import { getRPCMetadata, parseTraceParent, RPCType } from '@opentelemetry/core';
 import { toTenantMetricLabel } from '../metrics/attributes';
 import { isLocalLogging } from '../utils/logger';
 import { getCapturedRouteLabel } from '../utils/route';
-import { getActiveSpanContext, requestLogContext, TRACE_PARENT_HEADER } from './context';
+import {
+  formatTraceParent,
+  getActiveSpanContext,
+  requestLogContext,
+  TRACE_PARENT_HEADER,
+  TRACE_RESPONSE_HEADER,
+} from './context';
 import { createHttpServerTraceHandler } from './instrument';
 
 interface TraceHandlerOptions {
@@ -17,6 +30,10 @@ interface TraceHandlerOptions {
 }
 
 const HEALTH_PROBE_PATHS = new Set(['/health', '/health/live', '/health/ready']);
+const CORRELATION_ID_HEADER = 'x-correlation-id';
+const CORRELATION_ID_ATTRIBUTE = 'adsp.correlation.id';
+// The caller chooses the correlation ID, so a long one is cut rather than copied onto the span whole.
+const MAX_CORRELATION_ID_LENGTH = 128;
 
 interface AxiosConfigWithSpan extends InternalAxiosRequestConfig {
   _otelClientSpan?: Span;
@@ -171,6 +188,34 @@ function withRequestLogging(req: Request, res: Response, logger: Logger, next: (
   requestLogContext.run(context, next);
 }
 
+// The request's server span: the HTTP auto-instrumentation's, or the SDK's own when that is off. With the Express
+// instrumentation, the active span here is the middleware's, not the server's.
+function getServerSpan(): Span | undefined {
+  const rpcMetadata = getRPCMetadata(otelContext.active());
+  return rpcMetadata?.type === RPCType.HTTP && rpcMetadata.span ? rpcMetadata.span : otelTrace.getActiveSpan();
+}
+
+/**
+ * Tells the caller the request's trace in a traceresponse header, and records the caller's x-correlation-id on the
+ * server span, so either one finds the other.
+ */
+function annotateServerSpan(req: Request, res: Response) {
+  const span = getServerSpan();
+  const spanContext = span?.spanContext();
+  if (!span || !spanContext || !isSpanContextValid(spanContext)) {
+    return;
+  }
+
+  const header = req.headers?.[CORRELATION_ID_HEADER];
+  const correlationId = Array.isArray(header) ? header[0] : header;
+  if (correlationId) {
+    span.setAttribute(CORRELATION_ID_ATTRIBUTE, correlationId.slice(0, MAX_CORRELATION_ID_LENGTH));
+  }
+  if (!res.headersSent) {
+    res.setHeader(TRACE_RESPONSE_HEADER, formatTraceParent(spanContext));
+  }
+}
+
 export function createTraceHandler({ logger, tracerProvider }: TraceHandlerOptions): RequestHandler {
   const tracer = tracerProvider?.getTracer('adsp-service-sdk');
 
@@ -203,6 +248,9 @@ export function createTraceHandler({ logger, tracerProvider }: TraceHandlerOptio
 
   return function (req, res, next) {
     requestMiddleware(req, res, (err: unknown) => {
+      if (!err) {
+        annotateServerSpan(req, res);
+      }
       if (!err && !local) {
         return withRequestLogging(req, res, logger, () => next(err));
       }

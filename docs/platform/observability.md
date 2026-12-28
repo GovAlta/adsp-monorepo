@@ -82,7 +82,7 @@ Use counters for events, histograms with units for durations and gauges for curr
 
 ## 4. Verify one request end to end
 
-Use a non-production environment, a test tenant and a caller that propagates W3C `traceparent`. Record the time and the caller's trace ID. Use a real API route, not `GET /` or `GET /health`, which the collector filters.
+Use a non-production environment, a test tenant and a caller that propagates W3C `traceparent`. Record the time and the caller's trace ID; the service's `traceresponse` response header also carries it. Use a real API route, not `GET /` or `GET /health`, which the collector filters.
 
 1. **Startup:** Check for both `OpenTelemetry tracing initialized` and `OpenTelemetry metrics initialized`. If either is missing, check the pod environment, SDK import order and initialization warnings. Startup alone does not prove delivery.
 2. **Tempo:** In platform Grafana, open **Explore → Tempo** and look up the trace ID. The service span must be a child of the caller, named by method and route template, not an individual permit ID. Follow downstream calls and RabbitMQ consumers where applicable.

@@ -1,4 +1,4 @@
-import { AdspIdFormatError, UnauthorizedUserError, GoAError } from '@abgov/adsp-service-sdk';
+import { AdspIdFormatError, UnauthorizedUserError, GoAError, getTraceId } from '@abgov/adsp-service-sdk';
 import { ErrorRequestHandler } from 'express';
 import * as HttpStatusCodes from 'http-status-codes';
 import { Logger } from 'winston';
@@ -9,11 +9,12 @@ import { NotFoundError } from './notFound';
 import { UnauthorizedError } from './unauthorized';
 import { ValidationFailedError } from './validationFailed';
 
+// The trace ID lets a caller quote the failed request to support, who opens its trace and logs with it.
+const errorBody = (errorMessage: string) => ({ errorMessage, traceId: getTraceId() });
+
 const ErrorResponseHelper = (res, err: GoAError) => {
   const { extra, message } = err;
-  res.status(extra.statusCode).json({
-    errorMessage: message,
-  });
+  res.status(extra.statusCode).json(errorBody(message));
 };
 
 type BodyParseError = Error & { type?: string; status?: number; statusCode?: number };
@@ -56,9 +57,7 @@ export const createErrorHandler =
     ) {
       ErrorResponseHelper(res, err);
     } else if (isBodyParseError(err)) {
-      res.status(err.status || err.statusCode || HttpStatusCodes.BAD_REQUEST).json({
-        errorMessage: bodyParseMessage(err),
-      });
+      res.status(err.status || err.statusCode || HttpStatusCodes.BAD_REQUEST).json(errorBody(bodyParseMessage(err)));
     } else {
       // Log the status the client actually receives. res.statusCode alone is misleading: for a
       // plain throw it is still the default 200, which reads as a success, and sendStatus below
@@ -79,7 +78,7 @@ export const createErrorHandler =
       }
 
       if (!res.headersSent) {
-        res.sendStatus(HttpStatusCodes.INTERNAL_SERVER_ERROR);
+        res.status(HttpStatusCodes.INTERNAL_SERVER_ERROR).json(errorBody('Internal Server Error'));
       } else {
         res.end();
       }
