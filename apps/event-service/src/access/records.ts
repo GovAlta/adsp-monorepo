@@ -422,8 +422,7 @@ const toLoginFailedRecord: UserEventRule = ({ id, realmId, userId, clientId, ses
   },
 });
 
-// A failed password update or reset is by the user itself, so the user is the actor when Keycloak knows it; no details
-// are read.
+// A failed password update is by the user itself, so the user is the actor when Keycloak knows it; no details are read.
 const toPasswordFailedRecord =
   (action: AuditAction): UserEventRule =>
   ({ id, realmId, userId, clientId, sessionId, error }) => ({
@@ -461,8 +460,9 @@ const toUserEventRule =
         }
       : undefined;
 
-// Failures of events that need an authenticated caller are recorded only when Keycloak knows the user, since otherwise
-// anyone could flood the audit log with unattributable records. No details are read.
+// Failures of events that need an authenticated caller, or that anyone can trigger with a stale reset link, are
+// recorded only when Keycloak knows the user, since otherwise anyone could flood the audit log with unattributable
+// records. No details are read.
 const toUserFailureRecord =
   (action: AuditAction): UserEventRule =>
   ({ id, realmId, userId, clientId, sessionId, error }) =>
@@ -547,7 +547,7 @@ const USER_EVENT_RULES = new Map<string, UserEventRule>([
   ['UPDATE_PASSWORD', toUserEventRule(UserPasswordChangedAuditAction)],
   ['RESET_PASSWORD', toUserEventRule(UserPasswordChangedAuditAction)],
   ['UPDATE_PASSWORD_ERROR', toPasswordFailedRecord(UserPasswordChangeFailedAuditAction)],
-  ['RESET_PASSWORD_ERROR', toPasswordFailedRecord(UserPasswordResetFailedAuditAction)],
+  ['RESET_PASSWORD_ERROR', toUserFailureRecord(UserPasswordResetFailedAuditAction)],
   ['REGISTER', toUserEventRule(UserRegisteredAuditAction)],
   ['FEDERATED_IDENTITY_LINK', toUserEventRule(UserIdentityLinkedAuditAction, { identityProvider: true })],
   ['REMOVE_FEDERATED_IDENTITY', toUserEventRule(UserIdentityUnlinkedAuditAction, { identityProvider: true })],
