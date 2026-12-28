@@ -82,13 +82,14 @@ describe('access service audit actions', () => {
     ['user.organization-invitation-accepted', 'info'],
     ['session.deleted', 'warning'],
     ['user.sessions-terminated', 'warning'],
+    ['user.actions-email-sent', 'info'],
     ['realm.sessions-terminated', 'critical'],
   ])('registers %s with %s severity', (action, severity) => {
     expect(catalog[action]?.severity).toBe(severity);
   });
 
   it('registers only the cataloged actions', () => {
-    expect(Object.keys(catalog)).toHaveLength(74);
+    expect(Object.keys(catalog)).toHaveLength(75);
   });
 
   it.each(AccessAuditActions.map(({ name }) => name))('registers %s as a version 1 security action', (action) => {

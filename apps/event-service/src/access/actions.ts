@@ -513,7 +513,7 @@ export const UserConsentRevokedAuditAction = securityAction(
 export const UserSessionDeletedAuditAction = securityAction(
   'user.session-deleted',
   AuditSeverities.Info,
-  'A session of a user is removed (user session deleted event).',
+  'A user session expires and is removed by Keycloak (user session deleted event).',
   AccessResourceTypes.User,
 );
 
@@ -535,6 +535,13 @@ export const UserSessionsTerminatedAuditAction = securityAction(
   'user.sessions-terminated',
   AuditSeverities.Warning,
   'An administrator signs a user out of all their sessions.',
+  AccessResourceTypes.User,
+);
+
+export const UserActionsEmailSentAuditAction = securityAction(
+  'user.actions-email-sent',
+  AuditSeverities.Info,
+  'An administrator sends a user an email to complete required actions, such as a credential reset.',
   AccessResourceTypes.User,
 );
 
@@ -619,5 +626,6 @@ export const AccessAuditActions: AuditAction[] = [
   UserOrganizationInvitationAcceptedAuditAction,
   SessionDeletedAuditAction,
   UserSessionsTerminatedAuditAction,
+  UserActionsEmailSentAuditAction,
   RealmSessionsTerminatedAuditAction,
 ];
