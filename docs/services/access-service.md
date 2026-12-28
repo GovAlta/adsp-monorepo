@@ -65,7 +65,7 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | user.account-deleted | critical | user | A user deletes their own account (DELETE_ACCOUNT). |
 | user.password-change-failed | warning | user, when known | A user fails to update their password (UPDATE_PASSWORD_ERROR). Recorded with `failure` status. |
 | user.password-reset-failed | warning | user, when known | A user fails to reset their password (RESET_PASSWORD_ERROR). Recorded with `failure` status. |
-| user.lockout-cleared | warning | user | An administrator clears the brute force lockout of one user. |
+| user.lockout-cleared | warning | user | An administrator clears the brute force lockout of one user through the attack-detection API. The admin console unlock switch updates the user instead and is recorded as `user.updated`. |
 | realm.lockouts-cleared | warning | realm | An administrator clears the brute force lockouts of all users. |
 | component.created | critical | component | A realm component, such as a key provider, user federation or client registration policy, is created. Only the component name is read. |
 | component.updated | critical | component | A realm component is updated. Only the component name is read. |
