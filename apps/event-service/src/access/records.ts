@@ -300,7 +300,7 @@ const ADMIN_RULE_ENTRIES: [string, AdminRule][] = [
     { action: UserIdentityLinkRemovedAuditAction, path: FEDERATED_IDENTITY_PATH, describe: describeFederatedIdentity },
   ],
   [
-    'DELETE-USER',
+    'ACTION-USER',
     { action: UserCredentialDeletedAuditAction, path: USER_CREDENTIAL_PATH, describe: describeUserCredential },
   ],
   [

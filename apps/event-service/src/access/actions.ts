@@ -513,7 +513,7 @@ export const UserConsentRevokedAuditAction = securityAction(
 export const UserSessionDeletedAuditAction = securityAction(
   'user.session-deleted',
   AuditSeverities.Info,
-  'A session of a user is removed (user session deleted event).',
+  'A user session expires and is removed by Keycloak (user session deleted event).',
   AccessResourceTypes.User,
 );
 

@@ -143,7 +143,7 @@ describe('toAccessAuditRecord', () => {
       ['UPDATE-REALM', 'events/config', '{"eventsEnabled":true}', 'realm.configuration-changed'],
       ['CREATE-USER', `users/${userId}/federated-identity/alberta-ca`, null, 'user.identity-link-added'],
       ['DELETE-USER', `users/${userId}/federated-identity/alberta-ca`, null, 'user.identity-link-removed'],
-      ['DELETE-USER', `users/${userId}/credentials/${groupId}`, null, 'user.credential-deleted'],
+      ['ACTION-USER', `users/${userId}/credentials/${groupId}`, null, 'user.credential-deleted'],
       ['DELETE-USER_LOGIN_FAILURE', `attack-detection/brute-force/users/${userId}`, null, 'user.lockout-cleared'],
       ['DELETE-USER_LOGIN_FAILURE', 'attack-detection/brute-force/users', null, 'realm.lockouts-cleared'],
       ['DELETE-USER_SESSION', `sessions/${groupId}`, null, 'session.deleted'],

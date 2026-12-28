@@ -91,7 +91,7 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | user.consent-granted | info | user | A user grants consent to a client (GRANT_CONSENT). |
 | user.consent-updated | info | user | A user updates their consent to a client (UPDATE_CONSENT). |
 | user.consent-revoked | warning | user | A user revokes their consent to a client (REVOKE_GRANT). |
-| user.session-deleted | info | user | A session of a user is removed (USER_SESSION_DELETED). |
+| user.session-deleted | info | user | A user session expires and is removed by Keycloak (USER_SESSION_DELETED). A sign-out does not emit it. |
 | user.organization-invitation-accepted | info | user | A user accepts an invitation to an organization (INVITE_ORG). |
 | session.deleted | warning | session | An administrator deletes a user session (admin USER_SESSION delete). |
 | user.sessions-terminated | warning | user | An administrator signs a user out of all their sessions (admin logout action on a user). |
