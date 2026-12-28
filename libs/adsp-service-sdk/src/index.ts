@@ -99,5 +99,5 @@ export {
 } from './metrics';
 export { instrumentJob } from './jobs';
 export type { InstrumentJobOptions } from './jobs';
-export { getContextTrace, instrumentAxios } from './trace';
+export { getContextTrace, getTraceId, instrumentAxios } from './trace';
 export { initializePlatform, initializeService } from './initialize';

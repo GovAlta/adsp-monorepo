@@ -123,6 +123,10 @@ through amqp-connection-manager), with no service code.
 - Database spans are only recorded inside a trace, e.g. a request or an `instrumentJob` run.
 - Requests made with the default axios instance keep the SDK's own client spans; other HTTP clients get
   `<method> <host>` client spans, but only inside a trace.
+- Responses of traced requests carry a W3C `traceresponse` header, `00-<trace id>-<server span id>-<flags>`, and
+  the caller's `x-correlation-id` is recorded on the server span as `adsp.correlation.id` (its first 128
+  characters). `getTraceId()` returns the trace ID of the current request or job, and `createErrorHandler` puts it in
+  error responses as `traceId`.
 
 With both `metrics` and `tracing` configured, the SDK attaches the slowest sampled request per
 `http.server.request.duration` series in each export interval as an OTLP exemplar (up to 2,000 series
@@ -305,7 +309,7 @@ Main exports from `src/index.ts`:
 - **Utilities**: `AdspId`, `adspId`, `GoAError`, `createErrorHandler`, `createValidationHandler`,
   `ValidationFailedError`, `retry`, `LimitToOne`, `toKebabName`.
 - **Telemetry**: `instrumentJob`, `recordCacheResult`, `benchmark`, `startBenchmark`, `instrumentAxios`,
-  `getContextTrace`, `toTenantMetricLabel`, `requireTenantMetricLabel`, `TENANT_METRIC_LABEL`. New tenant
+  `getContextTrace`, `getTraceId`, `toTenantMetricLabel`, `requireTenantMetricLabel`, `TENANT_METRIC_LABEL`. New tenant
   business metrics must label the tenant with `toTenantMetricLabel`; see
   [Tenant in metrics, spans and logs](../../docs/platform/platform-node-sdk.md#tenant-in-metrics-spans-and-logs).
 

@@ -47,7 +47,9 @@ The error types extend `GoAError` from `@abgov/adsp-service-sdk` and carry their
 | Request body that body-parser can't parse (malformed JSON)                 | 400       | `{ errorMessage: 'Malformed request body: ...' }` |
 | Request body over the `express.json` size limit                            | 413       | `{ errorMessage: 'Request body exceeds the size limit: ...' }` |
 | Any other body-parser rejection, such as an unsupported charset            | Its own   | `{ errorMessage: 'Malformed request body: ...' }` |
-| Anything else, including other `GoAError` subclasses                       | 500       | Text `Internal Server Error`; the error is logged |
+| Anything else, including other `GoAError` subclasses                       | 500       | `{ errorMessage: 'Internal Server Error' }`; the error is logged |
+
+Each body also has `traceId`, the request's trace ID, when the request has a trace, as it does wherever the SDK's `traceHandler` is mounted. A caller quotes it to support, who look up the trace in Tempo and the request's logs by `trace_id`.
 
 Only the listed classes keep their status code. A `GoAError` of another class, such as a service's own error type, is a 500 unless the service handles it in its own error handler first.
 

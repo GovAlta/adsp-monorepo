@@ -2,7 +2,16 @@ import axios, { InternalAxiosRequestConfig } from 'axios';
 import { EventEmitter } from 'events';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
-import { propagation, trace as otelTrace, SpanKind, SpanStatusCode } from '@opentelemetry/api';
+import {
+  context as otelContext,
+  propagation,
+  ROOT_CONTEXT,
+  trace as otelTrace,
+  SpanKind,
+  SpanStatusCode,
+  TraceFlags,
+} from '@opentelemetry/api';
+import { RPCType, setRPCMetadata } from '@opentelemetry/core';
 import { createTraceHandler, traceRequestInterceptor } from './handler';
 
 jest.mock('axios');
@@ -83,6 +92,63 @@ describe('handler', () => {
         handler(req as unknown as Request, res as Response, next);
         // Without tracerProvider there is no error path; handler calls next() directly
         expect(next).toHaveBeenCalled();
+      });
+    });
+
+    describe('trace response', () => {
+      const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+      const spanWith = (spanId: string) => ({
+        spanContext: () => ({ traceId, spanId, traceFlags: TraceFlags.SAMPLED }),
+        setAttribute: jest.fn(),
+      });
+      const spies: jest.SpyInstance[] = [];
+      const activeSpan = (span: unknown) =>
+        spies.push(jest.spyOn(otelTrace, 'getActiveSpan').mockReturnValue(span as never));
+
+      const respond = (headers: Record<string, string> = {}) => {
+        const req = { headers, method: 'GET', originalUrl: '/x' };
+        const res = Object.assign(new EventEmitter(), { headersSent: false, setHeader: jest.fn() });
+        createTraceHandler({ logger: loggerMock })(req as unknown as Request, res as unknown as Response, jest.fn());
+        return res;
+      };
+
+      afterEach(() => spies.splice(0).forEach((spy) => spy.mockRestore()));
+
+      it('tells the caller the trace of the request in a traceresponse header', () => {
+        activeSpan(spanWith('00f067aa0ba902b7'));
+
+        const res = respond();
+
+        expect(res.setHeader).toHaveBeenCalledWith('traceresponse', `00-${traceId}-00f067aa0ba902b7-01`);
+      });
+
+      it("records the caller's correlation ID on the server span, cut to 128 characters", () => {
+        const span = spanWith('00f067aa0ba902b7');
+        activeSpan(span);
+
+        respond({ 'x-correlation-id': 'abc-123' });
+        respond({ 'x-correlation-id': 'x'.repeat(500) });
+
+        expect(span.setAttribute).toHaveBeenNthCalledWith(1, 'adsp.correlation.id', 'abc-123');
+        expect(span.setAttribute).toHaveBeenNthCalledWith(2, 'adsp.correlation.id', 'x'.repeat(128));
+      });
+
+      it("uses the HTTP auto-instrumentation's server span, not the Express middleware span", () => {
+        const server = spanWith('1111111111111111');
+        activeSpan(spanWith('2222222222222222'));
+        const instrumented = setRPCMetadata(ROOT_CONTEXT, { type: RPCType.HTTP, span: server as never });
+        spies.push(jest.spyOn(otelContext, 'active').mockReturnValue(instrumented));
+
+        const res = respond({ 'x-correlation-id': 'abc-123' });
+
+        expect(res.setHeader).toHaveBeenCalledWith('traceresponse', `00-${traceId}-1111111111111111-01`);
+        expect(server.setAttribute).toHaveBeenCalledWith('adsp.correlation.id', 'abc-123');
+      });
+
+      it('sets no header for a request without a trace', () => {
+        const res = respond({ 'x-correlation-id': 'abc-123' });
+
+        expect(res.setHeader).not.toHaveBeenCalled();
       });
     });
   });
