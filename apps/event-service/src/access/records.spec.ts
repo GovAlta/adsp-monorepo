@@ -701,12 +701,18 @@ describe('toAccessAuditRecord', () => {
     });
 
     it('records a failed password change of an unknown user with an unknown actor', () => {
-      const event = userEvent('RESET_PASSWORD_ERROR', { error: 'expired_code' });
+      const event = userEvent('UPDATE_PASSWORD_ERROR', { error: 'password_rejected' });
 
       const record = toAccessAuditRecord(event);
 
       expect(record.details.actor).toEqual({ id: 'unknown', type: 'user' });
       expect(record.details.resource).toBeUndefined();
+    });
+
+    it('does not record a failed password reset without a user', () => {
+      const event = userEvent('RESET_PASSWORD_ERROR', { error: 'expired_code' });
+
+      expect(toAccessAuditRecord(event)).toBeUndefined();
     });
 
     it('does not copy the username, details or IP address of a login', () => {
