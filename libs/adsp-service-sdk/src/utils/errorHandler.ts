@@ -1,5 +1,6 @@
 import { ErrorRequestHandler, Request } from 'express';
 import { Logger } from 'winston';
+import { getTraceId } from '../trace/context';
 import { GoAError } from './errors';
 
 function getCorrelationId(req: Request): string | undefined {
@@ -12,7 +13,8 @@ function getCorrelationId(req: Request): string | undefined {
  * Returns an Express error-handling middleware that normalizes error responses
  * across GoA services. Recognizes GoAError.extra.statusCode for HTTP status
  * mapping, sanitizes internal error details in production, and logs errors with
- * request context when a Winston logger is provided.
+ * request context when a Winston logger is provided. The response includes the
+ * request's traceId, when there is one, for callers to quote to support.
  *
  * Mount last in the Express middleware chain:
  *   app.use(createErrorHandler(logger));
@@ -38,6 +40,6 @@ export function createErrorHandler(logger?: Logger): ErrorRequestHandler {
       });
     }
 
-    res.status(statusCode).json({ error: message });
+    res.status(statusCode).json({ error: message, traceId: getTraceId() });
   };
 }

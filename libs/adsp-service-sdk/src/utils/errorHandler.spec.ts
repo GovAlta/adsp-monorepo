@@ -1,3 +1,4 @@
+import { trace as otelTrace, TraceFlags } from '@opentelemetry/api';
 import { Request, Response } from 'express';
 import { Logger } from 'winston';
 import { createErrorHandler } from './errorHandler';
@@ -100,6 +101,27 @@ describe('createErrorHandler', () => {
       method: 'GET',
       correlationId: 'abc-123',
     });
+  });
+
+  it('includes the trace ID of the request', () => {
+    const getSpan = jest.spyOn(otelTrace, 'getSpan').mockReturnValue({
+      spanContext: () => ({
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+        spanId: '00f067aa0ba902b7',
+        traceFlags: TraceFlags.SAMPLED,
+      }),
+    } as never);
+    const res = makeRes();
+
+    createErrorHandler()(
+      new GoAError('Not found', { statusCode: 404 }),
+      makeReq() as Request,
+      res as Response,
+      jest.fn(),
+    );
+
+    expect(res.json).toHaveBeenCalledWith({ error: 'Not found', traceId: '4bf92f3577b34da6a3ce929d0e0e4736' });
+    getSpan.mockRestore();
   });
 
   it('does not throw when no logger is provided', () => {
