@@ -538,6 +538,13 @@ export const UserSessionsTerminatedAuditAction = securityAction(
   AccessResourceTypes.User,
 );
 
+export const UserActionsEmailSentAuditAction = securityAction(
+  'user.actions-email-sent',
+  AuditSeverities.Info,
+  'An administrator sends a user an email to complete required actions, such as a credential reset.',
+  AccessResourceTypes.User,
+);
+
 export const RealmSessionsTerminatedAuditAction = securityAction(
   'realm.sessions-terminated',
   AuditSeverities.Critical,
@@ -619,5 +626,6 @@ export const AccessAuditActions: AuditAction[] = [
   UserOrganizationInvitationAcceptedAuditAction,
   SessionDeletedAuditAction,
   UserSessionsTerminatedAuditAction,
+  UserActionsEmailSentAuditAction,
   RealmSessionsTerminatedAuditAction,
 ];

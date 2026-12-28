@@ -77,6 +77,7 @@ import {
   UserOrganizationInvitationAcceptedAuditAction,
   SessionDeletedAuditAction,
   UserSessionsTerminatedAuditAction,
+  UserActionsEmailSentAuditAction,
   RealmSessionsTerminatedAuditAction,
 } from './actions';
 
@@ -147,6 +148,7 @@ const USER_BRUTE_FORCE_PATH = /^attack-detection\/brute-force\/users\/([^/]+)$/;
 const REALM_BRUTE_FORCE_PATH = /^attack-detection\/brute-force\/users$/;
 const SESSION_PATH = /^sessions\/([^/]+)$/;
 const USER_LOGOUT_PATH = /^users\/([^/]+)\/logout$/;
+const USER_ACTIONS_EMAIL_PATH = /^users\/([^/]+)\/execute-actions-email$/;
 const REALM_LOGOUT_ALL_PATH = /^logout-all$/;
 const COMPONENT_PATH = /^components\/([^/]+)$/;
 const CLIENT_INITIAL_ACCESS_PATH = /^clients-initial-access(?:\/([^/]+))?$/;
@@ -320,6 +322,10 @@ const ADMIN_RULE_ENTRIES: [string, AdminRule][] = [
   }),
   ['DELETE-USER_SESSION', { action: SessionDeletedAuditAction, path: SESSION_PATH, describe: describeSession }],
   ['ACTION-USER', { action: UserSessionsTerminatedAuditAction, path: USER_LOGOUT_PATH, describe: describeUserOnly }],
+  [
+    'ACTION-USER',
+    { action: UserActionsEmailSentAuditAction, path: USER_ACTIONS_EMAIL_PATH, describe: describeUserOnly },
+  ],
   [
     'ACTION-REALM',
     { action: RealmSessionsTerminatedAuditAction, path: REALM_LOGOUT_ALL_PATH, describe: describeRealm },

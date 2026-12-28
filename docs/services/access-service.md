@@ -86,7 +86,7 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | user.profile-updated | info | user | A user updates their profile (UPDATE_PROFILE). |
 | user.email-verified | info | user | A user verifies their email address (VERIFY_EMAIL). |
 | user.profile-verified | info | user | A user verifies their profile (VERIFY_PROFILE). |
-| user.password-reset-requested | info | user | A password reset email is sent to a user (SEND_RESET_PASSWORD). |
+| user.password-reset-requested | info | user | A user requests a password reset email through the forgot password flow (SEND_RESET_PASSWORD). An administrator's credential reset email is user.actions-email-sent. |
 | user.required-actions-executed | info | user | A user completes the required actions of an action email (EXECUTE_ACTIONS). |
 | user.consent-granted | info | user | A user grants consent to a client (GRANT_CONSENT). |
 | user.consent-updated | info | user | A user updates their consent to a client (UPDATE_CONSENT). |
@@ -95,6 +95,7 @@ Security-sensitive changes in a tenant realm and failed logins are recorded in t
 | user.organization-invitation-accepted | info | user | A user accepts an invitation to an organization (INVITE_ORG). |
 | session.deleted | warning | session | An administrator deletes a user session (admin USER_SESSION delete). |
 | user.sessions-terminated | warning | user | An administrator signs a user out of all their sessions (admin logout action on a user). |
+| user.actions-email-sent | info | user | An administrator sends a user an email to complete required actions, such as a credential reset (admin execute-actions-email action on a user). |
 | realm.sessions-terminated | critical | realm | An administrator signs all users out of the realm (admin logout-all action). |
 Every client is recorded as a `service-account` resource, since a deleted client cannot be told apart from other clients. Resources are identified by their Keycloak ID: users are named by username and created clients by client ID when available. Realm resources use the realm ID of the event.
 

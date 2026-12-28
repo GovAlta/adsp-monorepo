@@ -148,6 +148,7 @@ describe('toAccessAuditRecord', () => {
       ['DELETE-USER_LOGIN_FAILURE', 'attack-detection/brute-force/users', null, 'realm.lockouts-cleared'],
       ['DELETE-USER_SESSION', `sessions/${groupId}`, null, 'session.deleted'],
       ['ACTION-USER', `users/${userId}/logout`, null, 'user.sessions-terminated'],
+      ['ACTION-USER', `users/${userId}/execute-actions-email`, null, 'user.actions-email-sent'],
       ['ACTION-REALM', 'logout-all', null, 'realm.sessions-terminated'],
       ['CREATE-COMPONENT', `components/${groupId}`, '{"name":"rsa-generated"}', 'component.created'],
       ['UPDATE-COMPONENT', `components/${groupId}`, '{"name":"rsa-generated"}', 'component.updated'],
