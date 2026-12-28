@@ -11,6 +11,9 @@ export const AccessResourceTypes = {
   Role: 'role',
   IdentityProvider: 'identity-provider',
   ClientScope: 'client-scope',
+  Component: 'component',
+  ClientInitialAccess: 'client-initial-access',
+  Session: 'session',
 } as const;
 
 const securityAction = (
@@ -250,6 +253,298 @@ export const ClientScopeChangedAuditAction = securityAction(
   AccessResourceTypes.ClientScope,
 );
 
+export const UserRegisteredAuditAction = securityAction(
+  'user.registered',
+  AuditSeverities.Info,
+  'A user registers themselves in the tenant realm.',
+  AccessResourceTypes.User,
+);
+
+export const UserIdentityLinkedAuditAction = securityAction(
+  'user.identity-linked',
+  AuditSeverities.Warning,
+  'A user links an identity provider account to their own account.',
+  AccessResourceTypes.User,
+);
+
+export const UserIdentityUnlinkedAuditAction = securityAction(
+  'user.identity-unlinked',
+  AuditSeverities.Warning,
+  'A user unlinks an identity provider account from their own account.',
+  AccessResourceTypes.User,
+);
+
+export const UserIdentityLinkAddedAuditAction = securityAction(
+  'user.identity-link-added',
+  AuditSeverities.Warning,
+  'An administrator links an identity provider account to a user.',
+  AccessResourceTypes.User,
+);
+
+export const UserIdentityLinkRemovedAuditAction = securityAction(
+  'user.identity-link-removed',
+  AuditSeverities.Warning,
+  'An administrator unlinks an identity provider account from a user.',
+  AccessResourceTypes.User,
+);
+
+export const UserCredentialRemovedAuditAction = securityAction(
+  'user.credential-removed',
+  AuditSeverities.Warning,
+  'A user removes one of their own credentials, such as an authenticator.',
+  AccessResourceTypes.User,
+);
+
+export const UserCredentialDeletedAuditAction = securityAction(
+  'user.credential-deleted',
+  AuditSeverities.Warning,
+  'An administrator deletes a credential of a user.',
+  AccessResourceTypes.User,
+);
+
+export const UserEmailChangedAuditAction = securityAction(
+  'user.email-changed',
+  AuditSeverities.Warning,
+  'A user changes their email address.',
+  AccessResourceTypes.User,
+);
+
+export const UserAccountDeletedAuditAction = securityAction(
+  'user.account-deleted',
+  AuditSeverities.Critical,
+  'A user deletes their own account.',
+  AccessResourceTypes.User,
+);
+
+export const UserPasswordChangeFailedAuditAction = securityAction(
+  'user.password-change-failed',
+  AuditSeverities.Warning,
+  'An attempt to update the password of a user fails.',
+);
+
+export const UserPasswordResetFailedAuditAction = securityAction(
+  'user.password-reset-failed',
+  AuditSeverities.Warning,
+  'An attempt to reset the password of a user fails.',
+);
+
+export const UserLockoutClearedAuditAction = securityAction(
+  'user.lockout-cleared',
+  AuditSeverities.Warning,
+  'An administrator clears the brute force lockout of a user.',
+  AccessResourceTypes.User,
+);
+
+export const RealmLockoutsClearedAuditAction = securityAction(
+  'realm.lockouts-cleared',
+  AuditSeverities.Warning,
+  'An administrator clears the brute force lockouts of all users in the tenant realm.',
+  AccessResourceTypes.Realm,
+);
+
+export const ComponentCreatedAuditAction = securityAction(
+  'component.created',
+  AuditSeverities.Critical,
+  'A realm component, such as a key provider, user federation or client registration policy, is created.',
+  AccessResourceTypes.Component,
+);
+
+export const ComponentUpdatedAuditAction = securityAction(
+  'component.updated',
+  AuditSeverities.Critical,
+  'A realm component, such as a key provider, user federation or client registration policy, is updated.',
+  AccessResourceTypes.Component,
+);
+
+export const ComponentDeletedAuditAction = securityAction(
+  'component.deleted',
+  AuditSeverities.Critical,
+  'A realm component, such as a key provider, user federation or client registration policy, is deleted.',
+  AccessResourceTypes.Component,
+);
+
+export const ClientInitialAccessCreatedAuditAction = securityAction(
+  'client-initial-access.created',
+  AuditSeverities.Warning,
+  'A client registration token is created.',
+  AccessResourceTypes.ClientInitialAccess,
+);
+
+export const ClientInitialAccessDeletedAuditAction = securityAction(
+  'client-initial-access.deleted',
+  AuditSeverities.Warning,
+  'A client registration token is deleted.',
+  AccessResourceTypes.ClientInitialAccess,
+);
+
+export const UserCredentialUpdatedAuditAction = securityAction(
+  'user.credential-updated',
+  AuditSeverities.Warning,
+  'A user adds or updates one of their own credentials, such as an authenticator.',
+  AccessResourceTypes.User,
+);
+
+export const UserIdentityLinkOverriddenAuditAction = securityAction(
+  'user.identity-link-overridden',
+  AuditSeverities.Critical,
+  'An existing identity provider link of a user is overridden by another account.',
+  AccessResourceTypes.User,
+);
+
+export const UserIdentityFirstLoginAuditAction = securityAction(
+  'user.identity-first-login',
+  AuditSeverities.Info,
+  'A user signs in through an identity provider for the first time.',
+  AccessResourceTypes.User,
+);
+
+export const UserIdentityAccountLinkedAuditAction = securityAction(
+  'user.identity-account-linked',
+  AuditSeverities.Warning,
+  'An identity provider account is linked to an existing user while signing in.',
+  AccessResourceTypes.User,
+);
+
+export const UserImpersonationFailedAuditAction = securityAction(
+  'user.impersonation-failed',
+  AuditSeverities.Warning,
+  'An attempt to impersonate a user fails.',
+  AccessResourceTypes.User,
+);
+
+export const UserLogoutFailedAuditAction = securityAction(
+  'user.logout-failed',
+  AuditSeverities.Warning,
+  'An attempt to sign a user out fails.',
+  AccessResourceTypes.User,
+);
+
+export const UserTokenExchangedAuditAction = securityAction(
+  'user.token-exchanged',
+  AuditSeverities.Warning,
+  'A token is exchanged for another token on behalf of a user.',
+  AccessResourceTypes.User,
+);
+
+export const UserTokenExchangeFailedAuditAction = securityAction(
+  'user.token-exchange-failed',
+  AuditSeverities.Warning,
+  'An attempt to exchange a token on behalf of a user fails.',
+  AccessResourceTypes.User,
+);
+
+export const ServiceAccountRegisteredAuditAction = securityAction(
+  'service-account.registered',
+  AuditSeverities.Warning,
+  'A client is registered through the dynamic client registration endpoint.',
+  AccessResourceTypes.ServiceAccount,
+);
+
+export const ServiceAccountRegistrationUpdatedAuditAction = securityAction(
+  'service-account.registration-updated',
+  AuditSeverities.Warning,
+  'A client is updated through the dynamic client registration endpoint.',
+  AccessResourceTypes.ServiceAccount,
+);
+
+export const ServiceAccountRegistrationDeletedAuditAction = securityAction(
+  'service-account.registration-deleted',
+  AuditSeverities.Critical,
+  'A client is deleted through the dynamic client registration endpoint.',
+  AccessResourceTypes.ServiceAccount,
+);
+
+export const UserProfileUpdatedAuditAction = securityAction(
+  'user.profile-updated',
+  AuditSeverities.Info,
+  'A user updates their own profile.',
+  AccessResourceTypes.User,
+);
+
+export const UserEmailVerifiedAuditAction = securityAction(
+  'user.email-verified',
+  AuditSeverities.Info,
+  'A user verifies their email address.',
+  AccessResourceTypes.User,
+);
+
+export const UserProfileVerifiedAuditAction = securityAction(
+  'user.profile-verified',
+  AuditSeverities.Info,
+  'A user verifies their profile.',
+  AccessResourceTypes.User,
+);
+
+export const UserPasswordResetRequestedAuditAction = securityAction(
+  'user.password-reset-requested',
+  AuditSeverities.Info,
+  'A password reset email is sent to a user.',
+  AccessResourceTypes.User,
+);
+
+export const UserRequiredActionsExecutedAuditAction = securityAction(
+  'user.required-actions-executed',
+  AuditSeverities.Info,
+  'A user completes the required actions of an action email.',
+  AccessResourceTypes.User,
+);
+
+export const UserConsentGrantedAuditAction = securityAction(
+  'user.consent-granted',
+  AuditSeverities.Info,
+  'A user grants consent to a client.',
+  AccessResourceTypes.User,
+);
+
+export const UserConsentUpdatedAuditAction = securityAction(
+  'user.consent-updated',
+  AuditSeverities.Info,
+  'A user updates their consent to a client.',
+  AccessResourceTypes.User,
+);
+
+export const UserConsentRevokedAuditAction = securityAction(
+  'user.consent-revoked',
+  AuditSeverities.Warning,
+  'A user revokes their consent to a client.',
+  AccessResourceTypes.User,
+);
+
+export const UserSessionDeletedAuditAction = securityAction(
+  'user.session-deleted',
+  AuditSeverities.Info,
+  'A session of a user is removed (user session deleted event).',
+  AccessResourceTypes.User,
+);
+
+export const UserOrganizationInvitationAcceptedAuditAction = securityAction(
+  'user.organization-invitation-accepted',
+  AuditSeverities.Info,
+  'A user accepts an invitation to an organization.',
+  AccessResourceTypes.User,
+);
+
+export const SessionDeletedAuditAction = securityAction(
+  'session.deleted',
+  AuditSeverities.Warning,
+  'An administrator deletes a user session.',
+  AccessResourceTypes.Session,
+);
+
+export const UserSessionsTerminatedAuditAction = securityAction(
+  'user.sessions-terminated',
+  AuditSeverities.Warning,
+  'An administrator signs a user out of all their sessions.',
+  AccessResourceTypes.User,
+);
+
+export const RealmSessionsTerminatedAuditAction = securityAction(
+  'realm.sessions-terminated',
+  AuditSeverities.Critical,
+  'An administrator signs all users out of the tenant realm.',
+  AccessResourceTypes.Realm,
+);
+
 export const AccessAuditActions: AuditAction[] = [
   UserCreatedAuditAction,
   UserUpdatedAuditAction,
@@ -283,4 +578,46 @@ export const AccessAuditActions: AuditAction[] = [
   IdentityProviderDeletedAuditAction,
   AuthenticationConfigurationChangedAuditAction,
   ClientScopeChangedAuditAction,
+  UserRegisteredAuditAction,
+  UserIdentityLinkedAuditAction,
+  UserIdentityUnlinkedAuditAction,
+  UserIdentityLinkAddedAuditAction,
+  UserIdentityLinkRemovedAuditAction,
+  UserCredentialRemovedAuditAction,
+  UserCredentialDeletedAuditAction,
+  UserEmailChangedAuditAction,
+  UserAccountDeletedAuditAction,
+  UserPasswordChangeFailedAuditAction,
+  UserPasswordResetFailedAuditAction,
+  UserLockoutClearedAuditAction,
+  RealmLockoutsClearedAuditAction,
+  ComponentCreatedAuditAction,
+  ComponentUpdatedAuditAction,
+  ComponentDeletedAuditAction,
+  ClientInitialAccessCreatedAuditAction,
+  ClientInitialAccessDeletedAuditAction,
+  UserCredentialUpdatedAuditAction,
+  UserIdentityLinkOverriddenAuditAction,
+  UserIdentityFirstLoginAuditAction,
+  UserIdentityAccountLinkedAuditAction,
+  UserImpersonationFailedAuditAction,
+  UserLogoutFailedAuditAction,
+  UserTokenExchangedAuditAction,
+  UserTokenExchangeFailedAuditAction,
+  ServiceAccountRegisteredAuditAction,
+  ServiceAccountRegistrationUpdatedAuditAction,
+  ServiceAccountRegistrationDeletedAuditAction,
+  UserProfileUpdatedAuditAction,
+  UserEmailVerifiedAuditAction,
+  UserProfileVerifiedAuditAction,
+  UserPasswordResetRequestedAuditAction,
+  UserRequiredActionsExecutedAuditAction,
+  UserConsentGrantedAuditAction,
+  UserConsentUpdatedAuditAction,
+  UserConsentRevokedAuditAction,
+  UserSessionDeletedAuditAction,
+  UserOrganizationInvitationAcceptedAuditAction,
+  SessionDeletedAuditAction,
+  UserSessionsTerminatedAuditAction,
+  RealmSessionsTerminatedAuditAction,
 ];
