@@ -1,3 +1,8 @@
+// Pinned so a local .env with MODEL_URL (which moves the reply limit to provider options) cannot change the result.
+jest.mock('../../../environments/environment', () => ({
+  environment: { ...jest.requireActual('../../../environments/environment').environment, MODEL_URL: '' },
+}));
+
 import { accessServiceAgent } from './accessService';
 import { loadAccessAgentMarkdown } from './loadMarkdown';
 import { ACCESS_SERVICE_AGENT_IDS, ACCESS_SERVICE_PII_TYPES, isAccessServiceAgentId } from './piiGuardrailConfig';
