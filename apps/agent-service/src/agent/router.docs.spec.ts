@@ -12,6 +12,14 @@ import { ACCESS_GUIDE_TOPIC_IDS } from './agents/access/guide';
 import { AgentBroker } from './model';
 import { createAgentRouter } from './router';
 
+// Pinned to the test users' token issuer so a local .env with another KEYCLOAK_ROOT_URL cannot change the scope.
+jest.mock('../environments/environment', () => ({
+  environment: {
+    ...jest.requireActual('../environments/environment').environment,
+    KEYCLOAK_ROOT_URL: 'http://localhost:8080',
+  },
+}));
+
 jest.mock('./workspace', () => ({
   ...jest.requireActual('./workspace'),
   clearThreadWorkspace: jest.fn().mockResolvedValue(undefined),
