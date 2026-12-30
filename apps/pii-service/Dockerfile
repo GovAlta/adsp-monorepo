@@ -4,8 +4,9 @@ ARG SERVICE
 
 USER 0
 
-# Base image can lag behind security errata (e.g. CVE-2026-114406 in ca-certificates).
-RUN dnf -y update ca-certificates && dnf clean all
+# The base image lags behind security errata (e.g. CVE-2026-114406 in ca-certificates and
+# CVE-2026-137827 in mod_http2), so apply every available update rather than single packages.
+RUN dnf -y update && dnf clean all
 
 COPY ./dist/apps/${SERVICE}/*.whl .
 RUN chown -R 1001:0 ./
