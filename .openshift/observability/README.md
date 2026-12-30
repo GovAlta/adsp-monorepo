@@ -154,7 +154,7 @@ Source images and registries (the `*_IMAGE` template parameters):
 
 | Component | Source image |
 |---|---|
-| Tempo | `ghcr.io/govalta/mirror/tempo:2.10.10` (mirror of `docker.io/grafana/tempo:2.10.10`) |
+| Tempo | `ghcr.io/govalta/mirror/tempo:2.10.11` (mirror of `docker.io/grafana/tempo:2.10.11`) |
 | OpenTelemetry Collector | `ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.166.0` |
 | Prometheus | `quay.io/prometheus/prometheus:v3.16.0` |
 | Thanos (sidecar, store gateway, compactor, querier) | `quay.io/thanos/thanos:v0.42.5` |
