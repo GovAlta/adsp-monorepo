@@ -136,6 +136,9 @@ objects:
                 # Broker secret rotation must run only in the dedicated job pod.
                 - name: BROKER_SECRET_ROTATION_JOB_ENABLED
                   value: 'false'
+                # Overrides envFrom so the realm permissions monitor runs only in the job pod.
+                - name: REALM_PERMISSIONS_MONITOR_ENABLED
+                  value: 'false'
                 - name: MONGO_USER
                   valueFrom:
                     secretKeyRef:

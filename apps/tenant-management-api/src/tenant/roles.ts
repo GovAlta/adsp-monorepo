@@ -6,4 +6,5 @@ export enum TenantServiceRoles {
   TenantPurge = 'tenant-purge',
   PlatformService = 'platform-service',
   ApplicationRegistryReader = 'application-registry-reader',
+  RealmPermissionsReportReader = 'realm-permissions-report-reader',
 }

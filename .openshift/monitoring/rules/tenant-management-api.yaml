@@ -59,7 +59,7 @@ objects:
                   operations may be unavailable or severely disrupted, potentially affecting
                   authentication and downstream tenant-scoped services.
                 first_steps: |
-                  1. Confirm the application level is critical or alert and identify whether the affected pod belongs to the API or job (purge, provisioning recovery and client secret rotation notices) deployment.
+                  1. Confirm the application level is critical or alert and identify whether the affected pod belongs to the API or job (purge, provisioning recovery, client secret rotation notices and realm permissions monitor) deployment.
                   2. Check pod health and the dependency named in the log, especially MongoDB, Keycloak, Directory, Configuration, Event or Audit Service.
                   3. Do not retry provisioning or purge, or manually alter MongoDB or Keycloak, until partial-state and duplicate-resource risks are understood.
                 runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5234754912
@@ -92,10 +92,11 @@ objects:
                 impact: >-
                   The log may represent an operational failure affecting MongoDB, Keycloak, tenant
                   lifecycle processing, client secret rotation notices or downstream coordination,
-                  or a business outcome not yet excluded. An isolated Error does not establish an
-                  after-hours outage.
+                  a realm permissions finding that needs review, or a business outcome not yet
+                  excluded. An isolated Error does not establish an after-hours outage.
                 first_steps: |
-                  1. Confirm the application level is error and classify it as expected business validation, operational failure, dependency failure or tenant lifecycle partial failure.
-                  2. Identify whether the affected pod belongs to the API or job (purge, provisioning recovery and client secret rotation notices) deployment, then check MongoDB, Keycloak and any named platform dependency.
+                  1. Confirm the application level is error and classify it as expected business validation, operational failure, dependency failure, tenant lifecycle partial failure or realm permissions finding.
+                  2. Identify whether the affected pod belongs to the API or job (purge, provisioning recovery, client secret rotation notices and realm permissions monitor) deployment, then check MongoDB, Keycloak and any named platform dependency.
                   3. For provisioning, archive, restore or purge failures, compare persisted tenant state with Keycloak state before any approved retry or recovery action.
+                  4. For REALM-PERMISSIONS-MONITOR lines, open that night's realm-permissions-report file in the platform tenant for the full finding. A realm-failed or report-not-stored line is an access or setup problem with the monitor; other lines are permissions to review. An external user holding a realm-management role is a possible security issue; a legitimate service account is added to allowedServiceAccounts in the platform:realm-permissions-monitor core configuration.
                 runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5234492384
