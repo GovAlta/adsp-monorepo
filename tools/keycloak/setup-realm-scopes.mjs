@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Creates the per-realm client scopes of tenant-management-api's master realm service accounts that work one realm at a
-// time: the tenant membership reader (CS-5975) and the unified workspace registrar (CS-6046).
+// time: the tenant membership reader (CS-5975), the unified workspace registrar (CS-6046) and the realm permissions
+// monitor.
 //
 // Each service account holds the master `admin` role with "Full scope allowed" turned off. It asks for the scopes of the
 // realms it works on (`<prefix><realm>`), and each scope holds only the preset's roles on the realm's `<realm>-realm`
@@ -15,22 +16,31 @@
 import { pathToFileURL, URLSearchParams } from 'node:url';
 
 export const MASTER_REALM = 'master';
-// Roles duplicated from MEMBERSHIP_READER_REALM_ROLES and WORKSPACE_REGISTRAR_REALM_ROLES in
-// apps/tenant-management-api/src/keycloak/configuration.ts.
+const DEFAULT_EXCLUDED = ['master', 'core'];
+// Roles duplicated from MEMBERSHIP_READER_REALM_ROLES, WORKSPACE_REGISTRAR_REALM_ROLES and
+// REALM_PERMISSIONS_MONITOR_REALM_ROLES in apps/tenant-management-api/src/keycloak/configuration.ts.
 export const PRESETS = {
   'membership-reader': {
     scopeClientId: 'tenant-membership-reader',
     scopePrefix: 'membership-reader-',
     roles: ['view-users', 'view-clients'],
+    excluded: DEFAULT_EXCLUDED,
   },
   'unified-workspace-registrar': {
     scopeClientId: 'tenant-unified-workspace-registrar',
     scopePrefix: 'unified-workspace-registrar-',
     roles: ['manage-clients'],
+    excluded: DEFAULT_EXCLUDED,
+  },
+  // The monitor also reviews the core realm, so only master is skipped.
+  'realm-permissions-monitor': {
+    scopeClientId: 'tenant-realm-permissions-monitor',
+    scopePrefix: 'realm-permissions-monitor-',
+    roles: ['view-users', 'view-clients', 'view-realm'],
+    excluded: [MASTER_REALM],
   },
 };
 const REALM_CLIENT_SUFFIX = '-realm';
-const DEFAULT_EXCLUDED = ['master', 'core'];
 const PAGE_SIZE = 100;
 
 const USAGE = `
@@ -43,8 +53,9 @@ Usage:
 Presets:
 ${Object.entries(PRESETS)
   .map(
-    ([name, { scopeClientId, scopePrefix, roles }]) =>
-      `  ${name.padEnd(18)} client ${scopeClientId}, scopes ${scopePrefix}<realm>, roles ${roles.join(', ')}`,
+    ([name, { scopeClientId, scopePrefix, roles, excluded }]) =>
+      `  ${name.padEnd(28)} client ${scopeClientId}, scopes ${scopePrefix}<realm>, roles ${roles.join(', ')}, ` +
+      `skips ${excluded.join(' and ')}`,
   )
   .join('\n')}
 
@@ -58,8 +69,8 @@ Required arguments:
 Options:
   --scope-client-id <id>   the service account's master realm client (default: the preset's)
   --scope-prefix <prefix>  scope name prefix (default: the preset's). Must match the prefix tenant-management-api uses.
-  --realms <a,b>           only process these realms (default: every realm except master and core)
-  --exclude <a,b>          extra realms to skip. master and core are always skipped.
+  --realms <a,b>           only process these realms (default: every realm except the ones the preset skips)
+  --exclude <a,b>          extra realms to skip. The realms the preset skips are always skipped.
   --apply                  make the changes. Without it the script is a dry run and modifies nothing.
   -h, --help               show this help
 
@@ -123,6 +134,7 @@ export function parseArgs(argv, env = process.env) {
   args.scopeClientId ??= preset.scopeClientId;
   args.scopePrefix ??= preset.scopePrefix;
   args.roles = preset.roles;
+  args.presetExcluded = preset.excluded;
 
   const split = (value) =>
     (value ?? '')
@@ -172,7 +184,7 @@ async function main() {
   }
   const { apply, url, clientId, clientSecret, scopeClientId, scopePrefix, roles } = options;
   const rootUrl = url.replace(/\/+$/, '');
-  const excluded = new Set([...DEFAULT_EXCLUDED, ...options.exclude]);
+  const excluded = new Set([...options.presetExcluded, ...options.exclude]);
   const prefix = apply ? '' : '[dry run] ';
 
   let accessToken;

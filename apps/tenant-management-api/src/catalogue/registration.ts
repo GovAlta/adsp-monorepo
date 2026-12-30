@@ -8,8 +8,13 @@ import {
   PERMISSION_CATALOGUE_NAMESPACE,
   permissionCatalogueSchema,
 } from '@core-services/permission-catalogue';
+import {
+  REALM_PERMISSIONS_MONITOR_DEFINITION,
+  REALM_PERMISSIONS_MONITOR_NAME,
+  REALM_PERMISSIONS_MONITOR_NAMESPACE,
+} from '../realm-permissions/rules';
 
-export async function registerCatalogueDefinition(
+export async function registerConfigurationDefinitions(
   directory: ServiceDirectory,
   tokenProvider: TokenProvider,
 ): Promise<void> {
@@ -20,11 +25,12 @@ export async function registerCatalogueDefinition(
       description:
         'Permissions that registered applications can grant to their roles, and the service endpoints each permission allows.',
     },
-    // Both definitions go in one update: two startup PATCHes of the definitions document can lose one of them.
+    // All definitions go in one update: two startup PATCHes of the definitions document can lose one of them.
     [`${APPLICATION_REGISTRY_NAMESPACE}:${APPLICATION_REGISTRY_NAME}`]: {
       configurationSchema: applicationRegistrySchema,
       description:
         'Applications that the ADSP Proxy authorizes by application role, with the tenant that registered each one and the tenants where it applies.',
     },
+    [`${REALM_PERMISSIONS_MONITOR_NAMESPACE}:${REALM_PERMISSIONS_MONITOR_NAME}`]: REALM_PERMISSIONS_MONITOR_DEFINITION,
   });
 }

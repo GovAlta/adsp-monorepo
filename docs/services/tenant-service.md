@@ -19,6 +19,7 @@ client `urn:ads:platform:tenant-service`
 | tenant-admin                | Administrator role for tenant service. This role grants a user access to tenant administration. It is also a composite role that includes roles for configuration of other platform services. |
 | platform-service            | Service role for backend services that read tenants.                                                                                                                                          |
 | application-registry-reader | Service role for the ADSP Proxy to read all application registrations. It applies only to core service accounts.                                                                              |
+| realm-permissions-report-reader | Core role that grants access to the [realm permissions reports](#realm-permissions-monitor) in the platform tenant. The reports list users with their emails. |
 
 Tenant service also checks two core realm roles. They are realm roles of the `core` realm, not client roles, and are not registered by tenant service:
 
@@ -117,6 +118,54 @@ The `tenant-admin` role is a composite role. In a new realm it includes the clie
 When `TENANT_METRICS_GATEWAY_URL` is set to the [tenant metrics gateway](tenant-metrics-gateway.md), creating a tenant also sets up its team and folder in tenant Grafana, where the tenant's users save their own copies of the shared dashboards. For a new realm this happens after the realm is created and before the tenant becomes `active`; for an existing realm, before the response. The response of `POST /api/tenant/v2/tenants` then includes `metricsUrl`, which opens the tenant's usage metrics once the tenant is `active`.
 
 Tenant service calls `PUT /gateway/tenants/{id}` on the gateway with its own service account token. A failure is logged and doesn't stop the tenant being created; the gateway sets up every active tenant it's missing within minutes. Without the setting, tenants are created as before and the response has no `metricsUrl`.
+
+### Realm permissions monitor
+
+A nightly job reviews who holds the roles of the `realm-management` client (such as `manage-users`, `manage-realm`, `manage-clients` and `realm-admin`) in every active tenant realm and the `core` realm. The `master` realm isn't reviewed. It finds holders by every route: directly, through a group or parent group, and through composite realm and client roles. It reports:
+
+- **Users**, flagged as external when their email is missing or its domain isn't allowed (`gov.ab.ca` and its subdomains by default).
+- **Service accounts**, flagged when they hold a role that isn't on the allow-list for the client and realm.
+- **Groups** with a role, with their member counts.
+- **The realm default role** (`default-roles-<realm>`), when it reaches a role, since every user inherits it.
+- **Composite roles** that reach a role.
+
+The job only reads Keycloak. It logs each finding with the prefix `REALM-PERMISSIONS-MONITOR`, at `error` (which raises the tenant service error log alert), `warn` or `debug`. Log lines carry the Keycloak user ID and email domain, never the email or username. By default only these are errors: external users, service accounts holding a role that isn't allowed, a default role reaching a role, a realm that can't be checked, and a report that can't be stored. Internal users are listed at `info`, since every realm's administrator holds most of these roles.
+
+Each run stores `realm-permissions-report-<yyyy-mm-dd>.md`, for people, and `realm-permissions-report-<yyyy-mm-dd>.json` in the tenant whose realm is `REALM_PERMISSIONS_REPORT_TENANT_REALM`, with the file type `realm-permissions-report` (protected B, kept 90 days after last access). Core users with the `realm-permissions-report-reader` role of `urn:ads:platform:tenant-service` can read them, as can file service administrators of that tenant. List them with `GET /file/v1/files?tenantId=<tenant ID>&criteria={"typeEquals":"realm-permissions-report"}`.
+
+#### Rules
+
+The rules are the core configuration `platform:realm-permissions-monitor`, read at the start of every run. Keys it sets override the defaults bundled with the service; `roleSeverity`, `principalSeverity` and `checks` are merged one key at a time. Severities are `error`, `warn`, `info` or `ignore`.
+
+| Key | Default | Effect |
+| :-- | :------ | :----- |
+| `roleSeverity` | `error` for `realm-admin`, `manage-*` and `impersonation`, `warn` for `create-client` and `manage-events`, `info` for `view-*` and `query-users` | Severity of each `realm-management` role. `ignore` stops monitoring it. |
+| `unlistedRoleSeverity` | `info` | Severity of a role not in `roleSeverity`. |
+| `principalSeverity` | `externalUser: error`, `internalUser: info`, `serviceAccount: error`, `allowedServiceAccount: info`, `group: warn`, `defaultRole: error`, `compositeRole: warn` | Severity of each kind of finding. Except for external users, it's capped at the highest severity of the roles held. |
+| `allowedEmailDomains`, `allowSubdomains` | `["gov.ab.ca"]`, `true` | Email domains of internal users. Domains match whole labels, so `evilgov.ab.ca` isn't allowed. |
+| `allowedServiceAccounts` | `adsp-cli-ci` with `manage-clients` and `manage-users` in every realm | `{ clientId, realms, roles }` entries; `realms` can be `["*"]`. Other roles of the client are still reported. |
+| `excludedRealms` | `[]` | Realms to skip. They are listed in the report. |
+| `maxClientsPerRealm` | `500` | Clients scanned for composite roles per realm; a realm with more is reported as truncated. |
+| `builtInClients` | Keycloak's built-in clients | Clients whose roles aren't scanned for composites. |
+| `checks` | `defaultRoleAnyManagementRole: warn`, `unverifiedEmail: ignore`, `disabledUser: info` | Severity of the optional checks. |
+
+An invalid configuration is logged as an error and the defaults are used.
+
+#### Set up the monitor
+
+The job runs in the job deployment when `REALM_PERMISSIONS_MONITOR_ENABLED` is `true`, on `REALM_PERMISSIONS_MONITOR_SCHEDULE` (default `0 0 * * *`, Alberta time). It isn't scheduled without `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
+
+1. In the `master` realm, create the confidential client `tenant-realm-permissions-monitor` (`REALM_PERMISSIONS_MONITOR_CLIENT_ID`) with a service account. Turn **Full scope allowed** off and assign its service account the `admin` realm role. Set its secret as `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
+2. Create its per-realm scopes, each holding `view-users`, `view-clients` and `view-realm` of one realm. New realms get theirs when they are created. For existing realms and `core`, run a dry run, then add `--apply`:
+
+   ```bash
+   node tools/keycloak/setup-realm-scopes.mjs --preset realm-permissions-monitor --url <keycloak-root-url> \
+     --client-id tenant-client-secret-rotation-scope-admin
+   ```
+
+   A realm without its scope is reported as failed with `invalid_scope`.
+3. Set `REALM_PERMISSIONS_REPORT_TENANT_REALM` to the realm of the platform tenant, and assign `realm-permissions-report-reader` to the people who review the reports in `core`. The tenant service account needs its own `platform-service` role to upload the reports.
+4. Enable the job in one environment and review the first report. Add legitimate service accounts to `allowedServiceAccounts` before enabling it where alerts page someone.
 
 ## Events
 
