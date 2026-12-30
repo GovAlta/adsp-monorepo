@@ -45,7 +45,7 @@ parameters:
     description: Source Docker image for Tempo import, mirrored from Docker Hub (.openshift/mirror/images.json).
     displayName: Tempo Image
     required: true
-    value: ghcr.io/govalta/mirror/tempo:2.10.10
+    value: ghcr.io/govalta/mirror/tempo:2.10.11
   - name: TEMPO_STORAGE_CLASS_NAME
     description: Storage class for Tempo data.
     displayName: Tempo Storage Class
