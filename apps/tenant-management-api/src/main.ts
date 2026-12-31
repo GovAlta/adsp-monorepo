@@ -5,6 +5,7 @@ import {
   resolveConfiguration,
 } from '@core-services/client-secret-rotation';
 import { createErrorHandler } from '@core-services/core-common';
+import { createFileService } from '@core-services/job-common';
 import * as cors from 'cors';
 import * as compression from 'compression';
 import * as helmet from 'helmet';
@@ -53,12 +54,17 @@ import {
   RotationAuditActions,
   scheduleClientSecretNotifyJob,
 } from './rotation';
-import { applyCatalogueBodyParser, applyCatalogueMiddleware, registerCatalogueDefinition } from './catalogue';
+import { applyCatalogueBodyParser, applyCatalogueMiddleware, registerConfigurationDefinitions } from './catalogue';
 import {
   applyRegistrationMiddleware,
   createRegistrationKeycloakFactory,
   RegistrationAuditActions,
 } from './registration';
+import {
+  createRealmPermissionsRulesProvider,
+  RealmPermissionsReportFileType,
+  scheduleRealmPermissionsMonitorJob,
+} from './realm-permissions';
 import { createShutdownHandler } from './shutdown';
 
 // Shared by tenant creation and shutdown, so shutdown can wait for realms still being provisioned.
@@ -118,6 +124,7 @@ async function initializeApp() {
         ...ClientSecretRotationEvents,
       ],
       notifications: [ClientSecretRotationNotificationType],
+      fileTypes: [RealmPermissionsReportFileType],
       auditActions: [...TenantAuditActions, ...RotationAuditActions, ...RegistrationAuditActions],
       roles: [
         // Note: Tenant Admin role is a special composite role.
@@ -138,6 +145,11 @@ async function initializeApp() {
           description: 'Client secret admin role that grants permission to manage client secret rotation in a realm.',
           // Tenant admins manage the rotation of their own realm.
           inTenantAdmin: true,
+        },
+        {
+          role: TenantServiceRoles.RealmPermissionsReportReader,
+          description:
+            'Core role that grants access to the realm permissions reports in the platform tenant. The reports list users with their emails.',
         },
       ],
     },
@@ -177,6 +189,10 @@ async function initializeApp() {
     workspaceRegistrar: {
       clientId: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID,
       scopePrefix: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX,
+    },
+    realmPermissionsMonitor: {
+      clientId: environment.REALM_PERMISSIONS_MONITOR_CLIENT_ID,
+      scopePrefix: environment.REALM_PERMISSIONS_MONITOR_SCOPE_PREFIX,
     },
     realmAdminScoped: environment.KEYCLOAK_TENANT_REALM_ADMIN_SCOPED_ENABLED,
   });
@@ -244,11 +260,14 @@ async function initializeApp() {
   });
 
   try {
-    await registerCatalogueDefinition(directory, tokenProvider);
+    await registerConfigurationDefinitions(directory, tokenProvider);
   } catch (err) {
-    logger.warn(`Failed to register the permission catalogue and application registration definitions: ${err}`, {
-      context: 'tenant-management-api',
-    });
+    logger.warn(
+      `Failed to register the permission catalogue, application registration and realm permissions monitor definitions: ${err}`,
+      {
+        context: 'tenant-management-api',
+      },
+    );
   }
   applyCatalogueMiddleware(app, { logger, directory, tokenProvider, tenantRepository: repositories.tenantRepository });
   applyRegistrationMiddleware(app, {
@@ -327,6 +346,24 @@ async function initializeApp() {
       auditService,
       staleAfterMinutes: environment.TENANT_PROVISIONING_STALE_MINUTES,
       cron: environment.TENANT_PROVISIONING_RECOVERY_SCHEDULE,
+    });
+  }
+
+  if (environment.REALM_PERMISSIONS_MONITOR_ENABLED) {
+    scheduleRealmPermissionsMonitorJob({
+      logger,
+      tenantRepository: repositories.tenantRepository,
+      getRules: createRealmPermissionsRulesProvider(logger, directory, tokenProvider),
+      fileService: createFileService({ logger, tokenProvider, directory }),
+      getFileServiceUrl: () => directory.getServiceUrl(AdspId.parse('urn:ads:platform:file-service')),
+      reportTenantRealm: environment.REALM_PERMISSIONS_REPORT_TENANT_REALM,
+      cron: environment.REALM_PERMISSIONS_MONITOR_SCHEDULE,
+      keycloak: {
+        rootUrl: environment.KEYCLOAK_ROOT_URL,
+        clientId: environment.REALM_PERMISSIONS_MONITOR_CLIENT_ID,
+        clientSecret: environment.REALM_PERMISSIONS_MONITOR_CLIENT_SECRET,
+        scopePrefix: environment.REALM_PERMISSIONS_MONITOR_SCOPE_PREFIX,
+      },
     });
   }
 

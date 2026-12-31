@@ -333,6 +333,12 @@ export const ROTATION_NOTICE_JOB_REALM_ROLES = ['view-realm', 'view-clients', 'q
 export const MEMBERSHIP_READER_REALM_ROLES = ['view-users', 'view-clients'];
 
 /**
+ * Roles on a realm's `<realm>-realm` client that the realm permissions monitor's `<prefix><realm>` scope holds. It
+ * reads users, groups and clients, and needs view-realm for the realm roles, their holders and the realm's default role.
+ */
+export const REALM_PERMISSIONS_MONITOR_REALM_ROLES = ['view-users', 'view-clients', 'view-realm'];
+
+/**
  * Roles on a tenant realm's `<realm>-realm` client that the unified workspace registrar's `<prefix><realm>` scope
  * holds: enough to create an initial access token for registering a client in the realm.
  */

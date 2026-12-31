@@ -302,7 +302,8 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
     details:
       'createErrorHandler(logger?: Logger): ErrorRequestHandler\n\n' +
       'Reads err.extra.statusCode (GoAError) or err.statusCode, defaults to 500. In production, 5xx messages are ' +
-      'replaced with "Internal server error". Logs statusCode/path/method/correlationId when a logger is given. Mount last: app.use(createErrorHandler(logger)).',
+      'replaced with "Internal server error". Responds { error, traceId }, with the request\'s trace ID when it has one. ' +
+      'Logs statusCode/path/method/correlationId when a logger is given. Mount last: app.use(createErrorHandler(logger)).',
     seeAlso: ['GoAError'],
   },
   {
@@ -1254,6 +1255,18 @@ export const SDK_REFERENCE: SdkSymbolDoc[] = [
     module: 'trace',
     summary: "Returns the current OpenTelemetry span's W3C traceparent string, or null if there is no active span.",
     details: 'getContextTrace(): { toString(): string } | null',
+  },
+  {
+    name: 'getTraceId',
+    kind: 'function',
+    module: 'trace',
+    summary:
+      'Returns the trace ID of the current request or job, for a caller to quote to support, or undefined outside a trace.',
+    details:
+      'getTraceId(): string | undefined\n\nReads the active span; without one, the trace ID of the request\'s incoming ' +
+      'traceparent (when traceHandler is mounted). createErrorHandler puts it in error responses as traceId.',
+    example: "res.status(502).json({ errorMessage: 'Upstream failed', traceId: getTraceId() });",
+    seeAlso: ['getContextTrace', 'createErrorHandler'],
   },
   {
     name: 'instrumentAxios',

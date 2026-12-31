@@ -609,4 +609,22 @@ describe('NameInputs Component', () => {
     });
     expect(baseElement.innerHTML).not.toContain('Middle name is required');
   });
+
+  it.each(['firstName', 'middleName', 'lastName'])('removes disallowed characters typed into %s', (field) => {
+    const { baseElement } = render(
+      <NameInputs
+        firstName=""
+        middleName=""
+        lastName=""
+        handleInputChange={mockHandleInputChange}
+        requiredFields={requiredFields}
+        data={{ firstName: '', middleName: '', lastName: '' }}
+      />,
+    );
+
+    const input = baseElement.querySelector(`goa-input[name='${field}']`) as HTMLElement;
+    fireEvent(input, new CustomEvent('_change', { detail: { name: field, value: "s1 1-é.'#@" } }));
+
+    expect(mockHandleInputChange).toHaveBeenCalledWith(field, "s -é.'");
+  });
 });

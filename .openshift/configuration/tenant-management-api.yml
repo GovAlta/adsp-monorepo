@@ -28,6 +28,10 @@ items:
       BROKER_SECRET_ROTATION_JOB_SCHEDULE: '*/5 * * * *'
       BROKER_SECRET_ROTATION_MAX_AGE_DAYS: '1'
       SECRET_ROTATION_CLIENT_ID: client-secret-rotation
+      # Runs only in the job pod; set to 'true' once the monitor client and its realm scopes exist.
+      REALM_PERMISSIONS_MONITOR_ENABLED: 'false'
+      # Realm (UUID) of the platform tenant that stores the realm permissions reports.
+      REALM_PERMISSIONS_REPORT_TENANT_REALM: ''
       TOKEN_HANDLER_UNIFIED_WORKSPACE_CLIENT_ID: ''
       TENANT_MEMBERSHIP_CACHE_SKIP_CLIENTS: ''
       TENANT_CREATION_LIMIT_PER_USER: '3'
@@ -51,4 +55,5 @@ items:
       SECRET_ROTATION_CLIENT_SECRET:
       TENANT_MEMBERSHIP_READER_CLIENT_SECRET:
       TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_SECRET:
+      REALM_PERMISSIONS_MONITOR_CLIENT_SECRET:
       MCP_SERVER_CALLBACK_URLS:

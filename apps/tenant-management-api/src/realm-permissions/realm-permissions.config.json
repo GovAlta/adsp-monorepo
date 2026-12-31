@@ -1,0 +1,34 @@
+{
+  "roleSeverity": {
+    "realm-admin": "error",
+    "manage-users": "error",
+    "manage-realm": "error",
+    "manage-clients": "error",
+    "manage-authorization": "error",
+    "manage-identity-providers": "error",
+    "impersonation": "error",
+    "create-client": "warn",
+    "manage-events": "warn",
+    "view-users": "info",
+    "query-users": "info",
+    "view-clients": "info",
+    "view-realm": "info"
+  },
+  "unlistedRoleSeverity": "info",
+  "principalSeverity": {
+    "externalUser": "error",
+    "internalUser": "info",
+    "serviceAccount": "error",
+    "allowedServiceAccount": "info",
+    "group": "warn",
+    "defaultRole": "error",
+    "compositeRole": "warn"
+  },
+  "allowedEmailDomains": ["gov.ab.ca"],
+  "allowSubdomains": true,
+  "allowedServiceAccounts": [{ "clientId": "adsp-cli-ci", "realms": ["*"], "roles": ["manage-clients", "manage-users"] }],
+  "excludedRealms": [],
+  "maxClientsPerRealm": 500,
+  "builtInClients": ["broker", "realm-management", "account", "account-console", "admin-cli", "security-admin-console"],
+  "checks": { "defaultRoleAnyManagementRole": "warn", "unverifiedEmail": "ignore", "disabledUser": "info" }
+}

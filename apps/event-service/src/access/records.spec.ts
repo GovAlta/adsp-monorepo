@@ -141,12 +141,71 @@ describe('toAccessAuditRecord', () => {
       ['DELETE-AUTHENTICATOR_CONFIG', `authentication/config/${groupId}`, null, 'authentication.configuration-changed'],
       ['UPDATE-REALM', null, '{"realm":"test-tenant-realm"}', 'realm.configuration-changed'],
       ['UPDATE-REALM', 'events/config', '{"eventsEnabled":true}', 'realm.configuration-changed'],
+      ['CREATE-USER', `users/${userId}/federated-identity/alberta-ca`, null, 'user.identity-link-added'],
+      ['DELETE-USER', `users/${userId}/federated-identity/alberta-ca`, null, 'user.identity-link-removed'],
+      ['ACTION-USER', `users/${userId}/credentials/${groupId}`, null, 'user.credential-deleted'],
+      ['DELETE-USER_LOGIN_FAILURE', `attack-detection/brute-force/users/${userId}`, null, 'user.lockout-cleared'],
+      ['DELETE-USER_LOGIN_FAILURE', 'attack-detection/brute-force/users', null, 'realm.lockouts-cleared'],
+      ['DELETE-USER_SESSION', `sessions/${groupId}`, null, 'session.deleted'],
+      ['ACTION-USER', `users/${userId}/logout`, null, 'user.sessions-terminated'],
+      ['ACTION-USER', `users/${userId}/execute-actions-email`, null, 'user.actions-email-sent'],
+      ['ACTION-REALM', 'logout-all', null, 'realm.sessions-terminated'],
+      ['CREATE-COMPONENT', `components/${groupId}`, '{"name":"rsa-generated"}', 'component.created'],
+      ['UPDATE-COMPONENT', `components/${groupId}`, '{"name":"rsa-generated"}', 'component.updated'],
+      ['DELETE-COMPONENT', `components/${groupId}`, null, 'component.deleted'],
+      [
+        'CREATE-CLIENT_INITIAL_ACCESS_MODEL',
+        'clients-initial-access',
+        '{"token":"abc"}',
+        'client-initial-access.created',
+      ],
+      [
+        'DELETE-CLIENT_INITIAL_ACCESS_MODEL',
+        `clients-initial-access/${groupId}`,
+        null,
+        'client-initial-access.deleted',
+      ],
     ])('records %s on %s as %s', (name, resourcePath, representation, action) => {
       const event = adminEvent(name, { resourcePath, representation });
 
       const record = toAccessAuditRecord(event);
 
       expect(record?.action.name).toBe(action);
+    });
+
+    it('records the identity provider alias of an admin identity link removal', () => {
+      const event = adminEvent('DELETE-USER', { resourcePath: `users/${userId}/federated-identity/alberta-ca` });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record.details.resource).toEqual({ type: 'user', id: userId });
+      expect(record.details.metadata).toMatchObject({ identityProvider: 'alberta-ca' });
+    });
+
+    it('records a component by name without its configuration or a registration token', () => {
+      const component = adminEvent('UPDATE-COMPONENT', {
+        resourcePath: `components/${groupId}`,
+        representation: '{"name":"rsa-generated","config":{"privateKey":["PRIVATE-KEY-VALUE"]}}',
+      });
+      const token = adminEvent('CREATE-CLIENT_INITIAL_ACCESS_MODEL', {
+        resourcePath: 'clients-initial-access',
+        representation: '{"token":"TOKEN-VALUE"}',
+      });
+
+      const componentRecord = toAccessAuditRecord(component);
+      const tokenRecord = toAccessAuditRecord(token);
+
+      expect(componentRecord.details.resource).toEqual({ type: 'component', id: groupId, name: 'rsa-generated' });
+      expect(tokenRecord.details.resource).toEqual({ type: 'client-initial-access', id: 'test-tenant-realm' });
+      expect(JSON.stringify([componentRecord, tokenRecord])).not.toMatch(/PRIVATE-KEY-VALUE|TOKEN-VALUE/);
+    });
+
+    it('records clearing the lockout of all users against the realm', () => {
+      const event = adminEvent('DELETE-USER_LOGIN_FAILURE', { resourcePath: 'attack-detection/brute-force/users' });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record.details.resource).toEqual({ type: 'realm', id: 'test-tenant-realm' });
     });
 
     it('records the affected user as the resource, named by username', () => {
@@ -295,7 +354,7 @@ describe('toAccessAuditRecord', () => {
     });
 
     it.each([
-      ['DELETE-USER', `users/${userId}/federated-identity/core`],
+      ['DELETE-USER', `users/${userId}/consents/tenant-app`],
       ['UPDATE-USER_PROFILE', 'users/profile'],
       ['CREATE-GROUP', `groups/${groupId}/role-mappings/realm`],
       ['UPDATE-REALM_ROLE', `roles/case-reader/composites`],
@@ -523,6 +582,27 @@ describe('toAccessAuditRecord', () => {
       ['USER_DISABLED_BY_PERMANENT_LOCKOUT', 'user.locked-out-permanently'],
       ['UPDATE_PASSWORD', 'user.password-changed'],
       ['RESET_PASSWORD', 'user.password-changed'],
+      ['REGISTER', 'user.registered'],
+      ['FEDERATED_IDENTITY_LINK', 'user.identity-linked'],
+      ['REMOVE_FEDERATED_IDENTITY', 'user.identity-unlinked'],
+      ['REMOVE_CREDENTIAL', 'user.credential-removed'],
+      ['UPDATE_EMAIL', 'user.email-changed'],
+      ['DELETE_ACCOUNT', 'user.account-deleted'],
+      ['UPDATE_CREDENTIAL', 'user.credential-updated'],
+      ['FEDERATED_IDENTITY_OVERRIDE_LINK', 'user.identity-link-overridden'],
+      ['IDENTITY_PROVIDER_FIRST_LOGIN', 'user.identity-first-login'],
+      ['IDENTITY_PROVIDER_LINK_ACCOUNT', 'user.identity-account-linked'],
+      ['TOKEN_EXCHANGE', 'user.token-exchanged'],
+      ['UPDATE_PROFILE', 'user.profile-updated'],
+      ['VERIFY_EMAIL', 'user.email-verified'],
+      ['VERIFY_PROFILE', 'user.profile-verified'],
+      ['SEND_RESET_PASSWORD', 'user.password-reset-requested'],
+      ['EXECUTE_ACTIONS', 'user.required-actions-executed'],
+      ['GRANT_CONSENT', 'user.consent-granted'],
+      ['UPDATE_CONSENT', 'user.consent-updated'],
+      ['REVOKE_GRANT', 'user.consent-revoked'],
+      ['USER_SESSION_DELETED', 'user.session-deleted'],
+      ['INVITE_ORG', 'user.organization-invitation-accepted'],
     ])('records %s as %s with the user as actor and resource', (name, action) => {
       const event = userEvent(name, { error: null, userId, sessionId: 'b7c8d9e0-f1a2-4b3c-8d4e-5f6a7b8c9d0e' });
 
@@ -538,6 +618,101 @@ describe('toAccessAuditRecord', () => {
           metadata: { realm: 'test-tenant-realm', clientId: 'tenant-app' },
         },
       });
+    });
+
+    it.each([
+      ['IMPERSONATE_ERROR', 'user.impersonation-failed'],
+      ['LOGOUT_ERROR', 'user.logout-failed'],
+      ['TOKEN_EXCHANGE_ERROR', 'user.token-exchange-failed'],
+    ])('records %s as a failed %s only when the user is known', (name, action) => {
+      const known = toAccessAuditRecord(userEvent(name, { error: 'not_allowed', userId }));
+      const unknown = toAccessAuditRecord(userEvent(name, { error: 'not_allowed' }));
+
+      expect(known).toMatchObject({
+        action: { name: action },
+        details: {
+          status: 'failure',
+          actor: { id: userId, type: 'user' },
+          resource: { type: 'user', id: userId },
+          metadata: { realm: 'test-tenant-realm', reason: 'not_allowed' },
+        },
+      });
+      expect(unknown).toBeUndefined();
+    });
+
+    it.each([
+      ['CLIENT_REGISTER', 'service-account.registered'],
+      ['CLIENT_UPDATE', 'service-account.registration-updated'],
+      ['CLIENT_DELETE', 'service-account.registration-deleted'],
+    ])('records %s as %s with an unknown actor when no user is known', (name, action) => {
+      const event = userEvent(name, { error: null, clientId: 'new-client', userId: undefined });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toMatchObject({
+        action: { name: action },
+        details: {
+          status: 'success',
+          actor: { id: 'unknown', type: 'service' },
+          resource: { type: 'service-account', id: 'new-client', name: 'new-client' },
+        },
+      });
+    });
+
+    it('does not record a client registration without a client', () => {
+      const event = userEvent('CLIENT_REGISTER', { error: null, clientId: undefined });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toBeUndefined();
+    });
+
+    it('records the identity provider alias of an identity link event', () => {
+      const event = userEvent('REMOVE_FEDERATED_IDENTITY', {
+        error: null,
+        userId,
+        details: { identity_provider: 'alberta-ca', identity_provider_identity: 'jordan.tester' },
+      });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record.details.metadata).toMatchObject({ identityProvider: 'alberta-ca' });
+      expect(JSON.stringify(record)).not.toMatch(/jordan/);
+    });
+
+    it.each([
+      ['UPDATE_PASSWORD_ERROR', 'user.password-change-failed'],
+      ['RESET_PASSWORD_ERROR', 'user.password-reset-failed'],
+    ])('records %s as a failed %s without reading the details', (name, action) => {
+      const event = userEvent(name, { error: 'password_rejected', userId });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record).toMatchObject({
+        action: { name: action },
+        details: {
+          status: 'failure',
+          actor: { id: userId, type: 'user' },
+          resource: { type: 'user', id: userId },
+          metadata: { realm: 'test-tenant-realm', reason: 'password_rejected' },
+        },
+      });
+      expect(JSON.stringify(record)).not.toMatch(/jordan|callback|192\.0\.2\.20/);
+    });
+
+    it('records a failed password change of an unknown user with an unknown actor', () => {
+      const event = userEvent('UPDATE_PASSWORD_ERROR', { error: 'password_rejected' });
+
+      const record = toAccessAuditRecord(event);
+
+      expect(record.details.actor).toEqual({ id: 'unknown', type: 'user' });
+      expect(record.details.resource).toBeUndefined();
+    });
+
+    it('does not record a failed password reset without a user', () => {
+      const event = userEvent('RESET_PASSWORD_ERROR', { error: 'expired_code' });
+
+      expect(toAccessAuditRecord(event)).toBeUndefined();
     });
 
     it('does not copy the username, details or IP address of a login', () => {

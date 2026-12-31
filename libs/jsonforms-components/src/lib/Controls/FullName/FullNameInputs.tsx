@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GoabFormItem, GoabInput, GoabGrid } from '@abgov/react-components-ds1';
 import { GoabInputOnChangeDetail, GoabInputOnBlurDetail } from '@abgov/ui-components-common';
+import { filterAllowedKeys, getMaskInputTarget } from '../../util/patternForm';
+
+const ALLOWED_NAME_CHARACTERS = /[\p{L}\p{M}.'\- ]/u;
 
 interface Data {
   firstName: string;
@@ -96,6 +99,18 @@ export const NameInputs: React.FC<NameInputsProps> = ({
   };
 
   const displayedErrors = errors ?? internalErrors;
+
+  const handleNameChange = (detail: GoabInputOnChangeDetail) => {
+    const cleaned = filterAllowedKeys(detail.value, ALLOWED_NAME_CHARACTERS);
+    if (cleaned !== detail.value) {
+      const target = getMaskInputTarget(detail);
+      if (target) {
+        target.value = cleaned;
+      }
+    }
+    handleInputChange(detail.name, cleaned);
+  };
+
   const handleBlur = (name: string) => {
     onFieldCommit?.();
 
@@ -122,7 +137,7 @@ export const NameInputs: React.FC<NameInputsProps> = ({
             testId="name-form-first-name"
             ariaLabel={'name-form-first-name'}
             value={firstName || ''}
-            onChange={(detail: GoabInputOnChangeDetail) => handleInputChange(detail.name, detail.value)}
+            onChange={handleNameChange}
             onBlur={(detail: GoabInputOnBlurDetail) => {
               handleBlur(detail.name);
             }}
@@ -141,7 +156,7 @@ export const NameInputs: React.FC<NameInputsProps> = ({
             testId="name-form-middle-name"
             ariaLabel={'name-form-middle-name'}
             value={middleName || ''}
-            onChange={(detail: GoabInputOnChangeDetail) => handleInputChange(detail.name, detail.value)}
+            onChange={handleNameChange}
             onBlur={() => onFieldCommit?.()}
             width="100%"
           />
@@ -159,7 +174,7 @@ export const NameInputs: React.FC<NameInputsProps> = ({
             testId="name-form-last-name"
             ariaLabel={'name-form-last-name'}
             value={lastName || ''}
-            onChange={(detail: GoabInputOnChangeDetail) => handleInputChange(detail.name, detail.value)}
+            onChange={handleNameChange}
             onBlur={(detail: GoabInputOnBlurDetail) => {
               handleBlur(detail.name);
             }}

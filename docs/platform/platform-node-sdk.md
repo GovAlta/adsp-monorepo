@@ -394,6 +394,8 @@ Mount `createErrorHandler` last in the Express middleware chain:
 
 When a logger is provided, errors are logged with the HTTP status code, request path and method, and correlation ID from the `x-correlation-id` request header.
 
+The response body is `{ error, traceId }`. `traceId` is the trace ID of the request, when it has one. A caller can quote it to support, who look it up as described in [Trace IDs for callers](#trace-ids-for-callers). Platform services use the error handler of `@core-services/core-common`, which responds `{ errorMessage, traceId }`.
+
 Throwing a typed error from a route handler:
 ```typescript
   import { GoAError } from '@abgov/adsp-service-sdk';
@@ -557,3 +559,21 @@ To opt out of an instrumentation, use the object form of the option:
 ```
 `autoInstrumentation: false` turns all of them off. `OTEL_NODE_DISABLED_INSTRUMENTATIONS=redis,express` does the
 same without a code change, and also keeps the modules from being patched on import.
+
+#### Trace IDs for callers
+The trace handler tells each caller the trace of its request, so a failed request can be quoted to support:
+
+- Responses of traced requests have a W3C `traceresponse` header, `00-<trace id>-<server span id>-<flags>`. Flags
+  `01` mean the trace was sampled and exported; with a `sampleRate` below 1, a trace with flags `00` isn't in Tempo,
+  but the request's logs still carry its `trace_id`. A browser on another origin reads the header only if the
+  service's CORS settings expose it.
+- Error responses include the trace ID as `traceId` (see [Error handling](#error-handling)). `getTraceId()` returns
+  it for other responses or messages.
+- The caller's `x-correlation-id` request header is recorded on the server span as `adsp.correlation.id` (its first
+  128 characters), so a caller's own correlation ID finds the trace too.
+
+To look up a quoted trace ID, open platform Grafana's **Explore → Tempo** and paste it in the TraceQL query. Then
+search the service's OpenShift logs for the same `trace_id`, as in step 4 of
+[Observability onboarding](observability.md). To find a trace by the caller's
+correlation ID instead, run `{ span.adsp.correlation.id = "<correlation id>" }`. Tempo keeps traces for a limited
+time (72 hours by default), so look them up soon; after that, only the logs carry the trace ID.

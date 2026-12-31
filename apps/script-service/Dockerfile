@@ -15,7 +15,7 @@ RUN curl -LJO https://github.com/NLua/lua/tarball/75f9788 \
 
 USER 1001:0
 
-FROM registry.access.redhat.com/ubi9-minimal:9.7 AS runtime
+FROM registry.access.redhat.com/ubi9-minimal AS runtime
 
 ENV \
     DOTNET_RUNNING_IN_CONTAINER=true \

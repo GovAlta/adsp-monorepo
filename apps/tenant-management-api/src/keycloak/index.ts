@@ -102,6 +102,7 @@ interface RealmServiceProps {
   noticeJob?: { clientId: string; scopePrefix: string; scopeAdminClientId?: string; scopeAdminClientSecret?: string };
   membershipReader?: { clientId: string; scopePrefix: string };
   workspaceRegistrar?: { clientId: string; scopePrefix: string };
+  realmPermissionsMonitor?: { clientId: string; scopePrefix: string };
   // Tenant realm admin tokens per realm; off, every token carries all the roles of the client.
   realmAdminScoped?: boolean;
 }
@@ -128,6 +129,7 @@ export function createKeycloakRealmService({
   noticeJob,
   membershipReader,
   workspaceRegistrar,
+  realmPermissionsMonitor,
   realmAdminScoped,
 }: RealmServiceProps): RealmService {
   const { scopeAdminClientId, scopeAdminClientSecret, ...job } = noticeJob ?? {};
@@ -148,5 +150,6 @@ export function createKeycloakRealmService({
     membershipReader && { ...membershipReader, createAdminClient: createScopeAdminClient },
     workspaceRegistrar && { ...workspaceRegistrar, createAdminClient: createScopeAdminClient },
     realmAdminScoped ? createTenantAdminScope(logger) : undefined,
+    realmPermissionsMonitor && { ...realmPermissionsMonitor, createAdminClient: createScopeAdminClient },
   );
 }

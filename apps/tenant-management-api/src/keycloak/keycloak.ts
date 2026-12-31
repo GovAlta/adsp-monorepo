@@ -27,6 +27,7 @@ import {
   createRealmScopeConfig,
   MASTER_REALM,
   MEMBERSHIP_READER_REALM_ROLES,
+  REALM_PERMISSIONS_MONITOR_REALM_ROLES,
   WORKSPACE_REGISTRAR_REALM_ROLES,
   ROTATION_NOTICE_JOB_REALM_ROLES,
   TENANT_METRICS_GATEWAY_SERVICE_CLIENT,
@@ -85,6 +86,8 @@ export class KeycloakRealmServiceImpl implements RealmService {
     // The service account that creates initial access tokens for registering the workspace client; scopes as above.
     private workspaceRegistrar?: RealmScopeClient,
     private tenantAdminScope?: TenantAdminScope,
+    // The realm permissions monitor's service account in master; its scopes are created the same way as above.
+    private realmPermissionsMonitor?: RealmScopeClient,
   ) {}
 
   // The management realm is covered by the tenant realm admin's default scope.
@@ -381,6 +384,20 @@ export class KeycloakRealmServiceImpl implements RealmService {
       'unified workspace registrar',
       WORKSPACE_REGISTRAR_REALM_ROLES,
       this.workspaceRegistrar,
+    );
+  }
+
+  /**
+   * Creates the `<prefix><realm>` scope of the realm permissions monitor, holding only
+   * REALM_PERMISSIONS_MONITOR_REALM_ROLES of the new realm, the same way as the membership scope.
+   * tools/keycloak/setup-realm-scopes.mjs repairs a missed one.
+   */
+  private async createRealmPermissionsMonitorScope(realm: string): Promise<void> {
+    await this.createRealmScope(
+      realm,
+      'realm permissions monitor',
+      REALM_PERMISSIONS_MONITOR_REALM_ROLES,
+      this.realmPermissionsMonitor,
     );
   }
 
@@ -741,6 +758,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
     await step('create rotation notice scope', () => this.createRotationNoticeScope(realm));
     await step('create membership scope', () => this.createMembershipScope(realm));
     await step('create workspace registrar scope', () => this.createWorkspaceRegistrarScope(realm));
+    await step('create realm permissions monitor scope', () => this.createRealmPermissionsMonitorScope(realm));
 
     await step('validate realm', () => this.validateRealmCreation(client, realm));
   }

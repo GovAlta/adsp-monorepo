@@ -5,9 +5,9 @@
     "target": "ghcr.io/govalta/mirror/grafana:12.4.16"
   },
   {
-    "source": "docker.io/grafana/tempo:2.10.10",
-    "digest": "sha256:12b0820f13ffa10ce956b6e9acc3b03f3cffded99109be6cc09d106fe56e5d38",
-    "target": "ghcr.io/govalta/mirror/tempo:2.10.10"
+    "source": "docker.io/grafana/tempo:2.10.11",
+    "digest": "sha256:e9b87299373f864bcab2ec24e7c65a02569128587f7db375fd2f6d7a0cd2a745",
+    "target": "ghcr.io/govalta/mirror/tempo:2.10.11"
   },
   {
     "source": "docker.io/clamav/clamav:1.5.5_base",

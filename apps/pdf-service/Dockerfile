@@ -1,4 +1,6 @@
-FROM node:24
+# The slim variant leaves out build tools, kernel headers, ImageMagick and openssh, which carried
+# most of this image's CVEs. It stays on bookworm so packages and fonts match the previous image.
+FROM node:24-bookworm-slim
 
 USER 0
 
@@ -11,9 +13,12 @@ COPY . .
 # explicitly: it used to arrive as a hard dependency of the google-chrome-stable package, which
 # this image no longer installs. Without it Arial falls back to DejaVu Sans, which is ~15% wider
 # and renders every template larger than it does in environments that still have Liberation.
+# fonts-dejavu-core and ca-certificates came with the full node image; they are listed so the
+# slim image keeps the same fallback font and certificate store.
 RUN apt-get update \
   && apt-get install -y \
-    fonts-liberation \
+    ca-certificates \
+    fonts-liberation fonts-dejavu-core \
     fonts-ipafont-gothic fonts-wqy-zenhei fonts-thai-tlwg fonts-kacst fonts-freefont-ttf \
     libasound2 libatk1.0-0 libatk-bridge2.0-0 libcairo2 libcups2 libdbus-1-3 \
     libdrm2 libgbm1 libglib2.0-0 libnss3 libnspr4 libpango-1.0-0 \

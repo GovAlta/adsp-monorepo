@@ -100,7 +100,8 @@ export const environment = envalid.cleanEnv(
     SECRET_ROTATION_CLIENT_ID: envalid.str({ default: 'client-secret-rotation' }),
     SECRET_ROTATION_CLIENT_SECRET: envalid.str({ default: '' }),
     // Small master client (manage-clients and view-clients on master-realm) that only creates per-realm scopes: the
-    // rotation notice and membership reader scopes of a new realm, and the broker secret rotation scope when missing.
+    // rotation notice, membership reader, workspace registrar and realm permissions monitor scopes of a new realm, and
+    // the broker secret rotation scope when missing.
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_ID: envalid.str({ default: 'tenant-client-secret-rotation-scope-admin' }),
     CLIENT_SECRET_ROTATION_SCOPE_ADMIN_CLIENT_SECRET: envalid.str({ default: '' }),
     // Master client with full scope off that reads tenant memberships through per-realm view-users and view-clients
@@ -121,6 +122,18 @@ export const environment = envalid.cleanEnv(
     // The tenant metrics gateway. When set, a new tenant's team and folder in tenant Grafana are set up before it's
     // ready, and creating a tenant answers with its metrics link (metricsUrl).
     TENANT_METRICS_GATEWAY_URL: envalid.str({ default: '' }),
+    // Nightly review of realm-management roles in the tenant realms and core. Runs on one replica only (the job pod).
+    REALM_PERMISSIONS_MONITOR_ENABLED: envalid.bool({ default: false }),
+    // Alberta time (America/Edmonton). Set per environment in OpenShift: every 15 minutes in dev, every 2 hours in uat,
+    // midnight in prod.
+    REALM_PERMISSIONS_MONITOR_SCHEDULE: envalid.str({ default: '0 0 * * *' }),
+    // Master client with "Full scope allowed" off that reads each realm through its per-realm view-users, view-clients
+    // and view-realm scope. Without a secret the job isn't scheduled.
+    REALM_PERMISSIONS_MONITOR_CLIENT_ID: envalid.str({ default: 'tenant-realm-permissions-monitor' }),
+    REALM_PERMISSIONS_MONITOR_CLIENT_SECRET: envalid.str({ default: '' }),
+    REALM_PERMISSIONS_MONITOR_SCOPE_PREFIX: envalid.str({ default: 'realm-permissions-monitor-' }),
+    // Realm of the tenant (the platform tenant) that stores the reports. Empty means reports are not stored.
+    REALM_PERMISSIONS_REPORT_TENANT_REALM: envalid.str({ default: '' }),
   },
   {
     reporter: ({ errors }) => {

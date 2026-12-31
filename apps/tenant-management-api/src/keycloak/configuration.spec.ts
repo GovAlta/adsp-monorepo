@@ -5,6 +5,7 @@ import {
   createAllTenantRealmAdminScopes,
   createTenantRealmAdminScopes,
   MEMBERSHIP_READER_REALM_ROLES,
+  REALM_PERMISSIONS_MONITOR_REALM_ROLES,
   WORKSPACE_REGISTRAR_REALM_ROLES,
 } from './configuration';
 
@@ -39,6 +40,12 @@ describe('configuration', () => {
   describe('WORKSPACE_REGISTRAR_REALM_ROLES', () => {
     it('matches the unified-workspace-registrar preset of setup-realm-scopes.mjs', () => {
       expect(presetRoles('unified-workspace-registrar')).toEqual(WORKSPACE_REGISTRAR_REALM_ROLES);
+    });
+  });
+
+  describe('REALM_PERMISSIONS_MONITOR_REALM_ROLES', () => {
+    it('matches the realm-permissions-monitor preset of setup-realm-scopes.mjs', () => {
+      expect(presetRoles('realm-permissions-monitor')).toEqual(REALM_PERMISSIONS_MONITOR_REALM_ROLES);
     });
   });
 
