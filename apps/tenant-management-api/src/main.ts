@@ -355,6 +355,7 @@ async function initializeApp() {
       tenantRepository: repositories.tenantRepository,
       getRules: createRealmPermissionsRulesProvider(logger, directory, tokenProvider),
       fileService: createFileService({ logger, tokenProvider, directory }),
+      getFileServiceUrl: () => directory.getServiceUrl(AdspId.parse('urn:ads:platform:file-service')),
       reportTenantRealm: environment.REALM_PERMISSIONS_REPORT_TENANT_REALM,
       cron: environment.REALM_PERMISSIONS_MONITOR_SCHEDULE,
       keycloak: {

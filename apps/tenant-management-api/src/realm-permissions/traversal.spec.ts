@@ -1,5 +1,5 @@
 import type { KcClient, KcGroup, KcRole, KcUser, RealmReader } from './keycloak.types';
-import { scanRealm } from './traversal';
+import { scanRealm, SCAN_STEPS } from './traversal';
 
 describe('scanRealm', () => {
   const RM = 'rm-uuid';
@@ -76,6 +76,17 @@ describe('scanRealm', () => {
     maxClients: 500,
   };
 
+  it('reports each step as it completes, in order, with its counts', async () => {
+    const model = baseModel();
+    model.roleUsers['manage-users'] = [kcUser('kim')];
+    const onStep = jest.fn();
+
+    await scanRealm(fakeReader(model), 'acme', { ...options, onStep });
+
+    expect(onStep.mock.calls.map(([step]) => step)).toEqual([...SCAN_STEPS]);
+    expect(onStep).toHaveBeenLastCalledWith('read-holders', 'users=1 groups=0');
+  });
+
   it('finds a user who holds manage-users directly', async () => {
     const model = baseModel();
     model.roleUsers['manage-users'] = [kcUser('kim')];
@@ -127,7 +138,12 @@ describe('scanRealm', () => {
       { via: 'group /support/tier1 (inherits /support)', reaches: ['manage-users'] },
     ]);
     expect(scan.groups).toEqual([
-      { id: 'support', path: '/support', memberIds: ['pat'], grants: [{ via: 'group role mapping', reaches: ['manage-users'] }] },
+      {
+        id: 'support',
+        path: '/support',
+        memberIds: ['pat'],
+        grants: [{ via: 'group role mapping', reaches: ['manage-users'] }],
+      },
       {
         id: 'tier1',
         path: '/support/tier1',

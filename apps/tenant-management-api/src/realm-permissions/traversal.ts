@@ -64,10 +64,16 @@ export interface RealmScan {
   composites: ScannedComposite[];
 }
 
+/** The steps of a scan, in order. */
+export const SCAN_STEPS = ['list-clients', 'list-roles', 'read-default-role', 'resolve-roles', 'read-holders'] as const;
+export type ScanStep = (typeof SCAN_STEPS)[number];
+
 export interface ScanOptions {
   isMonitored: (roleName: string) => boolean;
   builtInClients: string[];
   maxClients: number;
+  /** Called when a step completes, with its counts as `key=value` pairs. */
+  onStep?: (step: ScanStep, details: string) => void;
 }
 
 // One grant per route; roles reached on the same route, such as several direct roles, are merged into it.
@@ -88,7 +94,7 @@ function addGrant(grants: Grant[], grant: Grant): void {
 export async function scanRealm(
   reader: RealmReader,
   realm: string,
-  { isMonitored, builtInClients, maxClients }: ScanOptions,
+  { isMonitored, builtInClients, maxClients, onStep = () => undefined }: ScanOptions,
 ): Promise<RealmScan> {
   const clients = await reader.listClients();
   const clientsById = new Map(clients.map((client) => [client.id, client]));
@@ -100,6 +106,11 @@ export async function scanRealm(
   const builtIn = new Set(builtInClients);
   const candidates = clients.filter(({ clientId }) => !builtIn.has(clientId));
   const scannedClients = candidates.slice(0, maxClients);
+  onStep(
+    'list-clients',
+    `clients=${clients.length} candidates=${candidates.length} scanned=${scannedClients.length} ` +
+      `truncated=${candidates.length > scannedClients.length}`,
+  );
 
   const nodes = new Map<string, RoleNode>();
   const toNode = (role: KcRole): RoleNode => {
@@ -134,6 +145,7 @@ export async function scanRealm(
   for (const client of scannedClients) {
     candidateRoles.push(...(await clientRoles(client.id)));
   }
+  onStep('list-roles', `roles=${candidateRoles.length}`);
 
   const composites = new Map<string, Promise<RoleNode[]>>();
   const compositesOf = (node: RoleNode): Promise<RoleNode[]> => {
@@ -180,6 +192,7 @@ export async function scanRealm(
   const defaultRole = await reader.getDefaultRole();
   const defaultNode = nodes.get(defaultRole.id) ?? toNode({ ...defaultRole, composite: true, clientRole: false });
   const defaultPaths = await reach(defaultNode);
+  onStep('read-default-role', `role=${defaultRole.name} reaches=${defaultPaths.size}`);
 
   const held: RoleNode[] = [];
   const seen = new Set<string>();
@@ -192,6 +205,7 @@ export async function scanRealm(
       held.push(node);
     }
   }
+  onStep('resolve-roles', `held=${held.length} composites=${held.filter(({ management }) => !management).length}`);
 
   const subtrees = new Map<string, KcGroup[]>();
   const subtree = async (root: KcGroup): Promise<KcGroup[]> => {
@@ -281,6 +295,7 @@ export async function scanRealm(
       });
     }
   }
+  onStep('read-holders', `users=${users.size} groups=${groups.size}`);
 
   return {
     realm,

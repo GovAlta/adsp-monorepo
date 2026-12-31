@@ -6,17 +6,33 @@ const RETRY_ATTEMPTS = 3;
 const NETWORK_ERROR = /ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up/i;
 // Renew the token this long before it expires; master tokens are short-lived and a large realm can outlast one.
 const TOKEN_RENEW_MS = 10_000;
+// A hung request would hold the run open forever, and every later run would be skipped as still in progress.
+const REQUEST_TIMEOUT_MS = 30_000;
 
-/** Status, Keycloak error and request path; never the request body, which carries the client secret. */
+/**
+ * Status, Keycloak error and request path; never the request body, which carries the client secret. Never throws, since
+ * it runs in catch blocks.
+ */
 export function describeKeycloakError(err: unknown): string {
-  if (!axios.isAxiosError(err)) {
-    return `${err}`;
+  try {
+    if (!axios.isAxiosError(err)) {
+      return err instanceof Error ? `${err.name}: ${err.message}` : `${err}`;
+    }
+    const data = err.response?.data as { error?: string; errorMessage?: string } | undefined;
+    const detail = data?.error ?? data?.errorMessage ?? (err.response ? undefined : err.message);
+    const status = err.response?.status ?? err.code;
+    let path: string | undefined;
+    if (err.config?.url) {
+      try {
+        path = new URL(err.config.url, err.config.baseURL).pathname;
+      } catch {
+        path = err.config.url.split('?')[0];
+      }
+    }
+    return [status, detail, path && `(${err.config?.method?.toUpperCase()} ${path})`].filter(Boolean).join(' ');
+  } catch {
+    return 'unknown error (the error could not be described)';
   }
-  const data = err.response?.data as { error?: string; errorMessage?: string } | undefined;
-  const detail = data?.error ?? data?.errorMessage;
-  const status = err.response?.status ?? err.code;
-  const path = err.config?.url ? new URL(err.config.url).pathname : undefined;
-  return [status, detail, path && `(${err.config?.method?.toUpperCase()} ${path})`].filter(Boolean).join(' ');
 }
 
 function isTransient(err: unknown): boolean {
@@ -76,6 +92,7 @@ export function createRealmReaderFactory({
       });
       const { data } = await axios.post<{ access_token: string; expires_in: number }>(tokenUrl, body.toString(), {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: REQUEST_TIMEOUT_MS,
       });
       token = data.access_token;
       expiresAt = Date.now() + data.expires_in * 1000;
@@ -93,6 +110,7 @@ export function createRealmReaderFactory({
       withRetry(async () => {
         const { data } = await axios.get<T>(`${base}${path}`, {
           headers: { Authorization: `Bearer ${await currentToken()}` },
+          timeout: REQUEST_TIMEOUT_MS,
           params,
         });
         return data;
