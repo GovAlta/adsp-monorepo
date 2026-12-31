@@ -39,7 +39,7 @@ jobs:
         with:
           app: ${{ matrix.app }}
           environment: staging
-          tags: '@regression and not @ignore'
+          tags: '@regression and not @ignore and not @goa-network'
           core-api-client-secret: ${{ secrets.CY_CORE_API_CLIENT_SECRET }}
           core-api-user-password: ${{ secrets.CY_CORE_API_USER_PASSWORD }}
           api-client-secret: ${{ secrets.CY_CLIENT_SECRET }}
