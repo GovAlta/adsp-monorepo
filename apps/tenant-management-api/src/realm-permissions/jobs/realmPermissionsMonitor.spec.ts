@@ -20,7 +20,7 @@ describe('realm permissions monitor job', () => {
   const fileService = { typeExists: jest.fn(), upload: jest.fn() };
   const createReader = jest.fn();
   const getFileServiceUrl = jest.fn();
-  const startedAt = new Date('2026-12-31T07:00:00.000Z');
+  const startedAt = new Date('2026-07-01T06:00:00.000Z');
 
   const scan = (realm: string, overrides: Partial<RealmScan> = {}): RealmScan => ({
     realm,
@@ -133,7 +133,7 @@ describe('realm permissions monitor job', () => {
 
     const lines = messages('info');
     expect(lines.slice(0, 3)).toEqual([
-      'REALM-PERMISSIONS-MONITOR run-started runId=run-1 at=2026-12-31T07:00:00.000Z',
+      'REALM-PERMISSIONS-MONITOR run-started runId=run-1 at=2026-07-01T06:00:00.000Z',
       'REALM-PERMISSIONS-MONITOR run-step runId=run-1 step=read-rules excludedRealms=0 allowedEmailDomains=gov.ab.ca ' +
         'allowedServiceAccounts=1',
       'REALM-PERMISSIONS-MONITOR run-step runId=run-1 step=list-tenants activeTenants=2 realms=3 excluded=0',
@@ -225,13 +225,13 @@ describe('realm permissions monitor job', () => {
         'urn:ads:platform:tenant-service:v2:/tenants/platform-id',
         'realm-permissions-report',
         'run-1',
-        'realm-permissions-report-2026-12-31-0000.md',
+        'realm-permissions-report-2026-07-01-0000.md',
       ],
       [
         'urn:ads:platform:tenant-service:v2:/tenants/platform-id',
         'realm-permissions-report',
         'run-1',
-        'realm-permissions-report-2026-12-31-0000.json',
+        'realm-permissions-report-2026-07-01-0000.json',
       ],
     ]);
   });
@@ -281,11 +281,11 @@ describe('realm permissions monitor job', () => {
       'REALM-PERMISSIONS-MONITOR report-step runId=run-1 step=check-file-type fileType=realm-permissions-report ' +
         'tenant=platform-id',
       expect.stringMatching(
-        /^REALM-PERMISSIONS-MONITOR report-step runId=run-1 step=upload-md fileService=https:\/\/file-service\.test\/ tenant=platform-id fileType=realm-permissions-report filename=realm-permissions-report-2026-12-31-0000\.md fileId=id-realm-permissions-report-2026-12-31-0000\.md urn=urn:ads:platform:file-service:v1:\/files\/id-realm-permissions-report-2026-12-31-0000\.md bytes=\d+$/,
+        /^REALM-PERMISSIONS-MONITOR report-step runId=run-1 step=upload-md fileService=https:\/\/file-service\.test\/ tenant=platform-id fileType=realm-permissions-report filename=realm-permissions-report-2026-07-01-0000\.md fileId=id-realm-permissions-report-2026-07-01-0000\.md urn=urn:ads:platform:file-service:v1:\/files\/id-realm-permissions-report-2026-07-01-0000\.md bytes=\d+$/,
       ),
       expect.stringContaining('step=upload-json'),
       'REALM-PERMISSIONS-MONITOR report-stored runId=run-1 fileService=https://file-service.test/ tenant=platform-id ' +
-        'files=realm-permissions-report-2026-12-31-0000.md,realm-permissions-report-2026-12-31-0000.json',
+        'files=realm-permissions-report-2026-07-01-0000.md,realm-permissions-report-2026-07-01-0000.json',
     ]);
   });
 
@@ -298,7 +298,7 @@ describe('realm permissions monitor job', () => {
 
     expect(messages('error')).toEqual([
       'REALM-PERMISSIONS-MONITOR report-not-stored runId=run-1 step=upload-json ' +
-        'uploaded=realm-permissions-report-2026-12-31-0000.md reason=Error: timeout',
+        'uploaded=realm-permissions-report-2026-07-01-0000.md reason=Error: timeout',
     ]);
   });
 
@@ -356,9 +356,10 @@ describe('realm permissions monitor job', () => {
   });
 
   it('names the report for the date and time in Alberta, not UTC', () => {
-    // 22:00 on Dec 31 in Alberta (UTC-7), while already Jan 1 in UTC.
-    expect(reportStamp(new Date('2027-01-01T05:00:00.000Z'))).toBe('2026-12-31-2200');
-    expect(reportStamp(new Date('2026-12-31T07:15:00.000Z'))).toBe('2026-12-31-0015');
+    // 22:30 on Jul 1 in Alberta (UTC-6), while already Jul 2 in UTC. Summer times are UTC-6 under both the old
+    // Alberta rules and the newer time zone data, so the test doesn't depend on the Node version's tzdata.
+    expect(reportStamp(new Date('2026-07-02T04:30:00.000Z'))).toBe('2026-07-01-2230');
+    expect(reportStamp(new Date('2026-07-01T06:15:00.000Z'))).toBe('2026-07-01-0015');
   });
 
   describe('scheduleRealmPermissionsMonitorJob', () => {
