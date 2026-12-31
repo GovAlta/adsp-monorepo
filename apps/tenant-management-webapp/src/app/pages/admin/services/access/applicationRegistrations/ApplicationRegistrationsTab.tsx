@@ -42,6 +42,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
   const [notice, setNotice] = useState<string>();
   const [editing, setEditing] = useState<EditTarget>();
   const [deleting, setDeleting] = useState<RegistrationView>();
+  const [deleteInFlight, setDeleteInFlight] = useState(false);
   const [clients, setClients] = useState<RegistrableClient[]>();
   const [clientsError, setClientsError] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -93,21 +94,24 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
 
   const confirmDelete = async () => {
     const target = deleting;
-    setDeleting(undefined);
+    setDeleteInFlight(true);
     try {
       await api.delete(target.clientId);
       setRegistrations((current) => current.filter(({ clientId }) => clientId !== target.clientId));
       setNotice(undefined);
+      loadClients();
     } catch (err) {
       if (err instanceof RegistrationNotFoundError) {
         setNotice(REGISTRATION_GONE_MESSAGE);
-        await load();
+        load();
+        loadClients();
       } else {
         showError(err);
-        return;
       }
+    } finally {
+      setDeleteInFlight(false);
+      setDeleting(undefined);
     }
-    loadClients();
   };
 
   if (editing) {
@@ -209,6 +213,7 @@ const ApplicationRegistrationsView: FunctionComponent<ViewProps> = ({ api, mode,
                 type="primary"
                 variant="destructive"
                 size="compact"
+                disabled={deleteInFlight}
                 onClick={confirmDelete}
                 testId="registration-delete-confirm"
               >

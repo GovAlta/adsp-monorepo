@@ -1,6 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { emptyCatalogue, StoredCatalogue } from '@core-services/permission-catalogue';
+import { emptyCatalogue, SaveCatalogueResult, StoredCatalogue } from '@core-services/permission-catalogue';
 import { formCatalogue } from '@core-services/permission-catalogue/testing';
 import { TemporaryNotification } from '@abgov/ui-components-common';
 import { CoreSessionExpiredError } from '@lib/coreSession';
@@ -372,6 +372,69 @@ describe('PermissionCatalogueTab', () => {
         ),
       ).toBeTruthy();
       expect(goaElement('delete-confirmation')).toBeTruthy();
+    });
+
+    describe('while the save request is in flight', () => {
+      let finishSave: (result: SaveCatalogueResult) => void;
+      const holdSave = (api: jest.Mocked<PermissionCatalogueApi>) =>
+        api.save.mockReturnValueOnce(new Promise((resolve) => (finishSave = resolve)));
+      const saved: SaveCatalogueResult = { revision: 5, lastUpdated: '2026-12-10T16:25:00.000Z', changed: false };
+
+      it('disables Save of the permission dialog', async () => {
+        const api = createApi();
+        holdSave(api);
+        await openEdit(api, 'form.read');
+        expect(goaElement('permission-save').hasAttribute('disabled')).toBe(false);
+
+        click('permission-save');
+
+        await waitFor(() => expect(goaElement('permission-save').getAttribute('disabled')).toBe('true'));
+        finishSave(saved);
+        await waitFor(() => expect(goaElement('permission-modal')).toBeNull());
+      });
+
+      it('disables Save of the group dialog', async () => {
+        const api = createApi();
+        holdSave(api);
+        renderTab(api);
+        await waitFor(() => expect(rows()).toHaveLength(23));
+        click('group-edit-forms');
+        await waitFor(() => expect(goaElement('group-modal')).toBeTruthy());
+
+        click('group-save');
+
+        await waitFor(() => expect(goaElement('group-save').getAttribute('disabled')).toBe('true'));
+        finishSave(saved);
+        await waitFor(() => expect(goaElement('group-modal')).toBeNull());
+      });
+
+      it('disables Delete of the delete dialog', async () => {
+        const api = createApi();
+        holdSave(api);
+        renderTab(api);
+        await waitFor(() => expect(rows()).toHaveLength(23));
+        click('permission-delete-form.read');
+        await waitFor(() => expect(goaElement('delete-confirmation')).toBeTruthy());
+
+        click('delete-confirm');
+
+        await waitFor(() => expect(goaElement('delete-confirm').getAttribute('disabled')).toBe('true'));
+        finishSave(saved);
+        await waitFor(() => expect(goaElement('delete-confirmation')).toBeNull());
+      });
+
+      it('enables Save again when the save fails', async () => {
+        const api = createApi();
+        api.save.mockRejectedValueOnce(new CatalogueConflictError('conflict'));
+        await openEdit(api, 'form.read');
+
+        click('permission-save');
+
+        await screen.findByText(
+          'Another admin changed the catalogue. Your change was not saved. Reload to see the latest version.',
+        );
+        expect(goaElement('permission-save').hasAttribute('disabled')).toBe(false);
+      });
     });
   });
 });

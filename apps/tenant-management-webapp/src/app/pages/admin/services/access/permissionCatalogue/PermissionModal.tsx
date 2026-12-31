@@ -25,6 +25,7 @@ interface Props {
   catalogue: PermissionCatalogue;
   permission?: Permission;
   error?: SaveError | null;
+  saving?: boolean;
   onSave: (permission: Permission, originalId?: string) => void;
   onCancel: () => void;
   onSignIn?: () => void;
@@ -59,6 +60,7 @@ export const PermissionModal: FunctionComponent<Props> = ({
   catalogue,
   permission,
   error,
+  saving,
   onSave,
   onCancel,
   onSignIn,
@@ -86,7 +88,12 @@ export const PermissionModal: FunctionComponent<Props> = ({
           <GoabButton type="secondary" onClick={onCancel} testId="permission-cancel">
             Cancel
           </GoabButton>
-          <GoabButton type="primary" onClick={() => onSave(form, permission?.id)} testId="permission-save">
+          <GoabButton
+            type="primary"
+            disabled={saving}
+            onClick={() => onSave(form, permission?.id)}
+            testId="permission-save"
+          >
             Save
           </GoabButton>
         </GoabButtonGroup>

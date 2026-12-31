@@ -721,7 +721,7 @@ describe('Access Page', () => {
     });
   });
 
-  describe('Permission Catalogue tab', () => {
+  describe('Permission catalogue tab', () => {
     const renderPage = () =>
       render(
         <Provider
@@ -741,7 +741,7 @@ describe('Access Page', () => {
     it('is shown for a core session with the adsp-admin role', () => {
       useCoreSessionMock.mockReturnValue({ session: session(['adsp-admin']), checked: true, client: {} });
 
-      expect(renderPage().queryByTestId('permission-catalogue-tab-btn')).not.toBeNull();
+      expect(renderPage().queryByTestId('permission-catalogue-tab-btn')?.textContent).toBe('Permission catalogue');
     });
 
     it('is hidden without a core session', () => {

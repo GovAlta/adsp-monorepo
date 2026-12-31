@@ -9,11 +9,12 @@ interface deleteModalProps {
   title: string;
   content?: string | JSX.Element;
   isOpen: boolean;
+  isDeleting?: boolean;
   onDelete: () => void;
   onCancel: () => void;
 }
 
-export const DeleteModal = ({ isOpen, title, content, onDelete, onCancel }: deleteModalProps) => {
+export const DeleteModal = ({ isOpen, isDeleting, title, content, onDelete, onCancel }: deleteModalProps) => {
   const indicator = useSelector((state: RootState) => {
     return state?.session?.indicator;
   });
@@ -40,7 +41,14 @@ export const DeleteModal = ({ isOpen, title, content, onDelete, onCancel }: dele
           <GoabButton size="compact" type="secondary" testId="delete-cancel" onClick={onCancel}>
             Cancel
           </GoabButton>
-          <GoabButton size="compact" type="primary" variant="destructive" testId="delete-confirm" onClick={onDelete}>
+          <GoabButton
+            size="compact"
+            type="primary"
+            variant="destructive"
+            disabled={isDeleting}
+            testId="delete-confirm"
+            onClick={onDelete}
+          >
             Delete
           </GoabButton>
         </GoabButtonGroup>
