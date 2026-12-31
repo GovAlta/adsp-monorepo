@@ -77,14 +77,14 @@ Feature: Tenant admin
     Then the user views a link for the Keycloak admin
     And the keycloak admin link can open tenant admin portal in a new tab
 
-  @TEST_CS-318 @REQ_CS-261 @regression
+  @TEST_CS-318 @REQ_CS-261 @regression @goa-network
   Scenario: As a tenant admin, I can see the number of existing users and roles in my Access service tenant
     Given a tenant admin user is on tenant admin page
     When the user selects the "Access" menu item
     Then the user views the number of users in its tenant realm
     And the number of users from admin page should equal to the number of users from the realm API
 
-  @TEST_CS-320 @REQ_CS-262 @regression
+  @TEST_CS-320 @REQ_CS-262 @regression @goa-network
   Scenario: As a tenant admin, I can see the number of users in roles in my Access service tenant
     Given a tenant admin user is on tenant admin page
     When the user selects the "Access" menu item

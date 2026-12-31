@@ -114,7 +114,7 @@ Feature: Events
     When the user clicks eye icon of "PDF generation updates" under Core streams
     Then the user views the details of "PDF generation updates" under Core streams
 
-  @TEST_CS-1480 @REQ_CS-1352 @regression @prod
+  @TEST_CS-1480 @REQ_CS-1352 @regression @prod @goa-network
   Scenario: As a tenant admin, I can add, edit and delete an event stream
     Given a tenant admin user is on event streams page
     # Add a stream
@@ -141,7 +141,7 @@ Feature: Events
     When the user clicks Delete button in delete confirmation modal
     Then the user "should not view" the stream of "autotest-addEditDelete-stream"
 
-  @TEST_CS-1596 @REQ_CS-1549 @regression
+  @TEST_CS-1596 @REQ_CS-1549 @regression @goa-network
   Scenario: As a tenant admin, I can select client roles for event stream subscriber roles, so I can allow users with certain client roles to subscribe
     Given a tenant admin user is on event streams page
     # Add a new stream with client roles

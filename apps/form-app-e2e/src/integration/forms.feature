@@ -111,7 +111,7 @@ Feature: Form app
   # TEST DATA: Approver: auto.test@gov.ab.ca in "autotest-approver-group" in keycloak
   # TEST DATA: Unauthorized reviewer: auto.test3@gov.ab.ca is not in "autotest-approver-group" in keycloak
   # TEST DATA: All existing access requests for "autotest-form-request-access" are deleted in the beginning of the test
-  @TEST_CS-5946 @REQ_CS-5569 @REQ_CS-5626 @regression
+  @TEST_CS-5946 @REQ_CS-5569 @REQ_CS-5626 @regression @goa-network
   Scenario: As a form applicant, I can submit and resubmit an access request and access the form after approval
     Given Any existing access requests for "autotest-form-request-access" are deleted via API
     And the user of "{email2}" is removed from "autotest-user-group" in keycloak via API
@@ -317,7 +317,7 @@ Feature: Form app
 
   # TEST DATA: regression-control-examples is created with all types of control examples
   @TEST_CS-4004 @regression
-  Scenario: As a form user, I can use basic controls in a form
+  Scenario: As a form user, I can use standard controls in a form
     Given an anonymous applicant goes to "regression-control-examples" application
     Then the user views an anonymous form draft of "regression-control-examples"
     When the user clicks "Standard controls" task on task list page

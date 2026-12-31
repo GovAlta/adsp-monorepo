@@ -26,7 +26,7 @@ Feature: Calendar
         Then the user views Edit calendar modal
         And no critical or serious accessibility issues on "calendar edit calendar modal"
 
-    @TEST_CS-330 @REQ_CS-580 @REQ_CS-1652 @REQ_CS-1709 @regression @prod
+    @TEST_CS-330 @REQ_CS-580 @REQ_CS-1652 @REQ_CS-1709 @regression @prod @goa-network
     Scenario: As a tenant admin, I can add, edit and delete calendars in the tenant admin view
         Given a tenant admin user is on tenant admin page
         When the user selects the "Calendar" menu item
@@ -97,7 +97,7 @@ Feature: Calendar
         When the user clicks Delete button in delete confirmation modal
         Then the user "should not view" the event of "autotest-editEvent", "Today", "Today"
 
-    @TEST_CS-4116 @REQ_CS-3587 @regression
+    @TEST_CS-4116 @REQ_CS-3587 @regression @goa-network
     Scenario: As a tenant admin, I can see core calendars, so I understand what calendars are available in the platform
         Given a tenant admin user is on Calendar service Calendars page
         Then the user views "Form intake" core calendar under Core cenlendars
