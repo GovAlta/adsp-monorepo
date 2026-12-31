@@ -45,10 +45,14 @@ describe('realm reader', () => {
     const users = await reader.listRealmRoleUsers('ops admin');
 
     expect(users.map(({ id }) => id)).toEqual(['1', '2', '3']);
-    expect(axiosMock.get).toHaveBeenLastCalledWith('https://access.test/auth/admin/realms/acme/roles/ops%20admin/users', {
-      headers: { Authorization: 'Bearer token' },
-      params: { briefRepresentation: false, first: 2, max: 2 },
-    });
+    expect(axiosMock.get).toHaveBeenLastCalledWith(
+      'https://access.test/auth/admin/realms/acme/roles/ops%20admin/users',
+      {
+        headers: { Authorization: 'Bearer token' },
+        params: { briefRepresentation: false, first: 2, max: 2 },
+        timeout: 30_000,
+      },
+    );
   });
 
   it('retries a transient error', async () => {
@@ -81,5 +85,22 @@ describe('realm reader', () => {
 
     expect(description).toBe('400 invalid_scope (POST /auth/realms/master/protocol/openid-connect/token)');
     expect(description).not.toContain('secret-value');
+  });
+
+  it('describes an error with a relative request URL instead of throwing', () => {
+    const err = Object.assign(new axios.AxiosError('Request failed'), {
+      response: { status: 403, data: {} },
+      config: { method: 'get', url: '/file/v1/types/report?tenantId=x' },
+    });
+
+    expect(describeKeycloakError(err)).toBe('403 (GET /file/v1/types/report)');
+  });
+
+  it('describes a network error, which has no response, by its code and message', () => {
+    const err = Object.assign(new axios.AxiosError('connect ECONNREFUSED', 'ECONNREFUSED'), {
+      config: { method: 'get', url: 'https://access.test/auth/admin/realms/acme/clients' },
+    });
+
+    expect(describeKeycloakError(err)).toBe('ECONNREFUSED connect ECONNREFUSED (GET /auth/admin/realms/acme/clients)');
   });
 });

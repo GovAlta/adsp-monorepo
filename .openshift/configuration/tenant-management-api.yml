@@ -30,7 +30,6 @@ items:
       SECRET_ROTATION_CLIENT_ID: client-secret-rotation
       # Runs only in the job pod; set to 'true' once the monitor client and its realm scopes exist.
       REALM_PERMISSIONS_MONITOR_ENABLED: 'false'
-      REALM_PERMISSIONS_MONITOR_SCHEDULE: '0 0 * * *'
       # Realm (UUID) of the platform tenant that stores the realm permissions reports.
       REALM_PERMISSIONS_REPORT_TENANT_REALM: ''
       TOKEN_HANDLER_UNIFIED_WORKSPACE_CLIENT_ID: ''

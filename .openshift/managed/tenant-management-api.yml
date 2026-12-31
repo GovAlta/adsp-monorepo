@@ -55,6 +55,10 @@ parameters:
     description: Run the stuck provisioning recovery job in the job deployment.
     displayName: Tenant Provisioning Recovery Enabled
     value: 'false'
+  - name: REALM_PERMISSIONS_MONITOR_SCHEDULE
+    description: Cron schedule (Alberta time) of the realm permissions monitor in the job deployment.
+    displayName: Realm Permissions Monitor Schedule
+    value: '0 0 * * *'
 objects:
   # Tenant Management API Objects
 
@@ -266,6 +270,9 @@ objects:
                   value: '365'
                 - name: TENANT_PROVISIONING_RECOVERY_ENABLED
                   value: '${TENANT_PROVISIONING_RECOVERY_ENABLED}'
+                # Midnight by default; dev and uat set their own in .openshift/environments/<env>/tenant-management-api.env.
+                - name: REALM_PERMISSIONS_MONITOR_SCHEDULE
+                  value: '${REALM_PERMISSIONS_MONITOR_SCHEDULE}'
                 - name: MONGO_USER
                   valueFrom:
                     secretKeyRef:

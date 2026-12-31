@@ -121,7 +121,7 @@ Tenant service calls `PUT /gateway/tenants/{id}` on the gateway with its own ser
 
 ### Realm permissions monitor
 
-A nightly job reviews who holds the roles of the `realm-management` client (such as `manage-users`, `manage-realm`, `manage-clients` and `realm-admin`) in every active tenant realm and the `core` realm. The `master` realm isn't reviewed. It finds holders by every route: directly, through a group or parent group, and through composite realm and client roles. It reports:
+A nightly job, which runs more often in dev and uat, reviews who holds the roles of the `realm-management` client (such as `manage-users`, `manage-realm`, `manage-clients` and `realm-admin`) in every active tenant realm and the `core` realm. The `master` realm isn't reviewed. It finds holders by every route: directly, through a group or parent group, and through composite realm and client roles. It reports:
 
 - **Users**, flagged as external when their email is missing or its domain isn't allowed (`gov.ab.ca` and its subdomains by default).
 - **Service accounts**, flagged when they hold a role that isn't on the allow-list for the client and realm.
@@ -129,9 +129,29 @@ A nightly job reviews who holds the roles of the `realm-management` client (such
 - **The realm default role** (`default-roles-<realm>`), when it reaches a role, since every user inherits it.
 - **Composite roles** that reach a role.
 
-The job only reads Keycloak. It logs each finding with the prefix `REALM-PERMISSIONS-MONITOR`, at `error` (which raises the tenant service error log alert), `warn` or `debug`. Log lines carry the Keycloak user ID and email domain, never the email or username. By default only these are errors: external users, service accounts holding a role that isn't allowed, a default role reaching a role, a realm that can't be checked, and a report that can't be stored. Internal users are listed at `info`, since every realm's administrator holds most of these roles.
+The job only reads Keycloak. It logs with the prefix `REALM-PERMISSIONS-MONITOR` and a `key=value` event, so a run can be followed step by step. Every line carries the `runId`, and every realm line also carries the `realm` and its `tenant` name:
 
-Each run stores `realm-permissions-report-<yyyy-mm-dd>.md`, for people, and `realm-permissions-report-<yyyy-mm-dd>.json` in the tenant whose realm is `REALM_PERMISSIONS_REPORT_TENANT_REALM`, with the file type `realm-permissions-report` (protected B, kept 90 days after last access). Core users with the `realm-permissions-report-reader` role of `urn:ads:platform:tenant-service` can read them, as can file service administrators of that tenant. List them with `GET /file/v1/files?tenantId=<tenant ID>&criteria={"typeEquals":"realm-permissions-report"}`.
+| Event | Level | When |
+| :---- | :---- | :--- |
+| `run-started` | `info` | The run starts, with its `runId` and start time. |
+| `run-step` | `info` | A run step completes: `read-rules`, `list-tenants` (active tenants and realms to check) and `check-realms` (checked and failed counts). |
+| `realm-started` | `info` | A realm check starts, with its position in the run. |
+| `realm-step` | `info` | A realm step completes, with its counts: `sign-in`, `list-clients`, `list-roles`, `read-default-role`, `resolve-roles`, `read-holders` and `evaluate`. |
+| `realm-completed` | `info` | A realm check ends, with its status, finding counts by severity and duration. |
+| `report-step` | `info` | A report step completes: `find-report-tenant`, `resolve-file-service` (the file service URL from the directory), `check-file-type`, `upload-md` and `upload-json` (each with the file service, tenant, file name, file ID and URN). |
+| `report-stored` | `info` | Both report files are stored, with the file service, tenant and file names. |
+| `run-completed` | `info` | The run ends, with totals, whether the report was stored and the duration. |
+| `realm-excluded`, `realm-truncated` | `info`, `warn` | A realm is skipped by the rules, or has more clients than are scanned. |
+| `run-skipped` | `warn` | The schedule fired while the previous run, named by its `runId` and step, was still going. |
+| `realm-failed` | `error` | A realm can't be checked. Names the `step` it stopped in and the reason; the run goes on with the next realm. A Keycloak request that takes over 30 seconds fails. |
+| `report-not-stored` | `error` | The report can't be stored. Names the `step`, the files already uploaded and the reason. |
+| `run-failed` | `error` | The run stops, for example when tenants can't be read. Names the `runId`, the `step` and the reason. |
+
+The job never throws to the scheduler; every failure is logged as one of the `error` events above.
+
+Each finding is logged at `error` (which raises the tenant service error log alert), `warn` or `debug`. Log lines carry the Keycloak user ID and email domain, never the email or username. By default only these findings are errors: external users, service accounts holding a role that isn't allowed and a default role reaching a role. Internal users are listed at `info`, since every realm's administrator holds most of these roles.
+
+Each run stores `realm-permissions-report-<yyyy-mm-dd>-<HHmm>.md`, for people, and `realm-permissions-report-<yyyy-mm-dd>-<HHmm>.json`, named for the run's start in Alberta time, in the tenant whose realm is `REALM_PERMISSIONS_REPORT_TENANT_REALM`, with the file type `realm-permissions-report` (protected B, kept 90 days after last access). Core users with the `realm-permissions-report-reader` role of `urn:ads:platform:tenant-service` can read them, as can file service administrators of that tenant. List them with `GET /file/v1/files?tenantId=<tenant ID>&criteria={"typeEquals":"realm-permissions-report"}`.
 
 #### Rules
 
@@ -153,7 +173,7 @@ An invalid configuration is logged as an error and the defaults are used.
 
 #### Set up the monitor
 
-The job runs in the job deployment when `REALM_PERMISSIONS_MONITOR_ENABLED` is `true`, on `REALM_PERMISSIONS_MONITOR_SCHEDULE` (default `0 0 * * *`, Alberta time). It isn't scheduled without `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
+The job runs in the job deployment when `REALM_PERMISSIONS_MONITOR_ENABLED` is `true`, on `REALM_PERMISSIONS_MONITOR_SCHEDULE` in Alberta time. The `managed` template sets it on the job deployment: midnight (`0 0 * * *`) by default, which is prod, every 15 minutes in dev and every 2 hours in uat (`.openshift/environments/<env>/tenant-management-api.env`). It isn't scheduled without `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
 
 1. In the `master` realm, create the confidential client `tenant-realm-permissions-monitor` (`REALM_PERMISSIONS_MONITOR_CLIENT_ID`) with a service account. Turn **Full scope allowed** off and assign its service account the `admin` realm role. Set its secret as `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
 2. Create its per-realm scopes, each holding `view-users`, `view-clients` and `view-realm` of one realm. New realms get theirs when they are created. For existing realms and `core`, run a dry run, then add `--apply`:

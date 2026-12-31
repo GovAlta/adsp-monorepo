@@ -124,7 +124,8 @@ export const environment = envalid.cleanEnv(
     TENANT_METRICS_GATEWAY_URL: envalid.str({ default: '' }),
     // Nightly review of realm-management roles in the tenant realms and core. Runs on one replica only (the job pod).
     REALM_PERMISSIONS_MONITOR_ENABLED: envalid.bool({ default: false }),
-    // Midnight Alberta time (America/Edmonton).
+    // Alberta time (America/Edmonton). Set per environment in OpenShift: every 15 minutes in dev, every 2 hours in uat,
+    // midnight in prod.
     REALM_PERMISSIONS_MONITOR_SCHEDULE: envalid.str({ default: '0 0 * * *' }),
     // Master client with "Full scope allowed" off that reads each realm through its per-realm view-users, view-clients
     // and view-realm scope. Without a secret the job isn't scheduled.
