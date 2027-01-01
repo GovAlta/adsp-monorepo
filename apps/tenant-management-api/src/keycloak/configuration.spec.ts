@@ -3,6 +3,7 @@ import * as path from 'path';
 import { pathToFileURL } from 'url';
 import {
   createAllTenantRealmAdminScopes,
+  createRealmSecurityConfig,
   createTenantRealmAdminScopes,
   MEMBERSHIP_READER_REALM_ROLES,
   REALM_PERMISSIONS_MONITOR_REALM_ROLES,
@@ -12,6 +13,19 @@ import {
 // tools/keycloak/setup-realm-scopes.mjs keeps its own copy of the roles for realms that already exist. It's plain ESM
 // run by node, so it's read in a child process instead of through Jest's transform.
 const scriptUrl = pathToFileURL(path.resolve(__dirname, '../../../../tools/keycloak/setup-realm-scopes.mjs')).href;
+const backfillUrl = pathToFileURL(path.resolve(__dirname, '../../../../tools/keycloak/backfill-realm-security.mjs')).href;
+const planBackfill = (realm: Record<string, unknown>): Record<string, unknown> =>
+  JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { planRealmSettings } from '${backfillUrl}'; console.log(JSON.stringify(planRealmSettings(JSON.parse(process.env.REALM))));`,
+      ],
+      { encoding: 'utf8', env: { ...process.env, REALM: JSON.stringify(realm) } },
+    ),
+  );
 const presetRoles = (preset: string): string[] =>
   JSON.parse(
     execFileSync(
@@ -26,6 +40,55 @@ const presetRoles = (preset: string): string[] =>
   );
 
 describe('configuration', () => {
+  describe('backfill-realm-security.mjs', () => {
+    const compliant = {
+      eventsEnabled: true,
+      adminEventsEnabled: true,
+      eventsExpiration: 90 * 86400,
+      bruteForceProtected: true,
+    };
+
+    it('sets the same brute force thresholds as new realms get', () => {
+      const changes = planBackfill({ ...compliant, bruteForceProtected: false });
+      const { bruteForceProtected, permanentLockout, failureFactor, waitIncrementSeconds, maxFailureWaitSeconds } =
+        createRealmSecurityConfig();
+
+      expect(changes).toMatchObject({
+        bruteForceProtected,
+        permanentLockout,
+        failureFactor,
+        waitIncrementSeconds,
+        maxFailureWaitSeconds,
+      });
+    });
+
+    it('leaves a realm that matches untouched', () => {
+      expect(planBackfill(compliant)).toEqual({});
+    });
+
+    it('turns event logging on', () => {
+      expect(planBackfill({ ...compliant, eventsEnabled: false, adminEventsEnabled: false })).toEqual({
+        eventsEnabled: true,
+        adminEventsEnabled: true,
+      });
+    });
+
+    it('does not touch an unset retention or admin event details', () => {
+      const changes = planBackfill({ ...compliant, eventsExpiration: undefined, adminEventsDetailsEnabled: false });
+
+      expect(changes).toEqual({});
+    });
+
+    it('raises a retention below 90 days and keeps a longer one', () => {
+      expect(planBackfill({ ...compliant, eventsExpiration: 30 * 86400 })).toEqual({ eventsExpiration: 90 * 86400 });
+      expect(planBackfill({ ...compliant, eventsExpiration: 365 * 86400 })).toEqual({});
+    });
+
+    it('keeps the thresholds of a realm that already has brute force detection', () => {
+      expect(planBackfill({ ...compliant, failureFactor: 30, permanentLockout: true })).toEqual({});
+    });
+  });
+
   describe('MEMBERSHIP_READER_REALM_ROLES', () => {
     it('lets the membership reader find a client by its client ID', () => {
       // Keycloak lists only the clients the caller may view, so with query-clients alone the lookup finds none.

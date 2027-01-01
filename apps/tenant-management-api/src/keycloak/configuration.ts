@@ -2,6 +2,7 @@
 import { AdspId, ServiceRole } from '@abgov/adsp-service-sdk';
 import type ClientRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientRepresentation';
 import type ClientScopeRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientScopeRepresentation';
+import type RealmRepresentation from '@keycloak/keycloak-admin-client/lib/defs/realmRepresentation';
 import type RoleRepresentation from '@keycloak/keycloak-admin-client/lib/defs/roleRepresentation';
 import { v4 as uuidv4 } from 'uuid';
 import { environment } from '../environments/environment';
@@ -316,6 +317,30 @@ export const TENANT_METRICS_GATEWAY_SERVICE_CLIENT: { serviceId: AdspId; roles: 
 export const ADSP_CLI_CI_CLIENT_ID = 'adsp-cli-ci';
 
 export const MASTER_REALM = 'master';
+
+// Keycloak has one retention (eventsExpiration, in seconds) for both user and admin events, so it has to cover the
+// longer admin event minimum of 90 days (user events need 30).
+export const EVENTS_RETENTION_DAYS = 90;
+const SECONDS_PER_DAY = 24 * 60 * 60;
+
+/**
+ * Security baseline of a new tenant realm: user and admin event logging with minimum retention, and brute force
+ * detection with temporary lockout.
+ */
+export const createRealmSecurityConfig = (): RealmRepresentation => ({
+  eventsEnabled: true,
+  eventsExpiration: EVENTS_RETENTION_DAYS * SECONDS_PER_DAY,
+  adminEventsEnabled: true,
+  adminEventsDetailsEnabled: true,
+  bruteForceProtected: true,
+  permanentLockout: false,
+  failureFactor: 5,
+  waitIncrementSeconds: 60,
+  maxFailureWaitSeconds: 900,
+  maxDeltaTimeSeconds: 43200,
+  minimumQuickLoginWaitSeconds: 60,
+  quickLoginCheckMilliSeconds: 1000,
+});
 
 /**
  * Roles on a tenant realm's `<realm>-realm` client in master that the client secret rotation notice job reads with. A

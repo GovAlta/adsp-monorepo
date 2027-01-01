@@ -113,6 +113,24 @@ The `tenant-admin` role is a composite role. In a new realm it includes the clie
 3. **Apply to every realm** with `--apply`. A failed realm is reported with its reason and the others still run; the exit status is 1 if any failed. Fix the cause and re-run.
 4. **Verify.** Run the dry run again. Every realm should be reported as already matching.
 
+#### Security baseline for realms
+
+A new realm is created with user and admin event logging on, event retention of 90 days, and brute-force protection: temporary lockout after 5 failed logins, a wait that grows by 60 seconds per further failure up to 15 minutes, failures forgotten after 12 hours, and no permanent lockout. Admin event details are also on for new realms.
+
+`tools/keycloak/backfill-realm-security.mjs` brings existing tenant realms to the same baseline. It turns on user and admin events, raises event retention only when it is set below 90 days (unset retention is left alone), and turns on brute-force protection with the defaults above only where it is off. Realms that already have brute-force protection keep their thresholds. It is a dry run unless `--apply` is given, so it's safe to repeat.
+
+1. **Set up a client.** Use `realm-security-backfill` with `tools/keycloak/setup-realm-scopes.mjs` (see [Realm permissions monitor](#realm-permissions-monitor) for the flow): a `master` realm client `tenant-realm-security-backfill`, with `kc-admin-api` as a default scope, and one `realm-security-backfill-<realm>` scope per tenant realm holding `view-realm`, `manage-realm` and `view-clients`. Delete the client and scopes once the backfill is done.
+2. **Dry run.** Set `KEYCLOAK_ADMIN_CLIENT_SECRET` and run:
+
+   ```bash
+   node tools/keycloak/backfill-realm-security.mjs --url <keycloak-root-url> --client-id tenant-realm-security-backfill \
+     --scope-prefix realm-security-backfill- --realms <realm-a,realm-b,...>
+   ```
+
+   With a per-realm scope, `--realms` is required. Each realm is reported as would update, with the settings that change, or as already matching.
+3. **Try one realm** with `--realms <realm> --apply`, then check Realm settings > Security defenses > Brute force detection.
+4. **Apply to every realm** with `--apply`. A failed realm is reported with its reason and the others still run; the exit status is 1 if any failed. Keycloak validates the whole realm on save, so a realm whose Client Session Max exceeds its SSO Session Max is rejected until its owner fixes the session settings.
+
 ### Tenant metrics
 
 When `TENANT_METRICS_GATEWAY_URL` is set to the [tenant metrics gateway](tenant-metrics-gateway.md), creating a tenant also sets up its team and folder in tenant Grafana, where the tenant's users save their own copies of the shared dashboards. For a new realm this happens after the realm is created and before the tenant becomes `active`; for an existing realm, before the response. The response of `POST /api/tenant/v2/tenants` then includes `metricsUrl`, which opens the tenant's usage metrics once the tenant is `active`.

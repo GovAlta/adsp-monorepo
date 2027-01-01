@@ -39,6 +39,14 @@ export const PRESETS = {
     roles: ['view-users', 'view-clients', 'view-realm'],
     excluded: [MASTER_REALM],
   },
+  // One-off client for tools/keycloak/backfill-realm-security.mjs (CS-6175). Not used by tenant-management-api, so new
+  // realms don't get its scope. Delete the client and its scopes once the backfill is done.
+  'realm-security-backfill': {
+    scopeClientId: 'tenant-realm-security-backfill',
+    scopePrefix: 'realm-security-backfill-',
+    roles: ['view-realm', 'manage-realm', 'view-clients'],
+    excluded: DEFAULT_EXCLUDED,
+  },
 };
 const REALM_CLIENT_SUFFIX = '-realm';
 const PAGE_SIZE = 100;
