@@ -1,8 +1,7 @@
 @script
 Feature: Script
 
-  # Test steps related to roles are excluded as roles are no longer accessible from public build nodes
-  @TEST_CS-1741 @REQ_CS-1656 @REQ_CS-1657 @REQ_CS-1658 @regression
+  @TEST_CS-1741 @REQ_CS-1656 @REQ_CS-1657 @REQ_CS-1658 @regression @goa-network
   Scenario: As a tenant admin, I can add, edit and delete a script
     Given a tenant admin user is on script service overview page
     When the user clicks Add script button
@@ -22,8 +21,8 @@ Feature: Script
     When the user enters "autotest-modifiedscript" as name "autotest script desc 2" as description in Edit script modal
     Then the user clicks Save button in Edit script modal
     And the user enters "test" as lua script
-    # And the user selects "Roles" tab in script editor
-    # And the user enters "auto-test-role2, urn:ads:autotest:chat-service:chatter" for roles in script editor
+    And the user selects "Roles" tab in script editor
+    And the user enters "auto-test-role2, urn:ads:autotest:chat-service:chatter" for roles in script editor
     And the user clicks Save button in script editor
     And the user clicks Back button in script editor
     Then the user "views" the script of "autotest-modifiedscript", "autotest script desc 2"
