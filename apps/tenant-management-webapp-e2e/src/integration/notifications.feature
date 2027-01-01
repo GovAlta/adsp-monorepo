@@ -1,7 +1,7 @@
 @notifications
 Feature: Notifications
 
-  @TEST_CS-945 @REQ_CS-641 @REQ_CS-788 @REQ_CS-979 @REQ_CS-1068 @regression @prod
+  @TEST_CS-945 @REQ_CS-641 @REQ_CS-788 @REQ_CS-979 @REQ_CS-1068 @regression @prod @goa-network
   Scenario: As a tenant admin, I can add/edit/delete Notification Types
     Given a tenant admin user is on notification overview page
     When the user clicks Add notification type button

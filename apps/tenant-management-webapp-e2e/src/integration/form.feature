@@ -13,7 +13,7 @@ Feature: Form
   # TEST DATA: "autotest-testformapp" is an existing form defintion without access requests enabled
   # TEST DATA: autotest-user-group and autotest-approver-group are precreated as user groups in corresponding keycloak
   # The access request registration is deleted at the start so the scenario can be re-run every night
-  @TEST_CS-5929 @REQ_CS-5567 @regression
+  @TEST_CS-5929 @REQ_CS-5567 @regression @goa-network
   Scenario: As a tenant admin, I can configure access requests for a form definition and the settings are saved
     Given the user deletes the access request registration of "autotest-access-request" form definition via API
     And a tenant admin user is on form definitions page
