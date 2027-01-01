@@ -2,7 +2,6 @@ import type { Logger } from 'winston';
 import {
   CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN,
   createCoreClientSecretRotationJob,
-  getCoreClientSecretRotationRealmAllowlist,
   scheduleCoreClientSecretRotationJob,
 } from './coreClientSecretRotation';
 
@@ -12,9 +11,9 @@ describe('core client secret rotation job', () => {
   const now = new Date('2026-12-10T18:00:00.000Z');
   const DAY_SECONDS = 24 * 60 * 60;
   const nowSeconds = Math.floor(now.getTime() / 1000);
-  const realm = 'allowed-realm';
-  const allowedTenant = { id: 'tenant-record-id', realm };
-  const blockedTenant = { id: 'other-record-id', realm: 'other-realm' };
+  const realm = 'tenant-realm';
+  const tenant = { id: 'tenant-record-id', realm };
+  const otherTenant = { id: 'other-record-id', realm: 'other-realm' };
   const tenantRepository = { find: jest.fn() };
   const createKeycloak = jest.fn();
   const keycloak = {
@@ -45,39 +44,26 @@ describe('core client secret rotation job', () => {
       tenantRepository,
       createKeycloak,
       maxAgeDays: maxAge,
-      realmAllowlist: [realm],
       now: () => now,
     });
 
-  const createAllRealmsJob = () =>
-    createCoreClientSecretRotationJob({ logger, tenantRepository, createKeycloak, maxAgeDays, now: () => now });
-
   beforeEach(() => {
     jest.resetAllMocks();
-    tenantRepository.find.mockResolvedValue([allowedTenant]);
+    tenantRepository.find.mockResolvedValue([tenant]);
     createKeycloak.mockResolvedValue(keycloak);
     keycloak.findBrokerClient.mockResolvedValue(brokerClient(maxAgeDays + 2));
     keycloak.getCoreIdentityProvider.mockResolvedValue(idp());
     keycloak.getBrokerSecret.mockResolvedValue('new-secret');
   });
 
-  it('only processes tenants whose realm is allowlisted', async () => {
-    tenantRepository.find.mockResolvedValue([blockedTenant, allowedTenant]);
-
-    await createJob()();
-
-    expect(createKeycloak).toHaveBeenCalledTimes(1);
-    expect(createKeycloak).toHaveBeenCalledWith(realm);
-  });
-
   describe('realm selection', () => {
     const tenants = (count: number) =>
       Array.from({ length: count }, (_, i) => ({ id: `tenant-${i}`, realm: `realm-${i}` }));
 
-    it('processes every active realm without an allowlist', async () => {
-      tenantRepository.find.mockResolvedValue([blockedTenant, allowedTenant]);
+    it('processes every active realm', async () => {
+      tenantRepository.find.mockResolvedValue([otherTenant, tenant]);
 
-      await createAllRealmsJob()();
+      await createJob()();
 
       expect(createKeycloak.mock.calls).toEqual([['other-realm'], [realm]]);
     });
@@ -85,7 +71,7 @@ describe('core client secret rotation job', () => {
     it('rotates at most the per-run limit and leaves the rest for the next run', async () => {
       tenantRepository.find.mockResolvedValue(tenants(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN + 2));
 
-      await createAllRealmsJob()();
+      await createJob()();
 
       expect(keycloak.rotateBrokerSecret).toHaveBeenCalledTimes(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
       expect(createKeycloak).toHaveBeenCalledTimes(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
@@ -99,7 +85,7 @@ describe('core client secret rotation job', () => {
         keycloak.findBrokerClient.mockResolvedValueOnce(brokerClient(0));
       }
 
-      await createAllRealmsJob()();
+      await createJob()();
 
       expect(keycloak.rotateBrokerSecret).toHaveBeenCalledTimes(CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
       expect(createKeycloak).toHaveBeenCalledTimes(young + CORE_CLIENT_SECRET_ROTATION_MAX_REALMS_PER_RUN);
@@ -108,24 +94,6 @@ describe('core client secret rotation job', () => {
         expect.anything(),
       );
     });
-
-    it.each([
-      ['dev', 'https://access.adsp-dev.gov.ab.ca', undefined],
-      ['local', 'http://localhost:8080', undefined],
-      ['UAT', 'https://access-uat.alberta.ca', undefined],
-      ['prod', 'https://access.alberta.ca', ['6b1dd8dc-fb74-4251-a5b8-7f0920dd4166']],
-      ['an unknown host', 'https://access.example.com', []],
-    ])('selects the realms for %s', (_name, keycloakUrl, expected) => {
-      expect(getCoreClientSecretRotationRealmAllowlist(keycloakUrl)).toEqual(expected);
-    });
-  });
-
-  it('does nothing when no tenant realm is allowlisted', async () => {
-    tenantRepository.find.mockResolvedValue([blockedTenant]);
-
-    await createJob()();
-
-    expect(createKeycloak).not.toHaveBeenCalled();
   });
 
   it('skips when the broker client is not found', async () => {
@@ -297,7 +265,7 @@ describe('core client secret rotation job', () => {
 
       const messages = infoMessages().join('\n');
       [
-        'BROKER-SECRET-ROTATION: starting run; 1 of 1 active tenant(s)',
+        'BROKER-SECRET-ROTATION: starting run for 1 active tenant(s).',
         `BROKER-SECRET-ROTATION [${realm}]: Starting rotation of broker-${realm}.`,
         'Invalidated the previously rotated secret.',
         'Rotating: the secret is',
@@ -330,10 +298,9 @@ describe('core client secret rotation job', () => {
       await createJob()();
 
       expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(`Step '${step}' failed`), expect.anything());
-      expect(logger.error).toHaveBeenCalledWith(
-        expect.stringContaining(`BROKER-SECRET-ROTATION [${realm}]:`),
-        { context: 'BrokerSecretRotationJob' },
-      );
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(`BROKER-SECRET-ROTATION [${realm}]:`), {
+        context: 'BrokerSecretRotationJob',
+      });
     });
 
     it('names the verify step when the identity provider changed', async () => {
