@@ -39,6 +39,14 @@ export const PRESETS = {
     roles: ['view-users', 'view-clients', 'view-realm'],
     excluded: [MASTER_REALM],
   },
+  // One-off client for tools/keycloak/backfill-realm-security.mjs (CS-6175). Not used by tenant-management-api, so new
+  // realms don't get its scope. Delete the client and its scopes once the backfill is done.
+  'realm-security-backfill': {
+    scopeClientId: 'tenant-realm-security-backfill',
+    scopePrefix: 'realm-security-backfill-',
+    roles: ['view-realm', 'manage-realm', 'view-clients'],
+    excluded: DEFAULT_EXCLUDED,
+  },
 };
 const REALM_CLIENT_SUFFIX = '-realm';
 const PAGE_SIZE = 100;
@@ -78,6 +86,8 @@ One-time setup of the service account's client in the master realm admin console
   1. Create it as a confidential client with a service account.
   2. Clients > <client> > Client scopes > <client>-dedicated > Scope: turn "Full scope allowed" off.
   3. Service account roles: assign the master realm role admin.
+  4. Clients > <client> > Client scopes > Add client scope: add kc-admin-api as Default. Keycloak 26.8.2 and later
+     answer 401 to Admin REST API calls without it. Do the same for the --client-id client.
 
 Credentials:
   --client-id needs manage-clients and view-clients on the master realm. Do not use tenant-realm-admin, whose roles

@@ -25,6 +25,7 @@ import {
   createSubscriberAppPublicClientConfig,
   createWebappClientConfig,
   createRealmScopeConfig,
+  createRealmSecurityConfig,
   MASTER_REALM,
   MEMBERSHIP_READER_REALM_ROLES,
   REALM_PERMISSIONS_MONITOR_REALM_ROLES,
@@ -683,6 +684,7 @@ export class KeycloakRealmServiceImpl implements RealmService {
       displayNameHtml: name,
       loginTheme: 'ads-theme',
       accountTheme: 'ads-theme',
+      ...createRealmSecurityConfig(),
       clients: [
         subscriberAppPublicClientConfig,
         publicClientConfig,

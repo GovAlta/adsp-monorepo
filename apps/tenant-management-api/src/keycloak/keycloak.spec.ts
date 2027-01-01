@@ -354,6 +354,11 @@ describe('KeycloakRealmService', () => {
         expect.objectContaining({
           displayName: name,
           displayNameHtml: name,
+          eventsEnabled: true,
+          adminEventsEnabled: true,
+          eventsExpiration: 90 * 24 * 60 * 60,
+          bruteForceProtected: true,
+          permanentLockout: false,
           clients: expect.arrayContaining([expect.objectContaining({ clientId: 'adsp-cli', enabled: true })]),
           clientScopeMappings: expect.objectContaining({
             'adsp-cli': expect.arrayContaining([
