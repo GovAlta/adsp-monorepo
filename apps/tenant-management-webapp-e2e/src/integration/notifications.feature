@@ -215,13 +215,13 @@ Feature: Notifications
     # Add a notification type
     When the user clicks Add notification type button on Notification type page
     Then the user views Add notification type modal
-    When the user enters "autotest-aed-multi-channels", "autotest notification desc", "public", "yes", "yes", "yes" on notification type modal
+    When the user enters "autotest-aed-mult<$ph>", "autotest notification desc", "public", "yes", "yes", "yes" on notification type modal
     Then the user views that email channel is greyed out
     And the user clicks Save button in notification type modal
-    Then the user "views" the notification type of "autotest-aed-multi-channels", "autotest-aed-multi-channels", "yes", "yes"
-    When the user clicks the notification type of "autotest-aed-multi-channels", "autotest-aed-multi-channels", "yes", "yes"
+    Then the user "views" the notification type of "autotest-aed-mult<$ph>", "autotest-aed-mult<$ph>", "yes", "yes"
+    When the user clicks the notification type of "autotest-aed-mult<$ph>", "autotest-aed-mult<$ph>", "yes", "yes"
     # Add an event
-    And the user clicks Add event button in "autotest-aed-multi-channels" notification type details pane
+    And the user clicks Add event button in "autotest-aed-mult<$ph>" notification type details pane
     Then the user views Select an event modal
     When the user selects "form-service:form-submitted" in the event dropdown
     And the user clicks Next button on Select an event page
@@ -230,37 +230,37 @@ Feature: Notifications
     Then the user selects "SMS" tab on the event template
     When the user enters "autotest subject" as subject and "autotest body" as body on "SMS" template page
     And the user clicks Add button in Add an email template page
-    Then the user "views" the event of "form-service:form-submitted" in "autotest-aed-multi-channels" notification type details pane
-    And the user "views" "Email template configured" for the event of "form-service:form-submitted" in "autotest-aed-multi-channels" notification type details pane
-    And the user "views" "SMS template configured" for the event of "form-service:form-submitted" in "autotest-aed-multi-channels" notification type details pane
-    And the user "views" "No bot template configured" for the event of "form-service:form-submitted" in "autotest-aed-multi-channels" notification type details pane
+    Then the user "views" the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>" notification type details pane
+    And the user "views" "Email template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>" notification type details pane
+    And the user "views" "SMS template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>" notification type details pane
+    And the user "views" "No bot template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>" notification type details pane
     # Edit the event, remove bot & sms channels from template
-    When the user clicks "edit" button in "autotest-aed-multi-channels" notification type details pane
-    Then the user views Edit notification type modal for "autotest-aed-multi-channels"
+    When the user clicks "edit" button in "autotest-aed-mult<$ph>" notification type details pane
+    Then the user views Edit notification type modal for "autotest-aed-mult<$ph>"
     And the user views that email channel is greyed out
-    When the user enters "autotest-edit-multi-channels", "Edited notification type desc", "auto-test-role1", "no", "no", "no" on notification type modal
+    When the user enters "autotest-aed-mult<$ph>-new", "Edited notification type desc", "auto-test-role1", "no", "no", "no" on notification type modal
     And the user clicks Save button in notification type modal
     And the user clicks back to notification types link in notification type details pane
-    Then the user "views" the notification type of "autotest-edit-multi-channels", "autotest-aed-multi-channels", "no", "no"
-    When the user clicks the notification type of "autotest-edit-multi-channels", "autotest-aed-multi-channels", "no", "no"
-    Then the user "views" "Email template configured" for the event of "form-service:form-submitted" in "autotest-edit-multi-channels" notification type details pane
-    And the user "should not view" "SMS template configured" for the event of "form-service:form-submitted" in "autotest-edit-multi-channels" notification type details pane
-    And the user "should not view" "Bot template configured" for the event of "form-service:form-submitted" in "autotest-edit-multi-channels" notification type details pane
+    Then the user "views" the notification type of "autotest-aed-mult<$ph>-new", "autotest-aed-mult<$ph>", "no", "no"
+    When the user clicks the notification type of "autotest-aed-mult<$ph>-new", "autotest-aed-mult<$ph>", "no", "no"
+    Then the user "views" "Email template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>-new" notification type details pane
+    And the user "should not view" "SMS template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>-new" notification type details pane
+    And the user "should not view" "Bot template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>-new" notification type details pane
     # Add back bot and sms channels to see the template preserved
-    When the user clicks "edit" button in "autotest-edit-multi-channels" notification type details pane
-    Then the user views Edit notification type modal for "autotest-edit-multi-channels"
-    When the user enters "autotest-edit-multi-channels", "Edited notification type desc", "auto-test-role2, beta-tester", "yes", "yes", "no" on notification type modal
+    When the user clicks "edit" button in "autotest-aed-mult<$ph>-new" notification type details pane
+    Then the user views Edit notification type modal for "autotest-aed-mult<$ph>-new"
+    When the user enters "autotest-aed-mult<$ph>-new", "Edited notification type desc", "auto-test-role2, beta-tester", "yes", "yes", "no" on notification type modal
     And the user clicks Save button in notification type modal
     And the user clicks back to notification types link in notification type details pane
-    Then the user "views" the notification type of "autotest-edit-multi-channels", "autotest-aed-multi-channels", "no", "no"
-    When the user clicks the notification type of "autotest-edit-multi-channels", "autotest-aed-multi-channels", "no", "no"
-    And the user "views" "SMS template configured" for the event of "form-service:form-submitted" in "autotest-edit-multi-channels" notification type details pane
-    And the user "views" "No bot template configured" for the event of "form-service:form-submitted" in "autotest-edit-multi-channels" notification type details pane
+    Then the user "views" the notification type of "autotest-aed-mult<$ph>-new", "autotest-aed-mult<$ph>", "no", "no"
+    When the user clicks the notification type of "autotest-aed-mult<$ph>-new", "autotest-aed-mult<$ph>", "no", "no"
+    And the user "views" "SMS template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>-new" notification type details pane
+    And the user "views" "No bot template configured" for the event of "form-service:form-submitted" in "autotest-aed-mult<$ph>-new" notification type details pane
     # Delete the notification type
-    When the user clicks "delete" button in "autotest-edit-multi-channels" notification type details pane
-    Then the user views delete "notification type" confirmation modal for "autotest-edit-multi-channels"
+    When the user clicks "delete" button in "autotest-aed-mult<$ph>-new" notification type details pane
+    Then the user views delete notification type confirmation modal for "autotest-aed-mult<$ph>-new"
     When the user clicks Delete button in delete confirmation modal
-    Then the user "should not view" the notification type of "autotest-edit-multi-channels", "autotest-aed-multi-channels", "no", "no"
+    Then the user "should not view" the notification type of "autotest-aed-mult<$ph>-new", "autotest-aed-mult<$ph>", "no", "no"
 
   # TEST DATA: a precreated event of "Autotest:autotest-eventDefinition" in "autotest-notification-type"
   @TEST_CS-1157 @REQ_CS-1070 @regression

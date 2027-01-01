@@ -24,6 +24,7 @@ function expandTemplateProperties(channelKey: string) {
 }
 
 Given('a tenant admin user is on notification overview page', function () {
+  replacementString = ''; // New <$ph> value for each scenario attempt, including retries
   commonlib.tenantAdminDirectURLLogin(
     Cypress.config().baseUrl,
     Cypress.env('realm'),
@@ -53,7 +54,7 @@ When(
         ('0' + currentTime.getMonth()).substr(-2) +
         ('0' + currentTime.getDate()).substr(-2) +
         ('0' + currentTime.getHours()).substr(-2) +
-        ('0' + currentTime.getHours()).substr(-2) +
+        ('0' + currentTime.getMinutes()).substr(-2) +
         ('0' + currentTime.getSeconds()).substr(-2);
     }
     name = commonlib.stringReplacement(name, replacementString);
@@ -341,6 +342,7 @@ Then('the user views delete notification type confirmation modal for {string}', 
 });
 
 Given('a tenant admin user is on notification types page', function () {
+  replacementString = '';
   commonlib.tenantAdminDirectURLLogin(
     Cypress.config().baseUrl,
     Cypress.env('realm'),
@@ -353,6 +355,7 @@ Given('a tenant admin user is on notification types page', function () {
 });
 
 When('the user clicks Add event button in {string} notification type details pane', function (typeName) {
+  typeName = commonlib.stringReplacement(typeName, replacementString);
   notificationsObj.notificationTypeDetailsPaneSectionTitleNumberOne().invoke('text').should('contain', typeName);
   notificationsObj.notificationTypeSelectAnEventBtn().shadow().find('button').scrollIntoView().click({ force: true });
   cy.wait(1000); // Add a wait to avoid accessibility test to run too quickly before the modal is fully loaded
@@ -409,6 +412,7 @@ When('the user clicks Add button in Add an email template page', function () {
 Then(
   'the user {string} the event of {string} in {string} notification type details pane',
   function (viewOrNot, eventName: string, typeName: string) {
+    typeName = commonlib.stringReplacement(typeName, replacementString);
     cy.wait(4000); // To wait for the record to show up in the grid before validating the record existence
     notificationsObj.notificationTypeDetailsPaneSectionTitleNumberOne().invoke('text').should('contain', typeName);
     if (viewOrNot == 'views') {
@@ -468,6 +472,7 @@ Then(
 Then(
   'the user {string} {string} for the event of {string} in {string} notification type details pane',
   function (viewOrNot, elementType, eventName, typeName) {
+    typeName = commonlib.stringReplacement(typeName, replacementString);
     cy.wait(2000); // Wait for the notification type details to update
     notificationsObj.notificationTypeDetailsPaneSectionTitleNumberOne().invoke('text').should('contain', typeName);
     if (viewOrNot == 'views') {
