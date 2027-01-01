@@ -37,7 +37,7 @@ Usage:
   node tools/keycloak/backfill-realm-security.mjs --url <url> --client-id <id> [options]
 
 Required arguments:
-  --url <url>              Keycloak root URL, without /auth (e.g. https://access-uat.alberta.ca)
+  --url <url>              Keycloak root URL, without /auth
   --client-id <id>         master realm client used to call the admin API. Not needed with KEYCLOAK_ADMIN_TOKEN.
   --client-secret <secret> secret of that client. If omitted, KEYCLOAK_ADMIN_CLIENT_SECRET is used, which keeps the
                            secret out of shell history and the process list.
@@ -59,13 +59,13 @@ Behaviour:
 Credentials:
   --client-id needs manage-realm on every tenant realm. Do not use tenant-realm-admin, whose roles are trimmed. To
   bypass the router:
-    oc port-forward svc/access-service 8080:8080 -n adsp-uat     (then --url http://localhost:8080)
+    port-forward the Keycloak service to a local port and use that local address as --url
   Instead of a client, KEYCLOAK_ADMIN_TOKEN can hold an admin API access token, such as your own account's.
 
 Examples:
   # See what would change in one realm
   KEYCLOAK_ADMIN_CLIENT_SECRET=... node tools/keycloak/backfill-realm-security.mjs \\
-    --url http://localhost:8080 --client-id my-admin-client --realms my-tenant
+    --url <url> --client-id my-admin-client --realms my-tenant
 
   # Then apply to that realm
   ... --realms my-tenant --apply
