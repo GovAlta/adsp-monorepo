@@ -209,7 +209,7 @@ Feature: Notifications
   # Then the user "views" the subscriber of "autotest-DO-NOT-DELETE", "adsp4.t@gov.ab.ca", "EMPTY"
   # And the user "should not view" the subscriber of "autotest-DO-NOT-DELETE", "adsp4.t@gov.ab.ca", "7808005678"
 
-  @TEST_CS-1339 @REQ_CS-1308 @REQ_CS-1233 @regression
+  @TEST_CS-1339 @REQ_CS-1308 @REQ_CS-1233 @regression @goa-network
   Scenario: As a tenant admin, I can configure what channels are supported by a notification type, so that I can support multiple channels of notifications.
     Given a tenant admin user is on notification types page
     # Add a notification type
