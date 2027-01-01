@@ -336,7 +336,7 @@ export const createRealmSecurityConfig = (): RealmRepresentation => ({
   permanentLockout: false,
   failureFactor: 5,
   waitIncrementSeconds: 60,
-  maxFailureWaitSeconds: 900,
+  maxFailureWaitSeconds: 3600,
   maxDeltaTimeSeconds: 43200,
   minimumQuickLoginWaitSeconds: 60,
   quickLoginCheckMilliSeconds: 1000,

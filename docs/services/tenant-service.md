@@ -115,7 +115,7 @@ The `tenant-admin` role is a composite role. In a new realm it includes the clie
 
 #### Security baseline for realms
 
-A new realm is created with user and admin event logging on, event retention of 90 days, and brute-force protection: temporary lockout after 5 failed logins, a wait that grows by 60 seconds per further failure up to 15 minutes, failures forgotten after 12 hours, and no permanent lockout. Admin event details are also on for new realms.
+A new realm is created with user and admin event logging on, event retention of 90 days, and brute-force protection: temporary lockout after 5 failed logins, a wait that grows by 60 seconds per further failure up to 60 minutes, failures forgotten after 12 hours, and no permanent lockout. Admin event details are also on for new realms.
 
 `tools/keycloak/backfill-realm-security.mjs` brings existing tenant realms to the same baseline. It turns on user and admin events, raises event retention only when it is set below 90 days (unset retention is left alone), and turns on brute-force protection with the defaults above only where it is off. Realms that already have brute-force protection keep their thresholds. It is a dry run unless `--apply` is given, so it's safe to repeat.
 

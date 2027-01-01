@@ -50,8 +50,14 @@ describe('configuration', () => {
 
     it('sets the same brute force thresholds as new realms get', () => {
       const changes = planBackfill({ ...compliant, bruteForceProtected: false });
-      const { bruteForceProtected, permanentLockout, failureFactor, waitIncrementSeconds, maxFailureWaitSeconds } =
-        createRealmSecurityConfig();
+      const {
+        bruteForceProtected,
+        permanentLockout,
+        failureFactor,
+        waitIncrementSeconds,
+        maxFailureWaitSeconds,
+        maxDeltaTimeSeconds,
+      } = createRealmSecurityConfig();
 
       expect(changes).toMatchObject({
         bruteForceProtected,
@@ -59,6 +65,7 @@ describe('configuration', () => {
         failureFactor,
         waitIncrementSeconds,
         maxFailureWaitSeconds,
+        maxDeltaTimeSeconds,
       });
     });
 
