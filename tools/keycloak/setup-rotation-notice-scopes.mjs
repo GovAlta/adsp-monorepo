@@ -48,6 +48,8 @@ One-time setup of the notice job's client in the master realm admin console:
   1. Create it as a confidential client with a service account.
   2. Clients > <client> > Client scopes > <client>-dedicated > Scope: turn "Full scope allowed" off.
   3. Service account roles: assign the master realm role admin.
+  4. Clients > <client> > Client scopes > Add client scope: add kc-admin-api as Default. Keycloak 26.8.2 and later
+     answer 401 to Admin REST API calls without it. Do the same for the --client-id client.
 
 Credentials:
   --client-id needs manage-clients and view-clients on the master realm. Do not use tenant-realm-admin, whose roles

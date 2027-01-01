@@ -155,7 +155,7 @@ An invalid configuration is logged as an error and the defaults are used.
 
 The job runs in the job deployment when `REALM_PERMISSIONS_MONITOR_ENABLED` is `true`, on `REALM_PERMISSIONS_MONITOR_SCHEDULE` (default `0 0 * * *`, Alberta time). It isn't scheduled without `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
 
-1. In the `master` realm, create the confidential client `tenant-realm-permissions-monitor` (`REALM_PERMISSIONS_MONITOR_CLIENT_ID`) with a service account. Turn **Full scope allowed** off and assign its service account the `admin` realm role. Set its secret as `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
+1. In the `master` realm, create the confidential client `tenant-realm-permissions-monitor` (`REALM_PERMISSIONS_MONITOR_CLIENT_ID`) with a service account. Turn **Full scope allowed** off and assign its service account the `admin` realm role. Add the `kc-admin-api` client scope as a **Default** scope (required by Keycloak 26.8.2 and later, otherwise the Admin REST API returns 401). Set its secret as `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
 2. Create its per-realm scopes, each holding `view-users`, `view-clients` and `view-realm` of one realm. New realms get theirs when they are created. For existing realms and `core`, run a dry run, then add `--apply`:
 
    ```bash
