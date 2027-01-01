@@ -136,8 +136,9 @@ The scope admin client is separate because the API's tenant realm admin client (
    3. Save.
 2. **Remove its default scope.** Open the client, Client scopes tab, then `<client>-dedicated`, Scope tab. Turn "Full scope allowed" Off.
 3. **Give it the `admin` role.** Service accounts roles tab, Assign role, filter by realm roles, select `admin`.
+   Also add the `kc-admin-api` client scope as a **Default** scope (Client scopes tab, Add client scope). Keycloak 26.8.2 and later reject Admin REST API calls whose token lacks it with a 401, and the upgrade only adds it to `admin-cli` and `security-admin-console`.
 4. **Create the scope admin client.** Clients, Create client, Client ID for example `tenant-client-secret-rotation-scope-admin`, Client authentication On, Service accounts roles On, other flows Off. Description (max 255 characters): "Used by tenant-management-api when a new tenant realm is created. Creates its rotation-notice-<realm> scope in master and attaches it to tenant-client-secret-rotation-notifier. Only manage-clients and view-clients on master-realm."
-5. **Give the scope admin client two roles.** Service accounts roles tab, Assign role, filter by clients, select `master-realm` `manage-clients` and `view-clients`. Then, in Client scopes, `<client>-dedicated`, Scope tab, turn "Full scope allowed" Off and assign the same two roles there. Without this the token has no roles and creating a scope fails with 403.
+5. **Give the scope admin client two roles.** Service accounts roles tab, Assign role, filter by clients, select `master-realm` `manage-clients` and `view-clients`. Then, in Client scopes, `<client>-dedicated`, Scope tab, turn "Full scope allowed" Off and assign the same two roles there. Without this the token has no roles and creating a scope fails with 403. Add the `kc-admin-api` client scope to this client as a **Default** scope too (see step 3).
 6. **Create the scopes for the existing realms.** From the repository root, as a dry run first:
 
    ```bash
@@ -169,6 +170,7 @@ When the API creates a realm it signs in as the scope admin client and creates `
 | Log `invalid_scope` for a realm | The realm has no `rotation-notice-<realm>` scope or it is not attached to the notifier. Run the setup script. |
 | 403 when creating a scope | The scope admin client lacks `manage-clients` or `view-clients` on `master-realm`, or they are not in its dedicated scope. |
 | 401 `invalid_client` | Wrong client id or secret. |
+| 401 from the Admin REST API (for example `GET /admin/realms/<realm>/...`) although the token is issued and the roles are right | Keycloak 26.8.2 and later check the token audience. Add the `kc-admin-api` client scope as a Default scope to the notifier and scope admin clients. |
 | The scope has no effect, tokens are large | The notifier's "Full scope allowed" is still On. |
 | HTTP 400 from the router with many realms | The notifier token carries too many roles. Check step 2 and that no per-realm roles were assigned to the service account. |
 | Log `Failed to process realm` with `status: 520` or another 5xx | Keycloak or the gateway in front of it failed on all three attempts. Check Keycloak and the gateway; the next run tries again. |
