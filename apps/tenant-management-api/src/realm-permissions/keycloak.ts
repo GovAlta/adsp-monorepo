@@ -16,7 +16,14 @@ const REQUEST_TIMEOUT_MS = 30_000;
 export function describeKeycloakError(err: unknown): string {
   try {
     if (!axios.isAxiosError(err)) {
-      return err instanceof Error ? `${err.name}: ${err.message}` : `${err}`;
+      // The Keycloak admin client's NetworkError carries the response status and body, such as invalid_scope.
+      const { response, responseData } = (err ?? {}) as {
+        response?: { status?: number };
+        responseData?: { error?: string; errorMessage?: string };
+      };
+      const base = err instanceof Error ? `${err.name}: ${err.message}` : `${err}`;
+      const detail = [response?.status, responseData?.error ?? responseData?.errorMessage].filter(Boolean).join(' ');
+      return detail ? `${base} (${detail})` : base;
     }
     const data = err.response?.data as { error?: string; errorMessage?: string } | undefined;
     const detail = data?.error ?? data?.errorMessage ?? (err.response ? undefined : err.message);
@@ -58,44 +65,60 @@ async function withRetry<T>(operation: () => Promise<T>, delayMs: number): Promi
 
 export interface RealmReaderFactoryProps {
   keycloakRootUrl: string;
-  clientId: string;
-  clientSecret: string;
-  scopePrefix: string;
+  /** Signs in with only the realm's read roles; called again when the token is about to expire. */
+  getToken: (realm: string) => Promise<string>;
   pageSize?: number;
   retryDelayMs?: number;
+  signInTimeoutMs?: number;
+}
+
+// When a token's expiry can't be read, it is renewed after this long.
+const UNKNOWN_EXPIRY_MS = 60_000;
+// Longer than a request: the first sign-in for a realm may also create its scope.
+const SIGN_IN_TIMEOUT_MS = 120_000;
+
+async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, description: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${description} timed out after ${timeoutMs} ms`)), timeoutMs);
+  });
+  try {
+    return await Promise.race([operation, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function tokenExpiresAt(token: string): number {
+  try {
+    const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    if (typeof exp === 'number') {
+      return exp * 1000;
+    }
+  } catch {
+    // Not a JWT; fall through.
+  }
+  return Date.now() + UNKNOWN_EXPIRY_MS;
 }
 
 /**
- * Signs in to master as the realm permissions monitor, a service account with "Full scope allowed" off, asking only
- * for the realm's `<scopePrefix><realm>` scope (view-users, view-clients and view-realm of that realm). Read only.
+ * Reads one realm with a token that carries only that realm's view-users, view-clients and view-realm. Read only.
  */
 export function createRealmReaderFactory({
   keycloakRootUrl,
-  clientId,
-  clientSecret,
-  scopePrefix,
+  getToken,
   pageSize = 100,
   retryDelayMs = 2000,
+  signInTimeoutMs = SIGN_IN_TIMEOUT_MS,
 }: RealmReaderFactoryProps): CreateRealmReader {
   const root = keycloakRootUrl.replace(/\/+$/, '');
-  const tokenUrl = `${root}/auth/realms/master/protocol/openid-connect/token`;
 
   return async (realm: string): Promise<RealmReader> => {
     let token: string;
     let expiresAt = 0;
     const signIn = async () => {
-      const body = new URLSearchParams({
-        grant_type: 'client_credentials',
-        client_id: clientId,
-        client_secret: clientSecret,
-        scope: `${scopePrefix}${realm}`,
-      });
-      const { data } = await axios.post<{ access_token: string; expires_in: number }>(tokenUrl, body.toString(), {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        timeout: REQUEST_TIMEOUT_MS,
-      });
-      token = data.access_token;
-      expiresAt = Date.now() + data.expires_in * 1000;
+      token = await withTimeout(getToken(realm), signInTimeoutMs, 'Sign-in');
+      expiresAt = tokenExpiresAt(token);
     };
     const currentToken = async () => {
       if (Date.now() >= expiresAt - TOKEN_RENEW_MS) {

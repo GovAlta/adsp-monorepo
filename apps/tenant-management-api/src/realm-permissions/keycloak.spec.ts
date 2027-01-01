@@ -8,32 +8,49 @@ jest.mock('axios', () => {
 const axiosMock = axios as jest.Mocked<typeof axios>;
 
 describe('realm reader', () => {
+  const getToken = jest.fn();
   const createReader = createRealmReaderFactory({
     keycloakRootUrl: 'https://access.test/',
-    clientId: 'tenant-realm-permissions-monitor',
-    clientSecret: 'secret-value',
-    scopePrefix: 'realm-permissions-monitor-',
+    getToken,
     pageSize: 2,
     retryDelayMs: 0,
   });
+  const jwt = (exp: number) =>
+    `header.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
 
   beforeEach(() => {
     jest.resetAllMocks();
-    axiosMock.post.mockResolvedValue({ data: { access_token: 'token', expires_in: 300 } });
+    getToken.mockResolvedValue('token');
   });
 
-  it("signs in to master asking only for the realm's scope", async () => {
+  it("gets a token for the realm from the tenant realm admin's scoped sign-in", async () => {
     await createReader('acme');
 
-    expect(axiosMock.post).toHaveBeenCalledTimes(1);
-    const [url, body] = axiosMock.post.mock.calls[0];
-    expect(url).toBe('https://access.test/auth/realms/master/protocol/openid-connect/token');
-    expect(Object.fromEntries(new URLSearchParams(body as string))).toEqual({
-      grant_type: 'client_credentials',
-      client_id: 'tenant-realm-permissions-monitor',
-      client_secret: 'secret-value',
-      scope: 'realm-permissions-monitor-acme',
+    expect(getToken).toHaveBeenCalledTimes(1);
+    expect(getToken).toHaveBeenCalledWith('acme');
+    expect(axiosMock.post).not.toHaveBeenCalled();
+  });
+
+  it('gets a new token when the current one is about to expire', async () => {
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    getToken.mockResolvedValueOnce(jwt(nowSeconds + 5)).mockResolvedValueOnce(jwt(nowSeconds + 300));
+    axiosMock.get.mockResolvedValue({ data: [] });
+    const reader = await createReader('acme');
+
+    await reader.listClients();
+
+    expect(getToken).toHaveBeenCalledTimes(2);
+    expect(axiosMock.get.mock.calls[0][1].headers).toEqual({ Authorization: `Bearer ${jwt(nowSeconds + 300)}` });
+  });
+
+  it('fails a sign-in that does not finish, so a hung Keycloak cannot hold the run open', async () => {
+    const hangingReader = createRealmReaderFactory({
+      keycloakRootUrl: 'https://access.test',
+      getToken: () => new Promise(() => undefined),
+      signInTimeoutMs: 10,
     });
+
+    await expect(hangingReader('acme')).rejects.toThrow('Sign-in timed out after 10 ms');
   });
 
   it('reads every page of a list', async () => {
@@ -94,6 +111,16 @@ describe('realm reader', () => {
     });
 
     expect(describeKeycloakError(err)).toBe('403 (GET /file/v1/types/report)');
+  });
+
+  it('describes a Keycloak admin client error by its status and Keycloak error', () => {
+    const err = Object.assign(new Error('Network response was not OK.'), {
+      name: 'NetworkError',
+      response: { status: 400 },
+      responseData: { error: 'invalid_scope', error_description: 'Invalid scopes: realm-acme-view' },
+    });
+
+    expect(describeKeycloakError(err)).toBe('NetworkError: Network response was not OK. (400 invalid_scope)');
   });
 
   it('describes a network error, which has no response, by its code and message', () => {

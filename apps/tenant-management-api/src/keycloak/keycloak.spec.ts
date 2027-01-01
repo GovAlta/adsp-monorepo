@@ -857,52 +857,6 @@ describe('KeycloakRealmService', () => {
     });
   });
 
-  describe('createRealmPermissionsMonitorScope', () => {
-    it('creates the realm scope with view-users, view-clients and view-realm and attaches it to the monitor client', async () => {
-      const service = new KeycloakRealmServiceImpl(
-        loggerMock,
-        'https://access-service',
-        'core',
-        () => Promise.resolve(keycloakClientMock as unknown as KeycloakAdminClient),
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        {
-          clientId: 'tenant-realm-permissions-monitor',
-          scopePrefix: 'realm-permissions-monitor-',
-          createAdminClient: () => Promise.resolve(keycloakClientMock as unknown as KeycloakAdminClient),
-        },
-      ) as unknown as { createRealmPermissionsMonitorScope: (realm: string) => Promise<void> };
-      keycloakClientMock.clients.find
-        .mockResolvedValueOnce([{ id: 'monitor-123' }])
-        .mockResolvedValueOnce([{ id: 'my-realm-client-123' }]);
-      keycloakClientMock.clients.findRole.mockImplementation(({ roleName }) =>
-        Promise.resolve({ id: `${roleName}-id`, name: roleName }),
-      );
-      keycloakClientMock.clientScopes.create.mockResolvedValueOnce({});
-      keycloakClientMock.clientScopes.findOneByName.mockResolvedValueOnce({ id: 'scope-789' });
-
-      await service.createRealmPermissionsMonitorScope('my-realm');
-
-      expect(keycloakClientMock.clientScopes.create).toHaveBeenCalledWith(
-        expect.objectContaining({ realm: 'master', name: 'realm-permissions-monitor-my-realm' }),
-      );
-      expect(keycloakClientMock.clientScopes.addClientScopeMappings).toHaveBeenCalledWith(
-        { realm: 'master', id: 'scope-789', client: 'my-realm-client-123' },
-        [
-          { id: 'view-users-id', name: 'view-users' },
-          { id: 'view-clients-id', name: 'view-clients' },
-          { id: 'view-realm-id', name: 'view-realm' },
-        ],
-      );
-      expect(keycloakClientMock.clients.addOptionalClientScope).toHaveBeenCalledWith({
-        realm: 'master',
-        id: 'monitor-123',
-        clientScopeId: 'scope-789',
-      });
-    });
-  });
   describe('manage user Idp', () => {
     const service = new KeycloakRealmServiceImpl(loggerMock, 'https://access-service', 'core', () =>
       Promise.resolve(keycloakClientMock as unknown as KeycloakAdminClient),

@@ -342,29 +342,18 @@ export function createRealmPermissionsMonitorJob(props: RealmPermissionsMonitorJ
 
 export interface ScheduleRealmPermissionsMonitorJobProps extends Omit<RealmPermissionsMonitorJobProps, 'createReader'> {
   cron: string;
-  keycloak: { rootUrl: string; clientId: string; clientSecret: string; scopePrefix: string };
+  keycloakRootUrl: string;
+  /** Tenant realm admin token carrying only the realm's view roles. */
+  getToken: (realm: string) => Promise<string>;
 }
 
-/** Schedules the job; returns null without scheduling when the monitor client has no secret. */
 export function scheduleRealmPermissionsMonitorJob({
   cron,
-  keycloak,
+  keycloakRootUrl,
+  getToken,
   ...props
-}: ScheduleRealmPermissionsMonitorJobProps): schedule.Job | null {
-  if (!keycloak.clientSecret) {
-    props.logger.warn(
-      `${LOG_PREFIX} REALM_PERMISSIONS_MONITOR_CLIENT_SECRET is not set; the realm permissions monitor is not scheduled.`,
-      LOG_CONTEXT,
-    );
-    return null;
-  }
-
-  const createReader = createRealmReaderFactory({
-    keycloakRootUrl: keycloak.rootUrl,
-    clientId: keycloak.clientId,
-    clientSecret: keycloak.clientSecret,
-    scopePrefix: keycloak.scopePrefix,
-  });
+}: ScheduleRealmPermissionsMonitorJobProps): schedule.Job {
+  const createReader = createRealmReaderFactory({ keycloakRootUrl, getToken });
   const job = schedule.scheduleJob(
     { rule: cron, tz: SCHEDULE_TIME_ZONE },
     instrumentJob('realm-permissions-monitor', createRealmPermissionsMonitorJob({ ...props, createReader }), {

@@ -9,10 +9,18 @@ export const setupScope: ScopeTemplate = {
   clientRoles: [{ client: 'master-realm', roles: ['manage-clients', 'view-clients'] }],
 };
 
+// Read only: the realm permissions monitor reads users, groups, clients and roles, and needs view-realm for the realm
+// roles, their holders and the realm's default role.
+export const REALM_VIEW_SCOPE = 'realm-{realm}-view';
+
 // Predefined scopes; `{realm}` in a scope name or client ID is replaced with the tenant realm.
 export const scopes: ScopeTemplate[] = [
   {
     name: 'realm-{realm}-all',
     clientRoles: [{ client: '{realm}-realm', roles: '*' }],
+  },
+  {
+    name: REALM_VIEW_SCOPE,
+    clientRoles: [{ client: '{realm}-realm', roles: ['view-users', 'view-clients', 'view-realm'] }],
   },
 ];

@@ -40,6 +40,7 @@ import {
   createKeycloakInitialAccessTokens,
   createKeycloakMembershipReader,
   createKeycloakRealmService,
+  createTenantRealmViewTokens,
 } from './keycloak';
 import {
   ACCESS_PAGE_PATH,
@@ -189,10 +190,6 @@ async function initializeApp() {
     workspaceRegistrar: {
       clientId: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_CLIENT_ID,
       scopePrefix: environment.TENANT_UNIFIED_WORKSPACE_REGISTRAR_SCOPE_PREFIX,
-    },
-    realmPermissionsMonitor: {
-      clientId: environment.REALM_PERMISSIONS_MONITOR_CLIENT_ID,
-      scopePrefix: environment.REALM_PERMISSIONS_MONITOR_SCOPE_PREFIX,
     },
     realmAdminScoped: environment.KEYCLOAK_TENANT_REALM_ADMIN_SCOPED_ENABLED,
   });
@@ -358,12 +355,8 @@ async function initializeApp() {
       getFileServiceUrl: () => directory.getServiceUrl(AdspId.parse('urn:ads:platform:file-service')),
       reportTenantRealm: environment.REALM_PERMISSIONS_REPORT_TENANT_REALM,
       cron: environment.REALM_PERMISSIONS_MONITOR_SCHEDULE,
-      keycloak: {
-        rootUrl: environment.KEYCLOAK_ROOT_URL,
-        clientId: environment.REALM_PERMISSIONS_MONITOR_CLIENT_ID,
-        clientSecret: environment.REALM_PERMISSIONS_MONITOR_CLIENT_SECRET,
-        scopePrefix: environment.REALM_PERMISSIONS_MONITOR_SCOPE_PREFIX,
-      },
+      keycloakRootUrl: environment.KEYCLOAK_ROOT_URL,
+      getToken: createTenantRealmViewTokens(logger),
     });
   }
 
