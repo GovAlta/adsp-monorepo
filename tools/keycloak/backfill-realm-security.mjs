@@ -57,9 +57,7 @@ Behaviour:
   failed. Realms without the '${TENANT_SERVICE_CLIENT_ID}' client aren't tenant realms and are skipped.
 
 Credentials:
-  --client-id needs manage-realm on every tenant realm. Do not use tenant-realm-admin, whose roles are trimmed. To
-  bypass the router:
-    port-forward the Keycloak service to a local port and use that local address as --url
+  --client-id needs manage-realm on every tenant realm. Do not use tenant-realm-admin, whose roles are trimmed.
   Instead of a client, KEYCLOAK_ADMIN_TOKEN can hold an admin API access token, such as your own account's.
 
 Examples:
