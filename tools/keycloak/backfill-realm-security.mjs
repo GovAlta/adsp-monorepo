@@ -24,7 +24,7 @@ export const BRUTE_FORCE_DEFAULTS = {
   failureFactor: 5,
   waitIncrementSeconds: 60,
   maxFailureWaitSeconds: 3600,
-  maxDeltaTimeSeconds: 43200,
+  maxDeltaTimeSeconds: 86400,
   minimumQuickLoginWaitSeconds: 60,
   quickLoginCheckMilliSeconds: 1000,
 };
