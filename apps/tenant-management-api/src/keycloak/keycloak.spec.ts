@@ -37,6 +37,7 @@ describe('KeycloakRealmService', () => {
       listRoles: jest.fn(),
       del: jest.fn(),
       addOptionalClientScope: jest.fn(),
+      addDefaultClientScope: jest.fn(),
       addClientScopeMappings: jest.fn(),
       getServiceAccountUser: jest.fn(),
     },
@@ -78,6 +79,7 @@ describe('KeycloakRealmService', () => {
     keycloakClientMock.clients.findRole.mockReset();
     keycloakClientMock.clients.listRoles.mockReset();
     keycloakClientMock.clients.addOptionalClientScope.mockReset();
+    keycloakClientMock.clients.addDefaultClientScope.mockReset();
     keycloakClientMock.clients.addClientScopeMappings.mockReset();
     keycloakClientMock.clients.getServiceAccountUser.mockReset();
 
@@ -716,6 +718,43 @@ describe('KeycloakRealmService', () => {
       await expect(service.createRealm([serviceRoles], { realm, adminEmail, name })).rejects.toThrow(
         InvalidOperationError,
       );
+    });
+  });
+
+  describe('grantKcAdminApiScope', () => {
+    type Granter = {
+      grantKcAdminApiScope: (client: KeycloakAdminClient, realm: string, webappClientId: string) => Promise<void>;
+    };
+    const service = new KeycloakRealmServiceImpl(
+      loggerMock,
+      'https://access-service',
+      'core',
+      () => Promise.resolve(keycloakClientMock as unknown as KeycloakAdminClient),
+    ) as unknown as Granter;
+    const kcClient = keycloakClientMock as unknown as KeycloakAdminClient;
+
+    it('assigns the kc-admin-api scope to the tenant webapp client as a default scope', async () => {
+      keycloakClientMock.clientScopes.findOneByName.mockResolvedValueOnce({ id: 'kc-admin-api-scope-123' });
+
+      await service.grantKcAdminApiScope(kcClient, 'my-realm', 'webapp-client-123');
+
+      expect(keycloakClientMock.clientScopes.findOneByName).toHaveBeenCalledWith({
+        realm: 'my-realm',
+        name: 'kc-admin-api',
+      });
+      expect(keycloakClientMock.clients.addDefaultClientScope).toHaveBeenCalledWith({
+        realm: 'my-realm',
+        id: 'webapp-client-123',
+        clientScopeId: 'kc-admin-api-scope-123',
+      });
+    });
+
+    it('skips the assignment when the realm has no kc-admin-api scope', async () => {
+      keycloakClientMock.clientScopes.findOneByName.mockResolvedValueOnce(undefined);
+
+      await service.grantKcAdminApiScope(kcClient, 'my-realm', 'webapp-client-123');
+
+      expect(keycloakClientMock.clients.addDefaultClientScope).not.toHaveBeenCalled();
     });
   });
 
