@@ -42,8 +42,11 @@ jobs:
         run: node --test .openshift/monitoring/tests/*.test.js
       - name: Render templates for every environment
         run: |
+          set -euo pipefail
+          settings="$RUNNER_TEMP/alert-settings.env"
+          node .openshift/monitoring/alert-settings.js "$settings" < .openshift/monitoring/tests/alert-settings.json
           for target in dev uat prod; do
-            .openshift/monitoring/render-manifests.sh "$target" > /dev/null
+            .openshift/monitoring/render-manifests.sh "$target" "$settings" > /dev/null
             echo "$target rendered"
           done
       - name: Select environments
@@ -66,7 +69,7 @@ jobs:
             else
               changed=$(git diff --name-only --no-renames "$BEFORE" "$GITHUB_SHA")
             fi
-            shared='^(\.openshift/monitoring/(rules/[^/]+\.yaml|alertmanager-[^/]+\.yaml|render-manifests\.sh)|\.github/workflows/monitoring\.yml)$'
+            shared='^(\.openshift/monitoring/(rules/[^/]+\.yaml|alertmanager-[^/]+\.yaml|(render|apply)-manifests\.sh|alert-settings\.js)|\.github/workflows/monitoring\.yml)$'
             if grep -Eq "$shared" <<< "$changed"; then
               dev=true; uat=true; prod=true
             fi
@@ -103,13 +106,28 @@ jobs:
           openshift_token: ${{ secrets.ARO_TOKEN }}
           namespace: adsp-${{ github.job }}
           insecure_skip_tls_verify: true
+      # With the example settings, the full output of an error can be in the public log.
+      - name: Dry-run with the example settings
+        env:
+          TARGET: ${{ github.job }}
+        run: |
+          set -euo pipefail
+          node .openshift/monitoring/alert-settings.js "$RUNNER_TEMP/example.env" < .openshift/monitoring/tests/alert-settings.json
+          .openshift/monitoring/render-manifests.sh "$TARGET" "$RUNNER_TEMP/example.env" > "$RUNNER_TEMP/example.json"
+          oc apply -n "adsp-$TARGET" --dry-run=server --validate=strict -f "$RUNNER_TEMP/example.json"
+      # The repository is public, so the thresholds and lists stay in the cluster. Never print them.
+      - name: Read alert settings
+        run: |
+          set -euo pipefail
+          oc get configmap access-service-alert-settings -n "adsp-${{ github.job }}" -o json |
+            node .openshift/monitoring/alert-settings.js "$RUNNER_TEMP/alert-settings.env"
       - name: Render and dry-run
         env:
           TARGET: ${{ github.job }}
         run: |
           set -euo pipefail
-          .openshift/monitoring/render-manifests.sh "$TARGET" > "$RUNNER_TEMP/monitoring.json"
-          oc apply -n "adsp-$TARGET" --dry-run=server --validate=strict -f "$RUNNER_TEMP/monitoring.json"
+          .openshift/monitoring/render-manifests.sh "$TARGET" "$RUNNER_TEMP/alert-settings.env" > "$RUNNER_TEMP/monitoring.json"
+          .openshift/monitoring/apply-manifests.sh "$TARGET" "$RUNNER_TEMP/monitoring.json" --dry-run=server
       # The AlertmanagerConfig is dropped by the operator, email included, if this Secret is missing.
       # Server-side apply avoids copying the webhook into a last-applied-configuration annotation.
       - name: Update Slack webhook Secret
@@ -157,7 +175,7 @@ jobs:
           TARGET: ${{ github.job }}
         run: |
           set -euo pipefail
-          oc apply -n "adsp-$TARGET" --validate=strict -f "$RUNNER_TEMP/monitoring.json"
+          .openshift/monitoring/apply-manifests.sh "$TARGET" "$RUNNER_TEMP/monitoring.json"
           echo "Applied. Notification delivery still needs to be verified; see .openshift/monitoring/README.md."
 
   uat-approval:

@@ -2,17 +2,20 @@
 # Renders rules/*.yaml then alertmanager-config.yaml for one environment into a single List on
 # stdout. Refuses objects of an unexpected kind or outside that environment's namespace, and
 # alerts missing the labels and annotations that make them actionable.
-# Usage: render-manifests.sh <dev|uat|prod>
+# The settings file comes from alert-settings.js. It has the values that must not be in this public repository.
+# Usage: render-manifests.sh <dev|uat|prod> <settings-file>
 set -euo pipefail
 
 environment=${1:-}
+settings=${2:-}
 case "$environment" in
   dev | uat | prod) ;;
-  *)
-    echo "Usage: $0 <dev|uat|prod>" >&2
-    exit 2
-    ;;
+  *) settings= ;;
 esac
+if [[ ! -f "$settings" ]]; then
+  echo "Usage: $0 <dev|uat|prod> <settings-file>" >&2
+  exit 2
+fi
 
 directory=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 params="$directory/params/$environment.env"
@@ -32,7 +35,7 @@ fi
 
 items='[]'
 for template in "${templates[@]}"; do
-  rendered=$(oc process --local -f "$template" --param-file "$params" --ignore-unknown-parameters -o json) || {
+  rendered=$(oc process --local -f "$template" --param-file "$params" --param-file "$settings" --ignore-unknown-parameters -o json) || {
     echo "Failed to render $template" >&2
     exit 1
   }
