@@ -139,7 +139,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253235733
             # The query does not prove the order of the events. The runbook tells the reader to check it.
             - alert: KeycloakLoginAfterFailures
               expr: |
@@ -192,7 +192,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253235757
             # EXCLUDED_IPS applies only to self-registration. A stolen service account can be used from a known
             # address.
             - alert: KeycloakUnapprovedCreator
@@ -231,7 +231,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253169494
             # The next rule finds an attack from many addresses that each stay below the limit of this rule.
             - alert: KeycloakManyFailures
               expr: |
@@ -270,7 +270,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253137090
             - alert: KeycloakManyFailures
               expr: |
                 sum (
@@ -306,7 +306,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253137090
             - alert: KeycloakScriptedSignup
               expr: |
                 sum (
@@ -342,7 +342,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253300559
             - alert: KeycloakScriptedSignup
               expr: |
                 count(
@@ -397,7 +397,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253300559
             # EXCLUDED_IPS does not apply, so that nobody can turn this alert off with a loopback address in that
             # list.
             - alert: KeycloakSignInFromPod
@@ -432,7 +432,7 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253169540
         # This rule reads 24 hours of logs, so it has its own group with a longer interval.
         - name: access-service-new-accounts
           interval: 5m
@@ -500,4 +500,4 @@ objects:
                   1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
-                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/pages/5253169517
