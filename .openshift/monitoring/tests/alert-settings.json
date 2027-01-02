@@ -1,0 +1,24 @@
+{
+  "apiVersion": "v1",
+  "kind": "ConfigMap",
+  "metadata": { "name": "access-service-alert-settings" },
+  "data": {
+    "MANY_CLIENTS_SEVERITY": "info",
+    "LOGIN_AFTER_FAILURES_SEVERITY": "info",
+    "UNAPPROVED_CREATOR_SEVERITY": "info",
+    "NEW_ACCOUNT_SECOND_IP_SEVERITY": "info",
+    "MANY_FAILURES_SEVERITY": "info",
+    "SCRIPTED_SIGNUP_SEVERITY": "info",
+    "SIGN_IN_FROM_POD_SEVERITY": "info",
+    "MANY_CLIENTS_MIN_CLIENTS": "4",
+    "MANY_CLIENTS_MIN_FAILED": "3",
+    "LOGIN_AFTER_FAILURES_MIN_FAILURES": "2",
+    "NEW_ACCOUNT_MAX_AGE_HOURS": "22",
+    "MANY_FAILURES_PER_IP": "7",
+    "MANY_FAILURES_TOTAL": "20",
+    "SCRIPTED_SIGNUP_MIN_PER_IP": "4",
+    "EXCLUDED_IPS": "192.0.2.10, 2001:db8::10",
+    "APPROVED_CREATORS": "approved-robot,urn:example:robot",
+    "NOISY_REFRESH_CLIENTS": "noisy-app"
+  }
+}

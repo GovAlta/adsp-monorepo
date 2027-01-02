@@ -12,6 +12,7 @@ person through PagerDuty (see [Paging](#paging)).
 ├── alertmanager-config.yaml    # AlertmanagerConfig alertmanager-<namespace> (email + Slack)
 ├── alertmanager-pagerduty.yaml # AlertmanagerConfig alertmanager-<namespace>-pagerduty (paging)
 ├── params/<env>.env            # Parameters shared by every template, per environment
+├── alert-settings.js           # Checks the Keycloak alert settings from the cluster
 └── render-manifests.sh         # Renders one environment; used by CI and locally
 ```
 
@@ -20,6 +21,46 @@ receiver ships to every environment and only parameters differ. Templates ignore
 do not declare, so per-service thresholds (for example `FORM_SERVICE_RESTART_THRESHOLD=3`) live in
 the same params files. Param files treat `#` as a comment: values must not contain it, which is why
 `SLACK_CHANNEL` omits the leading `#`.
+
+## Keycloak alert settings
+
+This repository is public. The thresholds and lists of the Keycloak security alerts would show an attacker how to
+stay below the limits. Thus they are in the ConfigMap `access-service-alert-settings` in each `adsp-<env>` namespace.
+Do not write a real value in a file, a pull request or an issue.
+
+The workflow reads the ConfigMap before it renders the rules. `alert-settings.js` checks each key, and an error names
+the key but not the value. **If the ConfigMap is missing or has a wrong value, the workflow stops and applies no rules
+for any service.** All keys are necessary:
+
+| Key                                 | Value                                                                              |
+| ----------------------------------- | ---------------------------------------------------------------------------------- |
+| `MANY_CLIENTS_SEVERITY`             | `info` or `warning`. `info` does not notify                                        |
+| `LOGIN_AFTER_FAILURES_SEVERITY`     | The same                                                                           |
+| `UNAPPROVED_CREATOR_SEVERITY`       | The same                                                                           |
+| `NEW_ACCOUNT_SECOND_IP_SEVERITY`    | The same                                                                           |
+| `MANY_FAILURES_SEVERITY`            | The same                                                                           |
+| `SCRIPTED_SIGNUP_SEVERITY`          | The same                                                                           |
+| `SIGN_IN_FROM_POD_SEVERITY`         | The same                                                                           |
+| `MANY_CLIENTS_MIN_CLIENTS`          | Different clients from one address in 10 minutes                                   |
+| `MANY_CLIENTS_MIN_FAILED`           | How many of those clients had a failure                                            |
+| `LOGIN_AFTER_FAILURES_MIN_FAILURES` | Failures in 15 minutes before a success starts the alert                           |
+| `NEW_ACCOUNT_MAX_AGE_HOURS`         | An account is new below this age. The maximum is 24                                |
+| `MANY_FAILURES_PER_IP`              | Failures from one address in 5 minutes                                             |
+| `MANY_FAILURES_TOTAL`               | Failures from all addresses in 5 minutes                                           |
+| `SCRIPTED_SIGNUP_MIN_PER_IP`        | Sign-ups from one address in 1 hour                                                |
+| `EXCLUDED_IPS`                      | Known addresses, with a comma between them. An address range is not possible       |
+| `APPROVED_CREATORS`                 | Client IDs of service accounts that can create users, clients and roles            |
+| `NOISY_REFRESH_CLIENTS`             | Client IDs whose failed refreshes do not count                                     |
+
+A list can be empty. To change a value:
+
+1. Edit the key:
+
+   ```sh
+   oc edit configmap/access-service-alert-settings -n adsp-<env>
+   ```
+
+2. Run the **Monitoring configuration** workflow on `main` for that environment. A restart is not necessary.
 
 ## Routing
 
@@ -171,10 +212,15 @@ The **Monitoring configuration** workflow (`.github/workflows/monitoring.yml`):
 3. Prod is applied only by running the workflow manually on `main` and selecting `prod`.
    A manual run also re-applies dev or uat.
 
-Each run renders, performs a server-side dry-run, updates the Slack Secret (and the PagerDuty Secret
+Each run reads the [Keycloak alert settings](#keycloak-alert-settings), renders, performs a server-side dry-run, updates the Slack Secret (and the PagerDuty Secret
 where paging is enabled), then applies. Changes to this README alone do not deploy.
 
-Render locally with `.openshift/monitoring/render-manifests.sh dev` (requires `oc` and `jq`).
+Render locally with the example settings (requires `oc`, `jq` and Node.js):
+
+```sh
+node .openshift/monitoring/alert-settings.js /tmp/alert-settings.env < .openshift/monitoring/tests/alert-settings.json
+.openshift/monitoring/render-manifests.sh dev /tmp/alert-settings.env
+```
 
 ## Verification and rollback
 
