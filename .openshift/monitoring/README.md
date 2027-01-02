@@ -13,6 +13,7 @@ person through PagerDuty (see [Paging](#paging)).
 ├── alertmanager-pagerduty.yaml # AlertmanagerConfig alertmanager-<namespace>-pagerduty (paging)
 ├── params/<env>.env            # Parameters shared by every template, per environment
 ├── alert-settings.js           # Checks the Keycloak alert settings from the cluster
+├── apply-manifests.sh          # Applies one environment without private values in the log
 └── render-manifests.sh         # Renders one environment; used by CI and locally
 ```
 
@@ -28,9 +29,9 @@ This repository is public. The thresholds and lists of the Keycloak security ale
 stay below the limits. Thus they are in the ConfigMap `access-service-alert-settings` in each `adsp-<env>` namespace.
 Do not write a real value in a file, a pull request or an issue.
 
-The workflow reads the ConfigMap before it renders the rules. `alert-settings.js` checks each key, and an error names
-the key but not the value. **If the ConfigMap is missing or has a wrong value, the workflow stops and applies no rules
-for any service.** All keys are necessary:
+The workflow reads the ConfigMap before it renders the rules. `alert-settings.js` checks each key. An error names the
+known key, but not the value and not the name of an unknown key. **If the ConfigMap is missing or has a wrong value, the
+workflow stops and applies no rules for any service.** All keys are necessary:
 
 | Key                                 | Value                                                                              |
 | ----------------------------------- | ---------------------------------------------------------------------------------- |
@@ -48,9 +49,15 @@ for any service.** All keys are necessary:
 | `MANY_FAILURES_PER_IP`              | Failures from one address in 5 minutes                                             |
 | `MANY_FAILURES_TOTAL`               | Failures from all addresses in 5 minutes                                           |
 | `SCRIPTED_SIGNUP_MIN_PER_IP`        | Sign-ups from one address in 1 hour                                                |
-| `EXCLUDED_IPS`                      | Known addresses, with a comma between them. An address range is not possible       |
+| `EXCLUDED_IPS`                      | Known addresses, with a comma between them, as the log shows them. No ranges       |
 | `APPROVED_CREATORS`                 | Client IDs of service accounts that can create users, clients and roles            |
 | `NOISY_REFRESH_CLIENTS`             | Client IDs whose failed refreshes do not count                                     |
+
+To create the ConfigMap, write one `KEY=value` line for each key in a file outside the repository. Then run:
+
+```sh
+oc create configmap access-service-alert-settings -n adsp-<env> --from-env-file=<file>
+```
 
 A list can be empty. To change a value:
 
@@ -212,8 +219,12 @@ The **Monitoring configuration** workflow (`.github/workflows/monitoring.yml`):
 3. Prod is applied only by running the workflow manually on `main` and selecting `prod`.
    A manual run also re-applies dev or uat.
 
-Each run reads the [Keycloak alert settings](#keycloak-alert-settings), renders, performs a server-side dry-run, updates the Slack Secret (and the PagerDuty Secret
-where paging is enabled), then applies. Changes to this README alone do not deploy.
+Each run does these steps. Changes to this README alone do not deploy.
+
+1. Do a server-side dry-run with the example settings. The log shows the full output.
+2. Read the [Keycloak alert settings](#keycloak-alert-settings), render, and do a server-side dry-run.
+3. Update the Slack Secret, and the PagerDuty Secret where paging is enabled.
+4. Apply.
 
 Render locally with the example settings (requires `oc`, `jq` and Node.js):
 
@@ -221,6 +232,20 @@ Render locally with the example settings (requires `oc`, `jq` and Node.js):
 node .openshift/monitoring/alert-settings.js /tmp/alert-settings.env < .openshift/monitoring/tests/alert-settings.json
 .openshift/monitoring/render-manifests.sh dev /tmp/alert-settings.env
 ```
+
+### Find the cause of a failed apply
+
+If step 1 fails, the log has the full error. If step 2 or 4 fails, the log has only a short error, because the full one
+can contain private settings. Run the dry-run on your computer to see it:
+
+```sh
+oc get configmap access-service-alert-settings -n adsp-<env> -o json |
+  node .openshift/monitoring/alert-settings.js /tmp/alert-settings.env
+.openshift/monitoring/render-manifests.sh <env> /tmp/alert-settings.env > /tmp/monitoring.json
+oc apply -n adsp-<env> --dry-run=server --validate=strict -f /tmp/monitoring.json
+```
+
+Then delete the two files in `/tmp`. Do not copy the error to an issue or a pull request.
 
 ## Verification and rollback
 

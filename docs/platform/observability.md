@@ -108,7 +108,8 @@ Validate the relevant files from the repository root with Bash, Node, `oc` and `
 ```bash
 tools/observability/apply-dashboards.sh --validate
 tools/observability/apply-dashboards.sh --validate .openshift/observability/tenant-dashboards
-.openshift/monitoring/render-manifests.sh dev > /dev/null
+node .openshift/monitoring/alert-settings.js /tmp/alert-settings.env < .openshift/monitoring/tests/alert-settings.json
+.openshift/monitoring/render-manifests.sh dev /tmp/alert-settings.env > /dev/null
 ```
 
 ## Other applications

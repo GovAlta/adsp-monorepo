@@ -1,5 +1,5 @@
 // Checks the ConfigMap access-service-alert-settings and writes it as a parameter file for render-manifests.sh.
-// The repository and its workflow logs are public, so an error names the key and never shows the value.
+// The repository and its workflow logs are public, so an error names a known key and never shows a value.
 // Usage: node alert-settings.js <output-file> < configmap.json
 const { readFileSync, writeFileSync } = require('node:fs');
 const { isIP } = require('node:net');
@@ -61,9 +61,9 @@ function toParameters(data) {
   const settings = data ?? {};
   const parameters = {};
   const hidden = [];
-  const errors = Object.keys(settings)
-    .filter((key) => !Object.hasOwn(SETTINGS, key))
-    .map((key) => `${key} is not a known setting`);
+  // The name of an unknown key can be a private value, for example when a list is on two lines of the values file.
+  const unknown = Object.keys(settings).filter((key) => !Object.hasOwn(SETTINGS, key)).length;
+  const errors = unknown > 0 ? [`It has ${unknown} keys that are not known settings`] : [];
   for (const [key, convert] of Object.entries(SETTINGS)) {
     if (typeof settings[key] !== 'string') {
       errors.push(`${key} is missing`);

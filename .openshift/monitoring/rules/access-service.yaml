@@ -232,7 +232,7 @@ objects:
                   2. Find the address or the account with the query in the runbook.
                   3. Follow the runbook.
                 runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
-            # Loki stops this query above 500 addresses. The next rule then starts.
+            # The next rule finds an attack from many addresses that each stay below the limit of this rule.
             - alert: KeycloakManyFailures
               expr: |
                 count(
@@ -437,9 +437,9 @@ objects:
         - name: access-service-new-accounts
           interval: 5m
           rules:
-            # The second part stops a repeat of the alert for 24 hours. Do not make its range 1 hour or less. Loki
-            # then does not split the 24 hours, and it stops the query above 500 new users in one day. All IPv6
-            # addresses of one /64 count as one address.
+            # The second part ends the alert 10 minutes after the last event of the account. All IPv6 addresses of
+            # one /64 count as one address. The console stops this query above 500 new users in one day. The ruler
+            # does not.
             - alert: KeycloakNewAccountSecondIp
               expr: |
                 count(
@@ -481,7 +481,7 @@ objects:
                         | age<${NEW_ACCOUNT_MAX_AGE_HOURS}
                         | type="LOGIN" or public="true"
                         | label_format ip=`{{ regexReplaceAll "^((?:[0-9A-Fa-f]+:){4}).*" .ip "$1" }}`
-                        [2h]
+                        [10m]
                     )
                   ) >= 1
                 )
@@ -493,7 +493,7 @@ objects:
               annotations:
                 summary: A new Keycloak account is used from a second address
                 description: >-
-                  {{ $value }} account(s) younger than one day used two or more addresses.
+                  {{ $value }} new account(s) used two or more addresses.
                 impact: >-
                   An attacker can share or sell a new account, or use one that a person just created.
                 first_steps: |

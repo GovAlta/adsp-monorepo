@@ -44,11 +44,19 @@ test('a threshold and a severity stay as they are', () => {
   assert.equal(parameter('MANY_FAILURES_SEVERITY', 'warning'), 'warning');
 });
 
-test('a missing key and an unknown key are named', () => {
+test('a missing key is named, also when its name has a typing error', () => {
   const { MANY_FAILURES_TOTAL: _, ...missing } = example;
   assert.match(errorFor(missing), /MANY_FAILURES_TOTAL/);
-  assert.match(errorFor({ ...example, EXCLUDED_IP: 'x-secret' }), /EXCLUDED_IP\b/);
+  const { EXCLUDED_IPS, ...others } = example;
+  assert.match(errorFor({ ...others, EXCLUDED_IP: EXCLUDED_IPS }), /EXCLUDED_IPS is missing/);
   assert.match(errorFor(undefined), /EXCLUDED_IPS/);
+});
+
+// `oc create configmap --from-env-file` makes a key from each line without `=`, for example from a list on two lines.
+test('an unknown key stops the command, and its name does not show', () => {
+  const message = errorFor({ ...example, 'private-app': '', '192.0.2.77': '', CORE: '' });
+  assert.match(message, /3 keys that are not known settings/);
+  assert.doesNotMatch(message, /private-app|192\.0\.2|CORE/);
 });
 
 for (const [key, values, reason] of [

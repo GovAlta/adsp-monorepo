@@ -1,7 +1,9 @@
-// Runs the queries of rules/access-service.yaml in a real Loki, with the example settings. Needs Docker, oc and jq.
+// Runs the alerts of rules/access-service.yaml in the ruler of a real Loki, with the example settings. OpenShift runs
+// them in the same way. Do not use the query API here: it stops a query above 500 series, and the ruler does not.
+// Needs Docker, oc and jq.
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { after, before, test } = require('node:test');
@@ -76,7 +78,13 @@ const cases = {
     },
     'an excluded address': { events: tries(clients, clients, { clientIp: EXCLUDED_IP }), needsList: true },
     'an excluded IPv6 address': { events: tries(clients, clients, { clientIp: EXCLUDED_IPV6 }), needsList: true },
-    'events older than 10 minutes': { events: tries(clients, clients, {}, 11) },
+    'too few failures in the last 10 minutes': {
+      events: [...tries(clients, 0), ...tries(clients, clients, {}, 10.1)],
+    },
+    'too few clients in the last 10 minutes': {
+      events: [...tries(clients, 0, {}, 10.1), ...tries(clients - 1, clients - 1)],
+    },
+    '1,500 clients': { events: tries(1500, 1500), starts: 1 },
     'successful sign-ins of people do not count as clients': {
       events: [
         ...times(clients * 5, (i) => user('LOGIN', { clientId: `site-${i}` })),
@@ -88,6 +96,18 @@ const cases = {
   KeycloakLoginAfterFailures: {
     'failures, then a success': { events: tries(beforeSuccess + 1, beforeSuccess, { clientId: 'app' }), starts: 1 },
     'one failure too few': { events: tries(beforeSuccess, beforeSuccess - 1, { clientId: 'app' }) },
+    'the failures are older than 15 minutes': {
+      events: [
+        ...tries(beforeSuccess, beforeSuccess, { clientId: 'app' }, 15.1),
+        user('CLIENT_LOGIN', { clientId: 'app' }),
+      ],
+    },
+    'the success is older than 15 minutes': {
+      events: [
+        user('CLIENT_LOGIN', { clientId: 'app' }, 15.1),
+        ...tries(beforeSuccess, beforeSuccess, { clientId: 'app' }),
+      ],
+    },
     'the success is for another client': { events: tries(beforeSuccess * 5, beforeSuccess * 4) },
     'the success is for the same client ID in another realm': {
       events: [
@@ -160,9 +180,24 @@ const cases = {
     'the server of a confidential client': {
       events: [newUser(IP, 2), newUser(address(1), 1, { type: 'CODE_TO_TOKEN', publicClient: false })],
     },
-    'no event in the last 2 hours': { events: [newUser(IP, 180), newUser(address(1), 121)] },
-    'many normal users in one day': {
-      events: times(900, (i) => newUser(address(i), i + 1, { userId: `user-${i}` })),
+    'a second address 8 minutes ago': { events: [newUser(IP, 180), newUser(address(1), 8.5)], starts: 1 },
+    'no event in the last 10 minutes': { events: [newUser(IP, 180), newUser(address(1), 10.1)] },
+    'the first address almost 24 hours ago': { events: [newUser(IP, 1438.5), newUser(address(1), 1)], starts: 1 },
+    'the first address more than 24 hours ago': { events: [newUser(IP, 1440.1), newUser(address(1), 1)] },
+    'the second address is excluded': {
+      events: [newUser(IP, 1), newUser(EXCLUDED_IP, 1)],
+      needsList: true,
+    },
+    'only an excluded address in the last 10 minutes': {
+      events: [newUser(IP, 180), newUser(address(1), 120), newUser(EXCLUDED_IP, 1)],
+      needsList: true,
+    },
+    'a second address, on a day with 900 other new users': {
+      events: [
+        ...times(900, (i) => newUser(address(i), i + 1, { userId: `user-${i}` })),
+        ...[IP, address(1)].map((ip) => newUser(ip, 1)),
+      ],
+      starts: 1,
     },
   },
   'KeycloakManyFailures/one-address': {
@@ -179,7 +214,17 @@ const cases = {
       starts: 1,
     },
     'one failure too few': { events: times(perIp - 1, () => user('LOGIN_ERROR')) },
-    'events older than 5 minutes': { events: times(perIp, () => user('LOGIN_ERROR', {}, 6)) },
+    'an excluded address': {
+      events: times(perIp, () => user('LOGIN_ERROR', { clientIp: EXCLUDED_IP })),
+      needsList: true,
+    },
+    'an attack together with failures from 1,500 other addresses': {
+      events: [
+        ...times(1500, (i) => user('LOGIN_ERROR', { clientIp: address(i) })),
+        ...times(perIp, () => user('LOGIN_ERROR')),
+      ],
+      starts: 1,
+    },
     'failed refreshes of the noisy client': {
       events: times(perIp * 5, () => user('REFRESH_TOKEN_ERROR', { clientId: 'noisy-app' })),
       needsList: true,
@@ -198,6 +243,10 @@ const cases = {
       starts: total,
     },
     'one failure too few': { events: times(total - 1, (i) => user('LOGIN_ERROR', { clientIp: address(i) })) },
+    'an excluded address': {
+      events: times(total, () => user('LOGIN_ERROR', { clientIp: EXCLUDED_IP })),
+      needsList: true,
+    },
     'failed refreshes of the noisy client': {
       events: times(total * 2, () => user('REFRESH_TOKEN_ERROR', { clientId: 'noisy-app' })),
       needsList: true,
@@ -210,6 +259,10 @@ const cases = {
       starts: 900,
     },
     'one sign-up with one signal': { events: [user('REGISTER', { signupSignals: 1 })] },
+    'an excluded address': {
+      events: [user('REGISTER', { signupSignals: 2, clientIp: EXCLUDED_IP })],
+      needsList: true,
+    },
   },
   'KeycloakScriptedSignup/repeated': {
     'enough sign-ups from one address, one with a signal': {
@@ -218,6 +271,28 @@ const cases = {
     },
     'enough sign-ups with no signal': { events: times(signups, () => user('REGISTER', { signupSignals: 0 })) },
     'one sign-up with one signal': { events: [user('REGISTER', { signupSignals: 1 })] },
+    '600 addresses': {
+      events: times(600 * signups, (i) =>
+        user('REGISTER', { signupSignals: i < 600 ? 1 : 0, clientIp: address(i % 600) }),
+      ),
+      starts: 600,
+    },
+    'the signal is older than 1 hour': {
+      events: [
+        user('REGISTER', { signupSignals: 1 }, 60.1),
+        ...times(signups, () => user('REGISTER', { signupSignals: 0 })),
+      ],
+    },
+    'too few sign-ups in the last hour': {
+      events: [
+        ...times(signups, () => user('REGISTER', { signupSignals: 0 }, 60.1)),
+        ...times(signups - 1, () => user('REGISTER', { signupSignals: 1 })),
+      ],
+    },
+    'an excluded address': {
+      events: times(signups, () => user('REGISTER', { signupSignals: 1, clientIp: EXCLUDED_IP })),
+      needsList: true,
+    },
   },
   KeycloakSignInFromPod: {
     'each type of sign-in from a loopback address': {
@@ -237,6 +312,30 @@ const cases = {
     },
   },
 };
+// The time window of each rule in minutes, and events that start the alert. The ruler reads the events some seconds
+// after the test sends them, so the first case is 90 seconds inside the window.
+const windows = {
+  KeycloakManyClientsFromOneIp: [10, 1, (minutes) => tries(clients, clients, {}, minutes)],
+  KeycloakLoginAfterFailures: [
+    15,
+    1,
+    (minutes) => tries(beforeSuccess + 1, beforeSuccess, { clientId: 'app' }, minutes),
+  ],
+  KeycloakUnapprovedCreator: [5, 1, (minutes) => [admin('CREATE', {}, minutes)]],
+  'KeycloakManyFailures/one-address': [5, 1, (minutes) => times(perIp, () => user('LOGIN_ERROR', {}, minutes))],
+  'KeycloakManyFailures/all-addresses': [5, total, (minutes) => times(total, () => user('LOGIN_ERROR', {}, minutes))],
+  'KeycloakScriptedSignup/signals': [60, 1, (minutes) => [user('REGISTER', { signupSignals: 2 }, minutes)]],
+  'KeycloakScriptedSignup/repeated': [
+    60,
+    1,
+    (minutes) => times(signups, () => user('REGISTER', { signupSignals: 1 }, minutes)),
+  ],
+  KeycloakSignInFromPod: [5, 1, (minutes) => [user('LOGIN', { clientIp: '127.0.0.1' }, minutes)]],
+};
+for (const [rule, [minutes, starts, events]] of Object.entries(windows)) {
+  cases[rule][`events almost ${minutes} minutes old`] = { events: events(minutes - 1.5), starts };
+  cases[rule][`events older than ${minutes} minutes`] = { events: events(minutes + 0.1) };
+}
 const list = Object.entries(cases).flatMap(([rule, byName]) =>
   Object.entries(byName).map(([name, details]) => ({ rule, name, ...details })),
 );
@@ -244,11 +343,11 @@ list.forEach((entry, index) => (entry.namespace = `case-${index}`));
 
 const container = `access-service-alerts-test-${process.pid}`;
 const directory = mkdtempSync(join(tmpdir(), 'access-service-alerts-'));
-const now = Date.now();
 let loki;
 let withLists;
 let withoutLists;
 let items;
+let results;
 
 async function render(name, settings, removedKey) {
   const file = join(directory, `${name}.env`);
@@ -285,7 +384,7 @@ function logLine({ event }) {
   return JSON.stringify({ level: 'info', message: prefix + JSON.stringify(record) });
 }
 
-async function push({ namespace, events }) {
+async function push({ namespace, events }, now) {
   const values = [...events]
     .sort((a, b) => b.minutes - a.minutes)
     .map((entry, index) => [String(BigInt(now - entry.minutes * 60_000) * 1_000_000n + BigInt(index)), logLine(entry)]);
@@ -298,13 +397,11 @@ async function push({ namespace, events }) {
   assert.equal(response.status, 204, await response.text());
 }
 
-async function query(expression) {
-  const response = await fetch(
-    `${loki}/loki/api/v1/query?${new URLSearchParams({ query: expression, time: `${now}000000` })}`,
-  );
+async function getJson(path) {
+  const response = await fetch(`${loki}${path}`);
   const text = await response.text();
-  assert.equal(response.status, 200, `${text}\n${expression}`);
-  return JSON.parse(text).data.result.map(({ value }) => Number(value[1]));
+  assert.equal(response.status, 200, text);
+  return JSON.parse(text).data;
 }
 
 async function waitFor(what, seconds, isReady) {
@@ -315,10 +412,32 @@ async function waitFor(what, seconds, isReady) {
   throw new Error(`Timeout: ${what}`);
 }
 
-async function startLoki() {
+// Each case has its own namespace and its own rule group.
+function writeRules() {
+  const groups = list.flatMap(({ rule, namespace, needsList }) =>
+    Object.entries(needsList ? { lists: withLists } : { lists: withLists, 'no-lists': withoutLists })
+      .filter(([, rules]) => rules[rule])
+      .map(([settings, rules]) => ({
+        name: `${namespace}/${settings}`,
+        interval: '5s',
+        rules: [JSON.parse(JSON.stringify(rules[rule]).replaceAll('adsp-dev', namespace))],
+      })),
+  );
+  // `fake` is the tenant of a Loki without authentication. Loki runs as another user, which must read the file.
+  mkdirSync(join(directory, 'rules', 'fake'), { recursive: true });
+  writeFileSync(join(directory, 'rules', 'fake', 'rules.yaml'), JSON.stringify({ groups }));
+  chmodSync(directory, 0o755);
+  return groups.length;
+}
+
+async function runRules() {
+  const groupCount = writeRules();
   await run('docker', [
-    ...['run', '-d', '--name', container, '-p', '127.0.0.1::3100', '--tmpfs', '/loki:mode=1777', 'grafana/loki:3.6.0'],
+    ...['run', '-d', '--name', container, '-p', '127.0.0.1::3100', '--tmpfs', '/loki:mode=1777'],
+    ...['-v', `${join(directory, 'rules')}:/rules:ro`, 'grafana/loki:3.6.0'],
     '-config.file=/etc/loki/local-config.yaml',
+    '-ruler.storage.type=local',
+    '-ruler.storage.local.directory=/rules',
     '-querier.max-query-series=500',
     '-validation.reject-old-samples=false',
     '-distributor.ingestion-rate-limit-mb=100',
@@ -327,43 +446,51 @@ async function startLoki() {
   const { stdout } = await run('docker', ['port', container, '3100']);
   loki = `http://127.0.0.1:${stdout.trim().split(':').pop()}`;
   await waitFor('Loki is not ready', 60, async () => (await fetch(`${loki}/ready`)).ok);
-  await Promise.all(list.map(push));
+  const now = Date.now();
+  await Promise.all(list.map((entry) => push(entry, now)));
   // Loki does not find events older than 3 hours before they are in a stored chunk.
   await fetch(`${loki}/flush`, { method: 'POST' });
   const sent = list.reduce((sum, { events }) => sum + events.length, 0);
+  const count = new URLSearchParams({
+    query: 'sum(count_over_time({kubernetes_container_name="access-service"} [25h]))',
+  });
   await waitFor('Loki does not return all events', 30, async () => {
-    const [found] = await query('sum(count_over_time({kubernetes_container_name="access-service"} [25h]))');
-    return found === sent;
+    const { result } = await getJson(`/loki/api/v1/query?${count}`);
+    return Number(result[0].value[1]) === sent;
+  });
+  const visible = Date.now();
+  await waitFor('The ruler did not run all rules', 60, async () => {
+    const { groups } = await getJson('/prometheus/api/v1/rules');
+    results = Object.fromEntries(groups.map((group) => [group.name, group.rules[0]]));
+    return groups.length === groupCount && groups.every(({ rules }) => Date.parse(rules[0].lastEvaluation) > visible);
   });
 }
 
 before(
   async () => {
-    [withLists, withoutLists] = (
-      await Promise.all([render('lists', example), render('no-lists', noLists), startLoki()])
-    ).slice(0, 2);
-    items = withLists;
-    [withLists, withoutLists] = [byName(withLists), byName(withoutLists)];
+    const [lists, noListItems] = await Promise.all([render('lists', example), render('no-lists', noLists)]);
+    items = lists;
+    [withLists, withoutLists] = [byName(lists), byName(noListItems)];
+    await runRules();
   },
-  { timeout: 120_000 },
+  { timeout: 180_000 },
 );
 after(async () => {
-  rmSync(directory, { recursive: true, force: true });
   await run('docker', ['rm', '-f', container]).catch(() => {});
+  rmSync(directory, { recursive: true, force: true });
 });
 
-const inNamespace = (rule, namespace) => rule.expr.replaceAll('adsp-dev', namespace);
 for (const { rule, name, namespace, starts, needsList } of list) {
   const title = `${rule} ${starts ? 'starts' : 'does not start'}: ${name}`;
-  const expected = starts ? [starts] : [];
-  test(title, async () => {
-    assert.ok(withLists[rule], `The rule ${rule} does not exist`);
-    assert.deepEqual(await query(inNamespace(withLists[rule], namespace)), expected);
-  });
-  if (!needsList) {
-    test(`${title}, with empty lists`, async () => {
-      assert.ok(withoutLists[rule], `The rule ${rule} does not exist`);
-      assert.deepEqual(await query(inNamespace(withoutLists[rule], namespace)), expected);
+  for (const settings of needsList ? ['lists'] : ['lists', 'no-lists']) {
+    test(settings === 'lists' ? title : `${title}, with empty lists`, () => {
+      const result = results[`${namespace}/${settings}`];
+      assert.ok(result, `The rule ${rule} does not exist`);
+      assert.equal(result.health, 'ok', result.lastError);
+      assert.deepEqual(
+        result.alerts.map(({ value }) => Number(value)),
+        starts ? [starts] : [],
+      );
     });
   }
 }
