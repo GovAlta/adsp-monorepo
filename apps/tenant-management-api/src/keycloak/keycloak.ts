@@ -15,6 +15,7 @@ import {
   ADSP_CLI_CI_CLIENT_SCOPE_MAPPINGS,
   ADSP_CLI_CLIENT_SCOPE_MAPPINGS,
   ADSP_MCP_CLIENT_ID,
+  KC_ADMIN_API_CLIENT_SCOPE_NAME,
   createAdspCliAdminClientScopeConfig,
   createAdspCliCiClientConfig,
   createAdspCliPublicClientConfig,
@@ -273,6 +274,31 @@ export class KeycloakRealmServiceImpl implements RealmService {
 
     this.logger.debug(
       `Granted manage-clients/manage-users scope mapping to '${ADSP_CLI_ADMIN_CLIENT_SCOPE_NAME}' client scope.`,
+      LOG_CONTEXT,
+    );
+  }
+
+  /**
+   * Adds the kc-admin-api client scope to the tenant webapp client as a default scope, so the user's token passes the
+   * audience check of Keycloak 26.8.2 and later on Admin REST API calls.
+   *
+   * The assignment is imperative, because declaring defaultClientScopes on the client representation suppresses the
+   * realm's default scope assignment (see createAdspCliAdminScope). Older Keycloak versions have no such scope, and
+   * need nothing.
+   */
+  private async grantKcAdminApiScope(client: KeycloakAdminClient, realm: string, webappClientId: string) {
+    const scope = await client.clientScopes.findOneByName({ realm, name: KC_ADMIN_API_CLIENT_SCOPE_NAME });
+    if (!scope) {
+      this.logger.info(
+        `Realm '${realm}' has no '${KC_ADMIN_API_CLIENT_SCOPE_NAME}' client scope; skipping its assignment.`,
+        LOG_CONTEXT,
+      );
+      return;
+    }
+
+    await client.clients.addDefaultClientScope({ realm, id: webappClientId, clientScopeId: scope.id });
+    this.logger.debug(
+      `Assigned '${KC_ADMIN_API_CLIENT_SCOPE_NAME}' client scope to the tenant webapp client of realm '${realm}'.`,
       LOG_CONTEXT,
     );
   }
@@ -743,6 +769,10 @@ export class KeycloakRealmServiceImpl implements RealmService {
     await step('create rotation notice scope', () => this.createRotationNoticeScope(realm));
     await step('create membership scope', () => this.createMembershipScope(realm));
     await step('create workspace registrar scope', () => this.createWorkspaceRegistrarScope(realm));
+
+    await step(`grant ${KC_ADMIN_API_CLIENT_SCOPE_NAME} scope to the tenant webapp client`, () =>
+      this.grantKcAdminApiScope(client, realm, publicClientConfig.id),
+    );
 
     await step('validate realm', () => this.validateRealmCreation(client, realm));
   }

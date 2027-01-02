@@ -95,6 +95,8 @@ Each tenant has its own Keycloak realm, which signs the access tokens of the ten
 
 The `tenant-admin` role is a composite role. In a new realm it includes the client roles that platform services register as part of it, and the `tenant-metrics-viewer` role of the bearer-only `urn:ads:platform:tenant-metrics-gateway` client, which allows viewing the tenant's usage metrics. A role registered later only reaches realms created after it, so add it to the existing realms with the script below.
 
+New realms also get `kc-admin-api` as a **Default** scope on the `urn:ads:platform:tenant-admin-app` client when they are created, so the tenant owner's token can call the Admin REST API from the Access page.
+
 #### Add a tenant-admin role to existing realms
 
 `tools/keycloak/backfill-tenant-admin-role.mjs` adds a service's bearer-only client, a client role, and the role's entry in `tenant-admin` to each tenant realm, where they are missing. It never changes or removes existing clients or roles, so it's safe to re-run.

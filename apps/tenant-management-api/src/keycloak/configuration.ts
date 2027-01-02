@@ -35,6 +35,12 @@ export const createPlatformServiceConfig = (
   };
 };
 
+/**
+ * Keycloak 26.8.2 and later reject Admin REST API calls with a 401 when the token lacks the audience this client scope
+ * adds. The tenant webapp calls the admin API with the signed-in user's token, so its client needs the scope.
+ */
+export const KC_ADMIN_API_CLIENT_SCOPE_NAME = 'kc-admin-api';
+
 export const createWebappClientConfig = (id: string): ClientRepresentation => {
   const config: ClientRepresentation = {
     id,
