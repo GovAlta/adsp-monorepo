@@ -1056,6 +1056,22 @@ objects:
               - names: ['event-service-rabbitmq']
                 type: A
                 port: 15692
+
+          # Keycloak event counters. Its other metrics are about 8,000 cache series for each pod, so keep only this one.
+          - job_name: keycloak
+            metrics_path: /auth/metrics
+            sample_limit: 20000
+            dns_sd_configs:
+              - names: ['access-service-discovery']
+                type: A
+                port: 9000
+            relabel_configs:
+              - target_label: namespace
+                replacement: ${NAMESPACE}
+            metric_relabel_configs:
+              - source_labels: [__name__]
+                regex: keycloak_user_events_total
+                action: keep
       audit-alerts.yml: |
         groups:
           - name: audit-durability

@@ -755,6 +755,7 @@ overwritten. Export and commit when you are happy with a change.
 | `adsp-service-telemetry.json` | What are a service's HTTP traffic, databases, message consumers and background jobs doing, and what span volume does it emit? HTTP by tenant, MongoDB, PostgreSQL, Redis, RabbitMQ handler/publish spans, SDK job runs and Tempo drill-down. |
 | `adsp-event-bus-rabbitmq.json` | Is the event bus about to block, and are domain events flowing without loss? Broker-side view. |
 | `adsp-workload-health.json` | Are pods running, restarting or short of replicas, and what CPU, memory and network do they use? From `Cluster Prometheus`, so it covers every workload in the namespace, not only SDK services. |
+| `keycloak-security.json` | How many Keycloak sign-ins, sign-ups and token refreshes fail in each realm, and which addresses, clients and people cause them? |
 
 `adsp-event-bus-rabbitmq.json` covers only per-node aggregates, because
 `prometheus.return_per_object_metrics` is deliberately off -- per-object series scale with
@@ -770,6 +771,13 @@ per workload: pods are mapped to their Deployment through `kube_pod_owner` and
 otherwise to their direct owner (a StatefulSet, for example), so no pod is dropped. The Deployment
 filter lists Deployments only, so DeploymentConfigs and StatefulSets appear in the panel only under
 All.
+
+`keycloak-security.json` has two sources. The first row reads the event counters of Keycloak from
+Prometheus, through the scrape job `keycloak`. The other rows read the `SECURITY_EVENT` lines of
+`access-service` from Loki, so they need the `Application Logs` datasource. Only dev has it, because only
+dev sets `GRAFANA_LOKI_SERVICE`. In UAT and Prod those rows show an error, and the first row still works.
+A counter starts when its first event occurs. Thus the trend queries also count a series that is new in
+the time window, because `increase()` alone does not count the first event of a series.
 
 ### Conventions
 
