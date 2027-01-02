@@ -127,11 +127,6 @@ export const environment = envalid.cleanEnv(
     // Alberta time (America/Edmonton). Set per environment in OpenShift: every 15 minutes in dev, every 2 hours in uat,
     // midnight in prod.
     REALM_PERMISSIONS_MONITOR_SCHEDULE: envalid.str({ default: '0 0 * * *' }),
-    // Master client with "Full scope allowed" off that reads each realm through its per-realm view-users, view-clients
-    // and view-realm scope. Without a secret the job isn't scheduled.
-    REALM_PERMISSIONS_MONITOR_CLIENT_ID: envalid.str({ default: 'tenant-realm-permissions-monitor' }),
-    REALM_PERMISSIONS_MONITOR_CLIENT_SECRET: envalid.str({ default: '' }),
-    REALM_PERMISSIONS_MONITOR_SCOPE_PREFIX: envalid.str({ default: 'realm-permissions-monitor-' }),
     // Realm of the tenant (the platform tenant) that stores the reports. Empty means reports are not stored.
     REALM_PERMISSIONS_REPORT_TENANT_REALM: envalid.str({ default: '' }),
   },

@@ -6,7 +6,6 @@ import {
   createRealmSecurityConfig,
   createTenantRealmAdminScopes,
   MEMBERSHIP_READER_REALM_ROLES,
-  REALM_PERMISSIONS_MONITOR_REALM_ROLES,
   WORKSPACE_REGISTRAR_REALM_ROLES,
 } from './configuration';
 
@@ -113,12 +112,6 @@ describe('configuration', () => {
     });
   });
 
-  describe('REALM_PERMISSIONS_MONITOR_REALM_ROLES', () => {
-    it('matches the realm-permissions-monitor preset of setup-realm-scopes.mjs', () => {
-      expect(presetRoles('realm-permissions-monitor')).toEqual(REALM_PERMISSIONS_MONITOR_REALM_ROLES);
-    });
-  });
-
   describe('createTenantRealmAdminScopes', () => {
     const realmScope = {
       name: 'realm-abc-all',
@@ -136,8 +129,15 @@ describe('configuration', () => {
       );
     });
 
-    it('lists every predefined scope of a realm', () => {
-      expect(createAllTenantRealmAdminScopes('abc', 'tenant-realm-admin')).toEqual([realmScope]);
+    it('lists every predefined scope of a realm, so deleting the realm removes them all', () => {
+      expect(createAllTenantRealmAdminScopes('abc', 'tenant-realm-admin')).toEqual([
+        realmScope,
+        {
+          name: 'realm-abc-view',
+          attachTo: 'tenant-realm-admin',
+          clientRoles: [{ client: 'abc-realm', roles: ['view-users', 'view-clients', 'view-realm'] }],
+        },
+      ]);
     });
   });
 

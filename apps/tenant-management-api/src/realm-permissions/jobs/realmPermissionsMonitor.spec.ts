@@ -371,7 +371,8 @@ describe('realm permissions monitor job', () => {
       getFileServiceUrl,
       reportTenantRealm: 'platform-realm',
       cron: '0 0 * * *',
-      keycloak: { rootUrl: 'https://access.test', clientId: 'monitor', clientSecret: 'secret', scopePrefix: 'rpm-' },
+      keycloakRootUrl: 'https://access.test',
+      getToken: async () => 'token',
     };
 
     it('schedules the job in the America/Edmonton time zone', () => {
@@ -388,14 +389,6 @@ describe('realm permissions monitor job', () => {
       expect(() => scheduleRealmPermissionsMonitorJob({ ...props, cron: 'not a cron' })).toThrow(
         'Invalid realm permissions monitor schedule: not a cron',
       );
-    });
-
-    it('does not schedule the job when the monitor client has no secret', () => {
-      const job = scheduleRealmPermissionsMonitorJob({ ...props, keycloak: { ...props.keycloak, clientSecret: '' } });
-
-      expect(job).toBeNull();
-      expect(scheduleJob).not.toHaveBeenCalled();
-      expect(messages('warn')[0]).toContain('REALM_PERMISSIONS_MONITOR_CLIENT_SECRET is not set');
     });
   });
 });

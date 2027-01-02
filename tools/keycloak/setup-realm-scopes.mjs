@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Creates the per-realm client scopes of tenant-management-api's master realm service accounts that work one realm at a
-// time: the tenant membership reader (CS-5975), the unified workspace registrar (CS-6046) and the realm permissions
-// monitor.
+// time: the tenant membership reader (CS-5975) and the unified workspace registrar (CS-6046).
 //
 // Each service account holds the master `admin` role with "Full scope allowed" turned off. It asks for the scopes of the
 // realms it works on (`<prefix><realm>`), and each scope holds only the preset's roles on the realm's `<realm>-realm`
@@ -17,8 +16,8 @@ import { pathToFileURL, URLSearchParams } from 'node:url';
 
 export const MASTER_REALM = 'master';
 const DEFAULT_EXCLUDED = ['master', 'core'];
-// Roles duplicated from MEMBERSHIP_READER_REALM_ROLES, WORKSPACE_REGISTRAR_REALM_ROLES and
-// REALM_PERMISSIONS_MONITOR_REALM_ROLES in apps/tenant-management-api/src/keycloak/configuration.ts.
+// Roles duplicated from MEMBERSHIP_READER_REALM_ROLES and WORKSPACE_REGISTRAR_REALM_ROLES in
+// apps/tenant-management-api/src/keycloak/configuration.ts.
 export const PRESETS = {
   'membership-reader': {
     scopeClientId: 'tenant-membership-reader',
@@ -31,13 +30,6 @@ export const PRESETS = {
     scopePrefix: 'unified-workspace-registrar-',
     roles: ['manage-clients'],
     excluded: DEFAULT_EXCLUDED,
-  },
-  // The monitor also reviews the core realm, so only master is skipped.
-  'realm-permissions-monitor': {
-    scopeClientId: 'tenant-realm-permissions-monitor',
-    scopePrefix: 'realm-permissions-monitor-',
-    roles: ['view-users', 'view-clients', 'view-realm'],
-    excluded: [MASTER_REALM],
   },
   // One-off client for tools/keycloak/backfill-realm-security.mjs (CS-6175). Not used by tenant-management-api, so new
   // realms don't get its scope. Delete the client and its scopes once the backfill is done.

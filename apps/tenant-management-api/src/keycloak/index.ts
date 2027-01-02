@@ -11,6 +11,7 @@ import { KeycloakRealmServiceImpl, TenantAdminScope } from './keycloak';
 import { createMembershipReader } from './membership';
 import { createScopedClientFactory, createScopeManager } from './realm-scope';
 import { createInitialAccessTokenFactory } from './registrar';
+import { REALM_VIEW_SCOPE } from './tenant-realm-admin-scopes';
 
 interface Options {
   baseUrl?: string;
@@ -102,7 +103,6 @@ interface RealmServiceProps {
   noticeJob?: { clientId: string; scopePrefix: string; scopeAdminClientId?: string; scopeAdminClientSecret?: string };
   membershipReader?: { clientId: string; scopePrefix: string };
   workspaceRegistrar?: { clientId: string; scopePrefix: string };
-  realmPermissionsMonitor?: { clientId: string; scopePrefix: string };
   // Tenant realm admin tokens per realm; off, every token carries all the roles of the client.
   realmAdminScoped?: boolean;
 }
@@ -123,13 +123,21 @@ function createTenantAdminScope(logger: Logger): TenantAdminScope {
   };
 }
 
+/**
+ * Tokens of the tenant realm admin that carry only one realm's `realm-<realm>-view` scope: view-users, view-clients and
+ * view-realm of that realm. A missing scope is created on the first sign-in that Keycloak rejects with invalid_scope.
+ */
+export function createTenantRealmViewTokens(logger: Logger): (realm: string) => Promise<string> {
+  const { clients, definitionsFor } = createTenantAdminScope(logger);
+  return async (realm) => (await clients.withScopes(...definitionsFor([REALM_VIEW_SCOPE], realm))).accessToken;
+}
+
 export function createKeycloakRealmService({
   logger,
   KEYCLOAK_ROOT_URL,
   noticeJob,
   membershipReader,
   workspaceRegistrar,
-  realmPermissionsMonitor,
   realmAdminScoped,
 }: RealmServiceProps): RealmService {
   const { scopeAdminClientId, scopeAdminClientSecret, ...job } = noticeJob ?? {};
@@ -150,6 +158,5 @@ export function createKeycloakRealmService({
     membershipReader && { ...membershipReader, createAdminClient: createScopeAdminClient },
     workspaceRegistrar && { ...workspaceRegistrar, createAdminClient: createScopeAdminClient },
     realmAdminScoped ? createTenantAdminScope(logger) : undefined,
-    realmPermissionsMonitor && { ...realmPermissionsMonitor, createAdminClient: createScopeAdminClient },
   );
 }

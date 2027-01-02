@@ -95,6 +95,8 @@ Each tenant has its own Keycloak realm, which signs the access tokens of the ten
 
 The `tenant-admin` role is a composite role. In a new realm it includes the client roles that platform services register as part of it, and the `tenant-metrics-viewer` role of the bearer-only `urn:ads:platform:tenant-metrics-gateway` client, which allows viewing the tenant's usage metrics. A role registered later only reaches realms created after it, so add it to the existing realms with the script below.
 
+New realms also get `kc-admin-api` as a **Default** scope on the `urn:ads:platform:tenant-admin-app` client when they are created, so the tenant owner's token can call the Admin REST API from the Access page.
+
 #### Add a tenant-admin role to existing realms
 
 `tools/keycloak/backfill-tenant-admin-role.mjs` adds a service's bearer-only client, a client role, and the role's entry in `tenant-admin` to each tenant realm, where they are missing. It never changes or removes existing clients or roles, so it's safe to re-run.
@@ -119,7 +121,7 @@ A new realm is created with user and admin event logging on, event retention of 
 
 `tools/keycloak/backfill-realm-security.mjs` brings existing tenant realms to the same baseline. It turns on user and admin events, raises event retention only when it is set below 90 days (unset retention is left alone), and turns on brute-force protection with the defaults above only where it is off. Realms that already have brute-force protection keep their thresholds. It is a dry run unless `--apply` is given, so it's safe to repeat.
 
-1. **Set up a client.** Use `realm-security-backfill` with `tools/keycloak/setup-realm-scopes.mjs` (see [Realm permissions monitor](#realm-permissions-monitor) for the flow): a `master` realm client `tenant-realm-security-backfill`, with `kc-admin-api` as a default scope, and one `realm-security-backfill-<realm>` scope per tenant realm holding `view-realm`, `manage-realm` and `view-clients`. Delete the client and scopes once the backfill is done.
+1. **Set up a client.** Use `realm-security-backfill` with `tools/keycloak/setup-realm-scopes.mjs` (run it with `--help` for the one-time client setup, then as a dry run before `--apply`): a `master` realm client `tenant-realm-security-backfill`, with `kc-admin-api` as a default scope, and one `realm-security-backfill-<realm>` scope per tenant realm holding `view-realm`, `manage-realm` and `view-clients`. Delete the client and scopes once the backfill is done.
 2. **Dry run.** Set `KEYCLOAK_ADMIN_CLIENT_SECRET` and run:
 
    ```bash
@@ -191,20 +193,13 @@ An invalid configuration is logged as an error and the defaults are used.
 
 #### Set up the monitor
 
-The job runs in the job deployment when `REALM_PERMISSIONS_MONITOR_ENABLED` is `true`, on `REALM_PERMISSIONS_MONITOR_SCHEDULE` in Alberta time. The `managed` template sets it on the job deployment: midnight (`0 0 * * *`) by default, which is prod, every 15 minutes in dev and every 2 hours in uat (`.openshift/environments/<env>/tenant-management-api.env`). It isn't scheduled without `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
+The job runs in the job deployment when `REALM_PERMISSIONS_MONITOR_ENABLED` is `true`, on `REALM_PERMISSIONS_MONITOR_SCHEDULE` in Alberta time. The `managed` template sets it on the job deployment: midnight (`0 0 * * *`) by default, which is prod, every 15 minutes in dev and every 2 hours in uat (`.openshift/environments/<env>/tenant-management-api.env`).
 
-1. In the `master` realm, create the confidential client `tenant-realm-permissions-monitor` (`REALM_PERMISSIONS_MONITOR_CLIENT_ID`) with a service account. Turn **Full scope allowed** off and assign its service account the `admin` realm role. Add the `kc-admin-api` client scope as a **Default** scope (required by Keycloak 26.8.2 and later, otherwise the Admin REST API returns 401). Set its secret as `REALM_PERMISSIONS_MONITOR_CLIENT_SECRET`.
-   New realms also get `kc-admin-api` as a **Default** scope on the `urn:ads:platform:tenant-admin-app` client when they are created, so the tenant owner's token can call the Admin REST API from the Access page.
-2. Create its per-realm scopes, each holding `view-users`, `view-clients` and `view-realm` of one realm. New realms get theirs when they are created. For existing realms and `core`, run a dry run, then add `--apply`:
+It signs in as the tenant realm admin (`KEYCLOAK_TENANT_REALM_ADMIN_CLIENT_ID`), the same client that provisions realms, so it has no client of its own. Each realm is read with a token that asks only for that realm's `realm-<realm>-view` scope in master, which holds `view-users`, `view-clients` and `view-realm` of the realm's `<realm>-realm` client. The token stays small however many realms exist. A missing scope is created the first time Keycloak rejects it as `invalid_scope`, through the `tenant-realm-admin-setup` scope, and it's deleted with the realm.
 
-   ```bash
-   node tools/keycloak/setup-realm-scopes.mjs --preset realm-permissions-monitor --url <keycloak-root-url> \
-     --client-id tenant-client-secret-rotation-scope-admin
-   ```
-
-   A realm without its scope is reported as failed with `invalid_scope`.
-3. Set `REALM_PERMISSIONS_REPORT_TENANT_REALM` to the realm of the platform tenant, and assign `realm-permissions-report-reader` to the people who review the reports in `core`. The tenant service account needs its own `platform-service` role to upload the reports.
-4. Enable the job in one environment and review the first report. Add legitimate service accounts to `allowedServiceAccounts` before enabling it where alerts page someone.
+1. Make sure the tenant realm admin's `tenant-realm-admin-setup` scope is set up, as it is where `KEYCLOAK_TENANT_REALM_ADMIN_SCOPED_ENABLED` is `true`, and that the client has the `kc-admin-api` client scope as a **Default** scope (required by Keycloak 26.8.2 and later, otherwise the Admin REST API returns 401). A realm whose scope can't be created is reported as failed at the `sign-in` step.
+2. Set `REALM_PERMISSIONS_REPORT_TENANT_REALM` to the realm of the platform tenant, and assign `realm-permissions-report-reader` to the people who review the reports in `core`. The tenant service account needs its own `platform-service` role to upload the reports.
+3. Enable the job in one environment and review the first report. Add legitimate service accounts to `allowedServiceAccounts` before enabling it where alerts page someone.
 
 ## Events
 
