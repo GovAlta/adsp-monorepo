@@ -11,15 +11,16 @@ const wholeNumber = (maximum) => (value) =>
     ? value
     : reject(`must be a whole number from 1 to ${maximum}`);
 
-// LogQL compares a pattern with the full value. Thus ^$ matches no address and no client ID, and an empty text
-// would be an empty pattern.
+// The rules remove the events that match a list. An event can have no client ID, so the pattern of an empty list must
+// not match an empty text.
+const MATCHES_NOTHING = '[^\\s\\S]';
 const list = (isValid, reason) => (value, hidden) => {
   const items = value
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
   if (!items.every(isValid)) reject(reason);
-  if (items.length === 0) return '^$';
+  if (items.length === 0) return MATCHES_NOTHING;
   const pattern = `(${items.map((item) => item.replaceAll('.', '[.]')).join('|')})`;
   hidden.push(...items, pattern);
   return pattern;

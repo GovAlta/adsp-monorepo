@@ -1,0 +1,503 @@
+# Keycloak security alerts. The queries read the SECURITY_EVENT lines of access-service. The fields are in
+# docs/operations/security-event-log.md of the access-service repository.
+# This repository is public. Do not write a threshold, an address or a client ID here. Each parameter without a value
+# comes from the ConfigMap access-service-alert-settings. See "Keycloak alert settings" in README.md.
+# The alert text shows a count and a link. It must not show an address or a user ID.
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: access-service-security-alerts
+  annotations:
+    description: Loki alerts for attacks on Keycloak.
+parameters:
+  - name: NAMESPACE
+    description: Target namespace, e.g. adsp-dev.
+    required: true
+  - name: CONSOLE_URL
+    value: https://console-openshift-console.apps.aro-01.int.gov.ab.ca
+  - name: MANY_CLIENTS_SEVERITY
+    description: info or warning, for KeycloakManyClientsFromOneIp.
+    required: true
+  - name: LOGIN_AFTER_FAILURES_SEVERITY
+    description: info or warning, for KeycloakLoginAfterFailures.
+    required: true
+  - name: UNAPPROVED_CREATOR_SEVERITY
+    description: info or warning, for KeycloakUnapprovedCreator.
+    required: true
+  - name: NEW_ACCOUNT_SECOND_IP_SEVERITY
+    description: info or warning, for KeycloakNewAccountSecondIp.
+    required: true
+  - name: MANY_FAILURES_SEVERITY
+    description: info or warning, for KeycloakManyFailures.
+    required: true
+  - name: SCRIPTED_SIGNUP_SEVERITY
+    description: info or warning, for KeycloakScriptedSignup.
+    required: true
+  - name: SIGN_IN_FROM_POD_SEVERITY
+    description: info or warning, for KeycloakSignInFromPod.
+    required: true
+  - name: MANY_CLIENTS_MIN_CLIENTS
+    description: Different clients from one address in 10 minutes.
+    required: true
+  - name: MANY_CLIENTS_MIN_FAILED
+    description: How many of those clients had a failure.
+    required: true
+  - name: LOGIN_AFTER_FAILURES_MIN_FAILURES
+    description: Failures in 15 minutes before a success starts the alert.
+    required: true
+  - name: NEW_ACCOUNT_MAX_AGE_HOURS
+    description: An account is new below this age.
+    required: true
+  - name: MANY_FAILURES_PER_IP
+    description: Failures from one address in 5 minutes.
+    required: true
+  - name: MANY_FAILURES_TOTAL
+    description: Failures from all addresses in 5 minutes.
+    required: true
+  - name: SCRIPTED_SIGNUP_MIN_PER_IP
+    description: Sign-ups from one address in 1 hour.
+    required: true
+  - name: EXCLUDED_IPS
+    description: Pattern of known addresses.
+    required: true
+  - name: APPROVED_CREATORS
+    description: Pattern of the client IDs that can create users, clients and roles.
+    required: true
+  - name: NOISY_REFRESH_CLIENTS
+    description: Pattern of the client IDs whose failed refreshes do not count.
+    required: true
+objects:
+  - apiVersion: loki.grafana.com/v1
+    kind: AlertingRule
+    metadata:
+      name: access-service-security-alerts
+      namespace: ${NAMESPACE}
+      labels:
+        # LokiStack only loads AlertingRules carrying this label.
+        loki.grafana.com/rules: 'true'
+    spec:
+      tenantID: application
+      groups:
+        - name: access-service-security
+          interval: 1m
+          rules:
+            # Count a client ID once for each realm. Successful sign-ins of people do not count, because one
+            # office can share an address.
+            - alert: KeycloakManyClientsFromOneIp
+              expr: |
+                count(
+                  count by (ip) (
+                    sum by (ip, realm, client) (
+                      count_over_time(
+                        {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                          |= `SECURITY_EVENT`
+                          | json app_message="message"
+                          | line_format `{{.app_message}}`
+                          | pattern `<_>SECURITY_EVENT <event>`
+                          | line_format `{{.event}}`
+                          | json type="type", ip="clientIp", client="clientId", realm="realmName"
+                          | __error__=""
+                          | type=~`CLIENT_LOGIN|CLIENT_LOGIN_ERROR|LOGIN_ERROR`
+                          | ip!~`${EXCLUDED_IPS}`
+                          [10m]
+                      )
+                    )
+                  ) >= ${MANY_CLIENTS_MIN_CLIENTS}
+                  and
+                  count by (ip) (
+                    sum by (ip, realm, client) (
+                      count_over_time(
+                        {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                          |= `SECURITY_EVENT`
+                          | json app_message="message"
+                          | line_format `{{.app_message}}`
+                          | pattern `<_>SECURITY_EVENT <event>`
+                          | line_format `{{.event}}`
+                          | json type="type", ip="clientIp", client="clientId", realm="realmName"
+                          | __error__=""
+                          | type=~`CLIENT_LOGIN|CLIENT_LOGIN_ERROR|LOGIN_ERROR`
+                          | ip!~`${EXCLUDED_IPS}`
+                          | type=~`.+_ERROR`
+                          [10m]
+                      )
+                    )
+                  ) >= ${MANY_CLIENTS_MIN_FAILED}
+                )
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${MANY_CLIENTS_SEVERITY}
+              annotations:
+                summary: One address tries many Keycloak clients
+                description: >-
+                  {{ $value }} address(es) used many different clients in 10 minutes, and several of the
+                  logins failed.
+                impact: >-
+                  An attacker who finds a working client can get tokens for the services that trust it.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+            # The query does not prove the order of the events. The runbook tells the reader to check it.
+            - alert: KeycloakLoginAfterFailures
+              expr: |
+                count(
+                  sum by (ip, realm, client) (
+                    count_over_time(
+                      {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                        |= `SECURITY_EVENT`
+                        | json app_message="message"
+                        | line_format `{{.app_message}}`
+                        | pattern `<_>SECURITY_EVENT <event>`
+                        | line_format `{{.event}}`
+                        | json type="type", ip="clientIp", client="clientId", realm="realmName"
+                        | __error__=""
+                        | type=~`CLIENT_LOGIN_ERROR`
+                        | ip!~`${EXCLUDED_IPS}`
+                        [15m]
+                    )
+                  ) >= ${LOGIN_AFTER_FAILURES_MIN_FAILURES}
+                  and
+                  sum by (ip, realm, client) (
+                    count_over_time(
+                      {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                        |= `SECURITY_EVENT`
+                        | json app_message="message"
+                        | line_format `{{.app_message}}`
+                        | pattern `<_>SECURITY_EVENT <event>`
+                        | line_format `{{.event}}`
+                        | json type="type", ip="clientIp", client="clientId", realm="realmName"
+                        | __error__=""
+                        | type=~`CLIENT_LOGIN`
+                        | ip!~`${EXCLUDED_IPS}`
+                        [15m]
+                    )
+                  ) >= 1
+                )
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${LOGIN_AFTER_FAILURES_SEVERITY}
+              annotations:
+                summary: A Keycloak client login succeeded after failures
+                description: >-
+                  {{ $value }} client(s) had repeated failures and a success from the same address in 15
+                  minutes.
+                impact: >-
+                  A person who guessed a client secret can use all permissions of that client.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+            # EXCLUDED_IPS applies only to self-registration. A stolen service account can be used from a known
+            # address.
+            - alert: KeycloakUnapprovedCreator
+              expr: |
+                sum (
+                  count_over_time(
+                    {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                      |= `SECURITY_EVENT`
+                      | json app_message="message"
+                      | line_format `{{.app_message}}`
+                      | pattern `<_>SECURITY_EVENT <event>`
+                      | line_format `{{.event}}`
+                      | json type="type", ip="clientIp", client="clientId", kind="kind", actor="actorType", resource="resourceType"
+                      | __error__=""
+                      | type=~`CREATE|CLIENT_REGISTER`
+                      | (type="CLIENT_REGISTER" and ip!~`${EXCLUDED_IPS}`)
+                        or (kind="admin" and actor="service-account" and resource=~`USER|CLIENT|REALM_ROLE|CLIENT_ROLE`
+                          and client!~`${APPROVED_CREATORS}`)
+                      [5m]
+                  )
+                ) >= 1
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${UNAPPROVED_CREATOR_SEVERITY}
+              annotations:
+                summary: An unapproved client created a user, client or role
+                description: >-
+                  {{ $value }} object(s) in 5 minutes came from a service account that is not approved, or
+                  from self-registration.
+                impact: >-
+                  A new user, client or role can give an attacker access that stays after the first account is
+                  closed.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+            # Loki stops this query above 500 addresses. The next rule then starts.
+            - alert: KeycloakManyFailures
+              expr: |
+                count(
+                  sum by (ip) (
+                    count_over_time(
+                      {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                        |= `SECURITY_EVENT`
+                        | json app_message="message"
+                        | line_format `{{.app_message}}`
+                        | pattern `<_>SECURITY_EVENT <event>`
+                        | line_format `{{.event}}`
+                        | json type="type", ip="clientIp", client="clientId"
+                        | __error__=""
+                        | type=~`LOGIN_ERROR|CLIENT_LOGIN_ERROR|REFRESH_TOKEN_ERROR`
+                        | ip!~`${EXCLUDED_IPS}`
+                        | type!="REFRESH_TOKEN_ERROR" or client!~`${NOISY_REFRESH_CLIENTS}`
+                        [5m]
+                    )
+                  ) >= ${MANY_FAILURES_PER_IP}
+                )
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${MANY_FAILURES_SEVERITY}
+                check: one-address
+              annotations:
+                summary: Many Keycloak logins or refreshes fail
+                description: >-
+                  {{ $value }} address(es) each caused many failures in 5 minutes.
+                impact: >-
+                  An attacker can guess a password or a client secret, and Keycloak can become slow for all
+                  users.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+            - alert: KeycloakManyFailures
+              expr: |
+                sum (
+                  count_over_time(
+                    {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                      |= `SECURITY_EVENT`
+                      | json app_message="message"
+                      | line_format `{{.app_message}}`
+                      | pattern `<_>SECURITY_EVENT <event>`
+                      | line_format `{{.event}}`
+                      | json type="type", ip="clientIp", client="clientId"
+                      | __error__=""
+                      | type=~`LOGIN_ERROR|CLIENT_LOGIN_ERROR|REFRESH_TOKEN_ERROR`
+                      | ip!~`${EXCLUDED_IPS}`
+                      | type!="REFRESH_TOKEN_ERROR" or client!~`${NOISY_REFRESH_CLIENTS}`
+                      [5m]
+                  )
+                ) >= ${MANY_FAILURES_TOTAL}
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${MANY_FAILURES_SEVERITY}
+                check: all-addresses
+              annotations:
+                summary: Many Keycloak logins or refreshes fail
+                description: >-
+                  {{ $value }} failures from all addresses together in 5 minutes.
+                impact: >-
+                  An attacker can guess a password or a client secret, and Keycloak can become slow for all
+                  users.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+            - alert: KeycloakScriptedSignup
+              expr: |
+                sum (
+                  count_over_time(
+                    {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                      |= `SECURITY_EVENT`
+                      |= `signupSignals`
+                      | json app_message="message"
+                      | line_format `{{.app_message}}`
+                      | pattern `<_>SECURITY_EVENT <event>`
+                      | line_format `{{.event}}`
+                      | json type="type", ip="clientIp", signals="signupSignals"
+                      | __error__=""
+                      | type=~`REGISTER`
+                      | ip!~`${EXCLUDED_IPS}`
+                      | signals>=2
+                      [1h]
+                  )
+                ) >= 1
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${SCRIPTED_SIGNUP_SEVERITY}
+                check: signals
+              annotations:
+                summary: A Keycloak sign-up looks scripted
+                description: >-
+                  {{ $value }} sign-up(s) in 1 hour look scripted.
+                impact: >-
+                  An attacker can use false accounts to reach the services that accept self-registered users.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+            - alert: KeycloakScriptedSignup
+              expr: |
+                count(
+                  sum by (ip) (
+                    count_over_time(
+                      {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                        |= `SECURITY_EVENT`
+                        |= `signupSignals`
+                        | json app_message="message"
+                        | line_format `{{.app_message}}`
+                        | pattern `<_>SECURITY_EVENT <event>`
+                        | line_format `{{.event}}`
+                        | json type="type", ip="clientIp", signals="signupSignals"
+                        | __error__=""
+                        | type=~`REGISTER`
+                        | ip!~`${EXCLUDED_IPS}`
+                        | signals>=1
+                        [1h]
+                    )
+                  ) >= 1
+                  and
+                  sum by (ip) (
+                    count_over_time(
+                      {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                        |= `SECURITY_EVENT`
+                        |= `signupSignals`
+                        | json app_message="message"
+                        | line_format `{{.app_message}}`
+                        | pattern `<_>SECURITY_EVENT <event>`
+                        | line_format `{{.event}}`
+                        | json type="type", ip="clientIp", signals="signupSignals"
+                        | __error__=""
+                        | type=~`REGISTER`
+                        | ip!~`${EXCLUDED_IPS}`
+                        [1h]
+                    )
+                  ) >= ${SCRIPTED_SIGNUP_MIN_PER_IP}
+                )
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${SCRIPTED_SIGNUP_SEVERITY}
+                check: repeated
+              annotations:
+                summary: A Keycloak sign-up looks scripted
+                description: >-
+                  {{ $value }} address(es) made repeated sign-ups in 1 hour.
+                impact: >-
+                  An attacker can use false accounts to reach the services that accept self-registered users.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+            # EXCLUDED_IPS does not apply, so that nobody can turn this alert off with a loopback address in that
+            # list.
+            - alert: KeycloakSignInFromPod
+              expr: |
+                sum (
+                  count_over_time(
+                    {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                      |= `SECURITY_EVENT`
+                      | json app_message="message"
+                      | line_format `{{.app_message}}`
+                      | pattern `<_>SECURITY_EVENT <event>`
+                      | line_format `{{.event}}`
+                      | json type="type", ip="clientIp"
+                      | __error__=""
+                      | type=~`LOGIN|LOGIN_ERROR|CLIENT_LOGIN|CLIENT_LOGIN_ERROR`
+                      | ip=~`127[.].+|::1|0:0:0:0:0:0:0:1`
+                      [5m]
+                  )
+                ) >= 1
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${SIGN_IN_FROM_POD_SEVERITY}
+              annotations:
+                summary: A sign-in to Keycloak came from inside a pod
+                description: >-
+                  {{ $value }} sign-in(s) or failed sign-in(s) in 5 minutes came from a loopback address.
+                impact: >-
+                  A person or program in a Keycloak pod can skip the proxy and change all realms.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook
+        # This rule reads 24 hours of logs, so it has its own group with a longer interval.
+        - name: access-service-new-accounts
+          interval: 5m
+          rules:
+            # The second part stops a repeat of the alert for 24 hours. Do not make its range 1 hour or less. Loki
+            # then does not split the 24 hours, and it stops the query above 500 new users in one day. All IPv6
+            # addresses of one /64 count as one address.
+            - alert: KeycloakNewAccountSecondIp
+              expr: |
+                count(
+                  count by (user) (
+                    sum by (user, ip) (
+                      count_over_time(
+                        {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                          |= `SECURITY_EVENT`
+                          |= `accountAgeHours`
+                          | json app_message="message"
+                          | line_format `{{.app_message}}`
+                          | pattern `<_>SECURITY_EVENT <event>`
+                          | line_format `{{.event}}`
+                          | json type="type", ip="clientIp", user="userId", public="publicClient", age="accountAgeHours"
+                          | __error__=""
+                          | type=~`LOGIN|CODE_TO_TOKEN|REFRESH_TOKEN`
+                          | ip!~`${EXCLUDED_IPS}`
+                          | age<${NEW_ACCOUNT_MAX_AGE_HOURS}
+                          | type="LOGIN" or public="true"
+                          | label_format ip=`{{ regexReplaceAll "^((?:[0-9A-Fa-f]+:){4}).*" .ip "$1" }}`
+                          [24h]
+                      )
+                    )
+                  ) >= 2
+                  and
+                  sum by (user) (
+                    count_over_time(
+                      {kubernetes_namespace_name="${NAMESPACE}", kubernetes_container_name="access-service"}
+                        |= `SECURITY_EVENT`
+                        |= `accountAgeHours`
+                        | json app_message="message"
+                        | line_format `{{.app_message}}`
+                        | pattern `<_>SECURITY_EVENT <event>`
+                        | line_format `{{.event}}`
+                        | json type="type", ip="clientIp", user="userId", public="publicClient", age="accountAgeHours"
+                        | __error__=""
+                        | type=~`LOGIN|CODE_TO_TOKEN|REFRESH_TOKEN`
+                        | ip!~`${EXCLUDED_IPS}`
+                        | age<${NEW_ACCOUNT_MAX_AGE_HOURS}
+                        | type="LOGIN" or public="true"
+                        | label_format ip=`{{ regexReplaceAll "^((?:[0-9A-Fa-f]+:){4}).*" .ip "$1" }}`
+                        [2h]
+                    )
+                  ) >= 1
+                )
+              for: 0s
+              labels:
+                service: access-service
+                namespace: ${NAMESPACE}
+                severity: ${NEW_ACCOUNT_SECOND_IP_SEVERITY}
+              annotations:
+                summary: A new Keycloak account is used from a second address
+                description: >-
+                  {{ $value }} account(s) younger than one day used two or more addresses.
+                impact: >-
+                  An attacker can share or sell a new account, or use one that a person just created.
+                first_steps: |
+                  1. Open the log search: ${CONSOLE_URL}/monitoring/logs?tenant=application&q=%7Bkubernetes_namespace_name%3D%22${NAMESPACE}%22%2C%20kubernetes_container_name%3D%22access-service%22%7D%20%7C%3D%20%22SECURITY_EVENT%22
+                  2. Find the address or the account with the query in the runbook.
+                  3. Follow the runbook.
+                runbook_url: https://goa-dio.atlassian.net/wiki/spaces/ADSPA/folder/5203099686/Runbook

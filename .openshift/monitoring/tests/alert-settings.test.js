@@ -28,9 +28,13 @@ test('client IDs keep their characters, and a dot matches only a dot', () => {
   assert.equal(parameter('APPROVED_CREATORS', 'urn:ads:robot_1/a-b,my.app'), '(urn:ads:robot_1/a-b|my[.]app)');
 });
 
-test('an empty list matches only an empty text, so the alert keeps all events', () => {
+test('an empty list matches nothing, also not an empty text, so the alert keeps all events', () => {
   for (const key of ['EXCLUDED_IPS', 'APPROVED_CREATORS', 'NOISY_REFRESH_CLIENTS']) {
-    for (const empty of ['', '  ', ',', ' , ']) assert.equal(parameter(key, empty), '^$', `${key}: '${empty}'`);
+    for (const empty of ['', '  ', ',', ' , ']) {
+      const pattern = new RegExp(`^(?:${parameter(key, empty)})$`);
+      for (const text of ['', 'app', '192.0.2.10', '\n']) assert.doesNotMatch(text, pattern, `${key}: '${empty}'`);
+      assert.notEqual(parameter(key, empty), '');
+    }
   }
 });
 
